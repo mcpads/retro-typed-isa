@@ -182,7 +182,7 @@ pub enum Reference {
 }
 
 /// Failure to form sound profile-specific static facts.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SemanticError {
     /// The instruction is not encodable by the Gekko exact profile.
     #[error("Gekko semantic validation failed: {0}")]

@@ -11,10 +11,21 @@ fn arm_blx_uses_pc_plus_eight_and_preserves_halfword_target_bit() {
             target: Register::new(1).unwrap(),
         })
         .call_thumb_label("thumb");
-    let program = assembler.assemble(0x1000).unwrap();
+    assert!(matches!(
+        assembler.assemble(0x1000),
+        Err(arm946e_s::ArmAssemblerError::LocalControl(_))
+    ));
+    let mut external = ArmAssembler::new();
+    external.emit(ArmInstruction::BranchLinkExchangeImmediate { displacement: -12 });
     assert_eq!(
-        program.bytes(),
-        [0x31, 0xff, 0x2f, 0xe1, 0xfd, 0xff, 0xff, 0xfa]
+        external.assemble(0x1004).unwrap().bytes(),
+        [0xfd, 0xff, 0xff, 0xfa]
+    );
+    external = ArmAssembler::new();
+    external.emit(ArmInstruction::BranchLinkExchangeImmediate { displacement: -10 });
+    assert_eq!(
+        external.assemble(0x1004).unwrap().bytes(),
+        [0xfd, 0xff, 0xff, 0xfb]
     );
 }
 
@@ -25,8 +36,16 @@ fn thumb_blx_uses_the_word_aligned_pc_plus_four_base() {
         .label("arm")
         .emit(ThumbInstruction::Breakpoint { comment: 0x12 })
         .call_arm_label("arm");
-    let program = assembler.assemble(0x1000).unwrap();
-    assert_eq!(program.bytes(), [0x12, 0xbe, 0xff, 0xf7, 0xfe, 0xef]);
+    assert!(matches!(
+        assembler.assemble(0x1000),
+        Err(arm946e_s::ThumbAssemblerError::LocalControl(_))
+    ));
+    let mut external = ThumbAssembler::new();
+    external.emit(ThumbInstruction::BranchLinkExchangeImmediate { displacement: -4 });
+    assert_eq!(
+        external.assemble(0x1002).unwrap().bytes(),
+        [0xff, 0xf7, 0xfe, 0xef]
+    );
 }
 
 #[test]

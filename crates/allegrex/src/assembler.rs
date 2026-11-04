@@ -156,13 +156,21 @@ impl Assembler {
         origin: crate::CodeLocation,
     ) -> Result<AssembledProgram, AssemblerError> {
         validate_origin(origin)?;
+        let mut resolved_labels = Vec::new();
         let (labels, byte_len) = self.collect_labels(origin)?;
         let mut bytes = Vec::with_capacity(byte_len);
         let mut instruction_spans = Vec::new();
 
         for node in &self.nodes {
             let instruction = match node {
-                Node::Label(_) => continue,
+                Node::Label(label) => {
+                    resolved_labels.push(typed_isa_core::ResolvedLabel {
+                        name: label.clone(),
+                        offset: bytes.len(),
+                        location: labels[label],
+                    });
+                    continue;
+                }
                 Node::Data(data) => {
                     bytes.extend_from_slice(data);
                     continue;
@@ -238,7 +246,41 @@ impl Assembler {
             });
         }
 
+        resolved_labels.sort_by(|left, right| left.name.cmp(&right.name));
+        for span in &instruction_spans {
+            let action =
+                crate::semantics::assembly_control_action(&span.instruction, span.location);
+            let (target, kind) = match action {
+                typed_isa_core::ControlAction::Transfer {
+                    target: typed_isa_core::ControlTarget::Direct(target),
+                } => (target, typed_isa_core::DirectControlKind::Transfer),
+                typed_isa_core::ControlAction::LinkedTransfer {
+                    target: typed_isa_core::ControlTarget::Direct(target),
+                    ..
+                } => (target, typed_isa_core::DirectControlKind::LinkedTransfer),
+                _ => continue,
+            };
+            let target_location = target.location;
+            let site = typed_isa_core::LocalControlSite {
+                offset: span.offset,
+                source: span.location,
+                target: target_location,
+                kind,
+            };
+            let target_offset = target_location
+                .checked_sub(origin)
+                .map(|offset| offset as usize);
+            let _destination = typed_isa_core::validate_local_control_target::<_, _, ()>(
+                &instruction_spans,
+                &resolved_labels,
+                bytes.len(),
+                target_offset,
+                site,
+            )
+            .map_err(|error| AssemblerError::LocalControl(Box::new(error)))?;
+        }
         Ok(AssembledProgram {
+            resolved_labels,
             origin,
             bytes,
             labels,
@@ -278,6 +320,7 @@ impl Assembler {
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// Assembled bytes with labels and executable instruction spans.
 pub struct AssembledProgram {
+    resolved_labels: Vec<typed_isa_core::ResolvedLabel<crate::CodeLocation>>,
     origin: crate::CodeLocation,
     bytes: Vec<u8>,
     labels: BTreeMap<String, u32>,
@@ -285,6 +328,19 @@ pub struct AssembledProgram {
 }
 
 impl AssembledProgram {
+    /// Borrow all user-defined labels in name order, including data and end labels.
+    pub fn resolved_labels(&self) -> &[typed_isa_core::ResolvedLabel<crate::CodeLocation>] {
+        &self.resolved_labels
+    }
+
+    /// Return the architectural location bound to a user-defined label.
+    pub fn label_location(&self, name: &str) -> Option<crate::CodeLocation> {
+        self.resolved_labels
+            .binary_search_by(|binding| binding.name.as_str().cmp(name))
+            .ok()
+            .map(|index| self.resolved_labels[index].location)
+    }
+
     /// Returns the first architectural code location.
     pub const fn origin(&self) -> crate::CodeLocation {
         self.origin
@@ -314,6 +370,10 @@ impl AssembledProgram {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 /// Failure returned while placing or lowering an Allegrex assembly unit.
 pub enum AssemblerError {
+    /// A direct local transfer contradicts the assembled entry contract.
+    #[error("{0}")]
+    LocalControl(Box<typed_isa_core::LocalControlError<crate::CodeLocation, ()>>),
+
     #[error("Allegrex origin {origin:#x} is not four-byte aligned")]
     /// The unaligned origin form.
     UnalignedOrigin {

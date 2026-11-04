@@ -56,6 +56,16 @@ The classification policy names below use the definitions in [Rejected encoding 
 
 **Semantic gate.** The source denominator covers all 256 selectors in every width profile, emulation-specific effects, status-width transitions, stack-width behavior, and every addressing-mode side effect.
 
+**Assembly entry checks.** The assembler retains full `CpuMode` during lowering
+and local direct-edge validation; the public width-only view does not reconstruct
+E. A label before a mode assumption binds the following instruction's actual
+declared mode. The direct-action rules are shared with static semantics. A final
+span ending at the program-bank boundary needs no subsequent sequential point;
+the assembler uses the architectural 16-bit PC-relative base for its direct
+action while the standalone semantic query retains its checked sequential
+progression boundary. These checks do not validate fallthrough assumptions or
+callee return state; see [local direct control](ISA.md#local-direct-control).
+
 ## PlayStation R3000A
 
 **Profile boundary and state.** `PsxR3000A` covers the declared MIPS I integer core, PlayStation COP0 forms, COP2 transfers and memory operations, and documented GTE commands. It has no implicit decode mode. A direct code location is an aligned 32-bit virtual address.

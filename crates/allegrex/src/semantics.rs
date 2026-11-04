@@ -270,6 +270,17 @@ pub(crate) fn semantics(
     })
 }
 
+// Assembly checks only the direct action. Unknown VFPU prefixes cannot prove
+// storage-effect legality for every form, but do not select direct destinations.
+pub(crate) fn assembly_control_action(
+    instruction: &Instruction,
+    location: crate::CodeLocation,
+) -> ControlAction<AnalysisPoint, IndirectTarget, Boundary> {
+    let next = AnalysisPoint::new(location.wrapping_add(4), VfpuPrefixState::unknown());
+    let after_slot = AnalysisPoint::new(location.wrapping_add(8), VfpuPrefixState::unknown());
+    control_flow(instruction, next, after_slot).action
+}
+
 fn successor(
     instruction: &Instruction,
     mut at: AnalysisPoint,

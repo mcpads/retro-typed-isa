@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use typed_isa_core::StaticSemantics;
 
 use typed_isa_core::InstructionBytes;
 
@@ -108,6 +109,7 @@ impl Assembler {
         &self,
         origin: crate::CodeLocation,
     ) -> Result<AssembledProgram, AssemblerError> {
+        let mut resolved_labels = Vec::new();
         let (labels, byte_len) = self.collect_labels()?;
         crate::analysis::ensure_segment_capacity(origin, byte_len)
             .map_err(AssemblerError::Verify)?;
@@ -169,7 +171,7 @@ impl Assembler {
 
         let placed_instructions =
             verify_placed_program(&bytes, origin).map_err(AssemblerError::Verify)?;
-        let instruction_spans = placed_instructions
+        let instruction_spans: Vec<InstructionSpan> = placed_instructions
             .iter()
             .map(|placed| InstructionSpan {
                 offset: placed.offset,
@@ -181,24 +183,67 @@ impl Assembler {
                 instruction: placed.instruction.clone(),
             })
             .collect();
-        let labels = labels
-            .into_iter()
-            .map(|(name, offset)| {
-                (
-                    name,
-                    CodeLocation {
-                        seg: origin.seg,
-                        off: origin.off + offset as u16,
+        for (name, offset) in labels {
+            let off = u16::try_from(offset)
+                .ok()
+                .and_then(|offset| origin.off.checked_add(offset))
+                .ok_or(AssemblerError::Verify(
+                    ProgramVerificationError::CodeSegmentBoundary {
+                        origin,
+                        byte_len: offset.saturating_add(1),
                     },
-                )
-            })
-            .collect();
+                ))?;
+            resolved_labels.push(typed_isa_core::ResolvedLabel {
+                name,
+                offset,
+                location: CodeLocation {
+                    seg: origin.seg,
+                    off,
+                },
+            });
+        }
+        resolved_labels.sort_by(|left, right| left.name.cmp(&right.name));
+        for span in &instruction_spans {
+            let point = crate::AnalysisPoint::new(span.location, crate::InterruptState::Unknown);
+            let flow = crate::V30::semantics(&span.instruction, &point)
+                .map_err(AssemblerError::Semantics)?
+                .control_flow;
+            let (target, kind) = match flow.action {
+                typed_isa_core::ControlAction::Transfer {
+                    target: typed_isa_core::ControlTarget::Direct(target),
+                } => (target, typed_isa_core::DirectControlKind::Transfer),
+                typed_isa_core::ControlAction::LinkedTransfer {
+                    target: typed_isa_core::ControlTarget::Direct(target),
+                    ..
+                } => (target, typed_isa_core::DirectControlKind::LinkedTransfer),
+                _ => continue,
+            };
+            let target_location = target.location;
+            let site = typed_isa_core::LocalControlSite {
+                offset: span.offset,
+                source: span.location,
+                target: target_location,
+                kind,
+            };
+            let target_offset = (target_location.seg == origin.seg)
+                .then(|| target_location.off.checked_sub(origin.off))
+                .flatten()
+                .map(usize::from);
+            let _destination = typed_isa_core::validate_local_control_target::<_, _, ()>(
+                &instruction_spans,
+                &resolved_labels,
+                bytes.len(),
+                target_offset,
+                site,
+            )
+            .map_err(|error| AssemblerError::LocalControl(Box::new(error)))?;
+        }
         Ok(AssembledProgram {
+            resolved_labels,
             origin,
             bytes,
             instruction_spans,
             placed_instructions,
-            labels,
         })
     }
 
@@ -256,17 +301,22 @@ fn relative_displacement(offset: usize, instruction_len: usize, target: usize) -
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// Verified native V30 bytes, labels, and placed-instruction metadata.
 pub struct AssembledProgram {
+    resolved_labels: Vec<typed_isa_core::ResolvedLabel<crate::CodeLocation>>,
     origin: CodeLocation,
     bytes: Vec<u8>,
     instruction_spans: Vec<InstructionSpan>,
     placed_instructions: Vec<PlacedInstruction>,
-    labels: BTreeMap<String, CodeLocation>,
 }
 
 /// Workspace-wide instruction-placement evidence specialized for V30.
 pub type InstructionSpan = typed_isa_core::InstructionSpan<CodeLocation, Instruction>;
 
 impl AssembledProgram {
+    /// Borrow all user-defined labels in name order, including data and end labels.
+    pub fn resolved_labels(&self) -> &[typed_isa_core::ResolvedLabel<crate::CodeLocation>] {
+        &self.resolved_labels
+    }
+
     /// Performs the origin operation.
     pub fn origin(&self) -> crate::CodeLocation {
         self.origin
@@ -294,13 +344,23 @@ impl AssembledProgram {
 
     /// Returns a resolved label code location.
     pub fn label_location(&self, label: &str) -> Option<crate::CodeLocation> {
-        self.labels.get(label).copied()
+        self.resolved_labels
+            .binary_search_by(|binding| binding.name.as_str().cmp(label))
+            .ok()
+            .map(|index| self.resolved_labels[index].location)
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 /// Failure returned while placing, resolving, or verifying a V30 assembly unit.
 pub enum AssemblerError {
+    /// A direct local transfer contradicts the assembled entry contract.
+    #[error("{0}")]
+    LocalControl(Box<typed_isa_core::LocalControlError<crate::CodeLocation, ()>>),
+    /// Static control-flow derivation failed at an assembled instruction.
+    #[error("{0}")]
+    Semantics(crate::SemanticError),
+
     #[error("label is empty")]
     /// The empty label form.
     EmptyLabel,

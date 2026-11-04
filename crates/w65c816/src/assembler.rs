@@ -128,17 +128,25 @@ impl Assembler {
         initial_mode: CpuMode,
     ) -> Result<AssembledProgram, AssemblerError> {
         let origin_address = origin.to_u32();
+        let mut resolved_labels = Vec::new();
         let (labels, total_len) = self.first_pass(origin_address, initial_mode)?;
         ensure_bank_local(origin_address, total_len)?;
 
         let mut bytes = Vec::with_capacity(total_len);
         let mut instructions = Vec::new();
         let mut instruction_width_states = Vec::new();
+        let mut instruction_modes = Vec::new();
         let mut mode = Some(initial_mode);
 
         for statement in &self.statements {
             match statement {
-                Statement::Label(_) => {}
+                Statement::Label(label) => {
+                    resolved_labels.push(typed_isa_core::ResolvedLabel {
+                        name: label.clone(),
+                        offset: bytes.len(),
+                        location: unpack_location(labels[label]),
+                    });
+                }
                 Statement::Data(data) => bytes.extend_from_slice(data),
                 Statement::AssumeMode(assumed) => mode = Some(*assumed),
                 Statement::Instruction(instruction) => {
@@ -154,6 +162,7 @@ impl Assembler {
                             .expect("encoded W65C816 instructions are non-empty"),
                         instruction: instruction.clone(),
                     });
+                    instruction_modes.push(current_mode);
                     instruction_width_states.push(InstructionWidthState {
                         offset,
                         location,
@@ -187,6 +196,7 @@ impl Assembler {
                             .expect("encoded W65C816 instructions are non-empty"),
                         instruction,
                     });
+                    instruction_modes.push(current_mode);
                     instruction_width_states.push(InstructionWidthState {
                         offset,
                         location,
@@ -199,13 +209,65 @@ impl Assembler {
 
         debug_assert_eq!(bytes.len(), total_len);
         verify_instruction_spans(&bytes, &instructions, &instruction_width_states)?;
+        resolved_labels.sort_by(|left, right| left.name.cmp(&right.name));
+        for (span, &mode) in instructions.iter().zip(&instruction_modes) {
+            let action = crate::semantics::assembly_control_action(
+                &span.instruction,
+                span.location,
+                mode,
+                span.bytes.len().get(),
+            );
+            let (target, kind) = match action {
+                typed_isa_core::ControlAction::Transfer {
+                    target: typed_isa_core::ControlTarget::Direct(target),
+                } => (target, typed_isa_core::DirectControlKind::Transfer),
+                typed_isa_core::ControlAction::LinkedTransfer {
+                    target: typed_isa_core::ControlTarget::Direct(target),
+                    ..
+                } => (target, typed_isa_core::DirectControlKind::LinkedTransfer),
+                _ => continue,
+            };
+            let site = typed_isa_core::LocalControlSite {
+                offset: span.offset,
+                source: span.location,
+                target: target.location(),
+                kind,
+            };
+            let target_offset = (target.location().bank() == origin.bank())
+                .then(|| {
+                    target
+                        .location()
+                        .program_counter()
+                        .checked_sub(origin.program_counter())
+                })
+                .flatten()
+                .map(usize::from);
+            if let Some(index) = typed_isa_core::validate_local_control_target(
+                &instructions,
+                &resolved_labels,
+                bytes.len(),
+                target_offset,
+                site,
+            )
+            .map_err(|error| AssemblerError::LocalControl(Box::new(error)))?
+            {
+                let required = instruction_modes[index];
+                let failure = match target.mode() {
+                    Some(arrival) if arrival == required => continue,
+                    Some(arrival) => {
+                        typed_isa_core::LocalControlFailure::StateMismatch { arrival, required }
+                    }
+                    None => typed_isa_core::LocalControlFailure::UnavailableState,
+                };
+                return Err(AssemblerError::LocalControl(Box::new(
+                    site.error(&resolved_labels, failure),
+                )));
+            }
+        }
         Ok(AssembledProgram {
+            resolved_labels,
             origin,
             bytes,
-            labels: labels
-                .into_iter()
-                .map(|(name, address)| (name, unpack_location(address)))
-                .collect(),
             instructions,
             instruction_width_states,
         })
@@ -295,14 +357,19 @@ pub struct InstructionWidthState {
 /// Checked single-bank output with resolved labels and verified instruction spans.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssembledProgram {
+    resolved_labels: Vec<typed_isa_core::ResolvedLabel<crate::CodeLocation>>,
     origin: CodeLocation,
     bytes: Vec<u8>,
-    labels: BTreeMap<String, CodeLocation>,
     instructions: Vec<InstructionSpan>,
     instruction_width_states: Vec<InstructionWidthState>,
 }
 
 impl AssembledProgram {
+    /// Borrow all user-defined labels in name order, including data and end labels.
+    pub fn resolved_labels(&self) -> &[typed_isa_core::ResolvedLabel<crate::CodeLocation>] {
+        &self.resolved_labels
+    }
+
     /// Return the banked code location assigned to the first output byte.
     pub fn origin(&self) -> CodeLocation {
         self.origin
@@ -320,7 +387,10 @@ impl AssembledProgram {
 
     /// Return the resolved code location of a defined label, if present.
     pub fn label_location(&self, name: &str) -> Option<CodeLocation> {
-        self.labels.get(name).copied()
+        self.resolved_labels
+            .binary_search_by(|binding| binding.name.as_str().cmp(name))
+            .ok()
+            .map(|index| self.resolved_labels[index].location)
     }
 
     /// Borrow the locations and identities of executable instructions only.
@@ -337,6 +407,8 @@ impl AssembledProgram {
 /// A fail-closed reason that W65C816 assembly did not produce a program.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AssemblerError {
+    /// A direct local transfer contradicts the assembled instruction or E/M/X state.
+    LocalControl(Box<typed_isa_core::LocalControlError<CodeLocation, CpuMode>>),
     /// Post-placement decoding failed.
     Decode(DecodeError),
     /// Typed instruction construction or lowering failed.
@@ -389,6 +461,7 @@ pub enum AssemblerError {
 impl fmt::Display for AssemblerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::LocalControl(error) => error.fmt(f),
             Self::Decode(error) => error.fmt(f),
             Self::Encode(error) => error.fmt(f),
             Self::AddressOverflow => write!(f, "assembled address overflow"),

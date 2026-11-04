@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use typed_isa_core::StaticSemantics;
 
 use thiserror::Error;
 use typed_isa_core::InstructionBytes;
@@ -139,13 +140,21 @@ impl Assembler {
         &self,
         origin: crate::CodeLocation,
     ) -> Result<AssembledProgram, AssemblerError> {
+        let mut resolved_labels = Vec::new();
         let (labels, byte_len) = self.collect_labels(origin)?;
         let mut bytes = Vec::with_capacity(byte_len);
         let mut instruction_spans = Vec::new();
 
         for node in &self.nodes {
             let instruction = match node {
-                Node::Label(_) => continue,
+                Node::Label(label) => {
+                    resolved_labels.push(typed_isa_core::ResolvedLabel {
+                        name: label.clone(),
+                        offset: bytes.len(),
+                        location: labels[label],
+                    });
+                    continue;
+                }
                 Node::Data(data) => {
                     bytes.extend_from_slice(data);
                     continue;
@@ -193,10 +202,45 @@ impl Assembler {
 
         debug_assert_eq!(bytes.len(), byte_len);
         verify_instruction_spans(&bytes, &instruction_spans)?;
+        resolved_labels.sort_by(|left, right| left.name.cmp(&right.name));
+        for span in &instruction_spans {
+            let point = span.location;
+            let flow = crate::Sm83::semantics(&span.instruction, &point)
+                .unwrap_or_else(|never| match never {})
+                .control_flow;
+            let (target, kind) = match flow.action {
+                typed_isa_core::ControlAction::Transfer {
+                    target: typed_isa_core::ControlTarget::Direct(target),
+                } => (target, typed_isa_core::DirectControlKind::Transfer),
+                typed_isa_core::ControlAction::LinkedTransfer {
+                    target: typed_isa_core::ControlTarget::Direct(target),
+                    ..
+                } => (target, typed_isa_core::DirectControlKind::LinkedTransfer),
+                _ => continue,
+            };
+            let target_location = target;
+            let site = typed_isa_core::LocalControlSite {
+                offset: span.offset,
+                source: span.location,
+                target: target_location,
+                kind,
+            };
+            let target_offset = target_location
+                .checked_sub(origin)
+                .map(|offset| offset as usize);
+            let _destination = typed_isa_core::validate_local_control_target::<_, _, ()>(
+                &instruction_spans,
+                &resolved_labels,
+                bytes.len(),
+                target_offset,
+                site,
+            )
+            .map_err(|error| AssemblerError::LocalControl(Box::new(error)))?;
+        }
         Ok(AssembledProgram {
+            resolved_labels,
             origin,
             bytes,
-            labels,
             instruction_spans,
         })
     }
@@ -309,13 +353,18 @@ pub type InstructionSpan = typed_isa_core::InstructionSpan<crate::CodeLocation, 
 /// Checked assembled bytes with resolved labels and verified instruction spans.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssembledProgram {
+    resolved_labels: Vec<typed_isa_core::ResolvedLabel<crate::CodeLocation>>,
     origin: u16,
     bytes: Vec<u8>,
-    labels: BTreeMap<String, u16>,
     instruction_spans: Vec<InstructionSpan>,
 }
 
 impl AssembledProgram {
+    /// Borrow all user-defined labels in name order, including data and end labels.
+    pub fn resolved_labels(&self) -> &[typed_isa_core::ResolvedLabel<crate::CodeLocation>] {
+        &self.resolved_labels
+    }
+
     /// Return the 16-bit address assigned to the first output byte.
     pub const fn origin(&self) -> crate::CodeLocation {
         self.origin
@@ -333,7 +382,10 @@ impl AssembledProgram {
 
     /// Return the resolved 16-bit address of a defined label, if present.
     pub fn label_location(&self, name: &str) -> Option<crate::CodeLocation> {
-        self.labels.get(name).copied()
+        self.resolved_labels
+            .binary_search_by(|binding| binding.name.as_str().cmp(name))
+            .ok()
+            .map(|index| self.resolved_labels[index].location)
     }
 
     /// Borrow the locations and identities of executable instructions only.
@@ -345,6 +397,10 @@ impl AssembledProgram {
 /// A fail-closed reason that SM83 assembly did not produce a program.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum AssemblerError {
+    /// A direct local transfer contradicts the assembled entry contract.
+    #[error("{0}")]
+    LocalControl(Box<typed_isa_core::LocalControlError<crate::CodeLocation, ()>>),
+
     /// A label name was defined more than once.
     #[error("duplicate label `{label}`")]
     DuplicateLabel {

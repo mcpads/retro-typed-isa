@@ -168,7 +168,7 @@ pub enum Reference {
 }
 
 /// Failure to form sound TLCS-900/H static facts.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SemanticError {
     /// The typed instruction is not encodable in the exact profile.
     #[error(transparent)]

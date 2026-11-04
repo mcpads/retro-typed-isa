@@ -335,6 +335,27 @@ pub(crate) fn semantics_for<P: crate::W65C816Profile>(
     })
 }
 
+// The span has already passed bank-local placement. Only its direct action is
+// consumed: computing the architectural PC-relative base does not admit another
+// sequential instruction after the bank's end (the public semantics query still
+// rejects that sequential progression).
+pub(crate) fn assembly_control_action(
+    instruction: &Instruction,
+    location: CodeLocation,
+    mode: CpuMode,
+    byte_len: usize,
+) -> ControlAction<AnalysisPoint, IndirectTarget, Boundary> {
+    let at = AnalysisPoint::new(location, mode);
+    let next = AnalysisPoint::new(
+        CodeLocation::new(
+            location.bank(),
+            location.program_counter().wrapping_add(byte_len as u16),
+        ),
+        mode,
+    );
+    control_flow(instruction, at, next, mode).action
+}
+
 fn successor(at: AnalysisPoint, byte_len: usize) -> Result<AnalysisPoint, SemanticError> {
     let Some(program_counter) = at
         .location

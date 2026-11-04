@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use typed_isa_core::StaticSemantics;
 
 use thiserror::Error;
 use typed_isa_core::InstructionBytes;
@@ -17,6 +18,7 @@ pub type PlacedInstruction = InstructionSpan;
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// A verified MC68000 program and its per-instruction placements.
 pub struct AssembledProgram {
+    resolved_labels: Vec<typed_isa_core::ResolvedLabel<crate::CodeLocation>>,
     /// The first output code location.
     pub origin: CodeLocation,
     /// The exact canonical big-endian instruction bytes.
@@ -26,6 +28,19 @@ pub struct AssembledProgram {
 }
 
 impl AssembledProgram {
+    /// Borrow all user-defined labels in name order, including data and end labels.
+    pub fn resolved_labels(&self) -> &[typed_isa_core::ResolvedLabel<crate::CodeLocation>] {
+        &self.resolved_labels
+    }
+
+    /// Return the architectural location bound to a user-defined label.
+    pub fn label_location(&self, name: &str) -> Option<crate::CodeLocation> {
+        self.resolved_labels
+            .binary_search_by(|binding| binding.name.as_str().cmp(name))
+            .ok()
+            .map(|index| self.resolved_labels[index].location)
+    }
+
     /// Returns the first output code location.
     pub const fn origin(&self) -> CodeLocation {
         self.origin
@@ -55,6 +70,13 @@ impl AssembledProgram {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 /// Failure returned while resolving, encoding, or verifying an assembly unit.
 pub enum AssemblerError {
+    /// A direct local transfer contradicts the assembled entry contract.
+    #[error("{0}")]
+    LocalControl(Box<typed_isa_core::LocalControlError<crate::CodeLocation, ()>>),
+    /// Static control-flow derivation failed at an assembled instruction.
+    #[error("{0}")]
+    Semantics(crate::SemanticError),
+
     #[error("MC68000 program origin 0x{origin:08X} is not word-aligned")]
     /// The program origin is not word-aligned.
     UnalignedOrigin {
@@ -204,13 +226,21 @@ impl Assembler {
                 origin: origin_address,
             });
         }
+        let mut resolved_labels = Vec::new();
         let labels = self.collect_labels(origin_address)?;
         let mut bytes = Vec::new();
         let mut expected = Vec::new();
         let mut address = origin_address;
         for (node_index, node) in self.nodes.iter().enumerate() {
             let instruction = match node {
-                Node::Label(_) => continue,
+                Node::Label(label) => {
+                    resolved_labels.push(typed_isa_core::ResolvedLabel {
+                        name: label.clone(),
+                        offset: bytes.len(),
+                        location: CodeLocation::new(labels[label]),
+                    });
+                    continue;
+                }
                 Node::Instruction(instruction) => *instruction,
                 Node::Branch { kind, label } => Instruction::Branch {
                     kind: *kind,
@@ -250,7 +280,44 @@ impl Assembler {
                 });
             }
         }
+        resolved_labels.sort_by(|left, right| left.name.cmp(&right.name));
+        for span in &actual {
+            let point = crate::AnalysisPoint::new(span.location, crate::PrivilegeMode::Unknown);
+            let flow = crate::Mc68000::semantics(&span.instruction, &point)
+                .map_err(AssemblerError::Semantics)?
+                .control_flow;
+            let (target, kind) = match flow.action {
+                typed_isa_core::ControlAction::Transfer {
+                    target: typed_isa_core::ControlTarget::Direct(target),
+                } => (target, typed_isa_core::DirectControlKind::Transfer),
+                typed_isa_core::ControlAction::LinkedTransfer {
+                    target: typed_isa_core::ControlTarget::Direct(target),
+                    ..
+                } => (target, typed_isa_core::DirectControlKind::LinkedTransfer),
+                _ => continue,
+            };
+            let target_location = target.location;
+            let site = typed_isa_core::LocalControlSite {
+                offset: span.offset,
+                source: span.location,
+                target: target_location,
+                kind,
+            };
+            let target_offset = target_location
+                .logical_address()
+                .checked_sub(origin.logical_address())
+                .map(|offset| offset as usize);
+            let _destination = typed_isa_core::validate_local_control_target::<_, _, ()>(
+                &actual,
+                &resolved_labels,
+                bytes.len(),
+                target_offset,
+                site,
+            )
+            .map_err(|error| AssemblerError::LocalControl(Box::new(error)))?;
+        }
         Ok(AssembledProgram {
+            resolved_labels,
             origin,
             bytes,
             instructions: actual,

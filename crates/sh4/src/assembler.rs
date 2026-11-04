@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use typed_isa_core::StaticSemantics;
 
 use thiserror::Error;
 use typed_isa_core::InstructionBytes;
@@ -111,6 +112,7 @@ impl Assembler {
         if origin & 1 != 0 {
             return Err(AssemblerError::UnalignedOrigin { origin });
         }
+        let mut resolved_labels = Vec::new();
         let layout = self.layout(origin)?;
         let mut fpscr = initial_fpscr;
         let mut bytes = Vec::with_capacity(layout.total_len);
@@ -121,7 +123,13 @@ impl Assembler {
 
         for (node_index, node) in self.nodes.iter().enumerate() {
             match node {
-                Node::Label(_) => {}
+                Node::Label(label) => {
+                    resolved_labels.push(typed_isa_core::ResolvedLabel {
+                        name: label.clone(),
+                        offset: bytes.len(),
+                        location: layout.labels[label],
+                    });
+                }
                 Node::Fpscr(state) => fpscr = *state,
                 Node::Instruction(instruction) => append_instruction(
                     *instruction,
@@ -219,7 +227,7 @@ impl Assembler {
         )?;
         debug_assert_eq!(bytes.len(), layout.total_len);
 
-        let instruction_spans = placed_instructions
+        let instruction_spans: Vec<InstructionSpan> = placed_instructions
             .iter()
             .map(|placed| {
                 let offset = (placed.location - origin) as usize;
@@ -262,7 +270,90 @@ impl Assembler {
             }
         }
 
+        resolved_labels.sort_by(|left, right| left.name.cmp(&right.name));
+        for (span, placed) in instruction_spans.iter().zip(&placed_instructions) {
+            let point = crate::AnalysisPoint::new(
+                placed.location,
+                crate::GeneralRegisterBank::Unknown,
+                crate::FloatBank::Unknown,
+                Some(placed.fpscr),
+            );
+            let flow = assembly_control_flow(&placed.instruction, point)?;
+            let (mut target, kind) = match flow.action {
+                typed_isa_core::ControlAction::Transfer {
+                    target: typed_isa_core::ControlTarget::Direct(target),
+                } => (target, typed_isa_core::DirectControlKind::Transfer),
+                typed_isa_core::ControlAction::LinkedTransfer {
+                    target: typed_isa_core::ControlTarget::Direct(target),
+                    ..
+                } => (target, typed_isa_core::DirectControlKind::LinkedTransfer),
+                _ => continue,
+            };
+            let site = typed_isa_core::LocalControlSite {
+                offset: span.offset,
+                source: placed.location,
+                target: target.location,
+                kind,
+            };
+            let target_offset = target
+                .location
+                .checked_sub(origin)
+                .map(|offset| offset as usize);
+            let Some(index) = typed_isa_core::validate_local_control_target(
+                &instruction_spans,
+                &resolved_labels,
+                bytes.len(),
+                target_offset,
+                site,
+            )
+            .map_err(|error| AssemblerError::LocalControl(Box::new(error)))?
+            else {
+                continue;
+            };
+            if let Some(slot) = flow.delay_slot {
+                if slot.execution != typed_isa_core::DelaySlotExecution::WhenFallthroughOccurs {
+                    let actual = placed_instructions
+                        .binary_search_by_key(&slot.point.location, |item| item.location)
+                        .ok()
+                        .map(|index| &placed_instructions[index])
+                        .ok_or(AssemblerError::MissingDelaySlot {
+                            branch_address: placed.location,
+                        })?;
+                    // The slot is entered under the branch's state, not its textual assumption.
+                    if slot.point.fpscr != Some(actual.fpscr) {
+                        let failure = match slot.point.fpscr {
+                            Some(arrival) => typed_isa_core::LocalControlFailure::StateMismatch {
+                                arrival,
+                                required: actual.fpscr,
+                            },
+                            None => typed_isa_core::LocalControlFailure::UnavailableState,
+                        };
+                        let slot_site = typed_isa_core::LocalControlSite {
+                            target: actual.location,
+                            ..site
+                        };
+                        return Err(AssemblerError::LocalControl(Box::new(
+                            slot_site.error(&resolved_labels, failure),
+                        )));
+                    }
+                    let slot_flow = assembly_control_flow(&actual.instruction, slot.point)?;
+                    target.fpscr = slot_flow.fallthrough.and_then(|point| point.fpscr);
+                }
+            }
+            let required = placed_instructions[index].fpscr;
+            let failure = match target.fpscr {
+                Some(arrival) if arrival == required => continue,
+                Some(arrival) => {
+                    typed_isa_core::LocalControlFailure::StateMismatch { arrival, required }
+                }
+                None => typed_isa_core::LocalControlFailure::UnavailableState,
+            };
+            return Err(AssemblerError::LocalControl(Box::new(
+                site.error(&resolved_labels, failure),
+            )));
+        }
         Ok(AssembledProgram {
+            resolved_labels,
             origin,
             bytes,
             words,
@@ -627,6 +718,7 @@ impl PlacedLiteral {
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// Verified little-endian output with instructions and literal-pool placements.
 pub struct AssembledProgram {
+    resolved_labels: Vec<typed_isa_core::ResolvedLabel<crate::CodeLocation>>,
     origin: u32,
     bytes: Vec<u8>,
     words: Vec<u16>,
@@ -637,6 +729,19 @@ pub struct AssembledProgram {
 }
 
 impl AssembledProgram {
+    /// Borrow all user-defined labels in name order, including data and end labels.
+    pub fn resolved_labels(&self) -> &[typed_isa_core::ResolvedLabel<crate::CodeLocation>] {
+        &self.resolved_labels
+    }
+
+    /// Return the architectural location bound to a user-defined label.
+    pub fn label_location(&self, name: &str) -> Option<crate::CodeLocation> {
+        self.resolved_labels
+            .binary_search_by(|binding| binding.name.as_str().cmp(name))
+            .ok()
+            .map(|index| self.resolved_labels[index].location)
+    }
+
     /// Returns the first output address.
     pub fn origin(&self) -> crate::CodeLocation {
         self.origin
@@ -681,6 +786,12 @@ impl AssembledProgram {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 /// Failure returned while placing instructions, branches, or literal pools.
 pub enum AssemblerError {
+    /// A direct local transfer contradicts the assembled instruction or FPSCR state.
+    #[error("{0}")]
+    LocalControl(Box<typed_isa_core::LocalControlError<crate::CodeLocation, FpscrState>>),
+    /// Static control-flow derivation failed at an assembled instruction.
+    #[error("{0}")]
+    Semantics(crate::SemanticError),
     #[error("SH-4 assembly origin 0x{origin:08X} is not two-byte aligned")]
     /// The unaligned origin form.
     UnalignedOrigin {
@@ -791,4 +902,30 @@ pub enum AssemblerError {
         /// The observed bytes.
         actual: Instruction,
     },
+}
+
+fn assembly_control_flow(
+    instruction: &Instruction,
+    point: crate::AnalysisPoint,
+) -> Result<crate::ControlFlow, AssemblerError> {
+    use crate::{FpuPrecision, FpuTransferSize};
+    let state = point.fpscr.ok_or(AssemblerError::Semantics(
+        crate::SemanticError::UnavailableDecodeState,
+    ))?;
+    match (state.precision(), state.transfer_size()) {
+        (FpuPrecision::Single, FpuTransferSize::Single) => {
+            crate::Sh4Pr0Sz0::semantics(instruction, &point)
+        }
+        (FpuPrecision::Single, FpuTransferSize::Pair) => {
+            crate::Sh4Pr0Sz1::semantics(instruction, &point)
+        }
+        (FpuPrecision::Double, FpuTransferSize::Single) => {
+            crate::Sh4Pr1Sz0::semantics(instruction, &point)
+        }
+        (FpuPrecision::Double, FpuTransferSize::Pair) => {
+            crate::Sh4Pr1Sz1::semantics(instruction, &point)
+        }
+    }
+    .map(|semantics| semantics.control_flow)
+    .map_err(AssemblerError::Semantics)
 }

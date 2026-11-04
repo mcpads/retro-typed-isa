@@ -85,10 +85,15 @@ fn zero_page_branch_and_block_transfer_labels_are_checked() {
             AddressingMode::Implied,
             Operand::None,
         ))
-        .label("clear");
+        .label("clear")
+        .emit(instruction(
+            Mnemonic::Nop,
+            AddressingMode::Implied,
+            Operand::None,
+        ));
     assert_eq!(
         branch.assemble(0x1000).unwrap().bytes(),
-        [0x0F, 0x42, 0x01, 0xEA]
+        [0x0F, 0x42, 0x01, 0xEA, 0xEA]
     );
 
     let mut transfer = Assembler::new();

@@ -150,7 +150,7 @@ pub enum Reference {
 }
 
 /// Failure to form sound VR4300 static facts.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SemanticError {
     /// The typed instruction is not encodable in the selected Status.FR profile.
     #[error(transparent)]

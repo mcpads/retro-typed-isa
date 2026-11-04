@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use typed_isa_core::StaticSemantics;
 
 use thiserror::Error;
 use typed_isa_core::{InstructionBytes, InstructionSpan};
@@ -76,13 +77,21 @@ impl ArmAssembler {
     /// is the instruction address plus eight bytes in ARM state.
     pub fn assemble(&self, origin: crate::CodeLocation) -> Result<ArmProgram, ArmAssemblerError> {
         require_origin(origin, 4).map_err(|_| ArmAssemblerError::UnalignedOrigin { origin })?;
+        let mut resolved_labels = Vec::new();
         let (labels, byte_len) = collect_arm_labels(&self.nodes, origin)?;
         let mut bytes = Vec::with_capacity(byte_len);
         let mut spans = Vec::new();
 
         for node in &self.nodes {
             let instruction = match node {
-                ArmNode::Label(_) => continue,
+                ArmNode::Label(label) => {
+                    resolved_labels.push(typed_isa_core::ResolvedLabel {
+                        name: label.clone(),
+                        offset: bytes.len(),
+                        location: labels[label],
+                    });
+                    continue;
+                }
                 ArmNode::Data(data) => {
                     bytes.extend_from_slice(data);
                     continue;
@@ -120,10 +129,59 @@ impl ArmAssembler {
             bytes.extend_from_slice(&encoded);
         }
         verify_arm_spans(&bytes, &spans)?;
+        resolved_labels.sort_by(|left, right| left.name.cmp(&right.name));
+        for span in &spans {
+            let point = crate::AnalysisPoint::new(
+                span.location,
+                crate::ExecutionState::Arm,
+                crate::ProcessorMode::Unknown,
+            );
+            let flow = crate::Arm7TdmiArm::semantics(&span.instruction, &point)
+                .map_err(ArmAssemblerError::Semantics)?
+                .control_flow;
+            let (target, kind) = match flow.action {
+                typed_isa_core::ControlAction::Transfer {
+                    target: typed_isa_core::ControlTarget::Direct(target),
+                } => (target, typed_isa_core::DirectControlKind::Transfer),
+                typed_isa_core::ControlAction::LinkedTransfer {
+                    target: typed_isa_core::ControlTarget::Direct(target),
+                    ..
+                } => (target, typed_isa_core::DirectControlKind::LinkedTransfer),
+                _ => continue,
+            };
+            let target_location = target.location;
+            let site = typed_isa_core::LocalControlSite {
+                offset: span.offset,
+                source: span.location,
+                target: target_location,
+                kind,
+            };
+            let target_offset = target_location
+                .checked_sub(origin)
+                .map(|offset| offset as usize);
+            let destination = typed_isa_core::validate_local_control_target::<
+                _,
+                _,
+                crate::ExecutionState,
+            >(
+                &spans, &resolved_labels, bytes.len(), target_offset, site
+            )
+            .map_err(|error| ArmAssemblerError::LocalControl(Box::new(error)))?;
+
+            if destination.is_some() && target.state != crate::ExecutionState::Arm {
+                return Err(ArmAssemblerError::LocalControl(Box::new(site.error(
+                    &resolved_labels,
+                    typed_isa_core::LocalControlFailure::StateMismatch {
+                        arrival: target.state,
+                        required: crate::ExecutionState::Arm,
+                    },
+                ))));
+            }
+        }
         Ok(ArmProgram {
+            resolved_labels,
             origin,
             bytes,
-            labels,
             spans,
         })
     }
@@ -180,13 +238,18 @@ fn verify_arm_spans(
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// Verified ARM-state output and its source-to-byte placement metadata.
 pub struct ArmProgram {
+    resolved_labels: Vec<typed_isa_core::ResolvedLabel<crate::CodeLocation>>,
     origin: u32,
     bytes: Vec<u8>,
-    labels: BTreeMap<String, u32>,
     spans: Vec<InstructionSpan<crate::CodeLocation, ArmInstruction>>,
 }
 
 impl ArmProgram {
+    /// Borrow all user-defined labels in name order, including data and end labels.
+    pub fn resolved_labels(&self) -> &[typed_isa_core::ResolvedLabel<crate::CodeLocation>] {
+        &self.resolved_labels
+    }
+
     /// Returns the address assigned to the first output byte.
     pub const fn origin(&self) -> crate::CodeLocation {
         self.origin
@@ -199,7 +262,10 @@ impl ArmProgram {
 
     /// Returns the resolved address of a declared label.
     pub fn label_location(&self, label: &str) -> Option<crate::CodeLocation> {
-        self.labels.get(label).copied()
+        self.resolved_labels
+            .binary_search_by(|binding| binding.name.as_str().cmp(label))
+            .ok()
+            .map(|index| self.resolved_labels[index].location)
     }
 
     /// Returns placements for executable instructions only.
@@ -211,6 +277,15 @@ impl ArmProgram {
 #[derive(Debug, Error)]
 /// Failure returned while resolving or verifying an ARM-state assembly unit.
 pub enum ArmAssemblerError {
+    /// A direct local transfer contradicts the assembled entry contract.
+    #[error("{0}")]
+    LocalControl(
+        Box<typed_isa_core::LocalControlError<crate::CodeLocation, crate::ExecutionState>>,
+    ),
+    /// Static control-flow derivation failed at an assembled instruction.
+    #[error("{0}")]
+    Semantics(crate::SemanticError),
+
     #[error("ARM assembly origin {origin:#x} is not word-aligned")]
     /// The output origin is not word-aligned.
     UnalignedOrigin {
@@ -333,13 +408,21 @@ impl ThumbAssembler {
         origin: crate::CodeLocation,
     ) -> Result<ThumbProgram, ThumbAssemblerError> {
         require_origin(origin, 2).map_err(|_| ThumbAssemblerError::UnalignedOrigin { origin })?;
+        let mut resolved_labels = Vec::new();
         let (labels, byte_len) = collect_thumb_labels(&self.nodes, origin)?;
         let mut bytes = Vec::with_capacity(byte_len);
         let mut spans = Vec::new();
 
         for node in &self.nodes {
             let instruction = match node {
-                ThumbNode::Label(_) => continue,
+                ThumbNode::Label(label) => {
+                    resolved_labels.push(typed_isa_core::ResolvedLabel {
+                        name: label.clone(),
+                        offset: bytes.len(),
+                        location: labels[label],
+                    });
+                    continue;
+                }
                 ThumbNode::Data(data) => {
                     bytes.extend_from_slice(data);
                     continue;
@@ -404,10 +487,59 @@ impl ThumbAssembler {
             bytes.extend_from_slice(&encoded);
         }
         verify_thumb_spans(&bytes, &spans)?;
+        resolved_labels.sort_by(|left, right| left.name.cmp(&right.name));
+        for span in &spans {
+            let point = crate::AnalysisPoint::new(
+                span.location,
+                crate::ExecutionState::Thumb,
+                crate::ProcessorMode::Unknown,
+            );
+            let flow = crate::Arm7TdmiThumb::semantics(&span.instruction, &point)
+                .map_err(ThumbAssemblerError::Semantics)?
+                .control_flow;
+            let (target, kind) = match flow.action {
+                typed_isa_core::ControlAction::Transfer {
+                    target: typed_isa_core::ControlTarget::Direct(target),
+                } => (target, typed_isa_core::DirectControlKind::Transfer),
+                typed_isa_core::ControlAction::LinkedTransfer {
+                    target: typed_isa_core::ControlTarget::Direct(target),
+                    ..
+                } => (target, typed_isa_core::DirectControlKind::LinkedTransfer),
+                _ => continue,
+            };
+            let target_location = target.location;
+            let site = typed_isa_core::LocalControlSite {
+                offset: span.offset,
+                source: span.location,
+                target: target_location,
+                kind,
+            };
+            let target_offset = target_location
+                .checked_sub(origin)
+                .map(|offset| offset as usize);
+            let destination = typed_isa_core::validate_local_control_target::<
+                _,
+                _,
+                crate::ExecutionState,
+            >(
+                &spans, &resolved_labels, bytes.len(), target_offset, site
+            )
+            .map_err(|error| ThumbAssemblerError::LocalControl(Box::new(error)))?;
+
+            if destination.is_some() && target.state != crate::ExecutionState::Thumb {
+                return Err(ThumbAssemblerError::LocalControl(Box::new(site.error(
+                    &resolved_labels,
+                    typed_isa_core::LocalControlFailure::StateMismatch {
+                        arrival: target.state,
+                        required: crate::ExecutionState::Thumb,
+                    },
+                ))));
+            }
+        }
         Ok(ThumbProgram {
+            resolved_labels,
             origin,
             bytes,
-            labels,
             spans,
         })
     }
@@ -467,13 +599,18 @@ fn verify_thumb_spans(
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// Verified Thumb-state output and its source-to-byte placement metadata.
 pub struct ThumbProgram {
+    resolved_labels: Vec<typed_isa_core::ResolvedLabel<crate::CodeLocation>>,
     origin: u32,
     bytes: Vec<u8>,
-    labels: BTreeMap<String, u32>,
     spans: Vec<InstructionSpan<crate::CodeLocation, ThumbInstruction>>,
 }
 
 impl ThumbProgram {
+    /// Borrow all user-defined labels in name order, including data and end labels.
+    pub fn resolved_labels(&self) -> &[typed_isa_core::ResolvedLabel<crate::CodeLocation>] {
+        &self.resolved_labels
+    }
+
     /// Returns the address assigned to the first output byte.
     pub const fn origin(&self) -> crate::CodeLocation {
         self.origin
@@ -486,7 +623,10 @@ impl ThumbProgram {
 
     /// Returns the resolved address of a declared label.
     pub fn label_location(&self, label: &str) -> Option<crate::CodeLocation> {
-        self.labels.get(label).copied()
+        self.resolved_labels
+            .binary_search_by(|binding| binding.name.as_str().cmp(label))
+            .ok()
+            .map(|index| self.resolved_labels[index].location)
     }
 
     /// Returns placements for executable instructions only.
@@ -498,6 +638,15 @@ impl ThumbProgram {
 #[derive(Debug, Error)]
 /// Failure returned while resolving or verifying a Thumb-state assembly unit.
 pub enum ThumbAssemblerError {
+    /// A direct local transfer contradicts the assembled entry contract.
+    #[error("{0}")]
+    LocalControl(
+        Box<typed_isa_core::LocalControlError<crate::CodeLocation, crate::ExecutionState>>,
+    ),
+    /// Static control-flow derivation failed at an assembled instruction.
+    #[error("{0}")]
+    Semantics(crate::SemanticError),
+
     #[error("Thumb assembly origin {origin:#x} is not halfword-aligned")]
     /// The output origin is not halfword-aligned.
     UnalignedOrigin {

@@ -253,7 +253,7 @@ pub enum Reference {
 }
 
 /// Failure to form sound R5900 static facts.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SemanticError {
     /// The typed instruction is not encodable by the exact profile.
     #[error(transparent)]

@@ -26,7 +26,8 @@ fn labels_lower_to_checked_branch_and_jump_targets() {
         )
         .emit(addiu())
         .label("exit")
-        .jump_to_label(false, "entry");
+        .jump_to_label(false, "entry")
+        .emit(vr4300::decode_word(0, 0x8000_000c, StatusFr::One).unwrap());
 
     let program = assembler.assemble(0x8000_0000, StatusFr::One).unwrap();
 
@@ -36,10 +37,10 @@ fn labels_lower_to_checked_branch_and_jump_targets() {
     assert_eq!(
         program.bytes(),
         [
-            0x15, 0x00, 0x00, 0x01, 0x27, 0xbd, 0xff, 0xf0, 0x08, 0x00, 0x00, 0x00,
+            0x15, 0x00, 0x00, 0x01, 0x27, 0xbd, 0xff, 0xf0, 0x08, 0x00, 0x00, 0x00, 0, 0, 0, 0,
         ]
     );
-    assert_eq!(program.instruction_spans().len(), 3);
+    assert_eq!(program.instruction_spans().len(), 4);
     assert_eq!(
         program.instruction_spans()[0].bytes.as_slice(),
         [0x15, 0x00, 0x00, 0x01]

@@ -11,6 +11,26 @@
 use std::fmt::Debug;
 use std::num::NonZeroUsize;
 
+mod assembly;
+pub use assembly::{
+    DirectControlKind, LocalControlError, LocalControlFailure, LocalControlSite,
+    validate_local_control_target,
+};
+
+/// A user-defined label resolved by checked assembly.
+///
+/// A binding may name code, declared data, or a representable end position;
+/// membership in the inventory does not certify an executable entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedLabel<C> {
+    /// Unique source label name.
+    pub name: String,
+    /// Byte offset in the complete output, including data and padding.
+    pub offset: usize,
+    /// Architectural location obtained from the profile's checked layout.
+    pub location: C,
+}
+
 /// Non-empty bytes representing exactly one instruction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstructionBytes(Vec<u8>);

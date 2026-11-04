@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use typed_isa_core::StaticSemantics;
 
 use typed_isa_core::{InstructionBytes, InstructionSpan};
 
@@ -61,6 +62,7 @@ impl Assembler {
     /// Each instruction must use the assembler's code mode and decode back to
     /// the same typed value and exact byte sequence.
     pub fn assemble(&self, origin: CodeLocation) -> Result<AssembledProgram, AssemblerError> {
+        let mut resolved_labels = Vec::new();
         let mut labels = BTreeMap::new();
         let mut bytes = Vec::new();
         let mut instruction_spans = Vec::new();
@@ -69,6 +71,11 @@ impl Assembler {
             match node {
                 Node::Label(label) => {
                     let location = placed_location(origin, bytes.len())?;
+                    resolved_labels.push(typed_isa_core::ResolvedLabel {
+                        name: label.clone(),
+                        offset: bytes.len(),
+                        location,
+                    });
                     if labels.insert(label.clone(), location).is_some() {
                         return Err(AssemblerError::DuplicateLabel {
                             label: label.clone(),
@@ -104,11 +111,58 @@ impl Assembler {
             }
         }
 
+        resolved_labels.sort_by(|left, right| left.name.cmp(&right.name));
+        for span in &instruction_spans {
+            // No SS descriptor is assumed: inspect both architectural stack sizes.
+            // Only direct destinations are consumed; indirect returns remain external.
+            for stack_size in [crate::AddressSize::Bits16, crate::AddressSize::Bits32] {
+                let point = crate::AnalysisPoint::new(
+                    span.location,
+                    crate::InterruptState::Unknown,
+                    stack_size,
+                );
+                let flow = match self.code_mode {
+                    CodeMode::Code16 => crate::I386Code16::semantics(&span.instruction, &point),
+                    CodeMode::Code32 => crate::I386Code32::semantics(&span.instruction, &point),
+                }
+                .map_err(AssemblerError::Semantics)?
+                .control_flow;
+                let (target, kind) = match flow.action {
+                    typed_isa_core::ControlAction::Transfer {
+                        target: typed_isa_core::ControlTarget::Direct(target),
+                    } => (target, typed_isa_core::DirectControlKind::Transfer),
+                    typed_isa_core::ControlAction::LinkedTransfer {
+                        target: typed_isa_core::ControlTarget::Direct(target),
+                        ..
+                    } => (target, typed_isa_core::DirectControlKind::LinkedTransfer),
+                    _ => continue,
+                };
+                let target_location = target.location;
+                let site = typed_isa_core::LocalControlSite {
+                    offset: span.offset,
+                    source: span.location,
+                    target: target_location,
+                    kind,
+                };
+                let target_offset = (target_location.selector() == origin.selector())
+                    .then(|| target_location.offset().checked_sub(origin.offset()))
+                    .flatten()
+                    .map(|offset| offset as usize);
+                let _destination = typed_isa_core::validate_local_control_target::<_, _, ()>(
+                    &instruction_spans,
+                    &resolved_labels,
+                    bytes.len(),
+                    target_offset,
+                    site,
+                )
+                .map_err(|error| AssemblerError::LocalControl(Box::new(error)))?;
+            }
+        }
         Ok(AssembledProgram {
+            resolved_labels,
             origin,
             code_mode: self.code_mode,
             bytes,
-            labels,
             instruction_spans,
         })
     }
@@ -126,14 +180,19 @@ fn placed_location(origin: CodeLocation, offset: usize) -> Result<CodeLocation, 
 /// Immutable bytes, labels, and typed instruction spans from assembly.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssembledProgram {
+    resolved_labels: Vec<typed_isa_core::ResolvedLabel<crate::CodeLocation>>,
     origin: CodeLocation,
     code_mode: CodeMode,
     bytes: Vec<u8>,
-    labels: BTreeMap<String, CodeLocation>,
     instruction_spans: Vec<InstructionSpan<CodeLocation, Instruction>>,
 }
 
 impl AssembledProgram {
+    /// Borrow all user-defined labels in name order, including data and end labels.
+    pub fn resolved_labels(&self) -> &[typed_isa_core::ResolvedLabel<crate::CodeLocation>] {
+        &self.resolved_labels
+    }
+
     /// Returns the requested program origin.
     pub const fn origin(&self) -> CodeLocation {
         self.origin
@@ -156,7 +215,10 @@ impl AssembledProgram {
 
     /// Returns the resolved address of `name`, if declared.
     pub fn label_location(&self, name: &str) -> Option<CodeLocation> {
-        self.labels.get(name).copied()
+        self.resolved_labels
+            .binary_search_by(|binding| binding.name.as_str().cmp(name))
+            .ok()
+            .map(|index| self.resolved_labels[index].location)
     }
 
     /// Returns spans for executable instructions only.
@@ -168,6 +230,13 @@ impl AssembledProgram {
 /// Failure to place or verify an assembler program.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AssemblerError {
+    /// A direct local transfer contradicts the assembled entry contract.
+    #[error("{0}")]
+    LocalControl(Box<typed_isa_core::LocalControlError<crate::CodeLocation, ()>>),
+    /// Static control-flow derivation failed at an assembled instruction.
+    #[error("{0}")]
+    Semantics(crate::SemanticError),
+
     /// A label name is declared more than once.
     #[error("duplicate label `{label}`")]
     DuplicateLabel {

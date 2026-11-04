@@ -104,6 +104,11 @@ pub struct AssembledProgram {
 pub type InstructionSpan = typed_isa_core::InstructionSpan<crate::CodeLocation, Instruction>;
 
 impl AssembledProgram {
+    /// Borrow all user-defined labels in name order, including data and end labels.
+    pub fn resolved_labels(&self) -> &[typed_isa_core::ResolvedLabel<crate::CodeLocation>] {
+        self.inner.resolved_labels()
+    }
+
     /// Return the segmented code location assigned to the first program byte.
     pub fn origin(&self) -> crate::CodeLocation {
         self.inner.origin()

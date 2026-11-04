@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use typed_isa_core::StaticSemantics;
 
 use thiserror::Error;
 use typed_isa_core::{InstructionBytes, InstructionSpan};
@@ -146,13 +147,21 @@ impl Assembler {
         if origin & 3 != 0 {
             return Err(AssemblerError::UnalignedOrigin { origin });
         }
+        let mut resolved_labels = Vec::new();
         let (labels, byte_len) = self.collect_labels(origin)?;
         let mut bytes = Vec::with_capacity(byte_len);
         let mut instruction_spans = Vec::new();
 
         for node in &self.nodes {
             let instruction = match node {
-                Node::Label(_) => continue,
+                Node::Label(label) => {
+                    resolved_labels.push(typed_isa_core::ResolvedLabel {
+                        name: label.clone(),
+                        offset: bytes.len(),
+                        location: labels[label],
+                    });
+                    continue;
+                }
                 Node::Data(data) => {
                     bytes.extend_from_slice(data);
                     continue;
@@ -218,11 +227,92 @@ impl Assembler {
             });
         }
 
+        resolved_labels.sort_by(|left, right| left.name.cmp(&right.name));
+        for span in &instruction_spans {
+            let point = crate::AnalysisPoint::new(span.location);
+            let flow = match status_fr {
+                StatusFr::Zero => crate::Vr4300Fr0::semantics(&span.instruction, &point),
+                StatusFr::One => crate::Vr4300Fr1::semantics(&span.instruction, &point),
+            }
+            .map_err(AssemblerError::Semantics)?
+            .control_flow;
+            let (target, kind) = match flow.action {
+                typed_isa_core::ControlAction::Transfer {
+                    target: typed_isa_core::ControlTarget::Direct(target),
+                } => (target, typed_isa_core::DirectControlKind::Transfer),
+                typed_isa_core::ControlAction::LinkedTransfer {
+                    target: typed_isa_core::ControlTarget::Direct(target),
+                    ..
+                } => (target, typed_isa_core::DirectControlKind::LinkedTransfer),
+                _ => continue,
+            };
+            let target_location = target.location;
+            let site = typed_isa_core::LocalControlSite {
+                offset: span.offset,
+                source: span.location,
+                target: target_location,
+                kind,
+            };
+            let target_offset = target_location
+                .checked_sub(origin)
+                .and_then(|offset| usize::try_from(offset).ok());
+            let destination = typed_isa_core::validate_local_control_target::<_, _, StatusFr>(
+                &instruction_spans,
+                &resolved_labels,
+                bytes.len(),
+                target_offset,
+                site,
+            )
+            .map_err(|error| AssemblerError::LocalControl(Box::new(error)))?;
+            if destination.is_some() {
+                if let Some(slot) = flow.delay_slot {
+                    if slot.execution != typed_isa_core::DelaySlotExecution::WhenFallthroughOccurs {
+                        let actual = instruction_spans
+                            .binary_search_by_key(&slot.point.location, |item| item.location)
+                            .ok()
+                            .map(|index| &instruction_spans[index])
+                            .ok_or_else(|| {
+                                AssemblerError::LocalControl(Box::new(site.error(
+                                    &resolved_labels,
+                                    typed_isa_core::LocalControlFailure::UnavailableState,
+                                )))
+                            })?;
+                        let semantics = match status_fr {
+                            StatusFr::Zero => {
+                                crate::Vr4300Fr0::semantics(&actual.instruction, &slot.point)
+                            }
+                            StatusFr::One => {
+                                crate::Vr4300Fr1::semantics(&actual.instruction, &slot.point)
+                            }
+                        }
+                        .map_err(AssemblerError::Semantics)?;
+                        // Status.FR is an explicit decode-profile input. A runtime Status
+                        // write in the taken slot cannot establish the destination's FR.
+                        let writes_status = semantics.location_accesses.iter().any(|access| {
+                            access.kind == typed_isa_core::AccessKind::Write
+                                && access.location
+                                    == crate::Location::Cp0(crate::Cp0Register::Status)
+                        });
+                        if writes_status
+                            || !matches!(
+                                semantics.control_flow.action,
+                                typed_isa_core::ControlAction::Continue
+                            )
+                        {
+                            return Err(AssemblerError::LocalControl(Box::new(site.error(
+                                &resolved_labels,
+                                typed_isa_core::LocalControlFailure::UnavailableState,
+                            ))));
+                        }
+                    }
+                }
+            }
+        }
         Ok(AssembledProgram {
+            resolved_labels,
             origin,
             status_fr,
             bytes,
-            labels,
             instruction_spans,
         })
     }
@@ -274,14 +364,19 @@ fn placed_address(origin: u64, offset: usize) -> Result<u64, AssemblerError> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// Assembled big-endian bytes and their label and instruction placement metadata.
 pub struct AssembledProgram {
+    resolved_labels: Vec<typed_isa_core::ResolvedLabel<crate::CodeLocation>>,
     origin: u64,
     status_fr: StatusFr,
     bytes: Vec<u8>,
-    labels: BTreeMap<String, u64>,
     instruction_spans: Vec<InstructionSpan<crate::CodeLocation, Instruction>>,
 }
 
 impl AssembledProgram {
+    /// Borrow all user-defined labels in name order, including data and end labels.
+    pub fn resolved_labels(&self) -> &[typed_isa_core::ResolvedLabel<crate::CodeLocation>] {
+        &self.resolved_labels
+    }
+
     /// Returns the address assigned to the first output byte.
     pub const fn origin(&self) -> crate::CodeLocation {
         self.origin
@@ -304,7 +399,10 @@ impl AssembledProgram {
 
     /// Returns the resolved address of a declared label.
     pub fn label_location(&self, name: &str) -> Option<crate::CodeLocation> {
-        self.labels.get(name).copied()
+        self.resolved_labels
+            .binary_search_by(|binding| binding.name.as_str().cmp(name))
+            .ok()
+            .map(|index| self.resolved_labels[index].location)
     }
 
     /// Returns placements for executable instructions only.
@@ -316,6 +414,13 @@ impl AssembledProgram {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 /// Failure returned while placing or lowering a VR4300 assembly unit.
 pub enum AssemblerError {
+    /// A direct local transfer contradicts the assembled entry contract.
+    #[error("{0}")]
+    LocalControl(Box<typed_isa_core::LocalControlError<crate::CodeLocation, StatusFr>>),
+    /// Static control-flow derivation failed at an assembled instruction.
+    #[error("{0}")]
+    Semantics(crate::SemanticError),
+
     #[error("VR4300 assembly origin {origin:#018x} is not four-byte aligned")]
     /// The output origin is not four-byte aligned.
     UnalignedOrigin {
