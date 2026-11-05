@@ -36,9 +36,87 @@ pub enum LocalControlFailure<S> {
         /// State used to lower the destination instruction.
         required: S,
     },
+    /// An explicit entry declaration does not admit this arrival state.
+    UnadmittedState {
+        /// Derived state on arrival.
+        arrival: S,
+        /// States explicitly admitted at the destination.
+        admitted: Vec<S>,
+    },
     /// Required arrival state cannot be derived from the instruction and slot.
     UnavailableState,
 }
+
+/// Validated modes for a straight-line entry prologue.
+///
+/// Only profiles with known straight-line mode convergence expose these records.
+/// Every admitted mode must preserve instruction identity and static effects
+/// through the prologue and reach `settled` in `settled_mode`. This is not a
+/// whole-program fallthrough, runtime-value equivalence, or callee-return proof.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntryModes<C, S> {
+    /// Instruction start at which the declared modes are admitted.
+    pub entry: C,
+    /// First instruction after the prologue, not executed by this check.
+    pub settled: C,
+    /// Admitted states, deduplicated in declaration order.
+    pub modes: Vec<S>,
+    /// Declared mode of the instruction at `settled`.
+    pub settled_mode: S,
+}
+
+/// Why an entry-mode declaration cannot be established.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EntryModeFailure<S> {
+    /// A declaration admits no states.
+    EmptyModes,
+    /// Another declaration already owns this entry address, possibly by an alias.
+    DuplicateEntry,
+    /// An endpoint or a position inside the prologue is not an instruction start.
+    NotInstruction,
+    /// The settlement point precedes the entry.
+    InvalidRange,
+    /// The bytes have a different typed identity or extent under an admitted mode.
+    EncodingMismatch,
+    /// Static accesses or references differ from those under the lowering mode.
+    EffectsMismatch,
+    /// The prologue contains a transfer, return, or other control boundary.
+    UnsupportedControl,
+    /// Required semantics or successor mode cannot be established.
+    UnavailableState,
+    /// The prologue does not reach its declared settled mode.
+    StateMismatch {
+        /// Actual mode derived at the settlement point.
+        arrival: S,
+        /// Declared mode at that point.
+        required: S,
+    },
+}
+
+/// A structured failure of an explicit entry-mode declaration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntryModeError<C, S> {
+    /// Declared entry address.
+    pub entry: C,
+    /// Address at which validation failed.
+    pub at: C,
+    /// Admitted initial mode being checked, absent for declaration/layout errors.
+    pub mode: Option<S>,
+    /// Layout, instruction, or state failure.
+    pub failure: EntryModeFailure<S>,
+}
+
+impl<C: std::fmt::Debug, S: std::fmt::Debug> std::fmt::Display for EntryModeError<C, S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "entry {:?} under {:?} at {:?}: {:?}",
+            self.entry, self.mode, self.at, self.failure
+        )
+    }
+}
+
+impl<C: std::fmt::Debug, S: std::fmt::Debug> std::error::Error for EntryModeError<C, S> {}
 
 /// Structured diagnostic for an invalid local direct control transfer.
 #[derive(Debug, Clone, PartialEq, Eq)]

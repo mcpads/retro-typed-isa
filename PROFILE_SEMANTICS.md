@@ -63,8 +63,15 @@ declared mode. The direct-action rules are shared with static semantics. A final
 span ending at the program-bank boundary needs no subsequent sequential point;
 the assembler uses the architectural 16-bit PC-relative base for its direct
 action while the standalone semantic query retains its checked sequential
-progression boundary. These checks do not validate fallthrough assumptions or
-callee return state; see [local direct control](ISA.md#local-direct-control).
+progression boundary. Explicit `declare_entry_modes` prologues validate all
+admitted full modes through the emitted bytes and existing static semantics,
+including ordinary fallthrough up to the named settlement instruction. REP/SEP
+can establish M/X; E remains unchanged. The check refuses differing instruction
+extent or static effects, intervening control, unknown mode, and a mismatched
+settlement state. Unannotated entries still require equality. Global fallthrough
+assumptions and callee return state remain outside the check; see
+[local direct control](ISA.md#local-direct-control) and
+[explicit entry modes](ISA.md#explicit-entry-modes).
 
 ## PlayStation R3000A
 
@@ -294,6 +301,26 @@ location-free byte/word codecs still provide encoding identity only.
 **References and classification.** Direct branch and jump targets are code targets. CPU and VU memory operands remain symbolic ISA accesses; a separate value-analysis layer may refine them. Every word has an exact classification; reserved top-level, COP, and vector encodings remain non-executable rejected results.
 
 **Semantic gate.** CPU, EE multimedia, COP0, FPU, and VU0 macro-mode manual chapters retain separate source-derived denominators. The semantic gate covers lane-level reads and writes, accumulator and scalar control effects, both HI/LO banks, conditional links, memory updates, and branch-likely slots.
+
+## Entry-mode convergence
+
+[Explicit entry modes](ISA.md#explicit-entry-modes) are an assembler capability
+for known straight-line mode convergence. Profile-owned transitions determine
+applicability; a shared result type does not establish it by itself.
+
+| Profiles | Capability boundary |
+| --- | --- |
+| W65C816 | Implemented: REP/SEP can set M/X independently of incoming widths. Validation retains full E/M/X and refuses unknown successor modes. |
+| SH-4 | FSCHG toggles SZ, preserving differences between incoming states. FPSCR loads yield unknown state. No supported straight-line convergence of distinct PR/SZ states is known from these static facts. |
+| ARM7TDMI, ARM946E-S | ARM/Thumb interworking changes control and decoding, outside the straight-line rule. |
+| i386 | Code-segment mode changes need descriptor/control context outside the fixed assembler code profile. |
+| VR4300 | Status writes do not establish a known FR value through the current static semantics. |
+| Allegrex, R5900, PSX R3000A, SH-2, HuC6280, RP2A03, Z80, SM83, V810, TLCS-900/H, MC68000, V30, V30MZ, Gekko/750CL | These assemblers have no declared varying entry decode mode to converge. VFPU prefixes, T, banks, privilege and interrupt context are not newly asserted by assembly. |
+
+Only W65C816 currently exposes `declare_entry_modes` and `entry_modes`. If another
+profile gains a sound applicable rule, it must use the common declaration/result
+and failure meanings. This capability adds no runtime register-value propagation,
+ABI assumptions, cross-object linking, or new encoding/semantic coverage claims.
 
 ## Cross-profile review gate
 

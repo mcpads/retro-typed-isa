@@ -9,6 +9,9 @@ use crate::CodeLocation;
 use crate::codec::{DecodeError, EncodeError, Instruction, Operand, decode_bytes, encode_bytes};
 use crate::isa::{AddressingMode, Mnemonic, OPCODE_TABLE, WidthState, opcode_for};
 
+mod entry_modes;
+use entry_modes::{EntryModeDeclaration, validate_entry_modes};
+
 /// CPU mode needed to determine M/X-dependent immediate widths.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CpuMode {
@@ -66,6 +69,7 @@ enum Statement {
 #[derive(Debug, Clone, Default)]
 pub struct Assembler {
     statements: Vec<Statement>,
+    entry_mode_declarations: Vec<EntryModeDeclaration>,
 }
 
 impl Assembler {
@@ -115,6 +119,28 @@ impl Assembler {
     /// statically, such as XCE or a native-mode PLP/RTI.
     pub fn assume_mode(&mut self, mode: CpuMode) -> &mut Self {
         self.statements.push(Statement::AssumeMode(mode));
+        self
+    }
+
+    /// Declare modes admitted at `entry` that a straight-line prologue must
+    /// normalize to the declared mode at `settled`.
+    ///
+    /// Both labels must name instructions, with `settled` at or after `entry`.
+    /// Every admitted mode is checked, including modes with no direct incoming
+    /// edge. This emits no bytes and does not change the textual lowering mode.
+    /// Transfers, returns, data, and unknown successor modes inside the prologue
+    /// are refused. Global fallthrough and callers' actual modes are not proved.
+    pub fn declare_entry_modes(
+        &mut self,
+        entry: impl Into<String>,
+        modes: impl IntoIterator<Item = CpuMode>,
+        settled: impl Into<String>,
+    ) -> &mut Self {
+        self.entry_mode_declarations.push(EntryModeDeclaration {
+            entry: entry.into(),
+            modes: modes.into_iter().collect(),
+            settled: settled.into(),
+        });
         self
     }
 
@@ -210,6 +236,12 @@ impl Assembler {
         debug_assert_eq!(bytes.len(), total_len);
         verify_instruction_spans(&bytes, &instructions, &instruction_width_states)?;
         resolved_labels.sort_by(|left, right| left.name.cmp(&right.name));
+        let entry_modes = validate_entry_modes(
+            &self.entry_mode_declarations,
+            &resolved_labels,
+            &instructions,
+            &instruction_modes,
+        )?;
         for (span, &mode) in instructions.iter().zip(&instruction_modes) {
             let action = crate::semantics::assembly_control_action(
                 &span.instruction,
@@ -252,6 +284,22 @@ impl Assembler {
             .map_err(|error| AssemblerError::LocalControl(Box::new(error)))?
             {
                 let required = instruction_modes[index];
+                if let Ok(entry_index) = entry_modes
+                    .binary_search_by_key(&target.location().to_u32(), |entry| entry.entry.to_u32())
+                {
+                    let admitted = &entry_modes[entry_index].modes;
+                    let failure = match target.mode() {
+                        Some(arrival) if admitted.contains(&arrival) => continue,
+                        Some(arrival) => typed_isa_core::LocalControlFailure::UnadmittedState {
+                            arrival,
+                            admitted: admitted.clone(),
+                        },
+                        None => typed_isa_core::LocalControlFailure::UnavailableState,
+                    };
+                    return Err(AssemblerError::LocalControl(Box::new(
+                        site.error(&resolved_labels, failure),
+                    )));
+                }
                 let failure = match target.mode() {
                     Some(arrival) if arrival == required => continue,
                     Some(arrival) => {
@@ -266,6 +314,7 @@ impl Assembler {
         }
         Ok(AssembledProgram {
             resolved_labels,
+            entry_modes,
             origin,
             bytes,
             instructions,
@@ -358,6 +407,7 @@ pub struct InstructionWidthState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssembledProgram {
     resolved_labels: Vec<typed_isa_core::ResolvedLabel<crate::CodeLocation>>,
+    entry_modes: Vec<typed_isa_core::EntryModes<CodeLocation, CpuMode>>,
     origin: CodeLocation,
     bytes: Vec<u8>,
     instructions: Vec<InstructionSpan>,
@@ -365,6 +415,11 @@ pub struct AssembledProgram {
 }
 
 impl AssembledProgram {
+    /// Borrow validated entry-mode declarations in entry-address order.
+    pub fn entry_modes(&self) -> &[typed_isa_core::EntryModes<CodeLocation, CpuMode>] {
+        &self.entry_modes
+    }
+
     /// Borrow all user-defined labels in name order, including data and end labels.
     pub fn resolved_labels(&self) -> &[typed_isa_core::ResolvedLabel<crate::CodeLocation>] {
         &self.resolved_labels
@@ -407,6 +462,8 @@ impl AssembledProgram {
 /// A fail-closed reason that W65C816 assembly did not produce a program.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AssemblerError {
+    /// An explicit entry-mode declaration could not be established.
+    EntryMode(Box<typed_isa_core::EntryModeError<CodeLocation, CpuMode>>),
     /// A direct local transfer contradicts the assembled instruction or E/M/X state.
     LocalControl(Box<typed_isa_core::LocalControlError<CodeLocation, CpuMode>>),
     /// Post-placement decoding failed.
@@ -461,6 +518,7 @@ pub enum AssemblerError {
 impl fmt::Display for AssemblerError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::EntryMode(error) => error.fmt(f),
             Self::LocalControl(error) => error.fmt(f),
             Self::Decode(error) => error.fmt(f),
             Self::Encode(error) => error.fmt(f),

@@ -13,8 +13,8 @@ use std::num::NonZeroUsize;
 
 mod assembly;
 pub use assembly::{
-    DirectControlKind, LocalControlError, LocalControlFailure, LocalControlSite,
-    validate_local_control_target,
+    DirectControlKind, EntryModeError, EntryModeFailure, EntryModes, LocalControlError,
+    LocalControlFailure, LocalControlSite, validate_local_control_target,
 };
 
 /// A user-defined label resolved by checked assembly.
