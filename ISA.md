@@ -313,6 +313,44 @@ The result covers the supplied inventories only. It does not discover
 additional callers, resolve symbolic memory, prove ABI or value preservation,
 or permit arbitrary detours.
 
+## Relocation and call hooks
+
+`checked-trampoline::relocate` takes one typed instruction and two exact
+points. It admits only reviewed forms, checks both encodings by strict
+decoding and compares access and reference facts. The caller establishes
+independent instruction boundaries, excludes pending results and slot
+execution, and keeps literal data intact.
+
+| Profile | Relocatable forms | Call hook |
+| --- | --- | --- |
+| V30 | NOP and word MOV to a general register from an immediate or register, excluding SP | Same-segment near CALL and RET, stable enabled or disabled interrupt state |
+| Native W65C816 | NOP, immediate LDA/LDX/LDY and INX/INY/DEX/DEY at fixed M/X | JSL and RTL, including across banks |
+| SH-2 | NOP, immediate and register MOV, PC-relative MOV.W, MOV.L and MOVA with recomputed unsigned displacement | Unsupported |
+| PSX R3000A | ADDIU, ADDU, ORI and SLL including NOP | Unsupported |
+
+`Hook::check` decodes the full original site and builds a direct call with
+one-byte NOP padding. Its paired return lands immediately after the call
+and falls through any padding to the resume point. The body runs the
+payload, replays the displaced instructions in order, then returns.
+Neither range may wrap. Physical byte identities must include mirrors.
+Retained edges and mapped references follow the inline policy across
+both ranges. Only the exact site entry permits an incoming edge.
+
+Payloads use the same register forms plus matched LIFO saves of V30
+word registers excluding SP or W65C816 A, X and Y at their actual widths.
+Every register and flag is assumed live at resume. An unsaved write
+requires a proven kill before use in replay or an explicit output.
+Declaring an output permits changing replay inputs and downstream results.
+Pulls still undergo flag checks. The peak includes the two-byte near
+or three-byte long return frame.
+
+The caller supplies complete boundaries and entries, authorizes free
+executable space and guarantees isolated scratch stack space, including
+interrupt and reentrancy constraints. Check retained instruction extents
+independently. The plan does not discover callers, prove timing or handle
+runtime aliases. Verify both expected byte slices and checked assemblies
+against one immutable input in a single final-write plan.
+
 ## Final-write boundary
 
 Typed decoding, static analysis, placement, and encoding establish intended machine code. The `expected-write` protocol separately establishes immutable-source preconditions, ownership, protected regions, collision policy, and final output bytes. Neither protocol infers the other's evidence.

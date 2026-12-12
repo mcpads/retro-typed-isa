@@ -43,6 +43,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "checked-trampoline"
+version = "0.1.0"
+dependencies = [
+ "checked-replacement",
+ "expected-write",
+ "psx-r3000a",
+ "sh2",
+ "thiserror",
+ "typed-isa-core",
+ "v30",
+ "w65c816",
+]
+
+[[package]]
 name = "expected-write"
 version = "0.1.0"
 dependencies = [

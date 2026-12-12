@@ -282,6 +282,32 @@ declared source bytes
     -> expected-write verification
 ```
 
+## Entry propagation and liveness
+
+`FlowGraph::<Profile>::propagate` starts with one exact entry and a
+caller-supplied inventory of typed instructions keyed by architectural
+address. It follows ordinary fallthrough and direct non-linking transfers
+until no new point is reachable. Each address must have a single context.
+An incompatible arrival fails the graph. `propagate_with` allows point-based
+selection such as W65C816 native width changes when the point carries every
+varying input. This query assumes known instruction boundaries.
+
+Facts and predecessors use discovery order, with entry at index zero.
+Calls, delayed transfers, indirect control, boundaries and loss of the
+selected profile stop traversal. Named edges remain visible in the facts
+even at these opaque exits. Unreachable input is absent. Keep a separate
+complete inventory for incoming-edge checks.
+
+`live_in` queries one register or flag across the graph. A possible read
+makes it live. Only an unconditional write to the same storage kills
+incoming demand, and a read in the same instruction takes priority.
+Demand propagates backward over all predecessors to a fixed point.
+Opaque exits keep every query live. The caller specifies demand at known
+external points and should return true for unknown continuations.
+Use only for immediately visible writes. Pending results, load delays,
+symbolic memory, asynchronous observation and ABI rules need additional
+consumer analysis.
+
 ## Semantic coverage gate
 
 A profile exposes this protocol only after an independent source-derived semantic denominator covers every instruction form in that exact profile.

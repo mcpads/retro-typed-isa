@@ -12,6 +12,8 @@ use std::fmt::Debug;
 use std::num::NonZeroUsize;
 
 mod assembly;
+mod flow;
+pub use flow::{FlowError, FlowGraph};
 mod query;
 mod sequence;
 pub use assembly::{

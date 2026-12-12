@@ -260,7 +260,11 @@ where
     Ok(analysis)
 }
 
-fn check_incoming<S>(
+/// Check retained starts and control edges against a byte-offset lookup.
+/// Only an exact entry at offset zero is permitted.
+/// Check full instruction extents and data references
+/// separately, since this inventory only identifies instruction starts.
+pub fn check_incoming<S>(
     code: &ProfileSequence<S>,
     index: usize,
     entry: &S::AnalysisPoint,

@@ -21,6 +21,7 @@ Read the documents that own the relevant decision:
 - CPU profiles: `w65c816`, `psx-r3000a`, `huc6280`, `rp2a03`, `sh2`, `z80`, `sh4`, `m68000`, `v30`, `v30mz`, `sm83`, `v810`, `arm7tdmi`, `arm946e-s`, `tlcs900h`, `vr4300`, `powerpc-gekko-750cl`, `i386`, `allegrex`, `r5900`
 - Shared protocol: `typed-isa-core`
 - Inline patch preflight: `checked-replacement`
+- Call hooks and relocation: `checked-trampoline`
 - Final-byte verification: `expected-write`
 
 Cargo registry publishing is currently disabled.
@@ -33,6 +34,10 @@ reports basic blocks, control destinations, storage accesses and references.
 The [Z80 example](crates/z80/src/lib.rs) shows how to find an internal branch.
 For W65C816, `AssembledProgram::analyze()` uses the mode recorded for each
 instruction during assembly.
+
+Use [FlowGraph](SEMANTICS.md#entry-propagation-and-liveness) to derive
+reachable points from a known entry and query live registers on branches
+and loops.
 
 ## Checking a patch before writing
 
@@ -48,6 +53,16 @@ cargo run -p checked-replacement --example v30_inline
 The [inline replacement policy](ISA.md#inline-replacement) covers equal-size
 straight-line code. Its scope depends on the code ranges, entry points,
 address mapping and protected storage supplied by the patch generator.
+
+The [call hook example](crates/checked-trampoline/examples/v30_hook.rs)
+sets a column count, replays a displaced width assignment and returns.
+It submits the call and body to one write plan. See the [relocation and
+hook policy](ISA.md#relocation-and-call-hooks) for supported forms and
+required evidence.
+
+```sh
+cargo run -p checked-trampoline --example v30_hook
+```
 
 ## License
 

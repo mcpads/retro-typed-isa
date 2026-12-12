@@ -1,0 +1,23 @@
+[package]
+name = "checked-trampoline"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Static admission for typed instruction relocation and call hooks"
+
+[dependencies]
+thiserror.workspace = true
+typed-isa-core = { path = "../typed-isa-core" }
+checked-replacement = { path = "../checked-replacement" }
+v30 = { path = "../v30" }
+w65c816 = { path = "../w65c816" }
+sh2 = { path = "../sh2" }
+psx-r3000a = { path = "../psx-r3000a" }
+
+[dev-dependencies]
+expected-write = { path = "../expected-write" }
+
+[lints]
+workspace = true

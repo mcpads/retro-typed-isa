@@ -5,6 +5,7 @@ members = [
     "crates/arm7tdmi",
     "crates/arm946e-s",
     "crates/checked-replacement",
+    "crates/checked-trampoline",
     "crates/expected-write",
     "crates/huc6280",
     "crates/i386",
