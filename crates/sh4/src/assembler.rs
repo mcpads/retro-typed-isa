@@ -279,16 +279,10 @@ impl Assembler {
                 Some(placed.fpscr),
             );
             let flow = assembly_control_flow(&placed.instruction, point)?;
-            let (mut target, kind) = match flow.action {
-                typed_isa_core::ControlAction::Transfer {
-                    target: typed_isa_core::ControlTarget::Direct(target),
-                } => (target, typed_isa_core::DirectControlKind::Transfer),
-                typed_isa_core::ControlAction::LinkedTransfer {
-                    target: typed_isa_core::ControlTarget::Direct(target),
-                    ..
-                } => (target, typed_isa_core::DirectControlKind::LinkedTransfer),
-                _ => continue,
+            let Some((target, kind)) = flow.action.direct_transfer() else {
+                continue;
             };
+            let mut target = *target;
             let site = typed_isa_core::LocalControlSite {
                 offset: span.offset,
                 source: placed.location,

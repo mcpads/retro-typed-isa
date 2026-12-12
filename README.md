@@ -24,6 +24,15 @@ Read the documents that own the relevant decision:
 
 Cargo registry publishing is currently disabled.
 
+## Analyzing placed instructions
+
+Use `StaticSemantics::analyze_sequence` with each instruction's architectural
+address and required context. The [sequence analysis](SEMANTICS.md#sequence-analysis)
+reports basic blocks, control destinations, storage accesses and references.
+The [Z80 example](crates/z80/src/lib.rs) shows how to find an internal branch.
+For W65C816, `AssembledProgram::analyze()` uses the mode recorded for each
+instruction during assembly.
+
 ## License
 
 MIT License. See [LICENSE](LICENSE).

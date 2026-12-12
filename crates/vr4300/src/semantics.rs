@@ -169,6 +169,14 @@ pub type InstructionSemantics = typed_isa_core::InstructionSemantics<
     Reference,
 >;
 
+// Status.FR selects the FPU decode profile. A general Status write
+// invalidates that choice both in ordinary flow and in a taken slot.
+pub(crate) fn writes_status(accesses: &[LocationAccess<Location>]) -> bool {
+    accesses.iter().any(|access| {
+        access.kind == AccessKind::Write && access.location == Location::Cp0(Cp0Register::Status)
+    })
+}
+
 pub(crate) fn semantics(
     instruction: &Instruction,
     at: AnalysisPoint,

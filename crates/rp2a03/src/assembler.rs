@@ -162,15 +162,8 @@ impl Assembler {
             let flow = crate::Rp2A03::semantics(&span.instruction, &point)
                 .unwrap_or_else(|never| match never {})
                 .control_flow;
-            let (target, kind) = match flow.action {
-                typed_isa_core::ControlAction::Transfer {
-                    target: typed_isa_core::ControlTarget::Direct(target),
-                } => (target, typed_isa_core::DirectControlKind::Transfer),
-                typed_isa_core::ControlAction::LinkedTransfer {
-                    target: typed_isa_core::ControlTarget::Direct(target),
-                    ..
-                } => (target, typed_isa_core::DirectControlKind::LinkedTransfer),
-                _ => continue,
+            let Some((&target, kind)) = flow.action.direct_transfer() else {
+                continue;
             };
             let target_location = target;
             let site = typed_isa_core::LocalControlSite {
@@ -413,11 +406,11 @@ fn checked_label_addend(address: u16, addend: i32, label: &str) -> Result<u16, A
 }
 
 fn relative_displacement(pc: u16, target: u16, label: &str) -> Result<i8, AssemblerError> {
-    let next = i32::from(pc) + 2;
-    let displacement = i32::from(target) - next;
+    let next = pc.wrapping_add(2);
+    let displacement = target.wrapping_sub(next) as i16;
     i8::try_from(displacement).map_err(|_| AssemblerError::RelativeOutOfRange {
         label: label.to_owned(),
-        displacement,
+        displacement: i32::from(displacement),
     })
 }
 

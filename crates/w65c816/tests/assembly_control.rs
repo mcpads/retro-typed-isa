@@ -238,3 +238,70 @@ fn final_bank_byte_needs_no_fabricated_sequential_instruction() {
         [0x80, 0xfe]
     );
 }
+
+#[test]
+fn bank_relative_labels_match_numeric_displacements_across_pc_zero() {
+    let origin = CodeLocation::new(0x80, 0);
+    for (mnemonic, mode, operand, gap, expected) in [
+        (
+            M::Brl,
+            A::Relative16,
+            O::Relative16(i16::MIN),
+            0x8000,
+            &[0x82, 0, 0x80][..],
+        ),
+        (
+            M::Bra,
+            A::Relative8,
+            O::Relative8(-4),
+            0xfffc,
+            &[0x80, 0xfc],
+        ),
+    ] {
+        let assemble = |symbolic| {
+            let mut asm = Assembler::new();
+            if symbolic {
+                asm.emit_label_ref(mnemonic, mode, "target");
+            } else {
+                asm.emit(Instruction::new(mnemonic, mode, operand.clone()));
+            }
+            asm.data(vec![0; gap]).label("target").emit(nop());
+            asm.assemble(origin, CpuMode::NATIVE_M8_X8).unwrap()
+        };
+        let symbolic = assemble(true);
+        assert_eq!(symbolic, assemble(false));
+        assert_eq!(&symbolic.bytes()[..expected.len()], expected);
+    }
+
+    // $FF81 - $0002 = -129 modulo 65536, beyond BRA's signed byte.
+    let mut too_far = Assembler::new();
+    too_far
+        .emit_label_ref(M::Bra, A::Relative8, "target")
+        .data(vec![0; 0xff7f])
+        .label("target")
+        .emit(nop());
+    assert!(matches!(
+        too_far.assemble(origin, CpuMode::Emulation),
+        Err(AssemblerError::RelativeOutOfRange { bits: 8, .. })
+    ));
+}
+
+#[test]
+fn a_wrapped_address_may_reference_data_but_a_branch_cannot_enter_it() {
+    let origin = CodeLocation::new(0xff, 0);
+    let assemble = |mnemonic| {
+        let mut asm = Assembler::new();
+        asm.emit_label_ref(mnemonic, A::Relative16, "data")
+            .data(vec![0; 0xfffc])
+            .label("data")
+            .data([0xea]);
+        asm.assemble(origin, CpuMode::Emulation)
+    };
+    assert_eq!(&assemble(M::Per).unwrap().bytes()[..3], &[0x62, 0xfc, 0xff]);
+    assert!(matches!(
+        assemble(M::Brl),
+        Err(AssemblerError::LocalControl(error))
+            if error.failure == LocalControlFailure::NotInstruction
+                && error.site.target == CodeLocation::new(0xff, 0xffff)
+    ));
+}

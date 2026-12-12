@@ -636,7 +636,7 @@ pub enum PortAddr {
     Dx,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 /// A segmented 16:16 native-mode instruction address.
 pub struct SegOff {
     /// The segment value.

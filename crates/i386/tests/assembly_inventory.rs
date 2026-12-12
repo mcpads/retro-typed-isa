@@ -164,3 +164,85 @@ fn direct_targets_require_an_instruction_instead_of_a_defined_end_code32() {
         }
     }
 }
+
+#[test]
+fn checked_placement_allows_the_last_byte_but_never_wraps_the_output() {
+    for (mode, last) in [(CodeMode::Code16, 0xffff), (CodeMode::Code32, u32::MAX)] {
+        let jump = decode_bytes(&[0xeb, 0], mode).unwrap().into_instruction();
+        let at = |offset| CodeLocation::new(8, offset);
+        let mut branch = Assembler::new(mode);
+        branch.emit(jump);
+        // The branch itself can end at the last byte. Its successor is external.
+        assert_eq!(branch.assemble(at(last - 1)).unwrap().bytes(), [0xeb, 0]);
+        assert!(matches!(
+            branch.assemble(at(last)),
+            Err(AssemblerError::LocationOverflow { .. })
+        ));
+        branch.label("data");
+        assert!(matches!(
+            branch.assemble(at(last - 1)),
+            Err(AssemblerError::LocationOverflow { .. })
+        ));
+        branch.data([0x46]);
+        assert!(matches!(
+            branch.assemble(at(last - 1)),
+            Err(AssemblerError::LocationOverflow { .. })
+        ));
+        // One byte earlier the target is local, but still declared data.
+        assert!(matches!(
+            branch.assemble(at(last - 2)),
+            Err(AssemblerError::LocalControl(error))
+                if error.site.target == at(last) && error.labels == ["data"]
+        ));
+        let mut data = Assembler::new(mode);
+        data.data([1, 2]);
+        assert_eq!(data.assemble(at(last - 1)).unwrap().bytes(), [1, 2]);
+        assert!(matches!(
+            data.assemble(at(last)),
+            Err(AssemblerError::LocationOverflow { .. })
+        ));
+    }
+}
+
+#[test]
+fn placed_codecs_check_the_consumed_extent_in_the_selected_profile() {
+    fn check<P: I386Profile<DecodeError = DecodeError, EncodeError = EncodeError>>(last: u32) {
+        let at = CodeLocation::new(8, last);
+        let before = CodeLocation::new(8, last - 1);
+        let decoded = P::decode_one(&[0xb0, 42, 0x90], &before).unwrap();
+        assert_eq!(
+            P::encode_one(decoded.instruction(), &before)
+                .unwrap()
+                .as_slice(),
+            [0xb0, 42]
+        );
+        assert_eq!(
+            P::decode_one(&[0xb0, 42], &at).unwrap_err(),
+            DecodeError::LocationOverflow {
+                location: at,
+                mode: P::CODE_MODE
+            }
+        );
+        assert_eq!(
+            P::encode_one(decoded.instruction(), &at).unwrap_err(),
+            EncodeError::LocationOverflow {
+                location: at,
+                mode: P::CODE_MODE
+            }
+        );
+        assert_eq!(
+            P::decode_one(&[0x90, 0x90], &at)
+                .unwrap()
+                .source()
+                .as_slice(),
+            [0x90]
+        );
+    }
+    check::<I386Code16>(0xffff);
+    check::<I386Code32>(u32::MAX);
+
+    let high = CodeLocation::new(8, 0x1_0000);
+    assert!(I386Code16::decode_one(&[0x90], &high).is_err());
+    assert!(I386Code32::decode_one(&[0x90], &high).is_ok());
+    assert!(Assembler::new(CodeMode::Code16).assemble(high).is_err());
+}

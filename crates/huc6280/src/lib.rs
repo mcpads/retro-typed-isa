@@ -102,3 +102,11 @@ impl typed_isa_core::StaticSemantics for HuC6280 {
         semantics::storage_relation(left, right)
     }
 }
+
+impl typed_isa_core::LocatedPoint for AnalysisPoint {
+    type CodeLocation = CodeLocation;
+
+    fn code_location(&self) -> CodeLocation {
+        self.location
+    }
+}

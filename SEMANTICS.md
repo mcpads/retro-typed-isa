@@ -213,7 +213,55 @@ Code targets used by the instruction's control action are owned by `control_flow
 
 ## Sequence analysis
 
-Consumers compose per-instruction results into control-flow graphs, use/definition sets, static-reference indexes, and patch requirements. Sequence analysis may prove that a replacement preserves declared locations and exits. It does not claim value equivalence unless a separate value-transfer model supplies that proof.
+All profiles expose the same derived queries. `ControlAction::direct_transfer`
+selects only direct transfers and linked transfers, excluding handlers and
+profile exits. `may_read::<Profile>` and `may_write::<Profile>` consider both
+conditional and unconditional accesses. Only a proven `Disjoint` relation
+excludes a matching direction. The profile supplies the storage relation.
+
+`StaticSemantics::analyze_sequence` takes ordered pairs of explicit analysis
+points and typed instruction references. The caller supplies each point,
+including the exact architectural context. Each profile's `LocatedPoint`
+projection retains architectural address identity (including segment, logical
+PC or bank). No output offset or integer arithmetic establishes adjacency.
+One inventory assigns one analysis point per instruction start. Duplicate
+locations and semantic errors fail the whole query with the input index.
+Separate inventories can describe alternate interpretations of the same code.
+
+`SequenceAnalysis::try_analyze` accepts a predicate for additional block
+entries and a function that selects semantics for each point. Vary the
+decode profile within one inventory only when the point records every
+varying input. Keep implicit inputs such as i386 D and VR4300 FR fixed.
+Supply the profile's `invalidates_fallthrough_profile` rule to detect an
+ordinary instruction that can invalidate one of these inputs.
+
+The result indexes instruction facts, block ranges, control destinations,
+storage accesses and static references in input order. A destination is
+`Internal` only when its complete point matches and the required profile
+remains available. `ContextMismatch` records a different context at a known
+location, including a possible alternative entry mode. Assembly checks
+whether that arrival is admitted. `ProfileUnavailable` records a known
+location reached by ordinary fallthrough after a loss of decode state,
+such as a VR4300 Status write. `External` means that no supplied instruction
+starts there. This lookup cannot authorize a jump into data or padding.
+
+Blocks join only adjacent ordinary continuations with equal successor and
+entry points. Control destinations and following instructions start new
+blocks. Slot execution conditions, possible return sites and resumption
+points remain distinct from ordinary successors. A delay slot is isolated
+and its own ordinary flow describes independent entry only. No path through
+a delayed transfer is certified by these uncomposed facts. Indirect targets,
+returns and synchronous boundaries retain their complete profile rules.
+Access and reference queries include the entire supplied inventory, including
+unreachable instructions. These facts support consumer graph construction
+without assuming reachability, ABI preservation or value equivalence.
+
+This analysis derives from the admitted instruction rules across all
+profiles. It adds no opcode or semantic coverage claims. Checked assembly
+continues to own placement, local entry validation and slot composition.
+W65C816 can additionally analyze a mixed-width assembly by selecting the
+exact profile for each recorded lowering mode. A mode declaration permits
+entry through a separately checked prologue and does not change point equality.
 
 Source lowering and patch planning therefore consume the same ISA facts:
 

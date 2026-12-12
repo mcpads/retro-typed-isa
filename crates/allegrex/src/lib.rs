@@ -49,3 +49,11 @@ pub use vfpu::*;
 pub fn format_instruction(instruction: &Instruction) -> String {
     format!("{:?}", instruction)
 }
+
+impl typed_isa_core::LocatedPoint for AnalysisPoint {
+    type CodeLocation = CodeLocation;
+
+    fn code_location(&self) -> CodeLocation {
+        self.location
+    }
+}

@@ -119,6 +119,20 @@ Every checked assembler exposes this same base span through `instruction_spans()
 
 Instruction progression is profile-owned. An assembler or verifier must fail closed when advancing would violate the profile's alignment, representable range, bank, segment, or explicit decode-state boundary.
 
+HuC6280, RP2A03, SM83, W65C816 and Z80 resolve relative labels with the
+same wrapping 16-bit program counter used for numeric displacements.
+The signed distance must fit the instruction's field. W65C816 keeps the
+program bank fixed, including for BRL and PER. A wrapping successor does
+not permit an assembled byte extent to cross its placement boundary.
+
+For i386, the final occupied byte can use the maximum offset of the selected
+Code16 or Code32 window. Additional bytes or a label beyond that position
+fail placement. Placed decoding, encoding and static semantics enforce the
+same bound. Exhaustive matches on the placed codec errors must handle
+`LocationOverflow`. Consumers matching profile facts exhaustively must also
+handle W65C816 `RegisterLocation::XHigh` and `YHigh` and the immediate
+`Reference::Port` variant on i386, V30 and V30MZ.
+
 ### Resolved labels
 
 Every assembled-program type, including separate ARM and Thumb results, exposes

@@ -126,3 +126,70 @@ fn retn_restores_interrupt_enable_state_in_addition_to_the_stack_target() {
     assert!(has(&semantics, Location::Iff2, AccessKind::Read));
     assert!(has(&semantics, Location::Iff1, AccessKind::Write));
 }
+
+#[test]
+fn sequence_splits_backward_targets_and_preserves_calls_accesses_and_references() {
+    use typed_isa_core::{Destination, DirectControlKind, EdgeKind};
+    let instructions = [
+        (0x1000, Instruction::Nop),
+        (0x1001, Instruction::LdAAddr(0xff10)),
+        (0x1004, Instruction::JrCond(Condition::Nz, -5)),
+        (0x1006, Instruction::CallCond(Condition::Nz, 0x3000)),
+        (0x1009, Instruction::OutPortA(0x7f)),
+        (0x100b, Instruction::Ret),
+    ];
+    let code = Z80::analyze_sequence(instructions.iter().map(|(pc, ins)| (*pc, ins))).unwrap();
+    assert_eq!(code.basic_blocks(), [0..1, 1..3, 3..4, 4..6]);
+    assert_eq!(
+        code.direct_transfers()
+            .map(|e| (e.source, e.kind, e.target, e.destination))
+            .collect::<Vec<_>>(),
+        [
+            (
+                2,
+                EdgeKind::Direct(DirectControlKind::Transfer),
+                0x1001,
+                Destination::Internal(1)
+            ),
+            (
+                3,
+                EdgeKind::Direct(DirectControlKind::LinkedTransfer),
+                0x3000,
+                Destination::External
+            ),
+        ]
+    );
+    // The non-taken path and a potential return are different obligations.
+    for kind in [EdgeKind::ReturnSite, EdgeKind::Fallthrough] {
+        assert!(
+            code.edges().iter().any(|e| e.source == 3
+                && e.kind == kind
+                && e.destination == Destination::Internal(4))
+        );
+    }
+    assert!(
+        code.control_boundaries()
+            .any(|(index, flow)| index == 5 && matches!(flow.action, ControlAction::Return { .. }))
+    );
+    assert_eq!(
+        code.static_references()
+            .map(|(i, r)| (i, r.kind))
+            .collect::<Vec<_>>(),
+        [(1, ReferenceKind::Read), (4, ReferenceKind::Write)]
+    );
+    let stack = Location::Memory {
+        address: MemoryAddress::Sp,
+        byte_len: 2,
+    };
+    assert!(code.location_accesses().any(|(i, a)| i == 3
+        && a.location == stack
+        && a.occurrence == AccessOccurrence::Conditional
+        && a.kind == AccessKind::Write));
+    assert!(code.may_read::<Z80>(&stack));
+    assert!(code.may_write::<Z80>(&stack));
+    assert!(!code.may_write::<Z80>(&Location::ByteRegister(ByteRegister::H)));
+    let port = Location::Port(z80::PortAddress::Bc);
+    assert!(code.may_write::<Z80>(&port)); // BC can name the immediate port.
+    assert!(!code.may_read::<Z80>(&port));
+    assert!(Z80::analyze_sequence([]).unwrap().basic_blocks().is_empty());
+}

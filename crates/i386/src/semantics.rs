@@ -223,6 +223,13 @@ pub enum Location {
 /// Statically resolved 80386 reference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Reference {
+    /// Contiguous I/O bytes starting at an immediate port number.
+    Port {
+        /// Encoded start port, zero-extended in the I/O address space.
+        port: u8,
+        /// Number of bytes transferred.
+        byte_len: u8,
+    },
     /// Direct offset within a segment selected by an architectural register.
     Memory {
         /// Segment source.
@@ -256,18 +263,12 @@ pub type InstructionSemantics = typed_isa_core::InstructionSemantics<
     Reference,
 >;
 
-pub(crate) fn semantics<Profile: I386Profile>(
+pub(crate) fn semantics<Profile: I386Profile<EncodeError = EncodeError>>(
     instruction: &Instruction,
     at: AnalysisPoint,
 ) -> Result<InstructionSemantics, SemanticError> {
-    if instruction.code_mode() != Profile::CODE_MODE {
-        return Err(EncodeError::CodeModeMismatch {
-            expected: Profile::CODE_MODE,
-            actual: instruction.code_mode(),
-        }
-        .into());
-    }
-    let byte_len = crate::encode_bytes(instruction)?.len();
+    // The instruction must fit before calculating a possibly wrapping successor.
+    let byte_len = Profile::encode_one(instruction, &at.location)?.len().get();
     let next = successor(
         instruction,
         at,
@@ -749,7 +750,9 @@ fn derive_accesses(
             );
             write(accesses, Location::Flags, AccessOccurrence::Always);
         }
-        Operation::Input | Operation::Output => port_accesses(instruction, at, accesses),
+        Operation::Input | Operation::Output => {
+            port_accesses(instruction, at, accesses, references)
+        }
         Operation::String { operation, width } => {
             string_accesses(instruction, operation, width, at, accesses)
         }
@@ -1794,6 +1797,7 @@ fn port_accesses(
     instruction: &Instruction,
     at: AnalysisPoint,
     accesses: &mut Vec<LocationAccess<Location>>,
+    references: &mut Vec<StaticReference<Reference>>,
 ) {
     let operation = instruction.operation();
     let operands = instruction.operands();
@@ -1802,9 +1806,26 @@ fn port_accesses(
     } else {
         (&operands[1], &operands[0])
     };
-    let width = operand_width(data).byte_len() as u8;
+    let byte_len = operand_width(data).byte_len() as u8;
     let port = match port {
-        Operand::Immediate(Immediate::Byte(value)) => PortLocation::Immediate(*value),
+        Operand::Immediate(Immediate::Byte(port)) => {
+            add_reference(
+                references,
+                StaticReference {
+                    target: Reference::Port {
+                        port: *port,
+                        byte_len,
+                    },
+                    kind: if operation == Operation::Input {
+                        ReferenceKind::Read
+                    } else {
+                        ReferenceKind::Write
+                    },
+                    occurrence: AccessOccurrence::Always,
+                },
+            );
+            PortLocation::Immediate(*port)
+        }
         Operand::GeneralRegister(GeneralRegister::Word(Register16::Dx)) => {
             read(
                 accesses,
@@ -1815,38 +1836,13 @@ fn port_accesses(
         }
         _ => unreachable!(),
     };
+    let location = Location::Port { port, byte_len };
     if operation == Operation::Input {
-        read(
-            accesses,
-            Location::Port {
-                port,
-                byte_len: width,
-            },
-            AccessOccurrence::Always,
-        );
-        write_operand(
-            data,
-            at,
-            AccessOccurrence::Always,
-            accesses,
-            &mut Vec::new(),
-        );
+        read(accesses, location, AccessOccurrence::Always);
+        write_operand(data, at, AccessOccurrence::Always, accesses, references);
     } else {
-        read_operand(
-            data,
-            at,
-            AccessOccurrence::Always,
-            accesses,
-            &mut Vec::new(),
-        );
-        write(
-            accesses,
-            Location::Port {
-                port,
-                byte_len: width,
-            },
-            AccessOccurrence::Always,
-        );
+        read_operand(data, at, AccessOccurrence::Always, accesses, references);
+        write(accesses, location, AccessOccurrence::Always);
     }
 }
 
@@ -2401,6 +2397,23 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
             }
         }
         (Location::Flags, Location::Flag(_)) | (Location::Flag(_), Location::Flags) => Overlapping,
+        (
+            Location::Port {
+                port: PortLocation::Immediate(left),
+                byte_len: left_len,
+            },
+            Location::Port {
+                port: PortLocation::Immediate(right),
+                byte_len: right_len,
+            },
+        ) => {
+            if byte_ranges_overlap(*left, *left_len, *right, *right_len) {
+                Overlapping
+            } else {
+                Disjoint
+            }
+        }
+        (Location::Port { .. }, Location::Port { .. }) => Unknown,
         (Location::Memory(left), Location::Memory(right)) => {
             if left.segment == right.segment && left.offset == right.offset {
                 Overlapping
@@ -2415,9 +2428,13 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
 fn register_views_overlap(left: GeneralRegister, right: GeneralRegister) -> bool {
     let (left_parent, left_start, left_len) = register_span(left);
     let (right_parent, right_start, right_len) = register_span(right);
-    left_parent == right_parent
-        && left_start < right_start + right_len
-        && right_start < left_start + left_len
+    left_parent == right_parent && byte_ranges_overlap(left_start, left_len, right_start, right_len)
+}
+
+fn byte_ranges_overlap(left: u8, left_len: u8, right: u8, right_len: u8) -> bool {
+    // Immediate port numbers are zero-extended before adding the transfer width.
+    let (left, right) = (u16::from(left), u16::from(right));
+    left < right + u16::from(right_len) && right < left + u16::from(left_len)
 }
 
 fn register_span(register: GeneralRegister) -> (u8, u8, u8) {

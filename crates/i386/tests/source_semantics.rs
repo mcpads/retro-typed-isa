@@ -1,11 +1,12 @@
 use i386::{
     AddressSize, AnalysisPoint, Boundary, CodeLocation, CodeMode, GeneralRegister, I386Code16,
     I386Code32, ImplicitState, InterruptState, Location, MemoryExtent, MemoryWidth, OffsetAddress,
-    Reference, Register8, Register16, Register32, SegmentRegister, SemanticError, decode_bytes,
+    PortLocation, Reference, Register8, Register16, Register32, SegmentRegister, SemanticError,
+    decode_bytes,
 };
 use typed_isa_core::{
-    AccessKind, AccessOccurrence, ControlAction, ControlBoundary, ControlTarget, StaticSemantics,
-    StorageRelation,
+    AccessKind, AccessOccurrence, ControlAction, ControlBoundary, ControlTarget, ReferenceKind,
+    StaticReference, StaticSemantics, StorageRelation,
 };
 
 fn point(offset: u32, stack_address_size: AddressSize) -> AnalysisPoint {
@@ -59,16 +60,126 @@ fn code16_successors_and_short_targets_wrap_at_sixteen_bits() {
         CodeLocation::new(8, 0)
     );
 
-    let jump = decode_bytes(&[0xeb, 0], CodeMode::Code16)
+    let jump = decode_bytes(&[0xeb, 1], CodeMode::Code16)
         .unwrap()
         .into_instruction();
-    let jump = I386Code16::semantics(&jump, &point(0xffff, AddressSize::Bits16)).unwrap();
+    // Only the successor can wrap. The displacement byte must itself fit.
+    assert!(matches!(
+        I386Code16::semantics(&jump, &point(0xffff, AddressSize::Bits16)),
+        Err(SemanticError::Encode(
+            i386::EncodeError::LocationOverflow { .. }
+        ))
+    ));
+    let jump = I386Code16::semantics(&jump, &point(0xfffe, AddressSize::Bits16)).unwrap();
     assert_eq!(
         jump.control_flow.action,
         ControlAction::Transfer {
             target: ControlTarget::Direct(point(1, AddressSize::Bits16)),
         }
     );
+}
+
+#[test]
+fn immediate_ports_keep_the_direction_and_effective_transfer_size() {
+    // Intel 80386 Programmer's Reference Manual §§8.1.1, 8.2.1 and IN/OUT.
+    let at = point(0x1000, AddressSize::Bits16);
+    for (bytes, code_mode, byte_len, kind) in [
+        (&[0xe4, 0x40][..], CodeMode::Code16, 1, ReferenceKind::Read),
+        (&[0xe7, 0x40], CodeMode::Code16, 2, ReferenceKind::Write),
+        (
+            &[0x66, 0xe5, 0x40],
+            CodeMode::Code16,
+            4,
+            ReferenceKind::Read,
+        ),
+        (&[0xe7, 0x40], CodeMode::Code32, 4, ReferenceKind::Write),
+        (
+            &[0x66, 0xe5, 0x40],
+            CodeMode::Code32,
+            2,
+            ReferenceKind::Read,
+        ),
+    ] {
+        let instruction = decode_bytes(bytes, code_mode).unwrap().into_instruction();
+        let facts = match code_mode {
+            CodeMode::Code16 => I386Code16::semantics(&instruction, &at),
+            CodeMode::Code32 => I386Code32::semantics(&instruction, &at),
+        }
+        .unwrap();
+        assert_eq!(
+            facts.static_references,
+            [StaticReference {
+                target: Reference::Port {
+                    port: 0x40,
+                    byte_len
+                },
+                kind,
+                occurrence: AccessOccurrence::Always,
+            }]
+        );
+        assert!(has_access(
+            &facts,
+            Location::Port {
+                port: PortLocation::Immediate(0x40),
+                byte_len
+            },
+            if kind == ReferenceKind::Read {
+                AccessKind::Read
+            } else {
+                AccessKind::Write
+            },
+            AccessOccurrence::Always,
+        ));
+    }
+}
+
+#[test]
+fn port_aliasing_uses_byte_ranges_and_keeps_dx_unresolved() {
+    let port = |n, byte_len| Location::Port {
+        port: PortLocation::Immediate(n),
+        byte_len,
+    };
+    for (left, right, expected) in [
+        (port(0x40, 1), port(0x40, 1), StorageRelation::Same),
+        (port(0x40, 1), port(0x40, 2), StorageRelation::Overlapping),
+        (port(0x40, 4), port(0x43, 1), StorageRelation::Overlapping),
+        (port(0x40, 4), port(0x44, 1), StorageRelation::Disjoint),
+        (port(0xff, 2), port(0, 1), StorageRelation::Disjoint),
+    ] {
+        assert_eq!(I386Code16::storage_relation(&left, &right), expected);
+        assert_eq!(I386Code32::storage_relation(&right, &left), expected);
+    }
+    let at = point(0x1000, AddressSize::Bits16);
+    for opcode in [0xec, 0xef, 0x6c, 0x6f] {
+        // IN, OUT, INS, OUTS
+        let instruction = decode_bytes(&[opcode], CodeMode::Code16)
+            .unwrap()
+            .into_instruction();
+        let facts = I386Code16::semantics(&instruction, &at).unwrap();
+        assert!(facts.static_references.is_empty());
+        assert_eq!(
+            facts.may_read::<I386Code16>(&port(0x40, 1)),
+            matches!(opcode, 0xec | 0x6c)
+        );
+        assert_eq!(
+            facts.may_write::<I386Code16>(&port(0x40, 1)),
+            matches!(opcode, 0xef | 0x6f)
+        );
+        let dx = facts
+            .location_accesses
+            .iter()
+            .find(|a| matches!(a.location, Location::Port { .. }))
+            .unwrap()
+            .location;
+        assert_eq!(
+            I386Code16::storage_relation(&dx, &port(0x40, 1)),
+            StorageRelation::Unknown
+        );
+        assert_eq!(
+            I386Code16::storage_relation(&port(0x40, 1), &dx),
+            StorageRelation::Unknown
+        );
+    }
 }
 
 #[test]

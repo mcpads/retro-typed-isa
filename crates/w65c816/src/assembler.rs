@@ -8,6 +8,7 @@ use typed_isa_core::InstructionBytes;
 use crate::CodeLocation;
 use crate::codec::{DecodeError, EncodeError, Instruction, Operand, decode_bytes, encode_bytes};
 use crate::isa::{AddressingMode, Mnemonic, OPCODE_TABLE, WidthState, opcode_for};
+use crate::semantics::transition_mode;
 
 mod entry_modes;
 use entry_modes::{EntryModeDeclaration, validate_entry_modes};
@@ -36,18 +37,6 @@ impl CpuMode {
         match self {
             Self::Emulation => WidthState::M8_X8,
             Self::Native(widths) => widths,
-        }
-    }
-
-    fn apply_rep(&mut self, mask: u8) {
-        if let Self::Native(widths) = self {
-            widths.apply_rep(mask);
-        }
-    }
-
-    fn apply_sep(&mut self, mask: u8) {
-        if let Self::Native(widths) = self {
-            widths.apply_sep(mask);
         }
     }
 }
@@ -160,7 +149,6 @@ impl Assembler {
 
         let mut bytes = Vec::with_capacity(total_len);
         let mut instructions = Vec::new();
-        let mut instruction_width_states = Vec::new();
         let mut instruction_modes = Vec::new();
         let mut mode = Some(initial_mode);
 
@@ -189,11 +177,6 @@ impl Assembler {
                         instruction: instruction.clone(),
                     });
                     instruction_modes.push(current_mode);
-                    instruction_width_states.push(InstructionWidthState {
-                        offset,
-                        location,
-                        widths: current_mode.widths(),
-                    });
                     mode = transition_mode(current_mode, instruction);
                 }
                 Statement::LabelReference {
@@ -203,9 +186,9 @@ impl Assembler {
                 } => {
                     let current_mode = require_mode(mode, bytes.len())?;
                     let offset = bytes.len();
+                    let location = location_at(origin, offset)?;
                     let instruction = resolve_label_reference(
-                        origin_address,
-                        offset,
+                        location,
                         *mnemonic,
                         *addressing_mode,
                         label,
@@ -213,7 +196,6 @@ impl Assembler {
                         current_mode.widths(),
                     )?;
                     let encoded = encode_bytes(&instruction, current_mode.widths())?;
-                    let location = location_at(origin, offset)?;
                     bytes.extend_from_slice(&encoded);
                     instructions.push(InstructionSpan {
                         offset,
@@ -223,17 +205,21 @@ impl Assembler {
                         instruction,
                     });
                     instruction_modes.push(current_mode);
-                    instruction_width_states.push(InstructionWidthState {
-                        offset,
-                        location,
-                        widths: current_mode.widths(),
-                    });
                     mode = transition_mode(current_mode, &instructions.last().unwrap().instruction);
                 }
             }
         }
 
         debug_assert_eq!(bytes.len(), total_len);
+        let instruction_width_states = instructions
+            .iter()
+            .zip(&instruction_modes)
+            .map(|(span, mode)| InstructionWidthState {
+                offset: span.offset,
+                location: span.location,
+                widths: mode.widths(),
+            })
+            .collect::<Vec<_>>();
         verify_instruction_spans(&bytes, &instructions, &instruction_width_states)?;
         resolved_labels.sort_by(|left, right| left.name.cmp(&right.name));
         let entry_modes = validate_entry_modes(
@@ -249,15 +235,8 @@ impl Assembler {
                 mode,
                 span.bytes.len().get(),
             );
-            let (target, kind) = match action {
-                typed_isa_core::ControlAction::Transfer {
-                    target: typed_isa_core::ControlTarget::Direct(target),
-                } => (target, typed_isa_core::DirectControlKind::Transfer),
-                typed_isa_core::ControlAction::LinkedTransfer {
-                    target: typed_isa_core::ControlTarget::Direct(target),
-                    ..
-                } => (target, typed_isa_core::DirectControlKind::LinkedTransfer),
-                _ => continue,
+            let Some((&target, kind)) = action.direct_transfer() else {
+                continue;
             };
             let site = typed_isa_core::LocalControlSite {
                 offset: span.offset,
@@ -318,6 +297,7 @@ impl Assembler {
             origin,
             bytes,
             instructions,
+            instruction_modes,
             instruction_width_states,
         })
     }
@@ -411,6 +391,7 @@ pub struct AssembledProgram {
     origin: CodeLocation,
     bytes: Vec<u8>,
     instructions: Vec<InstructionSpan>,
+    instruction_modes: Vec<CpuMode>,
     instruction_width_states: Vec<InstructionWidthState>,
 }
 
@@ -451,6 +432,46 @@ impl AssembledProgram {
     /// Borrow the locations and identities of executable instructions only.
     pub fn instruction_spans(&self) -> &[InstructionSpan] {
         &self.instructions
+    }
+
+    /// Exact E/M/X lowering mode for each instruction, in span order.
+    /// Alternate modes admitted by a prologue are recorded in [Self::entry_modes].
+    pub fn instruction_modes(&self) -> &[CpuMode] {
+        &self.instruction_modes
+    }
+
+    /// Pair each executable span with the mode used to lower it. Data is skipped.
+    pub fn instructions_with_modes(
+        &self,
+    ) -> impl ExactSizeIterator<Item = (&InstructionSpan, CpuMode)> + DoubleEndedIterator {
+        self.instructions
+            .iter()
+            .zip(self.instruction_modes.iter().copied())
+    }
+
+    /// Analyze executable spans under their actual lowering modes.
+    /// Unknown or contradictory successors do not inherit later assumptions.
+    /// Alternate entry modes are validated separately by [Self::entry_modes].
+    /// A span lacking a representable sequential point fails as in [crate::semantics_at].
+    pub fn analyze(
+        &self,
+    ) -> Result<crate::SequenceAnalysis, typed_isa_core::SequenceError<crate::SemanticError>> {
+        crate::SequenceAnalysis::try_analyze(
+            self.instructions_with_modes().map(|(span, mode)| {
+                (
+                    crate::AnalysisPoint::new(span.location, mode),
+                    &span.instruction,
+                )
+            }),
+            crate::semantics_for_point,
+            |at| {
+                self.entry_modes
+                    .binary_search_by_key(&at.location().to_u32(), |entry| entry.entry.to_u32())
+                    .is_ok()
+            },
+            // All W65C816 decode state is explicit in AnalysisPoint.
+            |_| false,
+        )
     }
 
     /// Borrow the W65C816-specific M/X state paired with each instruction span.
@@ -615,18 +636,6 @@ fn require_mode(mode: Option<CpuMode>, offset: usize) -> Result<CpuMode, Assembl
     mode.ok_or(AssemblerError::CpuModeUnknown { offset })
 }
 
-pub(crate) fn transition_mode(current: CpuMode, instruction: &Instruction) -> Option<CpuMode> {
-    let mut mode = current;
-    match (instruction.mnemonic, &instruction.operand) {
-        (Mnemonic::Rep, Operand::Byte(mask)) => mode.apply_rep(*mask),
-        (Mnemonic::Sep, Operand::Byte(mask)) => mode.apply_sep(*mask),
-        (Mnemonic::Xce, _) => return None,
-        (Mnemonic::Plp | Mnemonic::Rti, _) if matches!(mode, CpuMode::Native(_)) => return None,
-        _ => {}
-    }
-    Some(mode)
-}
-
 fn ensure_label_mode(mode: AddressingMode) -> Result<(), AssemblerError> {
     use AddressingMode::*;
     if matches!(
@@ -649,8 +658,7 @@ fn ensure_label_mode(mode: AddressingMode) -> Result<(), AssemblerError> {
 }
 
 fn resolve_label_reference(
-    origin: u32,
-    offset: usize,
+    location: CodeLocation,
     mnemonic: Mnemonic,
     mode: AddressingMode,
     label: &str,
@@ -662,51 +670,42 @@ fn resolve_label_reference(
         .get(label)
         .copied()
         .ok_or_else(|| AssemblerError::UndefinedLabel(label.to_owned()))?;
-    let opcode =
-        opcode_for(mnemonic, mode).ok_or(EncodeError::UnknownEncoding { mnemonic, mode })?;
-    let instruction_len = 1 + OPCODE_TABLE[usize::from(opcode)].operand_len(widths);
-    let next = i64::from(origin) + offset as i64 + instruction_len as i64;
-
     use AddressingMode::*;
+    let target = unpack_location(target);
+    if !matches!(mode, AbsoluteLong | AbsoluteLongX) && location.bank() != target.bank() {
+        return Err(AssemblerError::BankMismatch {
+            label: label.to_owned(),
+            origin_bank: location.bank(),
+            target_bank: target.bank(),
+        });
+    }
     let operand = match mode {
-        Relative8 => {
-            let displacement = i64::from(target) - next;
-            let value =
-                i8::try_from(displacement).map_err(|_| AssemblerError::RelativeOutOfRange {
-                    label: label.to_owned(),
-                    displacement,
-                    bits: 8,
-                })?;
-            Operand::Relative8(value)
-        }
-        Relative16 => {
-            let displacement = i64::from(target) - next;
-            let value =
-                i16::try_from(displacement).map_err(|_| AssemblerError::RelativeOutOfRange {
-                    label: label.to_owned(),
-                    displacement,
-                    bits: 16,
-                })?;
-            Operand::Relative16(value)
+        Relative8 | Relative16 => {
+            let opcode = opcode_for(mnemonic, mode)
+                .ok_or(EncodeError::UnknownEncoding { mnemonic, mode })?;
+            let len = 1 + OPCODE_TABLE[usize::from(opcode)].operand_len(widths);
+            // PC arithmetic wraps within the bank. A signed word reaches every PC.
+            let next = location.program_counter().wrapping_add(len as u16);
+            let displacement = target.program_counter().wrapping_sub(next) as i16;
+            if mode == Relative16 {
+                Operand::Relative16(displacement)
+            } else {
+                Operand::Relative8(i8::try_from(displacement).map_err(|_| {
+                    AssemblerError::RelativeOutOfRange {
+                        label: label.to_owned(),
+                        displacement: i64::from(displacement),
+                        bits: 8,
+                    }
+                })?)
+            }
         }
         Absolute
         | AbsoluteX
         | AbsoluteY
         | AbsoluteIndirect
         | AbsoluteIndexedIndirectX
-        | AbsoluteIndirectLong => {
-            let origin_bank = (origin >> 16) as u8;
-            let target_bank = (target >> 16) as u8;
-            if origin_bank != target_bank {
-                return Err(AssemblerError::BankMismatch {
-                    label: label.to_owned(),
-                    origin_bank,
-                    target_bank,
-                });
-            }
-            Operand::Word(target as u16)
-        }
-        AbsoluteLong | AbsoluteLongX => Operand::Long(target),
+        | AbsoluteIndirectLong => Operand::Word(target.program_counter()),
+        AbsoluteLong | AbsoluteLongX => Operand::Long(target.to_u32()),
         _ => return Err(AssemblerError::UnsupportedLabelMode(mode)),
     };
     Ok(Instruction::new(mnemonic, mode, operand))

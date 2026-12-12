@@ -16,7 +16,7 @@
 pub const PROFILE_ID: &str = env!("CARGO_PKG_NAME");
 
 /// Banked W65C816 executable location.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct CodeLocation {
     bank: u8,
     program_counter: u16,
@@ -184,6 +184,33 @@ implement_static_semantics!(W65C816M8X16);
 implement_static_semantics!(W65C816M16X8);
 implement_static_semantics!(W65C816M16X16);
 
+/// Static inventory across changes of the accumulator and index widths.
+pub type SequenceAnalysis =
+    typed_isa_core::SequenceAnalysis<AnalysisPoint, IndirectTarget, Boundary, Location, Reference>;
+
+/// Derive static semantics with explicit emulation/native and register-width state.
+/// Selects the same exact profile used for a direct static-semantics query.
+pub fn semantics_at(
+    instruction: &Instruction,
+    location: CodeLocation,
+    mode: CpuMode,
+) -> Result<InstructionSemantics, SemanticError> {
+    semantics_for_point(instruction, &AnalysisPoint::new(location, mode))
+}
+
+fn semantics_for_point(
+    instruction: &Instruction,
+    point: &AnalysisPoint,
+) -> Result<InstructionSemantics, SemanticError> {
+    use typed_isa_core::StaticSemantics;
+    match point.mode().ok_or(SemanticError::UnknownMode)?.widths() {
+        WidthState::M8_X8 => W65C816M8X8::semantics(instruction, point),
+        WidthState::M8_X16 => W65C816M8X16::semantics(instruction, point),
+        WidthState::M16_X8 => W65C816M16X8::semantics(instruction, point),
+        WidthState::M16_X16 => W65C816M16X16::semantics(instruction, point),
+    }
+}
+
 // Kept until the existing consumer can be migrated in its own authorized change.
 #[doc(hidden)]
 /// Compatibility alias for the checked assembler.
@@ -194,3 +221,11 @@ pub type AsmError = AssemblerError;
 #[doc(hidden)]
 /// Compatibility alias for [`DisassemblyError`].
 pub type DisasmError = DisassemblyError;
+
+impl typed_isa_core::LocatedPoint for AnalysisPoint {
+    type CodeLocation = CodeLocation;
+
+    fn code_location(&self) -> CodeLocation {
+        self.location()
+    }
+}

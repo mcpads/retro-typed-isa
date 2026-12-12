@@ -98,3 +98,11 @@ macro_rules! implement_static_semantics {
 
 implement_static_semantics!(PowerPcGekko, semantics::Profile::Gekko);
 implement_static_semantics!(PowerPc750Cl, semantics::Profile::PowerPc750Cl);
+
+impl typed_isa_core::LocatedPoint for AnalysisPoint {
+    type CodeLocation = CodeLocation;
+
+    fn code_location(&self) -> CodeLocation {
+        self.location
+    }
+}

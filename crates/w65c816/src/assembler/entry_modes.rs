@@ -1,11 +1,9 @@
 //! Validation of explicitly declared straight-line mode-normalizing entries.
 
-use typed_isa_core::{
-    ControlAction, EntryModeError, EntryModeFailure, EntryModes, ResolvedLabel, StaticSemantics,
-};
+use typed_isa_core::{ControlAction, EntryModeError, EntryModeFailure, EntryModes, ResolvedLabel};
 
 use super::{AssemblerError, CpuMode, InstructionSpan, decode_bytes};
-use crate::{AnalysisPoint, CodeLocation, Instruction, InstructionSemantics, Width};
+use crate::{CodeLocation, semantics_at};
 
 #[derive(Debug, Clone)]
 pub(super) struct EntryModeDeclaration {
@@ -138,18 +136,4 @@ fn validate_prologue(
         ));
     }
     Ok(())
-}
-
-fn semantics_at(
-    instruction: &Instruction,
-    location: CodeLocation,
-    mode: CpuMode,
-) -> Result<InstructionSemantics, crate::SemanticError> {
-    let point = AnalysisPoint::new(location, mode);
-    match (mode.widths().accumulator, mode.widths().index) {
-        (Width::Eight, Width::Eight) => crate::W65C816M8X8::semantics(instruction, &point),
-        (Width::Eight, Width::Sixteen) => crate::W65C816M8X16::semantics(instruction, &point),
-        (Width::Sixteen, Width::Eight) => crate::W65C816M16X8::semantics(instruction, &point),
-        (Width::Sixteen, Width::Sixteen) => crate::W65C816M16X16::semantics(instruction, &point),
-    }
 }

@@ -146,15 +146,8 @@ impl Assembler {
             let flow = crate::Z80::semantics(&span.instruction, &point)
                 .map_err(AssemblerError::Semantics)?
                 .control_flow;
-            let (target, kind) = match flow.action {
-                typed_isa_core::ControlAction::Transfer {
-                    target: typed_isa_core::ControlTarget::Direct(target),
-                } => (target, typed_isa_core::DirectControlKind::Transfer),
-                typed_isa_core::ControlAction::LinkedTransfer {
-                    target: typed_isa_core::ControlTarget::Direct(target),
-                    ..
-                } => (target, typed_isa_core::DirectControlKind::LinkedTransfer),
-                _ => continue,
+            let Some((&target, kind)) = flow.action.direct_transfer() else {
+                continue;
             };
             let target_location = target;
             let site = typed_isa_core::LocalControlSite {
@@ -271,8 +264,8 @@ impl RelativeBranch {
         target: u16,
     ) -> Result<Instruction, AssemblerError> {
         let address = placed_address(origin, offset)?;
-        let next = usize::from(address) + 2;
-        let displacement = i32::from(target) - i32::try_from(next).expect("Z80 address plus two");
+        let next = address.wrapping_add(2);
+        let displacement = target.wrapping_sub(next) as i16;
         let displacement = i8::try_from(displacement)
             .map_err(|_| AssemblerError::RelativeBranchOutOfRange { address, target })?;
         Ok(match self {

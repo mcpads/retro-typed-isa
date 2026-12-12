@@ -242,6 +242,31 @@ fn manual_control_families_keep_their_static_boundaries() {
 }
 
 #[test]
+fn sequence_keeps_the_trap_vector_separate_from_the_resume_site() {
+    use typed_isa_core::{Destination, EdgeKind};
+
+    let code = V810::analyze_sequence([
+        (0x1000, &Instruction::Trap(7)),
+        (0x1002, &Instruction::Halt),
+        (0xffff_ffa0, &Instruction::ReturnFromInterrupt),
+    ])
+    .unwrap();
+    assert_eq!(code.direct_transfers().count(), 0);
+    assert_eq!(code.control_boundaries().count(), 3);
+    assert_eq!(
+        code.edges()
+            .iter()
+            .filter(|edge| edge.source == 0)
+            .map(|edge| (edge.kind, edge.destination))
+            .collect::<Vec<_>>(),
+        [
+            (EdgeKind::BoundaryTarget, Destination::Internal(2)),
+            (EdgeKind::Resume, Destination::Internal(1)),
+        ]
+    );
+}
+
+#[test]
 fn register_zero_never_appears_as_an_architectural_write() {
     let instruction = Instruction::Register {
         operation: v810::RegisterOperation::Add,

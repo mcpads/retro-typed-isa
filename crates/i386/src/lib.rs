@@ -72,6 +72,23 @@ impl CodeLocation {
     pub const fn offset(self) -> u32 {
         self.offset
     }
+
+    // Checked layout stays inside one offset window of the selected profile.
+    // Arithmetic on architectural successors can still wrap independently.
+    fn checked_add_offset(self, mode: CodeMode, offset: usize) -> Option<Self> {
+        let offset = self.offset.checked_add(u32::try_from(offset).ok()?)?;
+        if mode == CodeMode::Code16 && offset > u32::from(u16::MAX) {
+            return None;
+        }
+        Some(Self::new(self.selector, offset))
+    }
+
+    fn contains_extent(self, mode: CodeMode, len: usize) -> bool {
+        // The last byte can occupy the maximum offset. Even an empty program
+        // must have a representable origin.
+        self.checked_add_offset(mode, len.saturating_sub(1))
+            .is_some()
+    }
 }
 
 /// Intel 80386 code segments whose D bit is clear.
@@ -122,10 +139,16 @@ macro_rules! implement_profile {
 
             fn decode_one(
                 source: &[u8],
-                _at: &Self::CodeLocation,
+                at: &Self::CodeLocation,
             ) -> Result<typed_isa_core::DecodedInstruction<Self::Instruction>, Self::DecodeError>
             {
                 let decoded = decode_bytes(source, $mode)?;
+                if !at.contains_extent($mode, decoded.byte_len()) {
+                    return Err(DecodeError::LocationOverflow {
+                        location: *at,
+                        mode: $mode,
+                    });
+                }
                 let source = typed_isa_core::InstructionBytes::new(decoded.source_bytes().to_vec())
                     .expect("decoded Intel 80386 instructions are non-empty");
                 Ok(typed_isa_core::DecodedInstruction::new(
@@ -136,7 +159,7 @@ macro_rules! implement_profile {
 
             fn encode_one(
                 instruction: &Self::Instruction,
-                _at: &Self::CodeLocation,
+                at: &Self::CodeLocation,
             ) -> Result<typed_isa_core::InstructionBytes, Self::EncodeError> {
                 if instruction.code_mode() != $mode {
                     return Err(EncodeError::CodeModeMismatch {
@@ -145,6 +168,12 @@ macro_rules! implement_profile {
                     });
                 }
                 let bytes = encode_bytes(instruction)?;
+                if !at.contains_extent($mode, bytes.len()) {
+                    return Err(EncodeError::LocationOverflow {
+                        location: *at,
+                        mode: $mode,
+                    });
+                }
                 Ok(typed_isa_core::InstructionBytes::new(bytes)
                     .expect("encoded Intel 80386 instructions are non-empty"))
             }
@@ -181,3 +210,11 @@ macro_rules! implement_profile {
 
 implement_profile!(I386Code16, CODE16_PROFILE_ID, CodeMode::Code16);
 implement_profile!(I386Code32, CODE32_PROFILE_ID, CodeMode::Code32);
+
+impl typed_isa_core::LocatedPoint for AnalysisPoint {
+    type CodeLocation = CodeLocation;
+
+    fn code_location(&self) -> CodeLocation {
+        self.location
+    }
+}

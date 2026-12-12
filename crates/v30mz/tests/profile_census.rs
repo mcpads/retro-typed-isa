@@ -26,6 +26,42 @@ const MANUAL_UNDEFINED_PRIMARY: [u8; 8] = [0x0f, 0x63, 0x64, 0x65, 0x66, 0x67, 0
 const MANUAL_PREFIX_PRIMARY: [u8; 7] = [0x26, 0x2e, 0x36, 0x3e, 0xf0, 0xf2, 0xf3];
 
 #[test]
+fn port_operands_resolve_only_the_immediate_address() {
+    use typed_isa_core::{AccessOccurrence, ReferenceKind, StaticReference};
+    use v30mz::Reference;
+
+    let at = AnalysisPoint::new(CodeLocation { seg: 0, off: 0 }, InterruptState::Unknown);
+    for (opcode, byte_len, kind) in [
+        (0xe4, 1, ReferenceKind::Read),
+        (0xe7, 2, ReferenceKind::Write),
+    ] {
+        let direct = V30Mz::decode_one(&[opcode, 0x40], &at.location).unwrap();
+        assert_eq!(
+            V30Mz::semantics(direct.instruction(), &at)
+                .unwrap()
+                .static_references,
+            [StaticReference {
+                target: Reference::Port {
+                    port: 0x40,
+                    byte_len
+                },
+                kind,
+                occurrence: AccessOccurrence::Always,
+            }]
+        );
+    }
+    for opcode in [0xec, 0xef] {
+        let dynamic = V30Mz::decode_one(&[opcode], &at.location).unwrap();
+        assert!(
+            V30Mz::semantics(dynamic.instruction(), &at)
+                .unwrap()
+                .static_references
+                .is_empty()
+        );
+    }
+}
+
+#[test]
 fn every_primary_opcode_matches_the_manual_partition() {
     let mut instruction_count = 0;
     let mut prefix_count = 0;

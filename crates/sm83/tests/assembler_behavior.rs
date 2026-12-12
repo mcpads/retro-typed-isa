@@ -50,3 +50,16 @@ fn code_and_declared_data_remain_separate() {
     assert_eq!(program.instruction_spans()[0].location, 0x2000);
     assert_eq!(program.instruction_spans()[0].bytes.as_slice(), [0x00]);
 }
+
+#[test]
+fn jr_labels_resolve_in_both_directions_across_pc_zero() {
+    let mut asm = Assembler::new();
+    asm.label("first")
+        .jump_relative("last")
+        .data(vec![0; 0xfffc])
+        .label("last")
+        .jump_relative_if(Condition::Nz, "first");
+    let program = asm.assemble(0).unwrap();
+    assert_eq!(&program.bytes()[..2], &[0x18, 0xfc]);
+    assert_eq!(&program.bytes()[0xfffe..], &[0x20, 0]);
+}

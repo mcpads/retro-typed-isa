@@ -60,17 +60,35 @@ impl Assembler {
     /// Places and verifies the complete program at `origin`.
     ///
     /// Each instruction must use the assembler's code mode and decode back to
-    /// the same typed value and exact byte sequence.
+    /// the same typed value and exact byte sequence. Every occupied byte and
+    /// every label must fit in the selected 16- or 32-bit offset window.
     pub fn assemble(&self, origin: CodeLocation) -> Result<AssembledProgram, AssemblerError> {
         let mut resolved_labels = Vec::new();
         let mut labels = BTreeMap::new();
         let mut bytes = Vec::new();
         let mut instruction_spans = Vec::new();
+        let placed_location = |offset| {
+            origin
+                .checked_add_offset(self.code_mode, offset)
+                .ok_or(AssemblerError::LocationOverflow { origin })
+        };
+        let append = |bytes: &mut Vec<u8>, additional: &[u8]| {
+            let len = bytes
+                .len()
+                .checked_add(additional.len())
+                .ok_or(AssemblerError::LocationOverflow { origin })?;
+            if !origin.contains_extent(self.code_mode, len) {
+                return Err(AssemblerError::LocationOverflow { origin });
+            }
+            bytes.extend_from_slice(additional);
+            Ok(())
+        };
+        placed_location(0)?;
 
         for node in &self.nodes {
             match node {
                 Node::Label(label) => {
-                    let location = placed_location(origin, bytes.len())?;
+                    let location = placed_location(bytes.len())?;
                     resolved_labels.push(typed_isa_core::ResolvedLabel {
                         name: label.clone(),
                         offset: bytes.len(),
@@ -82,7 +100,7 @@ impl Assembler {
                         });
                     }
                 }
-                Node::Data(data) => bytes.extend_from_slice(data),
+                Node::Data(data) => append(&mut bytes, data)?,
                 Node::Instruction(instruction) => {
                     if instruction.code_mode() != self.code_mode {
                         return Err(AssemblerError::CodeModeMismatch {
@@ -90,7 +108,7 @@ impl Assembler {
                             instruction: instruction.code_mode(),
                         });
                     }
-                    let location = placed_location(origin, bytes.len())?;
+                    let location = placed_location(bytes.len())?;
                     let encoded = encode_bytes(instruction)?;
                     let decoded = decode_bytes(&encoded, self.code_mode)?;
                     if decoded.instruction() != instruction || decoded.source_bytes() != encoded {
@@ -99,7 +117,7 @@ impl Assembler {
                         });
                     }
                     let offset = bytes.len();
-                    bytes.extend_from_slice(&encoded);
+                    append(&mut bytes, &encoded)?;
                     instruction_spans.push(InstructionSpan {
                         offset,
                         location,
@@ -127,15 +145,8 @@ impl Assembler {
                 }
                 .map_err(AssemblerError::Semantics)?
                 .control_flow;
-                let (target, kind) = match flow.action {
-                    typed_isa_core::ControlAction::Transfer {
-                        target: typed_isa_core::ControlTarget::Direct(target),
-                    } => (target, typed_isa_core::DirectControlKind::Transfer),
-                    typed_isa_core::ControlAction::LinkedTransfer {
-                        target: typed_isa_core::ControlTarget::Direct(target),
-                        ..
-                    } => (target, typed_isa_core::DirectControlKind::LinkedTransfer),
-                    _ => continue,
+                let Some((&target, kind)) = flow.action.direct_transfer() else {
+                    continue;
                 };
                 let target_location = target.location;
                 let site = typed_isa_core::LocalControlSite {
@@ -166,15 +177,6 @@ impl Assembler {
             instruction_spans,
         })
     }
-}
-
-fn placed_location(origin: CodeLocation, offset: usize) -> Result<CodeLocation, AssemblerError> {
-    let offset = u32::try_from(offset).map_err(|_| AssemblerError::LocationOverflow { origin })?;
-    let placed_offset = origin
-        .offset()
-        .checked_add(offset)
-        .ok_or(AssemblerError::LocationOverflow { origin })?;
-    Ok(CodeLocation::new(origin.selector(), placed_offset))
 }
 
 /// Immutable bytes, labels, and typed instruction spans from assembly.

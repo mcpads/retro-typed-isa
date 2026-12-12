@@ -170,3 +170,11 @@ implement_profile!(
     "sh4-pr1-sz1-le",
     FpscrState::new(FpuPrecision::Double, FpuTransferSize::Pair)
 );
+
+impl typed_isa_core::LocatedPoint for AnalysisPoint {
+    type CodeLocation = CodeLocation;
+
+    fn code_location(&self) -> CodeLocation {
+        self.location
+    }
+}

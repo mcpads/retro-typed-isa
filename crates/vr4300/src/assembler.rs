@@ -236,15 +236,8 @@ impl Assembler {
             }
             .map_err(AssemblerError::Semantics)?
             .control_flow;
-            let (target, kind) = match flow.action {
-                typed_isa_core::ControlAction::Transfer {
-                    target: typed_isa_core::ControlTarget::Direct(target),
-                } => (target, typed_isa_core::DirectControlKind::Transfer),
-                typed_isa_core::ControlAction::LinkedTransfer {
-                    target: typed_isa_core::ControlTarget::Direct(target),
-                    ..
-                } => (target, typed_isa_core::DirectControlKind::LinkedTransfer),
-                _ => continue,
+            let Some((&target, kind)) = flow.action.direct_transfer() else {
+                continue;
             };
             let target_location = target.location;
             let site = typed_isa_core::LocalControlSite {
@@ -286,14 +279,7 @@ impl Assembler {
                             }
                         }
                         .map_err(AssemblerError::Semantics)?;
-                        // Status.FR is an explicit decode-profile input. A runtime Status
-                        // write in the taken slot cannot establish the destination's FR.
-                        let writes_status = semantics.location_accesses.iter().any(|access| {
-                            access.kind == typed_isa_core::AccessKind::Write
-                                && access.location
-                                    == crate::Location::Cp0(crate::Cp0Register::Status)
-                        });
-                        if writes_status
+                        if crate::semantics::writes_status(&semantics.location_accesses)
                             || !matches!(
                                 semantics.control_flow.action,
                                 typed_isa_core::ControlAction::Continue

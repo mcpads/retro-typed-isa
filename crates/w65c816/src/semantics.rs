@@ -124,8 +124,12 @@ pub enum RegisterLocation {
     Accumulator(AccumulatorView),
     /// X index register at the selected architectural width.
     X(Width),
+    /// Bits 8 through 15 of X, forced to zero by eight-bit index selection.
+    XHigh,
     /// Y index register at the selected architectural width.
     Y(Width),
+    /// Bits 8 through 15 of Y, forced to zero by eight-bit index selection.
+    YHigh,
     /// Direct-page register D.
     DirectPage,
     /// Stack pointer S.
@@ -459,7 +463,7 @@ fn control_flow(
         },
         _ => ControlFlow {
             action: ControlAction::Continue,
-            fallthrough: Some(next.with_mode(successor_mode(mode, instruction))),
+            fallthrough: Some(next.with_mode(transition_mode(mode, instruction))),
             delay_slot: None,
         },
     }
@@ -520,29 +524,18 @@ fn control_target(
     }
 }
 
-fn successor_mode(mode: CpuMode, instruction: &Instruction) -> Option<CpuMode> {
-    match (mode, instruction.mnemonic, &instruction.operand) {
-        (CpuMode::Native(mut widths), Mnemonic::Rep, Operand::Byte(mask)) => {
-            if mask & 0x20 != 0 {
-                widths.accumulator = Width::Sixteen;
-            }
-            if mask & 0x10 != 0 {
-                widths.index = Width::Sixteen;
-            }
-            Some(CpuMode::Native(widths))
+// Assembly, disassembly and ordinary fallthrough must agree on E/M/X.
+// RTI changes the linear decoding context even though it has no fallthrough.
+pub(crate) fn transition_mode(mut mode: CpuMode, instruction: &Instruction) -> Option<CpuMode> {
+    match (&mut mode, instruction.mnemonic, &instruction.operand) {
+        (CpuMode::Native(widths), Mnemonic::Rep, Operand::Byte(mask)) => widths.apply_rep(*mask),
+        (CpuMode::Native(widths), Mnemonic::Sep, Operand::Byte(mask)) => widths.apply_sep(*mask),
+        (CpuMode::Native(_), Mnemonic::Plp | Mnemonic::Rti, _) | (_, Mnemonic::Xce, _) => {
+            return None;
         }
-        (CpuMode::Native(mut widths), Mnemonic::Sep, Operand::Byte(mask)) => {
-            if mask & 0x20 != 0 {
-                widths.accumulator = Width::Eight;
-            }
-            if mask & 0x10 != 0 {
-                widths.index = Width::Eight;
-            }
-            Some(CpuMode::Native(widths))
-        }
-        (CpuMode::Native(_), Mnemonic::Plp, _) | (_, Mnemonic::Xce, _) => None,
-        _ => Some(mode),
+        _ => {}
     }
+    Some(mode)
 }
 
 fn software_vector(kind: Boundary, mode: CpuMode) -> u16 {
@@ -745,11 +738,13 @@ fn add_instruction_accesses<P: crate::W65C816Profile>(
             read_status(accesses, StatusLocation::Carry);
             read_status(accesses, StatusLocation::Emulation);
             write_statuses(accesses, &[Carry, Emulation]);
-            conditional_write_register(accesses, RegisterLocation::X(Width::Sixteen));
-            conditional_write_register(accesses, RegisterLocation::Y(Width::Sixteen));
-            conditional_write_register(accesses, RegisterLocation::StackPointer);
-            conditional_write_status(accesses, StatusLocation::AccumulatorWidth);
-            conditional_write_status(accesses, StatusLocation::IndexWidth);
+            if matches!(mode, CpuMode::Native(_)) {
+                // Entry into emulation depends on the incoming carry.
+                write_index_high_bytes(accesses, AccessOccurrence::Conditional);
+                conditional_write_register(accesses, RegisterLocation::StackPointer);
+                conditional_write_status(accesses, StatusLocation::AccumulatorWidth);
+                conditional_write_status(accesses, StatusLocation::IndexWidth);
+            }
         }
     }
 }
@@ -1016,6 +1011,24 @@ fn write_pulled_status(accesses: &mut Vec<LocationAccess<Location>>, mode: CpuMo
             write_statuses(accesses, &[status]);
         }
     }
+    if matches!(mode, CpuMode::Native(_)) {
+        // PLP and RTI restore X from the stacked status byte.
+        write_index_high_bytes(accesses, AccessOccurrence::Conditional);
+    }
+}
+
+fn write_index_high_bytes(
+    accesses: &mut Vec<LocationAccess<Location>>,
+    occurrence: AccessOccurrence,
+) {
+    for high in [RegisterLocation::XHigh, RegisterLocation::YHigh] {
+        access(
+            accesses,
+            Location::Register(high),
+            AccessKind::Write,
+            occurrence,
+        );
+    }
 }
 
 const fn processor_statuses() -> [StatusLocation; 8] {
@@ -1050,6 +1063,10 @@ fn add_immediate_status_writes(
                 ))
         {
             write_statuses(accesses, &[status]);
+            if status == StatusLocation::IndexWidth && instruction.mnemonic == Mnemonic::Sep {
+                // WDC §2.7 forces both high bytes to zero even when X was already set.
+                write_index_high_bytes(accesses, AccessOccurrence::Always);
+            }
         }
     }
 }
@@ -1305,7 +1322,12 @@ fn register_relation(left: RegisterLocation, right: RegisterLocation) -> Storage
     match (left, right) {
         (Accumulator(Full), Accumulator(Low | High))
         | (Accumulator(Low | High), Accumulator(Full)) => StorageRelation::Overlapping,
-        (X(_), X(_)) | (Y(_), Y(_)) => StorageRelation::Overlapping,
+        (X(_), X(_))
+        | (Y(_), Y(_))
+        | (X(Width::Sixteen), XHigh)
+        | (XHigh, X(Width::Sixteen))
+        | (Y(Width::Sixteen), YHigh)
+        | (YHigh, Y(Width::Sixteen)) => StorageRelation::Overlapping,
         _ => StorageRelation::Disjoint,
     }
 }

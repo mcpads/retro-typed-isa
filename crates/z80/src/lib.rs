@@ -2,6 +2,20 @@
 //!
 //! Undocumented silicon behavior, redundant prefixes, execution state, cycle
 //! timing, and simulation are deliberately outside this profile.
+//!
+//! Find a relative branch back to the first instruction in a placed sequence.
+//!
+//! ```
+//! use typed_isa_core::{Destination, StaticSemantics};
+//! use z80::{Instruction, Z80};
+//!
+//! let code = Z80::analyze_sequence([
+//!     (0x1000, &Instruction::Nop),
+//!     (0x1001, &Instruction::Jr(-3)),
+//! ]).unwrap();
+//! let branch = code.direct_transfers().next().unwrap();
+//! assert_eq!(branch.destination, Destination::Internal(0));
+//! ```
 
 #![deny(missing_docs)]
 

@@ -52,18 +52,35 @@ The classification policy names below use the definitions in [Rejected encoding 
 
 **Locations and flow.** The location vocabulary covers the accumulator halves, X, Y, direct-page register, stack pointer, data and program banks, processor-status fields, and symbolic memory. It records implicit stack accesses, block-move updates, and direct-page/index updates. Flow distinguishes conditional branches, BRL/BRA, near and long calls, direct and indirect jumps, dedicated RTS/RTL/RTI forms, BRK/COP traps, WAI as a wait, and STP as a stop.
 
+`RegisterLocation::XHigh` and `YHigh` overlap their respective full registers
+and are disjoint from the low bytes. A native SEP selecting eight-bit indexes
+forces both high bytes to zero even when they already hold zero. REP can widen
+the registers without restoring those bytes. Native PLP and RTI report
+conditional high-byte writes because the stacked X bit is unknown. Native XCE
+can enter emulation depending on carry and reports the same conditional writes.
+See the [WDC datasheet, §2.7](https://www.westerndesigncenter.com/wdc/documentation/w65c816s.pdf#page=7)
+and [mode changes](https://www.westerndesigncenter.com/wdc/documentation/w65c816s.pdf#page=51).
+
 **References and classification.** Relative code targets resolve within the program bank. Long absolute operands produce static references directly. Bank-relative and direct-page operands remain symbolic ISA accesses unless a separate value-analysis layer proves the required architectural base. All opcode selectors belong to the profile, and explicit width state determines assigned instruction extent. Truncation or unavailable width state remains an error.
 
 **Semantic gate.** The source denominator covers all 256 selectors in every width profile, emulation-specific effects, status-width transitions, stack-width behavior, and every addressing-mode side effect.
 
-**Assembly entry checks.** The assembler retains full `CpuMode` during lowering
-and local direct-edge validation; the public width-only view does not reconstruct
-E. A label before a mode assumption binds the following instruction's actual
+**Assembly entry checks.** The assembled program retains the full `CpuMode`
+used to lower each instruction. `instruction_modes()` aligns with the spans and
+`instructions_with_modes()` pairs them directly. `instruction_width_states()`
+remains a projection onto M/X. `entry_modes()` separately records validated sets
+of allowed arrivals. `semantics_at(instruction, location, mode)` dispatches to
+the exact width profile with the supplied E state. `AssembledProgram::analyze()`
+uses each recorded lowering mode. A different admitted arrival at the same
+address still differs from the recorded point in the
+[sequence analysis](SEMANTICS.md#sequence-analysis).
+A label before a mode assumption binds the following instruction's actual
 declared mode. The direct-action rules are shared with static semantics. A final
 span ending at the program-bank boundary needs no subsequent sequential point;
 the assembler uses the architectural 16-bit PC-relative base for its direct
-action while the standalone semantic query retains its checked sequential
-progression boundary. Explicit `declare_entry_modes` prologues validate all
+action. Both `semantics_at` and `analyze` require a representable sequential
+point and report `CrossesProgramBank` for that final span.
+Explicit `declare_entry_modes` prologues validate all
 admitted full modes through the emitted bytes and existing static semantics,
 including ordinary fallthrough up to the named settlement instruction. REP/SEP
 can establish M/X; E remains unchanged. The check refuses differing instruction
@@ -190,6 +207,12 @@ location-free byte/word codecs still provide encoding identity only.
 
 **References and classification.** Near references retain the current segment; far references carry both segment and offset. Immediate ports and statically addressed memory form static references. Prefix, escape, and ModR/M failures do not define a safe recovery length, so the profile remains strict-decode-only. Raw source bytes must not remain an executable `Instruction` variant.
 
+IN and OUT with immediate addresses produce `Reference::Port { port, byte_len }`
+with the transfer direction. Immediate locations compare their byte ranges in
+the I/O address space. DX supplies a runtime address, so the access remains
+symbolic and its relation to any immediate port is `Unknown`.
+See the [NEC V20/V30 User's Manual, p. 4-3](https://www.dosdays.co.uk/media/nec/NEC-V20-V30-Users-Manual.pdf).
+
 **Semantic gate.** The native primary, secondary, prefix, and ModR/M maps supply independent denominators. Every prefix-compatible form, implicit flag or stack access, string operation, and native-to-emulation exit is covered.
 
 ## NEC V30MZ
@@ -276,9 +299,21 @@ location-free byte/word codecs still provide encoding identity only.
 
 **Profile boundary and state.** `I386Code16` and `I386Code32` make the code-segment D-bit default explicit. A direct code location retains code-segment identity and offset; it is not flattened without a descriptor-derived base supplied by a higher layer. Operand- and address-size overrides remain instruction facts. The SS descriptor's address size selects physical stack-register and memory views. Interrupt recognition after STI and SS loads is explicit successor context, and every direct edge carries its post-instruction state.
 
+Placed codecs, static semantics and checked assembly require each instruction or data extent to
+fit in the selected 16-bit or 32-bit offset window without wrapping. The last
+byte may occupy the maximum offset. A label past that byte is rejected.
+Architectural successor arithmetic is independent of contiguous placement.
+Descriptor limits remain outside the profile.
+
 **Locations and flow.** Locations cover physical general-register storage and its byte/word/dword views, segment, control, debug, test, EFLAGS fields, symbolic segmented memory, ports, implicit stack locations, and opaque external numeric-coprocessor state. The 80386 ESC interface retains its command and operand encoding but does not claim the external 80387 value-transfer or stack model. Explicit memory operands retain their architectural `MemoryWidth` object class, while instruction-defined contiguous stack regions use a semantic `MemoryExtent::KnownBytes` rather than borrowing an unrelated operand class. Prefixes modify the wrapped instruction's accesses rather than forming unrelated semantics. Flow covers conditional transfers, loops, near and far direct or indirect jumps and calls, dedicated returns and IRET, explicit software-interrupt and checked-trap forms, HLT and WAIT boundaries, task or gate boundaries represented by admitted forms, and every instruction form that writes the instruction pointer. Code-16 sequential and short-relative offsets wrap at 16 bits; code-32 offsets retain 32-bit wrapping.
 
 **References and classification.** Near references retain the current code segment; far pointers retain selector and offset. Immediate ports and absolute displacements form static references only when the address model establishes them. Prefix and ModR/M parsing is variable length, and invalid sequences have no universal recovery extent, so both profiles remain strict-decode-only.
+
+IN and OUT report `Reference::Port { port, byte_len }` for immediate addresses,
+including the effective operand size after overrides. These I/O ranges contain
+one, two or four consecutive bytes. DX-based ports, including INS and OUTS,
+remain symbolic and may overlap any immediate port. See the
+[Intel 80386 Programmer's Reference Manual, §§8.1.1 and 8.2](https://www.read.seas.harvard.edu/~kohler/class/aosref/i386.pdf#page=145).
 
 **Semantic gate.** Code-16 and code-32 use separate denominators over primary, secondary, prefix, and ModR/M maps. The semantic gate covers aliases, partial-register overlap, implicit stack and string registers, flag subsets, far control flow, external coprocessor command effects, and prefix legality. A separate 80387 profile would require its own source denominator before exposing x87 stack meaning.
 

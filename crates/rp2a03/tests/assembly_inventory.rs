@@ -71,3 +71,16 @@ fn direct_targets_require_an_instruction_instead_of_a_defined_end() {
         }
     }
 }
+
+#[test]
+fn branch_labels_resolve_in_both_directions_across_pc_zero() {
+    let mut asm = Assembler::new();
+    asm.label("first")
+        .emit_label_ref(Mnemonic::Bne, AddressingMode::Relative, "last")
+        .data(vec![0; 0xfffc])
+        .label("last")
+        .emit_label_ref(Mnemonic::Beq, AddressingMode::Relative, "first");
+    let program = asm.assemble(0).unwrap();
+    assert_eq!(&program.bytes()[..2], &[0xd0, 0xfc]);
+    assert_eq!(&program.bytes()[0xfffe..], &[0xf0, 0]);
+}

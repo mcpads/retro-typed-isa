@@ -12,9 +12,15 @@ use std::fmt::Debug;
 use std::num::NonZeroUsize;
 
 mod assembly;
+mod query;
+mod sequence;
 pub use assembly::{
     DirectControlKind, EntryModeError, EntryModeFailure, EntryModes, LocalControlError,
     LocalControlFailure, LocalControlSite, validate_local_control_target,
+};
+pub use sequence::{
+    AnalyzedInstruction, Destination, EdgeKind, LocatedPoint, ProfileSequence, SequenceAnalysis,
+    SequenceEdge, SequenceError,
 };
 
 /// A user-defined label resolved by checked assembly.
@@ -356,6 +362,31 @@ pub trait StaticSemantics: TypedIsa + Sized {
         instruction: &Self::Instruction,
         at: &Self::AnalysisPoint,
     ) -> ProfileSemanticsResult<Self>;
+
+    /// Analyze an inventory of typed instructions, with each entry context explicit.
+    /// Input order determines block layout. This query cannot validate placement,
+    /// infer state across gaps, or authorize external destinations.
+    fn analyze_sequence<'a>(
+        input: impl IntoIterator<Item = (Self::AnalysisPoint, &'a Self::Instruction)>,
+    ) -> Result<ProfileSequence<Self>, SequenceError<Self::SemanticError>>
+    where
+        Self::Instruction: 'a,
+        Self::AnalysisPoint: LocatedPoint<CodeLocation = Self::CodeLocation>,
+    {
+        SequenceAnalysis::try_analyze(
+            input,
+            Self::semantics,
+            |_| false,
+            Self::invalidates_fallthrough_profile,
+        )
+    }
+
+    /// Does an ordinary instruction invalidate decode state that is external
+    /// to the successor point? Profiles carrying all such state in their
+    /// points rely on point comparison instead. Only ordinary flow uses this hook.
+    fn invalidates_fallthrough_profile(_accesses: &[LocationAccess<Self::Location>]) -> bool {
+        false
+    }
 
     /// Determine whether two profile-owned locations can name common storage.
     fn storage_relation(left: &Self::Location, right: &Self::Location) -> StorageRelation;

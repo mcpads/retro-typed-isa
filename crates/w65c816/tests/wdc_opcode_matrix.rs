@@ -8,7 +8,7 @@
 //! `InstructionForm::all()`, or the production decoder.
 
 use typed_isa_core::{
-    AccessKind, ControlAction, ControlBoundary, StaticSemantics, StorageRelation,
+    AccessKind, AccessOccurrence, ControlAction, ControlBoundary, StaticSemantics, StorageRelation,
 };
 use w65c816::{
     AccumulatorView, AddressingMode, AnalysisPoint, Boundary, CpuMode, InstructionForm, Location,
@@ -515,6 +515,74 @@ fn manual_status_writes(form: InstructionForm) -> &'static [StatusLocation] {
 }
 
 #[test]
+fn high_index_bytes_alias_only_their_own_full_register() {
+    for (high, low, full, other) in [
+        (
+            RegisterLocation::XHigh,
+            RegisterLocation::X(Width::Eight),
+            RegisterLocation::X(Width::Sixteen),
+            RegisterLocation::Y(Width::Sixteen),
+        ),
+        (
+            RegisterLocation::YHigh,
+            RegisterLocation::Y(Width::Eight),
+            RegisterLocation::Y(Width::Sixteen),
+            RegisterLocation::X(Width::Sixteen),
+        ),
+    ] {
+        for (register, expected) in [
+            (high, StorageRelation::Same),
+            (low, StorageRelation::Disjoint),
+            (full, StorageRelation::Overlapping),
+            (other, StorageRelation::Disjoint),
+        ] {
+            let a = Location::Register(high);
+            let b = Location::Register(register);
+            assert_eq!(W65C816M16X16::storage_relation(&a, &b), expected);
+            assert_eq!(W65C816M16X16::storage_relation(&b, &a), expected);
+        }
+    }
+}
+
+// WDC §§2.7, 7.8.3 and 7.10. Selecting eight-bit indexes forces XH and
+// YH to zero. Widening the registers cannot restore those bytes.
+#[test]
+fn status_changes_clobber_only_the_high_index_bytes_when_selecting_x8() {
+    use AccessOccurrence::{Always, Conditional};
+    let location = w65c816::CodeLocation::new(0x12, 0x8000);
+    for (bytes, expected) in [
+        (&[0xe2, 0x10][..], Some(Always)), // SEP X
+        (&[0xe2, 0x20], None),             // SEP M
+        (&[0xc2, 0x10], None),             // REP X
+        (&[0x28], Some(Conditional)),      // PLP
+        (&[0x40], Some(Conditional)),      // RTI
+        (&[0xfb], Some(Conditional)),      // XCE
+    ] {
+        for mode in [
+            CpuMode::NATIVE_M16_X16,
+            CpuMode::NATIVE_M8_X8,
+            CpuMode::NATIVE_M8_X16,
+            CpuMode::NATIVE_M16_X8,
+            CpuMode::Emulation,
+        ] {
+            let instruction = decode_bytes(bytes, mode.widths()).unwrap().instruction;
+            let facts = w65c816::semantics_at(&instruction, location, mode).unwrap();
+            let expected = expected.filter(|_| mode != CpuMode::Emulation);
+            for high in [RegisterLocation::XHigh, RegisterLocation::YHigh] {
+                let high_write = facts.location_accesses.iter().find(|a| {
+                    a.kind == AccessKind::Write && a.location == Location::Register(high)
+                });
+                assert_eq!(
+                    high_write.map(|a| a.occurrence),
+                    expected,
+                    "{mode:?} {instruction:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn source_defined_aliases_and_mode_transitions_remain_sound() {
     let full = Location::Register(RegisterLocation::Accumulator(AccumulatorView::Full));
     let low = Location::Register(RegisterLocation::Accumulator(AccumulatorView::Low));
@@ -545,6 +613,18 @@ fn source_defined_aliases_and_mode_transitions_remain_sound() {
     );
     let sep = decode_bytes(&[0xe2, 0x30], WidthState::M16_X16).unwrap();
     let semantics = W65C816M16X16::semantics(&sep.instruction, &at).unwrap();
+    for register in [
+        RegisterLocation::X(Width::Sixteen),
+        RegisterLocation::Y(Width::Sixteen),
+    ] {
+        assert!(semantics.may_write::<W65C816M16X16>(&Location::Register(register)));
+    }
+    for register in [
+        RegisterLocation::X(Width::Eight),
+        RegisterLocation::Y(Width::Eight),
+    ] {
+        assert!(!semantics.may_write::<W65C816M16X16>(&Location::Register(register)));
+    }
     assert_eq!(
         semantics
             .control_flow

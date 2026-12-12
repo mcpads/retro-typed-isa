@@ -73,6 +73,12 @@ macro_rules! implement_static_semantics {
                 semantics::semantics(instruction, *at, $status_fr)
             }
 
+            fn invalidates_fallthrough_profile(
+                accesses: &[typed_isa_core::LocationAccess<Location>],
+            ) -> bool {
+                semantics::writes_status(accesses)
+            }
+
             fn storage_relation(
                 left: &Self::Location,
                 right: &Self::Location,
@@ -85,3 +91,11 @@ macro_rules! implement_static_semantics {
 
 implement_static_semantics!(Vr4300Fr0, StatusFr::Zero);
 implement_static_semantics!(Vr4300Fr1, StatusFr::One);
+
+impl typed_isa_core::LocatedPoint for AnalysisPoint {
+    type CodeLocation = CodeLocation;
+
+    fn code_location(&self) -> CodeLocation {
+        self.location
+    }
+}

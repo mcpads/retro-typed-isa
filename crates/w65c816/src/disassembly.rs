@@ -6,15 +6,11 @@
 
 use core::fmt;
 
-use typed_isa_core::StaticSemantics;
-
 use crate::CodeLocation;
-use crate::assembler::{CpuMode, transition_mode};
+use crate::CpuMode;
 use crate::codec::{DecodeError, DecodedInstruction, decode_bytes};
-use crate::{
-    AnalysisPoint, ControlFlow, InstructionSemantics, SemanticError, W65C816M8X8, W65C816M8X16,
-    W65C816M16X8, W65C816M16X16, WidthState,
-};
+use crate::semantics::transition_mode;
+use crate::{ControlFlow, SemanticError, semantics_at};
 
 /// One instruction decoded at a caller-declared 24-bit code location.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,13 +136,13 @@ pub fn disassemble_linear(
         let end = offset + decoded.len;
         let address = origin_address + offset as u32;
         let mode_after = transition_mode(mode_before, &decoded.instruction);
-        let point = AnalysisPoint::new(unpack_location(address), mode_before);
-        let control_flow = instruction_semantics(&decoded.instruction, &point)
+        let location = unpack_location(address);
+        let control_flow = semantics_at(&decoded.instruction, location, mode_before)
             .map_err(|source| DisassemblyError::Semantics { offset, source })?
             .control_flow;
         instructions.push(PlacedInstruction {
             offset,
-            location: unpack_location(address),
+            location,
             raw: bytes[offset..end].to_vec(),
             mode_before,
             mode_after,
@@ -181,28 +177,15 @@ fn unpack_location(address: u32) -> CodeLocation {
     CodeLocation::new((address >> 16) as u8, address as u16)
 }
 
-fn instruction_semantics(
-    instruction: &crate::Instruction,
-    at: &AnalysisPoint,
-) -> Result<InstructionSemantics, SemanticError> {
-    match at
-        .mode()
-        .expect("linear disassembly supplies a known mode")
-        .widths()
-    {
-        WidthState::M8_X8 => W65C816M8X8::semantics(instruction, at),
-        WidthState::M8_X16 => W65C816M8X16::semantics(instruction, at),
-        WidthState::M16_X8 => W65C816M16X8::semantics(instruction, at),
-        WidthState::M16_X16 => W65C816M16X16::semantics(instruction, at),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use typed_isa_core::{ControlAction, ControlTarget};
 
-    use crate::{IndirectBankRule, IndirectTarget, ReturnAddressRule, WidthState, encode_bytes};
+    use crate::{
+        AnalysisPoint, IndirectBankRule, IndirectTarget, ReturnAddressRule, WidthState,
+        encode_bytes,
+    };
 
     fn location(address: u32) -> CodeLocation {
         unpack_location(address)

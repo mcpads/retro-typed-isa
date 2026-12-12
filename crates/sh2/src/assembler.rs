@@ -169,15 +169,8 @@ impl Assembler {
             let flow = crate::Sh2::semantics(&span.instruction, &point)
                 .map_err(AssemblerError::Semantics)?
                 .control_flow;
-            let (target, kind) = match flow.action {
-                typed_isa_core::ControlAction::Transfer {
-                    target: typed_isa_core::ControlTarget::Direct(target),
-                } => (target, typed_isa_core::DirectControlKind::Transfer),
-                typed_isa_core::ControlAction::LinkedTransfer {
-                    target: typed_isa_core::ControlTarget::Direct(target),
-                    ..
-                } => (target, typed_isa_core::DirectControlKind::LinkedTransfer),
-                _ => continue,
+            let Some((&target, kind)) = flow.action.direct_transfer() else {
+                continue;
             };
             let target_location = target;
             let site = typed_isa_core::LocalControlSite {

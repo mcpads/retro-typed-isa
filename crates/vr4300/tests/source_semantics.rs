@@ -218,3 +218,45 @@ fn fpu_add_reads_rounding_and_may_update_exception_state() {
             && access.occurrence == AccessOccurrence::Conditional
     }));
 }
+
+#[test]
+fn sequence_isolates_annulled_slots_and_status_writes() {
+    use typed_isa_core::{Destination, EdgeKind};
+    let branch = Instruction::EqualityBranch {
+        condition: vr4300::EqualityCondition::Equal,
+        likely: true,
+        left: GeneralRegister::AT,
+        right: GeneralRegister::ZERO,
+        target: ADDRESS + 16,
+    };
+    let nop = vr4300::decode_word(0, ADDRESS + 4, vr4300::StatusFr::One).unwrap();
+    let status = Instruction::MoveToCp0 {
+        doubleword: false,
+        source: GeneralRegister::T0,
+        destination: vr4300::Cp0Register::Status,
+    };
+    let input = [&branch, &nop, &status, &nop, &nop];
+    let code = Vr4300Fr1::analyze_sequence(
+        input
+            .into_iter()
+            .enumerate()
+            .map(|(i, ins)| (AnalysisPoint::new(ADDRESS + 4 * i as u64), ins)),
+    )
+    .unwrap();
+    assert_eq!(code.basic_blocks(), [0..1, 1..2, 2..3, 3..4, 4..5]);
+    assert!(code.edges().iter().any(|edge| edge.source == 0
+        && edge.kind == EdgeKind::DelaySlot(DelaySlotExecution::WhenTransferOccurs)
+        && edge.destination == Destination::Internal(1)));
+    assert!(code.edges().iter().any(|edge| edge.source == 0
+        && edge.kind == EdgeKind::Fallthrough
+        && edge.destination == Destination::Internal(2)));
+    assert!(
+        code.edges()
+            .iter()
+            .any(|edge| edge.source == 2 && edge.destination == Destination::ProfileUnavailable(3))
+    );
+    assert_eq!(
+        code.direct_transfers().next().unwrap().destination,
+        Destination::Internal(4)
+    );
+}

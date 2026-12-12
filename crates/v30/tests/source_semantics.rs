@@ -5,7 +5,7 @@ use typed_isa_core::{
 use v30::{
     AnalysisPoint, Boundary, CodeLocation, Condition, EffectiveAddress, EffectiveAddressBase,
     EffectiveAddressDisplacement, Instruction, InterruptState, Location, Operand, OperandSize,
-    Reference, Register8, Register16, SegmentRegister, SegmentSelection, V30,
+    PortLocation, Reference, Register8, Register16, SegmentRegister, SegmentSelection, V30,
 };
 
 // Normative source: NEC, 16-Bit V Series Instruction User's Manual. The cases
@@ -36,6 +36,79 @@ fn direct_memory(
         size,
     )
     .unwrap()
+}
+
+#[test]
+fn immediate_ports_report_static_ranges_while_dx_may_alias_any_port() {
+    // NEC V20/V30 User's Manual §4, I/O Configuration and Accessing (p. 4-3).
+    // https://www.dosdays.co.uk/media/nec/NEC-V20-V30-Users-Manual.pdf
+    let at = point(InterruptState::Enabled);
+    let port = |n, byte_len| Location::Port {
+        port: PortLocation::Immediate(n),
+        byte_len,
+    };
+    for (opcode, byte_len, kind) in [
+        (0xe4, 1, ReferenceKind::Read),
+        (0xe5, 2, ReferenceKind::Read),
+        (0xe6, 1, ReferenceKind::Write),
+        (0xe7, 2, ReferenceKind::Write),
+    ] {
+        let instruction = v30::decode_bytes(&[opcode, 0x40]).unwrap().instruction;
+        let facts = V30::semantics(&instruction, &at).unwrap();
+        assert_eq!(
+            facts.static_references,
+            [StaticReference {
+                target: Reference::Port {
+                    port: 0x40,
+                    byte_len
+                },
+                kind,
+                occurrence: AccessOccurrence::Always,
+            }]
+        );
+        let location = port(0x40, byte_len);
+        assert_eq!(
+            facts.may_read::<V30>(&location),
+            kind == ReferenceKind::Read
+        );
+        assert_eq!(
+            facts.may_write::<V30>(&location),
+            kind == ReferenceKind::Write
+        );
+    }
+    for opcode in [0xec, 0xef, 0x6c, 0x6f] {
+        let instruction = v30::decode_bytes(&[opcode]).unwrap().instruction;
+        let facts = V30::semantics(&instruction, &at).unwrap();
+        assert!(facts.static_references.is_empty());
+        let dx = &facts
+            .location_accesses
+            .iter()
+            .find(|a| matches!(a.location, Location::Port { .. }))
+            .unwrap()
+            .location;
+        assert_eq!(
+            V30::storage_relation(dx, &port(0x40, 1)),
+            StorageRelation::Unknown
+        );
+        assert_eq!(
+            V30::storage_relation(&port(0x40, 1), dx),
+            StorageRelation::Unknown
+        );
+    }
+    for (byte, relation) in [
+        (0x40, StorageRelation::Overlapping),
+        (0x41, StorageRelation::Overlapping),
+        (0x42, StorageRelation::Disjoint),
+    ] {
+        assert_eq!(
+            V30::storage_relation(&port(0x40, 2), &port(byte, 1)),
+            relation
+        );
+        assert_eq!(
+            V30::storage_relation(&port(byte, 1), &port(0x40, 2)),
+            relation
+        );
+    }
 }
 
 #[test]

@@ -390,3 +390,11 @@ fn parse_prefixes(bytes: &[u8]) -> Vec<Prefix> {
         })
         .collect()
 }
+
+impl typed_isa_core::LocatedPoint for AnalysisPoint {
+    type CodeLocation = CodeLocation;
+
+    fn code_location(&self) -> CodeLocation {
+        self.location
+    }
+}

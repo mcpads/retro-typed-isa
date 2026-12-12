@@ -208,3 +208,16 @@ fn label_helpers_reject_non_address_forms_and_wrong_instruction_families() {
         }))
     );
 }
+
+#[test]
+fn both_branch_lengths_use_the_wrapping_next_pc() {
+    let mut asm = Assembler::new();
+    asm.label("first")
+        .emit_label_ref(Mnemonic::Bra, AddressingMode::Relative, "last")
+        .data(vec![0; 0xfffb])
+        .label("last")
+        .emit_zero_page_branch(Mnemonic::Bbr { bit: 0 }, 0x42, "first");
+    let program = asm.assemble(0).unwrap();
+    assert_eq!(&program.bytes()[..2], &[0x80, 0xfb]);
+    assert_eq!(&program.bytes()[0xfffd..], &[0x0f, 0x42, 0]);
+}

@@ -209,6 +209,13 @@ pub enum Location {
 /// Statically resolved non-control native V-series reference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Reference {
+    /// Contiguous I/O bytes starting at an immediate port number.
+    Port {
+        /// Encoded start port, zero-extended in the I/O address space.
+        port: u8,
+        /// Number of bytes transferred.
+        byte_len: u8,
+    },
     /// Segmented direct memory range.
     Memory {
         /// Segment source.
@@ -756,20 +763,34 @@ fn instruction_accesses(
             write(accesses, Location::Flags, occurrence);
         }
         InAl { port } => {
-            read_port(*port, 1, occurrence, accesses);
+            access_port(*port, 1, AccessKind::Read, occurrence, accesses, references);
             write_register8(accesses, Register8::AL, occurrence);
         }
         InAx { port } => {
-            read_port(*port, 2, occurrence, accesses);
+            access_port(*port, 2, AccessKind::Read, occurrence, accesses, references);
             write_register16(accesses, Register16::AX, occurrence);
         }
         OutAl { port } => {
             read_register8(accesses, Register8::AL, occurrence);
-            write_port(*port, 1, occurrence, accesses);
+            access_port(
+                *port,
+                1,
+                AccessKind::Write,
+                occurrence,
+                accesses,
+                references,
+            );
         }
         OutAx { port } => {
             read_register16(accesses, Register16::AX, occurrence);
-            write_port(*port, 2, occurrence, accesses);
+            access_port(
+                *port,
+                2,
+                AccessKind::Write,
+                occurrence,
+                accesses,
+                references,
+            );
         }
         Insb => string_input(1, occurrence, accesses),
         Insw => string_input(2, occurrence, accesses),
@@ -1447,38 +1468,40 @@ fn exception_accesses(
     add_memory_reference(location, ReferenceKind::Read, occurrence, references);
 }
 
-fn read_port(
+fn access_port(
     port: PortAddress,
     byte_len: u8,
+    kind: AccessKind,
     occurrence: AccessOccurrence,
     accesses: &mut Vec<LocationAccess<Location>>,
+    references: &mut Vec<StaticReference<Reference>>,
 ) {
-    let port = port_location(port, occurrence, accesses);
-    read(accesses, Location::Port { port, byte_len }, occurrence);
-}
-
-fn write_port(
-    port: PortAddress,
-    byte_len: u8,
-    occurrence: AccessOccurrence,
-    accesses: &mut Vec<LocationAccess<Location>>,
-) {
-    let port = port_location(port, occurrence, accesses);
-    write(accesses, Location::Port { port, byte_len }, occurrence);
-}
-
-fn port_location(
-    port: PortAddress,
-    occurrence: AccessOccurrence,
-    accesses: &mut Vec<LocationAccess<Location>>,
-) -> PortLocation {
-    match port {
-        PortAddress::Imm8(port) => PortLocation::Immediate(port),
+    let port = match port {
+        PortAddress::Imm8(port) => {
+            add_reference(
+                references,
+                StaticReference {
+                    target: Reference::Port { port, byte_len },
+                    kind: match kind {
+                        AccessKind::Read => ReferenceKind::Read,
+                        AccessKind::Write => ReferenceKind::Write,
+                    },
+                    occurrence,
+                },
+            );
+            PortLocation::Immediate(port)
+        }
         PortAddress::Dx => {
             read_register16(accesses, Register16::DX, occurrence);
             PortLocation::DataRegisterDx
         }
-    }
+    };
+    access(
+        accesses,
+        Location::Port { port, byte_len },
+        kind,
+        occurrence,
+    );
 }
 
 fn string_memory(segment: SegmentSelection, index: Register16, byte_len: u8) -> MemoryLocation {
@@ -2051,19 +2074,15 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
         (Location::Memory(_), _) | (_, Location::Memory(_)) => Unknown,
         (
             Location::Port {
-                port: PortLocation::DataRegisterDx,
-                ..
+                port: PortLocation::Immediate(left),
+                byte_len: left_len,
             },
-            Location::Port { .. },
-        )
-        | (
-            Location::Port { .. },
             Location::Port {
-                port: PortLocation::DataRegisterDx,
-                ..
+                port: PortLocation::Immediate(right),
+                byte_len: right_len,
             },
-        ) => Unknown,
-        (Location::Port { .. }, Location::Port { .. }) => Disjoint,
+        ) => range_relation(u16::from(*left), *left_len, u16::from(*right), *right_len),
+        (Location::Port { .. }, Location::Port { .. }) => Unknown,
         _ => Disjoint,
     }
 }
@@ -2087,11 +2106,15 @@ fn memory_relation(left: MemoryLocation, right: MemoryLocation) -> StorageRelati
     else {
         return StorageRelation::Unknown;
     };
-    let overlaps = (0..u16::from(left.byte_len)).any(|offset| {
-        let byte = left_offset.wrapping_add(offset);
-        (0..u16::from(right.byte_len)).any(|other| byte == right_offset.wrapping_add(other))
-    });
-    if overlaps {
+    range_relation(left_offset, left.byte_len, right_offset, right.byte_len)
+}
+
+fn range_relation(left: u16, left_len: u8, right: u16, right_len: u8) -> StorageRelation {
+    // Equal locations were already handled. Two remaining nonempty ranges
+    // overlap if either starts inside the other in this 16-bit space.
+    if left.wrapping_sub(right) < u16::from(right_len)
+        || right.wrapping_sub(left) < u16::from(left_len)
+    {
         StorageRelation::Overlapping
     } else {
         StorageRelation::Disjoint

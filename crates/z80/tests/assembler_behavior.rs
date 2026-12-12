@@ -58,3 +58,16 @@ fn rejects_relative_labels_outside_signed_byte_range() {
         Err(AssemblerError::RelativeBranchOutOfRange { .. })
     ));
 }
+
+#[test]
+fn jr_labels_resolve_in_both_directions_across_pc_zero() {
+    let mut asm = Assembler::new();
+    asm.label("first")
+        .jr("last")
+        .emit_all(std::iter::repeat_n(Instruction::Nop, 0xfffc))
+        .label("last")
+        .jr("first");
+    let program = asm.assemble(0).unwrap();
+    assert_eq!(&program.bytes()[..2], &[0x18, 0xfc]);
+    assert_eq!(&program.bytes()[0xfffe..], &[0x18, 0]);
+}

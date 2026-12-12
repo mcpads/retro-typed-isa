@@ -161,6 +161,14 @@ impl DecodedInstruction {
 /// Failure to decode one variable-length instruction.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum DecodeError {
+    /// The decoded instruction would exceed the selected offset window.
+    #[error("Intel 80386 instruction at {location:?} exceeds the {mode:?} offset space")]
+    LocationOverflow {
+        /// Requested instruction start.
+        location: crate::CodeLocation,
+        /// Profile used to decode the instruction.
+        mode: CodeMode,
+    },
     /// The byte stream ended before the selected form was complete.
     #[error("input bytes truncated at byte {offset}: needed {needed} more byte(s)")]
     Truncated {
@@ -203,6 +211,14 @@ pub enum DecodeError {
 /// Failure to encode a validated instruction.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum EncodeError {
+    /// The encoded instruction would exceed the selected offset window.
+    #[error("Intel 80386 instruction at {location:?} exceeds the {mode:?} offset space")]
+    LocationOverflow {
+        /// Requested instruction start.
+        location: crate::CodeLocation,
+        /// Profile used to encode the instruction.
+        mode: CodeMode,
+    },
     /// A typed operand no longer matches the field selected during construction.
     #[error("typed operand {operand} does not match its Intel 80386 encoding field")]
     OperandMismatch {
