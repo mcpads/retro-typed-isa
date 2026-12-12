@@ -20,6 +20,7 @@ Read the documents that own the relevant decision:
 
 - CPU profiles: `w65c816`, `psx-r3000a`, `huc6280`, `rp2a03`, `sh2`, `z80`, `sh4`, `m68000`, `v30`, `v30mz`, `sm83`, `v810`, `arm7tdmi`, `arm946e-s`, `tlcs900h`, `vr4300`, `powerpc-gekko-750cl`, `i386`, `allegrex`, `r5900`
 - Shared protocol: `typed-isa-core`
+- Inline patch preflight: `checked-replacement`
 - Final-byte verification: `expected-write`
 
 Cargo registry publishing is currently disabled.
@@ -32,6 +33,21 @@ reports basic blocks, control destinations, storage accesses and references.
 The [Z80 example](crates/z80/src/lib.rs) shows how to find an internal branch.
 For W65C816, `AssembledProgram::analyze()` uses the mode recorded for each
 instruction during assembly.
+
+## Checking a patch before writing
+
+The [V30 example](crates/checked-replacement/examples/v30_inline.rs) changes
+one glyph width in a synthetic image. It checks the input, a retained branch,
+a protected register and a segmented data reference before handing the
+validated bytes and original typed assembly to `expected-write`.
+
+```sh
+cargo run -p checked-replacement --example v30_inline
+```
+
+The [inline replacement policy](ISA.md#inline-replacement) covers equal-size
+straight-line code. Its scope depends on the code ranges, entry points,
+address mapping and protected storage supplied by the patch generator.
 
 ## License
 

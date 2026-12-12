@@ -29,6 +29,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "checked-replacement"
+version = "0.1.0"
+dependencies = [
+ "expected-write",
+ "thiserror",
+ "typed-isa-core",
+ "v30",
+ "v810",
+ "vr4300",
+ "w65c816",
+ "z80",
+]
+
+[[package]]
 name = "expected-write"
 version = "0.1.0"
 dependencies = [

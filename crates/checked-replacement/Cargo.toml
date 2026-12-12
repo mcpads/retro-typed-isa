@@ -1,0 +1,23 @@
+[package]
+name = "checked-replacement"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Preflight for straight-line replacements in declared executable regions"
+
+[dependencies]
+thiserror.workspace = true
+typed-isa-core = { path = "../typed-isa-core" }
+
+[dev-dependencies]
+expected-write = { path = "../expected-write" }
+v30 = { path = "../v30" }
+v810 = { path = "../v810" }
+vr4300 = { path = "../vr4300" }
+w65c816 = { path = "../w65c816" }
+z80 = { path = "../z80" }
+
+[lints]
+workspace = true

@@ -264,6 +264,55 @@ rule or are fixed by the assembler profile. The
 [profile applicability review](PROFILE_SEMANTICS.md#entry-mode-convergence)
 states these boundaries. Shared types do not imply unsupported capabilities.
 
+## Inline replacement
+
+`checked-replacement` is a consumer of the shared [sequence
+analysis](SEMANTICS.md#sequence-analysis). Its single-entry policy applies to
+equal-length inline changes under one exact profile. It can be used across
+profiles without extending the instruction model.
+
+Before calling `InlineReplacement::check`, the patch generator must establish
+the input revision, both instruction boundaries of the original site and the
+full byte extents of retained code. A source signature that covers only a
+prefix is insufficient. Retained instructions must be disjoint from the
+site, including their operand bytes. Supply their analysis, independently
+known entries, protected storage and the checked replacement assembly.
+Check profile-specific lowering state against the selected context where
+the base spans do not record it. When changing several sites, check all of
+them against the original and proposed surrounding code before writing.
+
+The caller maps each site byte and the resume point to architectural
+coordinates. A second mapping identifies byte aliases such as ROM mirrors.
+For every static reference the caller supplies all addressed bytes, an
+empty set for a proven separate address space, or a failure when mapping
+is unavailable. A file offset alone supplies none of these facts.
+
+The check enforces the following rules.
+
+- Both ranges must decode and re-encode exactly. Every replacement byte
+  must belong to a matching placed instruction span. Instructions may
+  change size within the site.
+- Each instruction must have ordinary fallthrough to the supplied next
+  point, including the resume context. Transfers, traps, slots and loss of
+  the selected decode profile in either range fail.
+- Possible writes to protected locations fail, including conditional writes,
+  partial-register overlap and unknown aliasing. The consumer chooses these
+  locations from its calling convention and liveness evidence.
+- The ordered static reference lists must agree, including direction,
+  occurrence and multiplicity. References in the replacement or retained
+  code must be mapped and disjoint from the overwritten bytes.
+- Every supplied entry and named incoming edge that touches the site must
+  reach its exact first point. This includes return sites, resumes and
+  direct trap vectors. Delayed arrivals require separate slot analysis and
+  are refused. Retained indirect transfers, returns, unresolved handlers
+  and profile exits also require a different policy.
+
+The result borrows the checked bytes and exposes both sets of facts. Pass
+those bytes and the same assembled source to final-write verification.
+The result covers the supplied inventories only. It does not discover
+additional callers, resolve symbolic memory, prove ABI or value preservation,
+or permit arbitrary detours.
+
 ## Final-write boundary
 
 Typed decoding, static analysis, placement, and encoding establish intended machine code. The `expected-write` protocol separately establishes immutable-source preconditions, ownership, protected regions, collision policy, and final output bytes. Neither protocol infers the other's evidence.
