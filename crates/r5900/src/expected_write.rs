@@ -1,7 +1,7 @@
 use crate::{AssembledProgram, CodeLocation, R5900, format_instruction};
 use expected_write::{
     DecodedInstruction as WritePlanInstruction, MachineCodeCheck, MachineCodeVerifier,
-    MachineCodeVerifierError,
+    MachineCodeVerifierError, ResolvedMachineCode,
 };
 
 /// Expected Write machine-code verifier backed by the R5900 profile.
@@ -24,39 +24,42 @@ impl<ResolveSource> MachineCodeVerifier for ExpectedWriteVerifier<ResolveSource>
 where
     ResolveSource: Fn(&str) -> Result<AssembledProgram, MachineCodeVerifierError> + Send + Sync,
 {
-    fn assemble_source(
+    fn pin_source(
         &self,
         check: &MachineCodeCheck<'_>,
-    ) -> Result<Vec<u8>, MachineCodeVerifierError> {
+    ) -> Result<Option<Box<dyn ResolvedMachineCode + '_>>, MachineCodeVerifierError> {
         require_profile(check)?;
-        Ok((self.resolve_source)(&check.provenance.assembly_source_id)?.into_bytes())
+        let program = (self.resolve_source)(&check.provenance.assembly_source_id)?;
+        Ok(Some(Box::new(program)))
+    }
+}
+
+impl ResolvedMachineCode for AssembledProgram {
+    fn assembled_bytes(&self) -> &[u8] {
+        self.bytes()
     }
 
-    fn disassemble(
+    fn decode(
         &self,
-        check: &MachineCodeCheck<'_>,
+        replacement: &[u8],
     ) -> Result<Vec<WritePlanInstruction>, MachineCodeVerifierError> {
-        require_profile(check)?;
-        let program = self.resolve_matching_source(check)?;
-        decode_program(&check.write.replacement, &program)
+        decode_program(replacement, self)
     }
 
-    fn assemble_decoded(
+    fn reassemble(
         &self,
-        check: &MachineCodeCheck<'_>,
+        replacement: &[u8],
         instructions: &[WritePlanInstruction],
     ) -> Result<Vec<u8>, MachineCodeVerifierError> {
-        require_profile(check)?;
-        let program = self.resolve_matching_source(check)?;
-        let origin = source_origin(&program)?;
-        if decode_program(&check.write.replacement, &program)? != instructions {
+        let origin = source_origin(self)?;
+        if decode_program(replacement, self)? != instructions {
             return Err(MachineCodeVerifierError::new(
                 "Expected Write decode records changed before reassembly",
             ));
         }
 
-        let mut bytes = Vec::with_capacity(check.write.replacement.len());
-        for (index, chunk) in check.write.replacement.chunks_exact(4).enumerate() {
+        let mut bytes = Vec::with_capacity(replacement.len());
+        for (index, chunk) in replacement.chunks_exact(4).enumerate() {
             let location = placed_location(origin, index * 4)?;
             let decoded = <R5900 as typed_isa_core::TypedIsa>::decode_one(chunk, &location)
                 .map_err(|error| MachineCodeVerifierError::new(error.to_string()))?;
@@ -69,28 +72,15 @@ where
     }
 }
 
-impl<ResolveSource> ExpectedWriteVerifier<ResolveSource>
-where
-    ResolveSource: Fn(&str) -> Result<AssembledProgram, MachineCodeVerifierError>,
-{
-    fn resolve_matching_source(
-        &self,
-        check: &MachineCodeCheck<'_>,
-    ) -> Result<AssembledProgram, MachineCodeVerifierError> {
-        let program = (self.resolve_source)(&check.provenance.assembly_source_id)?;
-        if program.bytes() != check.write.replacement {
-            return Err(MachineCodeVerifierError::new(
-                "resolved R5900 source changed before placed verification",
-            ));
-        }
-        Ok(program)
-    }
-}
-
 fn decode_program(
     bytes: &[u8],
     program: &AssembledProgram,
 ) -> Result<Vec<WritePlanInstruction>, MachineCodeVerifierError> {
+    if bytes != program.bytes() {
+        return Err(MachineCodeVerifierError::new(
+            "replacement differs from the resolved typed source",
+        ));
+    }
     if bytes.len() % 4 != 0 {
         return Err(MachineCodeVerifierError::new(
             "R5900 machine-code write length is not a multiple of four bytes",

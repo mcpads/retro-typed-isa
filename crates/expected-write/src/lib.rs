@@ -2,7 +2,12 @@
 
 #![deny(missing_docs)]
 
-use std::{collections::BTreeSet, error::Error, fmt, ops::Range};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    error::Error,
+    fmt,
+    ops::Range,
+};
 
 /// The meaning assigned to an image region by a write plan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,8 +143,46 @@ impl fmt::Display for MachineCodeVerifierError {
 
 impl Error for MachineCodeVerifierError {}
 
+/// One independently resolved typed source, including its architectural placement.
+///
+/// A write plan retains this object for every stage of a single machine-code
+/// write. Decoding must use the source's locations and compare the replacement
+/// against its typed instruction spans, including their exact byte extents.
+pub trait ResolvedMachineCode {
+    /// Bytes emitted by the externally identified assembly source.
+    fn assembled_bytes(&self) -> &[u8];
+
+    /// Decode the complete replacement at the resolved source's locations.
+    fn decode(
+        &self,
+        replacement: &[u8],
+    ) -> Result<Vec<DecodedInstruction>, MachineCodeVerifierError>;
+
+    /// Check the supplied decode records and lower the decoded instructions.
+    fn reassemble(
+        &self,
+        replacement: &[u8],
+        instructions: &[DecodedInstruction],
+    ) -> Result<Vec<u8>, MachineCodeVerifierError>;
+}
+
 /// An adapter that independently verifies a declared assembly source and ISA profile.
+///
+/// Implement [`Self::pin_source`] to keep the source fixed throughout a plan
+/// verification. Older adapters implementing the three separate operations must
+/// ensure consistent source identity and placement across those operations.
 pub trait MachineCodeVerifier {
+    /// Resolve the declared profile and source once per write in each
+    /// [`WritePlan::apply`] or [`WritePlan::audit`] call. A resolution failure
+    /// must return an error. Only adapters using the three separate operations
+    /// should return `Ok(None)`.
+    fn pin_source(
+        &self,
+        _check: &MachineCodeCheck<'_>,
+    ) -> Result<Option<Box<dyn ResolvedMachineCode + '_>>, MachineCodeVerifierError> {
+        Ok(None)
+    }
+
     /// Assemble the independently resolved source declared by the write.
     ///
     /// The returned bytes must equal the write replacement exactly. A verifier
@@ -148,7 +191,9 @@ pub trait MachineCodeVerifier {
     fn assemble_source(
         &self,
         check: &MachineCodeCheck<'_>,
-    ) -> Result<Vec<u8>, MachineCodeVerifierError>;
+    ) -> Result<Vec<u8>, MachineCodeVerifierError> {
+        Ok(require_source(self, check)?.assembled_bytes().to_vec())
+    }
 
     /// Sequentially decode the complete replacement under the declared profile.
     ///
@@ -157,7 +202,9 @@ pub trait MachineCodeVerifier {
     fn disassemble(
         &self,
         check: &MachineCodeCheck<'_>,
-    ) -> Result<Vec<DecodedInstruction>, MachineCodeVerifierError>;
+    ) -> Result<Vec<DecodedInstruction>, MachineCodeVerifierError> {
+        require_source(self, check)?.decode(&check.write.replacement)
+    }
 
     /// Assemble the decoded canonical instructions independently of source assembly.
     ///
@@ -167,7 +214,20 @@ pub trait MachineCodeVerifier {
         &self,
         check: &MachineCodeCheck<'_>,
         instructions: &[DecodedInstruction],
-    ) -> Result<Vec<u8>, MachineCodeVerifierError>;
+    ) -> Result<Vec<u8>, MachineCodeVerifierError> {
+        require_source(self, check)?.reassemble(&check.write.replacement, instructions)
+    }
+}
+
+fn require_source<'a>(
+    verifier: &'a (impl MachineCodeVerifier + ?Sized),
+    check: &MachineCodeCheck<'_>,
+) -> Result<Box<dyn ResolvedMachineCode + 'a>, MachineCodeVerifierError> {
+    verifier.pin_source(check)?.ok_or_else(|| {
+        MachineCodeVerifierError::new(
+            "verifier did not supply a resolved source for this operation",
+        )
+    })
 }
 
 /// A global plan validated in full before any write is applied.
@@ -217,7 +277,7 @@ impl WritePlan {
         for (write, range) in self.writes.iter().zip(&validated.write_ranges) {
             output[range.clone()].copy_from_slice(&write.replacement);
         }
-        self.audit(baseline, &output, machine_code_verifier)?;
+        self.audit_validated(baseline, &output, &validated)?;
         Ok(output)
     }
 
@@ -229,6 +289,15 @@ impl WritePlan {
         machine_code_verifier: Option<&dyn MachineCodeVerifier>,
     ) -> Result<(), WritePlanError> {
         let validated = self.validate(baseline, machine_code_verifier)?;
+        self.audit_validated(baseline, output, &validated)
+    }
+
+    fn audit_validated(
+        &self,
+        baseline: &[u8],
+        output: &[u8],
+        validated: &ValidatedPlan,
+    ) -> Result<(), WritePlanError> {
         if output.len() != validated.output_len {
             return Err(WritePlanError::OutputLengthMismatch {
                 expected: validated.output_len,
@@ -252,14 +321,18 @@ impl WritePlan {
                 });
             }
         }
-        for offset in 0..baseline.len().min(output.len()) {
-            if baseline[offset] != output[offset]
-                && !validated
-                    .write_ranges
-                    .iter()
-                    .any(|range| range.contains(&offset))
+        for gap in validated
+            .ownership
+            .gaps(0..baseline.len().min(output.len()))
+        {
+            if let Some(index) = baseline[gap.clone()]
+                .iter()
+                .zip(&output[gap.clone()])
+                .position(|(before, after)| before != after)
             {
-                return Err(WritePlanError::UntrackedFinalDiff { offset });
+                return Err(WritePlanError::UntrackedFinalDiff {
+                    offset: gap.start + index,
+                });
             }
         }
         Ok(())
@@ -271,21 +344,24 @@ impl WritePlan {
         machine_code_verifier: Option<&dyn MachineCodeVerifier>,
     ) -> Result<ValidatedPlan, WritePlanError> {
         let output_len = self.validate_resize(baseline.len())?;
-        self.validate_regions(output_len, baseline.len())?;
+        let regions = self.validate_regions(output_len, baseline.len())?;
         let write_ranges = self.write_ranges()?;
-        self.validate_writes(baseline, output_len, &write_ranges, machine_code_verifier)?;
+        let ownership = self.validate_writes(
+            baseline,
+            output_len,
+            &write_ranges,
+            &regions,
+            machine_code_verifier,
+        )?;
 
-        if output_len > baseline.len() {
-            for offset in baseline.len()..output_len {
-                if !write_ranges.iter().any(|range| range.contains(&offset)) {
-                    return Err(WritePlanError::UnownedGrownByte { offset });
-                }
-            }
+        if let Some(gap) = ownership.gaps(baseline.len()..output_len).next() {
+            return Err(WritePlanError::UnownedGrownByte { offset: gap.start });
         }
 
         Ok(ValidatedPlan {
             output_len,
             write_ranges,
+            ownership,
         })
     }
 
@@ -311,8 +387,9 @@ impl WritePlan {
         &self,
         output_len: usize,
         baseline_len: usize,
-    ) -> Result<(), WritePlanError> {
+    ) -> Result<RangeIndex, WritePlanError> {
         let mut ids = BTreeSet::new();
+        let mut regions = RangeIndex::default();
         for (index, region) in self.regions.iter().enumerate() {
             require_text("region id", &region.id)?;
             require_text("region reason", &region.reason)?;
@@ -331,16 +408,14 @@ impl WritePlan {
                     id: region.id.clone(),
                 });
             }
-            for other in self.regions.iter().take(index) {
-                if intersects(&region.range, &other.range) {
-                    return Err(WritePlanError::OverlappingRegions {
-                        first_id: other.id.clone(),
-                        second_id: region.id.clone(),
-                    });
-                }
+            if let Err(other) = regions.insert(&region.range, index) {
+                return Err(WritePlanError::OverlappingRegions {
+                    first_id: self.regions[other].id.clone(),
+                    second_id: region.id.clone(),
+                });
             }
         }
-        Ok(())
+        Ok(regions)
     }
 
     fn write_ranges(&self) -> Result<Vec<Range<usize>>, WritePlanError> {
@@ -368,9 +443,11 @@ impl WritePlan {
         baseline: &[u8],
         output_len: usize,
         ranges: &[Range<usize>],
+        regions: &RangeIndex,
         machine_code_verifier: Option<&dyn MachineCodeVerifier>,
-    ) -> Result<(), WritePlanError> {
+    ) -> Result<RangeIndex, WritePlanError> {
         let mut ids = BTreeSet::new();
+        let mut ownership = RangeIndex::default();
         for (index, (write, range)) in self.writes.iter().zip(ranges).enumerate() {
             require_text("write id", &write.id)?;
             require_text("write owner", &write.owner)?;
@@ -404,29 +481,22 @@ impl WritePlan {
                 });
             }
 
-            for (other_index, other_range) in ranges.iter().enumerate().take(index) {
-                if intersects(range, other_range) {
-                    return Err(WritePlanError::OverlappingWrites {
-                        first_id: self.writes[other_index].id.clone(),
-                        first_owner: self.writes[other_index].owner.clone(),
-                        second_id: write.id.clone(),
-                        second_owner: write.owner.clone(),
-                    });
-                }
-            }
-
-            let containing: Vec<&ImageRegion> = self
-                .regions
-                .iter()
-                .filter(|region| contains(&region.range, range))
-                .collect();
-            if containing.len() != 1 {
-                return Err(WritePlanError::WriteRegionOwnership {
-                    write_id: write.id.clone(),
-                    containing_regions: containing.len(),
+            if let Err(other_index) = ownership.insert(range, index) {
+                return Err(WritePlanError::OverlappingWrites {
+                    first_id: self.writes[other_index].id.clone(),
+                    first_owner: self.writes[other_index].owner.clone(),
+                    second_id: write.id.clone(),
+                    second_owner: write.owner.clone(),
                 });
             }
-            let region = containing[0];
+
+            let Some(region_index) = regions.containing(range) else {
+                return Err(WritePlanError::WriteRegionOwnership {
+                    write_id: write.id.clone(),
+                    containing_regions: 0,
+                });
+            };
+            let region = &self.regions[region_index];
             if region.kind == RegionKind::Protected {
                 return Err(WritePlanError::ProtectedRegionWrite {
                     write_id: write.id.clone(),
@@ -453,7 +523,7 @@ impl WritePlan {
                 self.verify_machine_code(baseline, region, write, provenance, verifier)?;
             }
         }
-        Ok(())
+        Ok(ownership)
     }
 
     fn verify_machine_code(
@@ -470,9 +540,15 @@ impl WritePlan {
             provenance,
             baseline,
         };
-        let assembled = verifier
-            .assemble_source(&check)
+        let source = verifier
+            .pin_source(&check)
             .map_err(|source| verification_error(write, "assemble source", source))?;
+        let assembled = match &source {
+            Some(source) => source.assembled_bytes(),
+            None => &verifier
+                .assemble_source(&check)
+                .map_err(|source| verification_error(write, "assemble source", source))?,
+        };
         if assembled != write.replacement {
             return Err(WritePlanError::AssembledSourceMismatch {
                 write_id: write.id.clone(),
@@ -480,9 +556,11 @@ impl WritePlan {
             });
         }
 
-        let instructions = verifier
-            .disassemble(&check)
-            .map_err(|source| verification_error(write, "disassemble", source))?;
+        let instructions = match &source {
+            Some(source) => source.decode(&write.replacement),
+            None => verifier.disassemble(&check),
+        }
+        .map_err(|source| verification_error(write, "disassemble", source))?;
         if instructions.is_empty() {
             return Err(WritePlanError::NoDecodedInstructions {
                 write_id: write.id.clone(),
@@ -523,9 +601,11 @@ impl WritePlan {
                 replacement_len: write.replacement.len(),
             });
         }
-        let reassembled = verifier
-            .assemble_decoded(&check, &instructions)
-            .map_err(|source| verification_error(write, "assemble decoded", source))?;
+        let reassembled = match &source {
+            Some(source) => source.reassemble(&write.replacement, &instructions),
+            None => verifier.assemble_decoded(&check, &instructions),
+        }
+        .map_err(|source| verification_error(write, "assemble decoded", source))?;
         if reassembled != write.replacement {
             return Err(WritePlanError::DecodedReassemblyMismatch {
                 write_id: write.id.clone(),
@@ -539,6 +619,7 @@ impl WritePlan {
 struct ValidatedPlan {
     output_len: usize,
     write_ranges: Vec<Range<usize>>,
+    ownership: RangeIndex,
 }
 
 fn require_text(label: &'static str, value: &str) -> Result<(), WritePlanError> {
@@ -548,12 +629,46 @@ fn require_text(label: &'static str, value: &str) -> Result<(), WritePlanError> 
     Ok(())
 }
 
-fn contains(outer: &Range<usize>, inner: &Range<usize>) -> bool {
-    outer.start <= inner.start && inner.end <= outer.end
-}
+// Nonempty, disjoint ranges keyed by start. Keep the declaration index so
+// diagnostics and application retain the caller's order.
+#[derive(Default)]
+struct RangeIndex(BTreeMap<usize, (usize, usize)>);
 
-fn intersects(left: &Range<usize>, right: &Range<usize>) -> bool {
-    left.start < right.end && right.start < left.end
+impl RangeIndex {
+    fn insert(&mut self, range: &Range<usize>, index: usize) -> Result<(), usize> {
+        // Ends are increasing because the existing ranges are disjoint. A
+        // rejected range can intersect several earlier declarations.
+        if let Some(first) = self
+            .0
+            .range(..range.end)
+            .rev()
+            .take_while(|(_, (end, _))| *end > range.start)
+            .map(|(_, &(_, other))| other)
+            .min()
+        {
+            return Err(first);
+        }
+        self.0.insert(range.start, (range.end, index));
+        Ok(())
+    }
+
+    fn containing(&self, range: &Range<usize>) -> Option<usize> {
+        let (_, &(end, index)) = self.0.range(..=range.start).next_back()?;
+        (range.end <= end).then_some(index)
+    }
+
+    fn gaps(&self, bounds: Range<usize>) -> impl Iterator<Item = Range<usize>> + '_ {
+        let mut cursor = bounds.start;
+        self.0
+            .range(..bounds.end)
+            .map(|(&start, &(end, _))| (start, end))
+            .chain(std::iter::once((bounds.end, bounds.end)))
+            .filter_map(move |(start, end)| {
+                let gap = cursor..start;
+                cursor = cursor.max(end);
+                (!gap.is_empty()).then_some(gap)
+            })
+    }
 }
 
 fn verification_error(

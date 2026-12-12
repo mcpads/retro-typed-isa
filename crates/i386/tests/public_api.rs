@@ -1,6 +1,6 @@
 use expected_write::{
     ExpectedWrite, ImageRegion, MachineCodeProvenance, MachineCodeVerifierError, RegionKind,
-    WriteIntent, WritePlan,
+    WriteIntent, WritePlan, WritePlanError,
 };
 use i386::{
     Assembler, CODE16_PROFILE_ID, CODE32_PROFILE_ID, CodeLocation, CodeMode, EncodeError,
@@ -78,19 +78,29 @@ fn checked_assembler_rejects_mixed_code_modes_and_preserves_instruction_spans() 
 }
 
 #[test]
-fn expected_write_accepts_only_the_resolved_code16_program() {
+fn expected_write_pins_one_code16_source_and_a_fresh_audit_resolves_again() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     let mut assembler = Assembler::new(CodeMode::Code16);
     assembler
         .emit(instruction(&[0x90], CodeMode::Code16))
         .emit(instruction(&[0x89, 0xd8], CodeMode::Code16))
         .emit(instruction(&[0xc3], CodeMode::Code16));
-    let source = assembler.assemble(CodeLocation::new(0x08, 0)).unwrap();
-    let verifier = ExpectedWriteVerifier::<I386Code16, _>::new(move |source_id: &str| {
-        if source_id == "hook-body" {
-            Ok(source.clone())
-        } else {
-            Err(MachineCodeVerifierError::new("unknown typed source"))
+    let source = assembler.assemble(CodeLocation::new(0x08, 0x1000)).unwrap();
+    // Identical bytes but a different origin and no executable instructions.
+    let changed = Assembler::new(CodeMode::Code16)
+        .data(source.bytes())
+        .assemble(CodeLocation::new(0x08, 0x2000))
+        .unwrap();
+    let resolutions = AtomicUsize::new(0);
+    let verifier = ExpectedWriteVerifier::<I386Code16, _>::new(|source_id: &str| {
+        if source_id != "hook-body" {
+            return Err(MachineCodeVerifierError::new("unknown typed source"));
         }
+        Ok(match resolutions.fetch_add(1, Ordering::Relaxed) {
+            0 => source.clone(),
+            _ => changed.clone(),
+        })
     });
     let baseline = [0_u8; 4];
     let plan = WritePlan::new()
@@ -113,8 +123,15 @@ fn expected_write_accepts_only_the_resolved_code16_program() {
             }),
         });
 
-    assert_eq!(
-        plan.apply(&baseline, Some(&verifier)).unwrap(),
-        [0x90, 0x89, 0xd8, 0xc3]
-    );
+    let output = plan.apply(&baseline, Some(&verifier)).unwrap();
+    assert_eq!(output, [0x90, 0x89, 0xd8, 0xc3]);
+    assert_eq!(resolutions.load(Ordering::Relaxed), 1);
+    assert!(matches!(
+        plan.audit(&baseline, &output, Some(&verifier)),
+        Err(WritePlanError::MachineCodeVerification {
+            stage: "disassemble",
+            ..
+        })
+    ));
+    assert_eq!(resolutions.load(Ordering::Relaxed), 2);
 }

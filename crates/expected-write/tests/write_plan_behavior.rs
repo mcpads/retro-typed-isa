@@ -2,8 +2,8 @@ use std::ops::Range;
 
 use expected_write::{
     DecodedInstruction, ExpectedWrite, ImageRegion, MachineCodeCheck, MachineCodeProvenance,
-    MachineCodeVerifier, MachineCodeVerifierError, RegionKind, ResizePlan, WriteIntent, WritePlan,
-    WritePlanError,
+    MachineCodeVerifier, MachineCodeVerifierError, RegionKind, ResizePlan, ResolvedMachineCode,
+    WriteIntent, WritePlan, WritePlanError,
 };
 
 fn region(id: &str, range: Range<usize>, kind: RegionKind) -> ImageRegion {
@@ -209,6 +209,102 @@ fn every_grown_byte_needs_an_owner_and_no_original_precondition() {
     assert_eq!(complete.apply(&baseline, None).unwrap(), [0, 1, 8, 9]);
 }
 
+#[test]
+fn unordered_owners_cover_growth_and_only_unwritten_gaps_accept_original_bytes() {
+    let baseline = [0; 8];
+    let mut plan = WritePlan::new()
+        .resize(ResizePlan {
+            owner: "layout".into(),
+            purpose: "append bytes".into(),
+            expected_input_len: 8,
+            output_len: 12,
+        })
+        .region(region("tail", 6..12, RegionKind::Data))
+        .region(region("front", 0..6, RegionKind::Data))
+        .write(write("last", "a", 10, &[], &[4, 5], WriteIntent::Data))
+        .write(write("first", "b", 1, &[0], &[1], WriteIntent::Data))
+        .write(write("straddle", "a", 7, &[0], &[2, 3], WriteIntent::Data));
+    assert_eq!(
+        plan.apply(&baseline, None),
+        Err(WritePlanError::UnownedGrownByte { offset: 9 })
+    );
+
+    plan = plan.write(write("between", "a", 9, &[], &[9], WriteIntent::Data));
+    let expected = [0, 1, 0, 0, 0, 0, 0, 2, 3, 9, 4, 5];
+    assert_eq!(plan.apply(&baseline, None).unwrap(), expected);
+    for offset in [0, 2, 6] {
+        let mut output = expected;
+        output[offset] = 6;
+        assert_eq!(
+            plan.audit(&baseline, &output, None),
+            Err(WritePlanError::UntrackedFinalDiff { offset })
+        );
+    }
+    let mut output = expected;
+    output[11] = 6;
+    assert_eq!(
+        plan.audit(&baseline, &output, None),
+        Err(WritePlanError::PlannedBytesMismatch {
+            write_id: "last".into()
+        })
+    );
+}
+
+#[test]
+fn overlapping_ranges_report_the_first_declared_conflict_in_any_address_order() {
+    let baseline = [0; 8];
+    let regions = WritePlan::new()
+        .region(region("first", 2..3, RegionKind::Data))
+        .region(region("last", 6..7, RegionKind::Data))
+        .region(region("middle", 4..5, RegionKind::Data))
+        .region(region("both", 1..6, RegionKind::Data));
+    assert_eq!(
+        regions.apply(&baseline, None),
+        Err(WritePlanError::OverlappingRegions {
+            first_id: "first".into(),
+            second_id: "both".into(),
+        })
+    );
+    let writes = WritePlan::new()
+        .region(region("all", 0..8, RegionKind::Data))
+        .write(write("first", "a", 5, &[0], &[1], WriteIntent::Data))
+        .write(write("second", "b", 2, &[0], &[2], WriteIntent::Data))
+        .write(write("third", "c", 6, &[0], &[3], WriteIntent::Data))
+        .write(write("all", "d", 1, &[0; 6], &[4; 6], WriteIntent::Data));
+    assert!(matches!(writes.apply(&baseline, None),
+        Err(WritePlanError::OverlappingWrites {first_id, second_id, ..})
+        if first_id == "first" && second_id == "all"));
+}
+
+#[test]
+fn adjacent_regions_cannot_share_a_write_and_a_shrink_audits_the_retained_suffix() {
+    let baseline = [0; 8];
+    let plan = WritePlan::new()
+        .resize(ResizePlan {
+            owner: "a".into(),
+            purpose: "shorten".into(),
+            expected_input_len: 8,
+            output_len: 6,
+        })
+        .region(region("right", 3..6, RegionKind::Data))
+        .region(region("left", 0..3, RegionKind::Data))
+        .write(write("allowed", "a", 1, &[0], &[1], WriteIntent::Data));
+    let mut output = plan.apply(&baseline, None).unwrap();
+    output[5] = 1;
+    assert_eq!(
+        plan.audit(&baseline, &output, None),
+        Err(WritePlanError::UntrackedFinalDiff { offset: 5 })
+    );
+    let crossing = plan.write(write("cross", "b", 2, &[0, 0], &[2, 2], WriteIntent::Data));
+    assert_eq!(
+        crossing.apply(&baseline, None),
+        Err(WritePlanError::WriteRegionOwnership {
+            write_id: "cross".into(),
+            containing_regions: 0
+        })
+    );
+}
+
 #[derive(Clone, Copy)]
 enum VerificationFault {
     None,
@@ -225,21 +321,53 @@ impl MachineCodeVerifier for FixtureVerifier {
         &self,
         _check: &MachineCodeCheck<'_>,
     ) -> Result<Vec<u8>, MachineCodeVerifierError> {
-        Ok(match self.0 {
-            VerificationFault::Source => vec![0x90, 0xcc],
-            _ => vec![0x90, 0xc3],
-        })
+        Ok(self.0.assembled_bytes().to_vec())
     }
 
     fn disassemble(
         &self,
-        _check: &MachineCodeCheck<'_>,
+        check: &MachineCodeCheck<'_>,
     ) -> Result<Vec<DecodedInstruction>, MachineCodeVerifierError> {
-        let second_offset = match self.0 {
+        self.0.decode(&check.write.replacement)
+    }
+
+    fn assemble_decoded(
+        &self,
+        check: &MachineCodeCheck<'_>,
+        instructions: &[DecodedInstruction],
+    ) -> Result<Vec<u8>, MachineCodeVerifierError> {
+        self.0.reassemble(&check.write.replacement, instructions)
+    }
+}
+
+struct PinnedVerifier(VerificationFault);
+
+impl MachineCodeVerifier for PinnedVerifier {
+    fn pin_source(
+        &self,
+        _check: &MachineCodeCheck<'_>,
+    ) -> Result<Option<Box<dyn ResolvedMachineCode + '_>>, MachineCodeVerifierError> {
+        Ok(Some(Box::new(self.0)))
+    }
+}
+
+impl ResolvedMachineCode for VerificationFault {
+    fn assembled_bytes(&self) -> &[u8] {
+        match self {
+            VerificationFault::Source => &[0x90, 0xcc],
+            _ => &[0x90, 0xc3],
+        }
+    }
+
+    fn decode(
+        &self,
+        _replacement: &[u8],
+    ) -> Result<Vec<DecodedInstruction>, MachineCodeVerifierError> {
+        let second_offset = match self {
             VerificationFault::Gap => 2,
             _ => 1,
         };
-        let second_len = match self.0 {
+        let second_len = match self {
             VerificationFault::DecodeTail => 0,
             _ => 1,
         };
@@ -257,12 +385,12 @@ impl MachineCodeVerifier for FixtureVerifier {
         ])
     }
 
-    fn assemble_decoded(
+    fn reassemble(
         &self,
-        _check: &MachineCodeCheck<'_>,
+        _replacement: &[u8],
         _instructions: &[DecodedInstruction],
     ) -> Result<Vec<u8>, MachineCodeVerifierError> {
-        Ok(match self.0 {
+        Ok(match self {
             VerificationFault::Reassembly => vec![0x90, 0xcc],
             _ => vec![0x90, 0xc3],
         })
@@ -287,9 +415,14 @@ fn machine_code_plan() -> WritePlan {
 
 #[test]
 fn machine_code_requires_source_decode_and_reassembly_agreement() {
+    check_verification(FixtureVerifier);
+    check_verification(PinnedVerifier);
+}
+
+fn check_verification<V: MachineCodeVerifier>(verifier: fn(VerificationFault) -> V) {
     let baseline = [0, 1];
     machine_code_plan()
-        .apply(&baseline, Some(&FixtureVerifier(VerificationFault::None)))
+        .apply(&baseline, Some(&verifier(VerificationFault::None)))
         .unwrap();
 
     assert!(matches!(
@@ -297,25 +430,19 @@ fn machine_code_requires_source_decode_and_reassembly_agreement() {
         Err(WritePlanError::MachineCodeVerifierMissing { .. })
     ));
     assert!(matches!(
-        machine_code_plan().apply(&baseline, Some(&FixtureVerifier(VerificationFault::Source))),
+        machine_code_plan().apply(&baseline, Some(&verifier(VerificationFault::Source))),
         Err(WritePlanError::AssembledSourceMismatch { .. })
     ));
     assert!(matches!(
-        machine_code_plan().apply(&baseline, Some(&FixtureVerifier(VerificationFault::Gap))),
+        machine_code_plan().apply(&baseline, Some(&verifier(VerificationFault::Gap))),
         Err(WritePlanError::DecodedInstructionGap { .. })
     ));
     assert!(matches!(
-        machine_code_plan().apply(
-            &baseline,
-            Some(&FixtureVerifier(VerificationFault::DecodeTail))
-        ),
+        machine_code_plan().apply(&baseline, Some(&verifier(VerificationFault::DecodeTail))),
         Err(WritePlanError::EmptyDecodedInstruction { .. })
     ));
     assert!(matches!(
-        machine_code_plan().apply(
-            &baseline,
-            Some(&FixtureVerifier(VerificationFault::Reassembly))
-        ),
+        machine_code_plan().apply(&baseline, Some(&verifier(VerificationFault::Reassembly))),
         Err(WritePlanError::DecodedReassemblyMismatch { .. })
     ));
 }

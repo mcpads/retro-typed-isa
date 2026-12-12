@@ -1,6 +1,6 @@
 use expected_write::{
     DecodedInstruction as WritePlanInstruction, MachineCodeCheck, MachineCodeVerifier,
-    MachineCodeVerifierError,
+    MachineCodeVerifierError, ResolvedMachineCode,
 };
 
 use crate::{AssembledProgram, PROFILE_ID, V30Mz, format_instruction, verify_placed_program};
@@ -25,22 +25,26 @@ impl<ResolveSource> MachineCodeVerifier for ExpectedWriteVerifier<ResolveSource>
 where
     ResolveSource: Fn(&str) -> Result<AssembledProgram, MachineCodeVerifierError> + Send + Sync,
 {
-    fn assemble_source(
+    fn pin_source(
         &self,
         check: &MachineCodeCheck<'_>,
-    ) -> Result<Vec<u8>, MachineCodeVerifierError> {
+    ) -> Result<Option<Box<dyn ResolvedMachineCode + '_>>, MachineCodeVerifierError> {
         require_profile(check)?;
-        (self.resolve_source)(&check.provenance.assembly_source_id)
-            .map(AssembledProgram::into_bytes)
+        let program = (self.resolve_source)(&check.provenance.assembly_source_id)?;
+        Ok(Some(Box::new(program)))
+    }
+}
+
+impl ResolvedMachineCode for AssembledProgram {
+    fn assembled_bytes(&self) -> &[u8] {
+        self.bytes()
     }
 
-    fn disassemble(
+    fn decode(
         &self,
-        check: &MachineCodeCheck<'_>,
+        replacement: &[u8],
     ) -> Result<Vec<WritePlanInstruction>, MachineCodeVerifierError> {
-        require_profile(check)?;
-        let program = self.resolve_matching_source(check)?;
-        let instructions = decode_source_program(&check.write.replacement, &program)?;
+        let instructions = decode_source_program(replacement, self)?;
         Ok(instructions
             .into_iter()
             .map(|placed| WritePlanInstruction {
@@ -51,14 +55,12 @@ where
             .collect())
     }
 
-    fn assemble_decoded(
+    fn reassemble(
         &self,
-        check: &MachineCodeCheck<'_>,
+        replacement: &[u8],
         instructions: &[WritePlanInstruction],
     ) -> Result<Vec<u8>, MachineCodeVerifierError> {
-        require_profile(check)?;
-        let program = self.resolve_matching_source(check)?;
-        let decoded = decode_source_program(&check.write.replacement, &program)?;
+        let decoded = decode_source_program(replacement, self)?;
         if decoded.len() != instructions.len()
             || decoded.iter().zip(instructions).any(|(placed, declared)| {
                 placed.offset != declared.offset
@@ -87,6 +89,11 @@ fn decode_source_program(
     bytes: &[u8],
     program: &AssembledProgram,
 ) -> Result<Vec<crate::PlacedInstruction>, MachineCodeVerifierError> {
+    if bytes != program.bytes() {
+        return Err(MachineCodeVerifierError::new(
+            "replacement differs from the resolved typed source",
+        ));
+    }
     let decoded = verify_placed_program(bytes, program.origin())
         .map_err(|error| MachineCodeVerifierError::new(error.to_string()))?;
     if decoded.len() != program.instruction_spans().len()
@@ -107,24 +114,6 @@ fn decode_source_program(
         ));
     }
     Ok(decoded)
-}
-
-impl<ResolveSource> ExpectedWriteVerifier<ResolveSource>
-where
-    ResolveSource: Fn(&str) -> Result<AssembledProgram, MachineCodeVerifierError>,
-{
-    fn resolve_matching_source(
-        &self,
-        check: &MachineCodeCheck<'_>,
-    ) -> Result<AssembledProgram, MachineCodeVerifierError> {
-        let program = (self.resolve_source)(&check.provenance.assembly_source_id)?;
-        if program.bytes() != check.write.replacement {
-            return Err(MachineCodeVerifierError::new(
-                "resolved V30MZ source changed before placed verification",
-            ));
-        }
-        Ok(program)
-    }
 }
 
 fn require_profile(check: &MachineCodeCheck<'_>) -> Result<(), MachineCodeVerifierError> {

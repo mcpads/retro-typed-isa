@@ -3,7 +3,7 @@ use std::marker::PhantomData;
 use crate::{AssembledProgram, CodeLocation, I386Profile, format_instruction};
 use expected_write::{
     DecodedInstruction as WritePlanInstruction, MachineCodeCheck, MachineCodeVerifier,
-    MachineCodeVerifierError,
+    MachineCodeVerifierError, ResolvedMachineCode,
 };
 
 /// Expected Write machine-code verifier for one explicit 80386 code mode.
@@ -31,10 +31,10 @@ where
     Profile: I386Profile + Send + Sync,
     ResolveSource: Fn(&str) -> Result<AssembledProgram, MachineCodeVerifierError> + Send + Sync,
 {
-    fn assemble_source(
+    fn pin_source(
         &self,
         check: &MachineCodeCheck<'_>,
-    ) -> Result<Vec<u8>, MachineCodeVerifierError> {
+    ) -> Result<Option<Box<dyn ResolvedMachineCode + '_>>, MachineCodeVerifierError> {
         require_profile::<Profile>(check)?;
         let program = (self.resolve_source)(&check.provenance.assembly_source_id)?;
         if program.code_mode() != Profile::CODE_MODE {
@@ -42,27 +42,34 @@ where
                 "assembled Intel 80386 source uses the wrong code mode",
             ));
         }
-        Ok(program.into_bytes())
+        Ok(Some(Box::new(ResolvedProgram::<Profile>(
+            program,
+            PhantomData,
+        ))))
+    }
+}
+
+struct ResolvedProgram<Profile>(AssembledProgram, PhantomData<Profile>);
+
+impl<Profile: I386Profile> ResolvedMachineCode for ResolvedProgram<Profile> {
+    fn assembled_bytes(&self) -> &[u8] {
+        self.0.bytes()
     }
 
-    fn disassemble(
+    fn decode(
         &self,
-        check: &MachineCodeCheck<'_>,
+        replacement: &[u8],
     ) -> Result<Vec<WritePlanInstruction>, MachineCodeVerifierError> {
-        require_profile::<Profile>(check)?;
-        let program = self.resolve_matching_source(check)?;
-        decode_program::<Profile>(&check.write.replacement, &program)
+        decode_program::<Profile>(replacement, &self.0)
     }
 
-    fn assemble_decoded(
+    fn reassemble(
         &self,
-        check: &MachineCodeCheck<'_>,
+        replacement: &[u8],
         instructions: &[WritePlanInstruction],
     ) -> Result<Vec<u8>, MachineCodeVerifierError> {
-        require_profile::<Profile>(check)?;
-        let program = self.resolve_matching_source(check)?;
-        let origin = program.origin();
-        let current = decode_program::<Profile>(&check.write.replacement, &program)?;
+        let origin = self.0.origin();
+        let current = decode_program::<Profile>(replacement, &self.0)?;
         if current != instructions {
             return Err(MachineCodeVerifierError::new(
                 "Expected Write decode records changed before reassembly",
@@ -71,9 +78,9 @@ where
 
         let mut bytes = Vec::new();
         let mut offset = 0;
-        while offset < check.write.replacement.len() {
-            let location = placed_location(origin, offset)?;
-            let decoded = Profile::decode_one(&check.write.replacement[offset..], &location)
+        while offset < replacement.len() {
+            let location = placed_location::<Profile>(origin, offset)?;
+            let decoded = Profile::decode_one(&replacement[offset..], &location)
                 .map_err(|error| MachineCodeVerifierError::new(error.to_string()))?;
             let encoded = Profile::encode_one(decoded.instruction(), &location)
                 .map_err(|error| MachineCodeVerifierError::new(error.to_string()))?;
@@ -84,39 +91,20 @@ where
     }
 }
 
-impl<Profile, ResolveSource> ExpectedWriteVerifier<Profile, ResolveSource>
-where
-    Profile: I386Profile,
-    ResolveSource: Fn(&str) -> Result<AssembledProgram, MachineCodeVerifierError>,
-{
-    fn resolve_matching_source(
-        &self,
-        check: &MachineCodeCheck<'_>,
-    ) -> Result<AssembledProgram, MachineCodeVerifierError> {
-        let program = (self.resolve_source)(&check.provenance.assembly_source_id)?;
-        if program.code_mode() != Profile::CODE_MODE {
-            return Err(MachineCodeVerifierError::new(
-                "resolved Intel 80386 source uses the wrong code mode",
-            ));
-        }
-        if program.bytes() != check.write.replacement {
-            return Err(MachineCodeVerifierError::new(
-                "resolved Intel 80386 source changed before placed verification",
-            ));
-        }
-        Ok(program)
-    }
-}
-
 fn decode_program<Profile: I386Profile>(
     bytes: &[u8],
     program: &AssembledProgram,
 ) -> Result<Vec<WritePlanInstruction>, MachineCodeVerifierError> {
+    if bytes != program.bytes() {
+        return Err(MachineCodeVerifierError::new(
+            "replacement differs from the resolved typed source",
+        ));
+    }
     let origin = program.origin();
     let mut instructions = Vec::new();
     let mut offset = 0;
     while offset < bytes.len() {
-        let location = placed_location(origin, offset)?;
+        let location = placed_location::<Profile>(origin, offset)?;
         let decoded = Profile::decode_one(&bytes[offset..], &location)
             .map_err(|error| MachineCodeVerifierError::new(error.to_string()))?;
         let len = decoded.source().len().get();
@@ -152,16 +140,17 @@ fn decode_program<Profile: I386Profile>(
     Ok(instructions)
 }
 
-fn placed_location(
+fn placed_location<Profile: I386Profile>(
     origin: CodeLocation,
     offset: usize,
 ) -> Result<CodeLocation, MachineCodeVerifierError> {
-    let offset = u32::try_from(offset)
-        .map_err(|_| MachineCodeVerifierError::new("Intel 80386 code offset exceeds 32 bits"))?;
-    let placed_offset = origin.offset().checked_add(offset).ok_or_else(|| {
-        MachineCodeVerifierError::new("Intel 80386 code location overflowed during verification")
-    })?;
-    Ok(CodeLocation::new(origin.selector(), placed_offset))
+    origin
+        .checked_add_offset(Profile::CODE_MODE, offset)
+        .ok_or_else(|| {
+            MachineCodeVerifierError::new(
+                "Intel 80386 code location overflowed during verification",
+            )
+        })
 }
 
 fn require_profile<Profile: I386Profile>(
