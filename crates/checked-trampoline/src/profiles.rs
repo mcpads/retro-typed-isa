@@ -51,6 +51,9 @@ impl Relocatable for v::V30 {
 
 impl CallProfile for v::V30 {
     type Program = v::AssembledProgram;
+    fn program_bytes(p: &Self::Program) -> &[u8] {
+        p.bytes()
+    }
     fn instructions(p: &Self::Program) -> &[v::InstructionSpan] {
         p.instruction_spans()
     }
@@ -283,6 +286,9 @@ macro_rules! native {
         }
         impl CallProfile for $cpu {
             type Program = w::AssembledProgram;
+            fn program_bytes(p: &Self::Program) -> &[u8] {
+                p.bytes()
+            }
             fn instructions(p: &Self::Program) -> &[w::InstructionSpan] {
                 p.instruction_spans()
             }

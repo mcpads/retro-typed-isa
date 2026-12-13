@@ -561,3 +561,66 @@ fn sh2_indirect_call_requires_the_matching_immutable_longword() {
         .is_err()
     );
 }
+
+#[test]
+fn a_mapped_predecessor_must_survive_both_the_input_and_the_final_plan() {
+    use expected_write::{ExpectedWrite, ImageRegion, RegionKind, WriteIntent, WritePlan};
+    let h = sh();
+    let opts = Options {
+        preceding: Some(&[0, 9]),
+        ..Options::default()
+    };
+    let file = |p: &u32| p.checked_sub(0xffe).map(|n| n as usize);
+    let prepared = h
+        .prepare_writes(&opts, map, |_| None, file, "text")
+        .unwrap();
+    let layout = WritePlan::new()
+        .region(ImageRegion {
+            id: "prior".into(),
+            range: 0..2,
+            kind: RegionKind::Data,
+            reason: "conflicting layout test".into(),
+        })
+        .region(ImageRegion {
+            id: "code".into(),
+            range: 2..288,
+            kind: RegionKind::MachineCode,
+            reason: "synthetic code".into(),
+        });
+    let mut source = [0; 288];
+    source[1] = 9;
+    source[2..10].copy_from_slice(h.original);
+    let image = prepared.apply(&source, layout.clone()).unwrap();
+    prepared.audit(&source, &image, layout.clone()).unwrap();
+    let mut wrong = source;
+    wrong[0] = 1;
+    assert!(prepared.apply(&wrong, layout.clone()).is_err());
+    let conflict = layout.write(ExpectedWrite {
+        id: "other".into(),
+        owner: "other".into(),
+        offset: 1,
+        expected_original: vec![9],
+        replacement: vec![11],
+        purpose: "change predecessor".into(),
+        intent: WriteIntent::Data,
+    });
+    assert!(prepared.apply(&source, conflict.clone()).is_err());
+    let mut changed = image;
+    changed[1] = 11;
+    assert!(prepared.audit(&source, &changed, conflict).is_err());
+    let alias = |p: &u32| {
+        if *p >= 0x1100 {
+            Some((*p - 0x1100) as usize)
+        } else {
+            file(p)
+        }
+    };
+    assert!(matches!(
+        h.prepare_writes(&opts, map, |_| None, alias, "text"),
+        Err(Error::Overlap)
+    ));
+    assert!(matches!(
+        h.prepare_writes(&Options::default(), map, |_| None, alias, "text"),
+        Err(Error::Overlap)
+    ));
+}

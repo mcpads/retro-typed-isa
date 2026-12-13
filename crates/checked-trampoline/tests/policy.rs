@@ -324,3 +324,69 @@ fn code_references_and_unresolved_mappings_block_the_body() {
     ));
     assert!(h.check(|a| *a, |_| Some(vec![])).is_ok());
 }
+
+#[test]
+fn writing_a_hook_uses_its_own_code_locations_and_profile_even_for_identical_offsets() {
+    use checked_trampoline::Options;
+    use expected_write::{ImageRegion, RegionKind, WriteIntent, WritePlan};
+    let layout = || {
+        WritePlan::new().region(ImageRegion {
+            id: "code".into(),
+            range: 0..48,
+            kind: RegionKind::MachineCode,
+            reason: "synthetic segmented code".into(),
+        })
+    };
+    let v = hook(&[]);
+    let pair = v
+        .prepare_writes(
+            &Options::default(),
+            |p| p.linear(),
+            |_| None,
+            |p| Some(usize::from(p.off)),
+            "near",
+        )
+        .unwrap();
+    let mut input = [0xff; 48];
+    input[..4].copy_from_slice(v.original);
+    let output = pair.apply(&input, layout()).unwrap();
+    assert_eq!(&output[..4], &[0xe8, 29, 0, 0x90]);
+    pair.audit(&input, &output, layout()).unwrap();
+
+    let h = Hook::<w::W65C816M8X16> {
+        entry: native(0x80, 0x1000),
+        trampoline: native(0x81, 0x8000),
+        original: &[0xa9, 1, 0xea, 0xea],
+        free: &[0xff; 16],
+        payload: &[],
+        entries: &[],
+        retained: &[],
+        outputs: &[],
+        stack_budget: 3,
+    };
+    let mapped = |p: &w::CodeLocation| match p.bank() {
+        0x80 => Some(usize::from(p.program_counter().checked_sub(0x1000)?)),
+        0x81 => Some(32 + usize::from(p.program_counter().checked_sub(0x8000)?)),
+        _ => None,
+    };
+    let pair = h
+        .prepare_writes(
+            &Options::default(),
+            |p| p.to_u32(),
+            |_| None,
+            mapped,
+            "long",
+        )
+        .unwrap();
+    input[..4].copy_from_slice(h.original);
+    let output = pair.apply(&input, layout()).unwrap();
+    assert_eq!(&output[..4], &[0x22, 0, 0x80, 0x81]);
+    assert_eq!(&output[32..37], &[0xa9, 1, 0xea, 0xea, 0x6b]);
+    pair.audit(&input, &output, layout()).unwrap();
+    let mut altered = pair.add_to(layout());
+    let WriteIntent::MachineCode(ref mut provenance) = altered.writes[0].intent else {
+        panic!()
+    };
+    provenance.isa_profile_id = "w65c816-m16-x16".into();
+    assert!(altered.apply(&input, Some(&pair)).is_err());
+}

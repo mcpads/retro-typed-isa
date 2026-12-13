@@ -10,10 +10,12 @@ mod relocate;
 pub mod trace;
 mod transfer;
 mod windows;
+mod writes;
 
 pub use call::{DelayedCall, check_delayed_call, check_sh2_literal_call};
 pub use options::{DataAccess, LinkMode, Memory, Options};
 pub use relocate::{Relocatable, relocate};
+pub use writes::HookWrites;
 
 use program_analysis::RegisterProfile;
 use std::hash::Hash;
@@ -62,6 +64,9 @@ pub enum Error {
     /// An unsaved live write outside declared outputs.
     #[error("live clobber at payload index {0}: {1}")]
     Live(usize, String),
+    /// The write owner is blank or a window has no continuous image mapping.
+    #[error("missing owner or invalid image mapping for hook")]
+    Image,
     /// An overlapping region, resume point, known entry or reference.
     #[error("overlapping or unresolved placement, entry or reference")]
     Overlap,
@@ -167,6 +172,8 @@ pub trait CallProfile: Relocatable + RegisterProfile {
         addresses: &[Self::CodeLocation],
         bindings: &[(Self::Location, u32)],
     ) -> bool;
+    /// Exact bytes emitted by the checked assembler.
+    fn program_bytes(program: &Self::Program) -> &[u8];
     /// Ordered output spans of the checked assembler.
     fn instructions(
         program: &Self::Program,

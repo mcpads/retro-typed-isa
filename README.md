@@ -71,6 +71,14 @@ required evidence.
 cargo run -p checked-trampoline --example v30_hook
 ```
 
+The [PSX example](crates/checked-trampoline/examples/psx_hook.rs) saves RA,
+calls across jump regions and [checks both writes](ISA.md#verifying-both-writes)
+with independent CPU and file address mappings.
+
+```sh
+cargo run -p checked-trampoline --example psx_hook
+```
+
 Use [recording comparison](ISA.md#comparing-recorded-hook-runs) to check
 external observations of V30, native W65C816, SH-2 and PSX R3000A hooks.
 The [stack tests](crates/checked-trampoline/tests/trace.rs) and

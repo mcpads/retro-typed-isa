@@ -395,6 +395,22 @@ also provides the matching pool address and immutable four-byte value.
 These checks do not authorize the replacement, infer callee effects or
 prove equivalence to the original call.
 
+### Verifying both writes
+
+`Hook::prepare_writes` repeats static admission and maps each code byte to
+a caller-provided file offset. Each write must map contiguously. The file
+mapping is independent of runtime addresses. Supply the mapped predecessor
+too when using `preceding`. `HookWrites::apply` appends both expected writes
+to a layout with independently declared machine-code regions. It verifies
+the original slices, typed spans, profile, reassembly and ownership against
+one immutable image. `audit` checks an externally produced output against
+that same layout. Both check the predecessor before and after patching.
+
+When combining adapters, use `add_to` and route each source ID to its
+matching verifier. Keep the pair together and call `check_predecessor`
+on the final image. The [PSX example](crates/checked-trampoline/examples/psx_hook.rs)
+exercises address mapping, register preservation and both image checks.
+
 ## Comparing recorded hook runs
 
 `Hook::compare` and `compare_with` repeat preflight and compare externally

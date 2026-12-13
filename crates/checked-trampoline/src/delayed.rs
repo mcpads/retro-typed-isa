@@ -36,6 +36,9 @@ macro_rules! fixed {
                 .assemble(*p)
                 .ok()
         }
+        fn program_bytes(p: &Self::Program) -> &[u8] {
+            p.bytes()
+        }
         fn instructions(p: &Self::Program) -> &[InstructionSpan<u32, Self::Instruction>] {
             p.instruction_spans()
         }
