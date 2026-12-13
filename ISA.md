@@ -351,6 +351,39 @@ independently. The plan does not discover callers, prove timing or handle
 runtime aliases. Verify both expected byte slices and checked assemblies
 against one immutable input in a single final-write plan.
 
+## Comparing recorded hook runs
+
+`Hook::compare` accepts two externally collected sequences of
+`checked_trampoline::trace::Sample` for a supported call profile. It
+repeats static preflight with the same address and reference mapping.
+Capture both runs from matching inputs. Take a sample **before** every
+instruction, starting at the site. Append one final sample at resume with
+empty instruction bytes. Record the entire active stack extension in
+ascending address order, from SP through entry SP minus one on V30 or
+from S plus one through entry S on native W65C816. The initial and final
+extensions are empty. Stack pointer wrap is unsupported.
+
+The original path covers the displaced instructions. The hooked path
+covers the call, body including return, and site padding. Each sample
+must match the placed address, bytes, execution mode, stack pointer and
+active frame. This includes the saved return offset on V30 and the bank
+and offset of the last JSL byte on W65C816. The verifier checks saved
+register values, matching pulls and peak depth. A register or flag may
+change only after a modeled write to that exact view.
+
+Entry registers must match across runs. At resume, an expected pair
+such as `(Location::Register16(Register16::CX), 40)` requires both
+authorization in `Hook::outputs` and the value 40 in the hooked recording.
+All omitted views must match the original result. A mismatch identifies
+the run and zero-based sample or the divergent resume value.
+
+The collector owns capture integrity, immutable image identity, comparable
+starting memory and the absence of unrecorded activity. The comparison
+covers the supplied observations. It cannot detect identical faults in
+both runs, infer arithmetic results of every instruction, inspect writes
+outside the sampled stack, or certify device behavior or timing. External
+emulators remain manual comparison tools outside the workspace.
+
 ## Final-write boundary
 
 Typed decoding, static analysis, placement, and encoding establish intended machine code. The `expected-write` protocol separately establishes immutable-source preconditions, ownership, protected regions, collision policy, and final output bytes. Neither protocol infers the other's evidence.

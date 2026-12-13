@@ -4,6 +4,7 @@
 #![deny(missing_docs)]
 mod profiles;
 mod relocate;
+pub mod trace;
 pub use relocate::{Relocatable, relocate};
 use std::{collections::HashMap, hash::Hash};
 use typed_isa_core::{
