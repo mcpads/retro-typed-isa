@@ -26,6 +26,22 @@ impl Relocatable for v::V30 {
                 dest: Reg16(d),
                 src: Reg16(s),
             } if *d != v::Register16::SP && *s != v::Register16::SP => {}
+            Mov {
+                dest: Reg16(d),
+                src: Mem(m),
+            }
+            | Mov {
+                dest: Mem(m),
+                src: Reg16(d),
+            } if *d != v::Register16::SP && m.size() == v::OperandSize::Word => {}
+            Mov {
+                dest: Mem(m),
+                src: Imm16(_),
+            } if m.size() == v::OperandSize::Word => {}
+            Cmp {
+                a: Reg8(_),
+                b: Imm8(_),
+            } => {}
             Nop => {}
             _ => return None,
         }
@@ -35,6 +51,74 @@ impl Relocatable for v::V30 {
 
 impl CallProfile for v::V30 {
     type Program = v::AssembledProgram;
+    fn instructions(p: &Self::Program) -> &[v::InstructionSpan] {
+        p.instruction_spans()
+    }
+    fn memory(l: &v::Location) -> bool {
+        matches!(l, v::Location::Memory(_))
+    }
+    fn valid_binding(l: &v::Location, value: u32) -> bool {
+        use v::{Register16 as R, SegmentRegister::*};
+        matches!(
+            l,
+            v::Location::SegmentRegister(DS | ES | SS)
+                | v::Location::Register16(R::BX | R::BP | R::SI | R::DI)
+        ) && u16::try_from(value).is_ok()
+    }
+    fn bound_reference(l: &v::Location, bindings: &[(v::Location, u32)]) -> Option<v::Reference> {
+        let v::Location::Memory(m) = l else {
+            return None;
+        };
+        let v::OffsetAddress::Effective { base, displacement } = m.offset else {
+            return None;
+        };
+        let mut offset = i32::from(displacement);
+        for &r in v::base_registers(base) {
+            let (_, value) = bindings
+                .iter()
+                .find(|(l, _)| *l == v::Location::Register16(r))?;
+            offset += i32::from(u16::try_from(*value).ok()?);
+        }
+        Some(v::Reference::Memory {
+            segment: m.segment,
+            offset: offset.try_into().ok()?,
+            byte_len: m.byte_len,
+        })
+    }
+    fn mapping_matches(
+        r: &v::Reference,
+        a: &[v::CodeLocation],
+        bindings: &[(v::Location, u32)],
+    ) -> bool {
+        let v::Reference::Memory {
+            segment,
+            offset,
+            byte_len,
+        } = *r
+        else {
+            return false;
+        };
+        let seg = match segment {
+            v::SegmentSelection::CurrentCode(seg) => seg,
+            v::SegmentSelection::Zero => 0,
+            v::SegmentSelection::Register(reg) => {
+                let Some((_, value)) = bindings
+                    .iter()
+                    .find(|(l, _)| *l == v::Location::SegmentRegister(reg))
+                else {
+                    return false;
+                };
+                let Ok(segment) = u16::try_from(*value) else {
+                    return false;
+                };
+                segment
+            }
+        };
+        a.len() == usize::from(byte_len)
+            && (0..byte_len)
+                .zip(a)
+                .all(|(i, p)| p.seg == seg && offset.checked_add(u16::from(i)) == Some(p.off))
+    }
     fn advance(p: &v::AnalysisPoint, n: usize) -> Option<v::AnalysisPoint> {
         let mut next = *p;
         next.location.off = next.location.off.checked_add(n.try_into().ok()?)?;
@@ -109,6 +193,71 @@ fn save(i: &w::Instruction, widths: w::WidthState) -> Option<Save<w::Location>> 
     })
 }
 
+fn native_binding(l: &w::Location, n: u32, index: w::Width) -> bool {
+    use w::{Location::Register, RegisterLocation::*};
+    match *l {
+        Register(DirectPage) => n <= 0xffff,
+        Register(DataBank) => n <= 0xff,
+        Register(X(width) | Y(width)) if width == index => {
+            n <= if width == w::Width::Eight {
+                0xff
+            } else {
+                0xffff
+            }
+        }
+        _ => false,
+    }
+}
+
+// Keep the admitted range inside a single bank. Do not silently wrap an
+// index, page offset or a second byte into a different address domain.
+fn native_reference(
+    l: &w::Location,
+    bindings: &[(w::Location, u32)],
+    index: w::Width,
+) -> Option<w::Reference> {
+    use w::{
+        AddressingMode::*,
+        Location::Register,
+        Operand,
+        RegisterLocation::{DataBank, X, Y},
+    };
+    let w::Location::Memory(m) = l else {
+        return None;
+    };
+    let w::MemoryAddress::Effective { mode, operand } = m.address() else {
+        return None;
+    };
+    let read = |r| {
+        bindings
+            .iter()
+            .find(|(l, value)| *l == Register(r) && native_binding(l, *value, index))
+            .map(|(_, v)| *v)
+    };
+    let (bank, offset) = match (mode, operand) {
+        (DirectPage, Operand::Byte(n)) => {
+            (0, read(w::RegisterLocation::DirectPage)? + u32::from(*n))
+        }
+        (Absolute | AbsoluteX | AbsoluteY, Operand::Word(n)) => {
+            let displacement = match mode {
+                AbsoluteX => read(X(index))?,
+                AbsoluteY => read(Y(index))?,
+                _ => 0,
+            };
+            (read(DataBank)?, displacement + u32::from(*n))
+        }
+        _ => return None,
+    };
+    let byte_len = m.byte_len();
+    if offset + u32::from(byte_len) > 0x1_0000 {
+        return None;
+    }
+    Some(w::Reference::Data {
+        address: (bank << 16) | offset,
+        byte_len,
+    })
+}
+
 macro_rules! native {
     ($cpu:ty) => {
         impl Relocatable for $cpu {
@@ -122,13 +271,46 @@ macro_rules! native {
                     && from.mode() == to.mode()
                     && matches!(
                         (i.mnemonic, i.mode),
-                        (Nop | Inx | Iny | Dex | Dey, Implied) | (Lda | Ldx | Ldy, Immediate)
+                        (Nop | Inx | Iny | Dex | Dey, Implied)
+                            | (Lda | Ldx | Ldy, Immediate)
+                            | (
+                                Lda | Sta,
+                                DirectPage | Absolute | AbsoluteX | AbsoluteY | AbsoluteLong
+                            )
                     ))
                 .then(|| i.clone())
             }
         }
         impl CallProfile for $cpu {
             type Program = w::AssembledProgram;
+            fn instructions(p: &Self::Program) -> &[w::InstructionSpan] {
+                p.instruction_spans()
+            }
+            fn memory(l: &w::Location) -> bool {
+                matches!(l, w::Location::Memory(_))
+            }
+            fn valid_binding(l: &w::Location, n: u32) -> bool {
+                native_binding(l, n, Self::WIDTHS.index)
+            }
+            fn bound_reference(
+                l: &w::Location,
+                bindings: &[(w::Location, u32)],
+            ) -> Option<w::Reference> {
+                native_reference(l, bindings, Self::WIDTHS.index)
+            }
+            fn mapping_matches(
+                r: &w::Reference,
+                a: &[w::CodeLocation],
+                _: &[(w::Location, u32)],
+            ) -> bool {
+                let w::Reference::Data { address, byte_len } = *r else {
+                    return false;
+                };
+                a.len() == usize::from(byte_len)
+                    && (0..byte_len)
+                        .zip(a)
+                        .all(|(i, p)| address.checked_add(u32::from(i)) == Some(p.to_u32()))
+            }
             fn advance(p: &w::AnalysisPoint, n: usize) -> Option<w::AnalysisPoint> {
                 let loc = p.location();
                 Some(w::AnalysisPoint::new(

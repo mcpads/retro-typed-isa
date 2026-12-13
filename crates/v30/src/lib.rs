@@ -37,7 +37,7 @@ pub use selector::{
 pub use semantics::{
     AnalysisPoint, Boundary, ControlFlow, ExternalProcessorFamily, Flag, IndirectTarget,
     InstructionSemantics, InterruptState, Location, MemoryLocation, OffsetAddress, PortLocation,
-    Reference, SegmentSelection, SemanticError,
+    Reference, SegmentSelection, SemanticError, base_registers,
 };
 
 pub use instruction::{

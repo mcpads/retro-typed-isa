@@ -71,10 +71,11 @@ required evidence.
 cargo run -p checked-trampoline --example v30_hook
 ```
 
-Use [Hook::compare](ISA.md#comparing-recorded-hook-runs) with externally
-recorded V30 or native W65C816 observations to check the executed path,
-stack and register changes against a checked hook. The [trace tests](crates/checked-trampoline/tests/trace.rs)
-show the input layout and rejection cases.
+Use [recording comparison](ISA.md#comparing-recorded-hook-runs) to check
+external observations of V30, native W65C816, SH-2 and PSX R3000A hooks.
+The [stack tests](crates/checked-trampoline/tests/trace.rs) and
+[delay and memory tests](crates/checked-trampoline/tests/recordings.rs)
+show the required inputs and rejection cases.
 
 ## License
 

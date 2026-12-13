@@ -8,6 +8,7 @@ publish = false
 description = "Static admission for typed instruction relocation and call hooks"
 
 [dependencies]
+program-analysis = { path = "../program-analysis" }
 thiserror.workspace = true
 typed-isa-core = { path = "../typed-isa-core" }
 checked-replacement = { path = "../checked-replacement" }

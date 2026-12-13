@@ -1,15 +1,25 @@
-//! Preflight a direct call, payload, displaced instructions and paired return.
+//! Preflight a call or detour, payload, displaced instructions and return.
 //! The consumer owns code boundaries, memory mapping, stack isolation, entry
 //! coverage, interrupts and verification of both writes against the same image.
 #![deny(missing_docs)]
+mod call;
+mod delayed;
+mod options;
 mod profiles;
 mod relocate;
 pub mod trace;
+mod transfer;
+mod windows;
+
+pub use call::{DelayedCall, check_delayed_call, check_sh2_literal_call};
+pub use options::{DataAccess, LinkMode, Memory, Options};
 pub use relocate::{Relocatable, relocate};
-use std::{collections::HashMap, hash::Hash};
+
+use program_analysis::RegisterProfile;
+use std::hash::Hash;
 use typed_isa_core::{
-    AccessKind, ControlAction, ControlTarget, FlowGraph, LocatedPoint, ProfileSequence,
-    StaticSemantics,
+    AccessKind, ControlAction, ControlTarget, FlowGraph, InstructionSpan, LocatedPoint,
+    ProfileSequence, StaticSemantics, StorageRelation,
 };
 
 type Facts<S> = typed_isa_core::InstructionSemantics<
@@ -55,12 +65,27 @@ pub enum Error {
     /// An overlapping region, resume point, known entry or reference.
     #[error("overlapping or unresolved placement, entry or reference")]
     Overlap,
+    /// Unproved or unsafe use of a link or temporary register.
+    #[error("invalid link or scratch register contract")]
+    Link,
+    /// A delayed result or control transfer could cross the entry boundary.
+    #[error("unsafe preceding instruction or pending result")]
+    Boundary,
+    /// A register output aliases a preservation requirement.
+    #[error("output conflicts with preserved register {0}")]
+    Protected(String),
+    /// Invalid, repeated or unstable address input.
+    #[error("invalid address input at binding {0}")]
+    Binding(usize),
+    /// A direct body reference is unresolved or lacks a byte grant.
+    #[error("unapproved data access at body instruction {0}")]
+    Memory(usize),
     /// A retained edge or instruction conflicts with the hook.
     #[error(transparent)]
     Incoming(#[from] checked_replacement::CheckError),
 }
 
-/// Matched direct call, return, single-byte padding and frame size.
+/// Matched direct call, return, typed padding and stack frame size.
 pub struct Link<I> {
     call: I,
     ret: I,
@@ -74,14 +99,78 @@ pub struct Save<L> {
     size: usize,
 }
 
-/// Architecture rules for direct calls with a scratch stack.
-pub trait CallProfile: Relocatable {
+/// Architecture rules for checked calls or paired branches.
+pub trait CallProfile: Relocatable + RegisterProfile {
     /// Checked assembler output, usable with the profile's final write verifier.
     type Program;
     /// Advance without crossing the current code bank or segment.
     fn advance(p: &Self::AnalysisPoint, n: usize) -> Option<Self::AnalysisPoint>;
     /// Matched linkage in compatible contexts.
     fn link(p: &Self::AnalysisPoint, t: &Self::AnalysisPoint) -> Option<Link<Self::Instruction>>;
+    /// The architectural link register for delayed profiles.
+    fn link_register() -> Option<Self::Location> {
+        None
+    }
+    /// A direct, non-linking branch on a delayed profile.
+    fn jump(_from: &Self::AnalysisPoint, _to: &Self::AnalysisPoint) -> Option<Self::Instruction> {
+        None
+    }
+    /// Matched register-only save and restore around a linked transfer.
+    fn save_link(_scratch: &Self::Location) -> Option<(Self::Instruction, Self::Instruction)> {
+        None
+    }
+    /// A register used directly as an indirect destination.
+    fn register_target(_target: &Self::IndirectTarget) -> Option<Self::Location> {
+        None
+    }
+    /// A proven target setup and linked transfer through an authorized
+    /// register. The caller supplies the mandatory NOP separately.
+    fn call_via(
+        _origin: &Self::AnalysisPoint,
+        _target: &Self::AnalysisPoint,
+        _scratch: &Self::Location,
+    ) -> Result<Vec<Self::Instruction>, Error> {
+        Err(Error::Link)
+    }
+    /// Whether an indirect jump consumes the selected link as a return.
+    fn link_jump(_target: &Self::IndirectTarget) -> bool {
+        false
+    }
+    /// Check an explicitly supplied immediate predecessor of a delayed site
+    /// and report its position and effects, including literal references.
+    fn check_preceding(
+        _entry: &Self::AnalysisPoint,
+        _bytes: &[u8],
+    ) -> Result<(Self::AnalysisPoint, Facts<Self>), Error> {
+        Err(Error::Boundary)
+    }
+    /// Reject possible incoming load delays in a start-only inventory.
+    fn pending_edge(_facts: &Facts<Self>) -> bool {
+        false
+    }
+    /// Whether this location describes a memory operation.
+    fn memory(l: &Self::Location) -> bool;
+    /// Whether this location and value can serve as a fixed address input.
+    fn valid_binding(_l: &Self::Location, _value: u32) -> bool {
+        false
+    }
+    /// Resolve a symbolic data access with invariant address inputs.
+    fn bound_reference(
+        _l: &Self::Location,
+        _bindings: &[(Self::Location, u32)],
+    ) -> Option<Self::Reference> {
+        None
+    }
+    /// Require a complete, ordered byte projection of a direct data reference.
+    fn mapping_matches(
+        reference: &Self::Reference,
+        addresses: &[Self::CodeLocation],
+        bindings: &[(Self::Location, u32)],
+    ) -> bool;
+    /// Ordered output spans of the checked assembler.
+    fn instructions(
+        program: &Self::Program,
+    ) -> &[InstructionSpan<Self::CodeLocation, Self::Instruction>];
     /// Identify a whole register push or pull.
     fn stack(i: &Self::Instruction, p: &Self::AnalysisPoint) -> Option<Save<Self::Location>>;
     /// Stack pointer or scratch storage during a save or restore.
@@ -116,16 +205,23 @@ pub struct Hook<'a, S: CallProfile> {
 
 /// Pair both assemblies and their original slices in one final write plan.
 pub struct Plan<'a, S: CallProfile> {
-    /// Call and optional NOPs.
+    /// Outbound transfer, optional link save/restore, slot and padding.
     pub site: S::Program,
     /// Payload, replay and paired return.
     pub body: S::Program,
+    /// Canonical instruction spans at their original locations.
+    pub displaced: Vec<InstructionSpan<S::CodeLocation, S::Instruction>>,
     /// Expected bytes at the call.
     pub original: &'a [u8],
     /// Expected bytes at the body, trimmed to its actual length.
     pub displaced_free: &'a [u8],
     /// Continuation after padding.
     pub resume: S::AnalysisPoint,
+    /// Index of the first site instruction executed after returning. A
+    /// value equal to the site instruction count means immediate resume.
+    pub continuation: usize,
+    /// Mapped data reads and writes in execution order, excluding the stack.
+    pub accesses: Vec<DataAccess<S::CodeLocation>>,
     /// Maximum additional stack depth, in bytes.
     pub stack_peak: usize,
 }
@@ -143,36 +239,40 @@ where
         key: impl Fn(&S::CodeLocation) -> K,
         reference_bytes: impl Fn(&S::Reference) -> Option<Vec<S::CodeLocation>>,
     ) -> Result<Plan<'a, S>, Error> {
-        let Link {
-            call,
-            ret,
-            nop,
-            frame,
-        } = S::link(&self.entry, &self.trampoline).ok_or(Error::Placement)?;
+        self.check_with(&Options::default(), key, reference_bytes)
+    }
+
+    /// Check with explicit preservation, predecessor and data permissions.
+    /// See [Self::check] for the address mapping contract. The site must be
+    /// a whole independent block with no unreported delayed arrival.
+    pub fn check_with<K: Hash + Eq>(
+        &self,
+        options: &Options<'_, S>,
+        key: impl Fn(&S::CodeLocation) -> K,
+        reference_bytes: impl Fn(&S::Reference) -> Option<Vec<S::CodeLocation>>,
+    ) -> Result<Plan<'a, S>, Error> {
         let at = |n| S::advance(&self.entry, n).ok_or(Error::Placement);
         let body_at = |n| S::advance(&self.trampoline, n).ok_or(Error::Placement);
         let resume = at(self.original.len())?;
-        let call_len = Self::size(&call, &self.entry)?;
-        if self.original.len() < call_len {
-            return Err(Error::Capacity);
+        for l in options.preserve {
+            if !S::tracks(l)
+                || self
+                    .outputs
+                    .iter()
+                    .any(|r| S::storage_relation(r, l) != StorageRelation::Disjoint)
+            {
+                return Err(Error::Protected(format!("{l:?}")));
+            }
         }
-        let link = S::semantics(&call, &self.entry)
-            .map_err(|_| Error::Placement)?
-            .control_flow;
-        let continuation = at(call_len)?;
-        let ControlAction::LinkedTransfer {
-            target: ControlTarget::Direct(target),
-            return_site,
-        } = link.action
-        else {
-            return Err(Error::Placement);
-        };
-        if link.delay_slot.is_some() || target != self.trampoline || return_site != continuation {
-            return Err(Error::Placement);
+        for (i, (l, value)) in options.bindings.iter().enumerate() {
+            if !S::valid_binding(l, *value)
+                || options.bindings[..i].iter().any(|(prev, _)| prev == l)
+            {
+                return Err(Error::Binding(i));
+            }
         }
-        let mut site = vec![call];
-        site.resize(1 + self.original.len() - call_len, nop);
-        let mut code = Vec::new();
+        let route = self.route(options)?;
+        let mut displaced = Vec::new();
 
         let mut n = 0;
         while n < self.original.len() {
@@ -182,43 +282,55 @@ where
                 return Err(Error::Decode(n));
             }
 
+            let offset = n;
             n += d.source().len().get();
-            code.push((loc, d.into_instruction()));
+            displaced.push(InstructionSpan {
+                offset,
+                location: loc,
+                bytes: d.source().clone(),
+                instruction: d.into_instruction(),
+            });
         }
+        let code: Vec<_> = displaced
+            .iter()
+            .map(|s| (s.location.clone(), s.instruction.clone()))
+            .collect();
         let graph =
             FlowGraph::<S>::propagate(&code, self.entry.clone()).map_err(|_| Error::Relocation)?;
-        let (mut len, peak) = self.check_payload(frame, &graph)?;
+        let (mut len, peak) = self.check_payload(route.frame, &graph, options.preserve)?;
+        for reserved in &route.reserved {
+            if graph.facts().may_read::<S>(reserved) || graph.facts().may_write::<S>(reserved) {
+                return Err(Error::Link);
+            }
+        }
         let mut body = self.payload.to_vec();
-        let mut offset = 0;
-        for (_, ins) in &code {
-            let moved = relocate::<S>(ins, &at(offset)?, &body_at(len)?)?;
+        for span in &displaced {
+            let moved = relocate::<S>(&span.instruction, &at(span.offset)?, &body_at(len)?)?;
             len += moved.bytes.len().get();
-            offset += moved.bytes.len().get();
             body.push(moved.instruction);
         }
-        let end = body_at(len)?;
-        let flow = S::semantics(&ret, &end)
-            .map_err(|_| Error::Placement)?
-            .control_flow;
-        if !matches!(flow.action, ControlAction::Return { .. })
-            || flow.delay_slot.is_some()
-            || flow.fallthrough.is_some()
-        {
-            return Err(Error::Placement);
+        let out = route.finish(&body_at(len)?)?;
+        for ins in out {
+            len += Self::size(&ins, &body_at(len)?)?;
+            body.push(ins);
         }
-        len += Self::size(&ret, &end)?;
         body_at(len)?;
-        body.push(ret);
         let displaced_free = self.free.get(..len).ok_or(Error::Capacity)?;
-        self.check_windows(len, &resume, key, reference_bytes)?;
-        Ok(Plan {
-            site: S::assemble(&self.entry, &site).ok_or(Error::Placement)?,
-            body: S::assemble(&self.trampoline, &body).ok_or(Error::Placement)?,
+        let body = S::assemble(&self.trampoline, &body).ok_or(Error::Placement)?;
+        let mut plan = Plan {
+            site: S::assemble(&self.entry, &route.site).ok_or(Error::Placement)?,
+            body,
+            continuation: route.continuation,
+            accesses: Vec::new(),
+            displaced,
             original: self.original,
             displaced_free,
             resume,
             stack_peak: peak,
-        })
+        };
+        plan.accesses =
+            self.check_windows(&plan, options, &route.reserved, key, reference_bytes)?;
+        Ok(plan)
     }
 
     fn size(i: &S::Instruction, p: &S::AnalysisPoint) -> Result<usize, Error> {
@@ -227,7 +339,12 @@ where
             .map_err(|_| Error::Placement)
     }
 
-    fn check_payload(&self, frame: usize, graph: &FlowGraph<S>) -> Result<(usize, usize), Error> {
+    fn check_payload(
+        &self,
+        frame: usize,
+        graph: &FlowGraph<S>,
+        preserve: &[S::Location],
+    ) -> Result<(usize, usize), Error> {
         let body_at = |n| S::advance(&self.trampoline, n).ok_or(Error::Placement);
         let mut depth = frame;
         let mut peak = frame;
@@ -261,15 +378,20 @@ where
                 .filter(|a| a.kind == AccessKind::Write)
             {
                 let l = &a.location;
-                if save
-                    .as_ref()
-                    .is_some_and(|s| S::scratch(l) || (!s.push && s.location == *l))
+                if S::memory(l)
+                    || save
+                        .as_ref()
+                        .is_some_and(|s| S::scratch(l) || (!s.push && s.location == *l))
                     || stack.iter().any(|(r, _)| r == l)
                     || self.outputs.contains(l)
                 {
                     continue;
                 }
-                if graph.live_in(l, |_| true)[0] {
+                if preserve
+                    .iter()
+                    .any(|r| S::storage_relation(r, l) != StorageRelation::Disjoint)
+                    || graph.live_in(l, |_| true)[0]
+                {
                     return Err(Error::Live(index, format!("{l:?}")));
                 }
             }
@@ -281,48 +403,5 @@ where
             return Err(Error::Budget(peak));
         }
         Ok((len, peak))
-    }
-
-    fn check_windows<K: Hash + Eq>(
-        &self,
-        len: usize,
-        resume: &S::AnalysisPoint,
-        key: impl Fn(&S::CodeLocation) -> K,
-        reference_bytes: impl Fn(&S::Reference) -> Option<Vec<S::CodeLocation>>,
-    ) -> Result<(), Error> {
-        let mut occupied = HashMap::new();
-        for (start, count) in [(&self.entry, self.original.len()), (&self.trampoline, len)] {
-            for off in 0..count {
-                let p = S::advance(start, off).ok_or(Error::Placement)?;
-                if occupied
-                    .insert(key(&p.code_location()), occupied.len())
-                    .is_some()
-                {
-                    return Err(Error::Overlap);
-                }
-            }
-        }
-        let lookup = |loc: &S::CodeLocation| occupied.get(&key(loc)).copied();
-        if lookup(&resume.code_location()).is_some()
-            || self
-                .entries
-                .iter()
-                .any(|p| p != &self.entry && lookup(&p.code_location()).is_some())
-        {
-            return Err(Error::Overlap);
-        }
-        for (index, seq) in self.retained.iter().enumerate() {
-            checked_replacement::check_incoming::<S>(seq, index, &self.entry, &lookup)?;
-            for (_, r) in seq.static_references() {
-                if reference_bytes(&r.target)
-                    .ok_or(Error::Overlap)?
-                    .iter()
-                    .any(|a| lookup(a).is_some())
-                {
-                    return Err(Error::Overlap);
-                }
-            }
-        }
-        Ok(())
     }
 }

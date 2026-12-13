@@ -48,6 +48,7 @@ version = "0.1.0"
 dependencies = [
  "checked-replacement",
  "expected-write",
+ "program-analysis",
  "psx-r3000a",
  "sh2",
  "thiserror",

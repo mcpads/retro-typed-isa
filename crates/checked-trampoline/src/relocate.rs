@@ -61,7 +61,7 @@ impl Relocatable for sh2::Sh2 {
         match &mut moved {
             MovWPcRel { disp, .. } => *disp = scaled(to.wrapping_add(4), 2)?,
             MovLPcRel { disp, .. } | Mova { disp } => *disp = scaled((to & !3).wrapping_add(4), 4)?,
-            Nop | MovImm { .. } | MovReg { .. } => {}
+            Nop | MovImm { .. } | MovReg { .. } | AddImm { .. } => {}
             _ => return None,
         }
         (ins.literal_pool_address(*from) == moved.literal_pool_address(*to)).then_some(moved)
@@ -71,6 +71,10 @@ impl Relocatable for sh2::Sh2 {
 impl Relocatable for psx_r3000a::PsxR3000A {
     fn rebase(ins: &psx_r3000a::Instruction, _: &u32, _: &u32) -> Option<psx_r3000a::Instruction> {
         use psx_r3000a::Instruction::*;
-        matches!(ins, Addiu { .. } | Addu { .. } | Ori { .. } | Sll { .. }).then(|| ins.clone())
+        matches!(
+            ins,
+            Addiu { .. } | Addu { .. } | Ori { .. } | Sll { .. } | Lui { .. }
+        )
+        .then(|| ins.clone())
     }
 }

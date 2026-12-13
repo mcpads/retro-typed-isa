@@ -315,74 +315,120 @@ or permit arbitrary detours.
 
 ## Relocation and call hooks
 
-`checked-trampoline::relocate` takes one typed instruction and two exact
-points. It admits only reviewed forms, checks both encodings by strict
-decoding and compares access and reference facts. The caller establishes
-independent instruction boundaries, excludes pending results and slot
-execution, and keeps literal data intact.
+`checked_trampoline::relocate` takes one typed instruction and two exact
+points. It checks each encoding by strict decoding and compares storage
+accesses and references. The caller supplies independent boundaries and
+excludes entry in a slot, pending results, changes to literal data and
+unreported aliases.
 
-| Profile | Relocatable forms | Call hook |
+| Profile | Reviewed replay and payload forms | Hook linkage |
 | --- | --- | --- |
-| V30 | NOP and word MOV to a general register from an immediate or register, excluding SP | Same-segment near CALL and RET, stable enabled or disabled interrupt state |
-| Native W65C816 | NOP, immediate LDA/LDX/LDY and INX/INY/DEX/DEY at fixed M/X | JSL and RTL, including across banks |
-| SH-2 | NOP, immediate and register MOV, PC-relative MOV.W, MOV.L and MOVA with recomputed unsigned displacement | Unsupported |
-| PSX R3000A | ADDIU, ADDU, ORI and SLL including NOP | Unsupported |
+| V30 | NOP, word MOV between registers, from immediate, or to or from memory, and byte register CMP with an immediate. SP operands are excluded. | Same-segment CALL and RET with stable enabled or disabled interrupt state |
+| Native W65C816 | NOP, immediate LDA/LDX/LDY, INX/INY/DEX/DEY, LDA/STA with direct page, absolute, absolute X/Y or absolute long addressing at fixed M/X | JSL and RTL, including across banks |
+| SH-2 | NOP, immediate or register MOV, immediate ADD and PC-relative MOV.W, MOV.L and MOVA with recomputed displacement | Paired BRA or BSR and RTS |
+| PSX R3000A | LUI, ADDIU, ADDU, ORI and SLL including NOP | Paired J or JAL/JALR and JR through RA |
 
-`Hook::check` decodes the full original site and builds a direct call with
-one-byte NOP padding. Its paired return lands immediately after the call
-and falls through any padding to the resume point. The body runs the
-payload, replays the displaced instructions in order, then returns.
-Neither range may wrap. Physical byte identities must include mirrors.
-Retained edges and mapped references follow the inline policy across
-both ranges. Only the exact site entry permits an incoming edge.
+`Hook::check` strictly decodes the entire site. The generated body runs
+the payload, replays the displaced instructions in order and returns to
+the continuation in the site. Any link restoration and whole NOPs then
+lead to resume. `Plan::continuation` is the index of the first site
+instruction after returning. Both programs use checked assembly. Neither
+window may wrap, alias the other or contain resume. Use one physical byte
+key that accounts for mirrors. The [inline policy](#inline-replacement)
+applies to retained entries and references across both ranges.
 
-Payloads use the same register forms plus matched LIFO saves of V30
-word registers excluding SP or W65C816 A, X and Y at their actual widths.
-Every register and flag is assumed live at resume. An unsaved write
-requires a proven kill before use in replay or an explicit output.
-Declaring an output permits changing replay inputs and downstream results.
-Pulls still undergo flag checks. The peak includes the two-byte near
-or three-byte long return frame.
+### Register and memory permissions
 
-The caller supplies complete boundaries and entries, authorizes free
-executable space and guarantees isolated scratch stack space, including
-interrupt and reentrancy constraints. Check retained instruction extents
-independently. The plan does not discover callers, prove timing or handle
-runtime aliases. Verify both expected byte slices and checked assemblies
-against one immutable input in a single final-write plan.
+`Hook::check_with` takes explicit `Options`. Every register and flag is
+assumed live at resume. Payload writes need a matched save, an unconditional
+kill before any possible use in replay or an exact entry in `Hook::outputs`.
+An output may change replay inputs and downstream results. `preserve`
+protects a location and its aliases even when replay kills the value.
+It applies to the payload. Replay retains the original writes.
+Matched LIFO saves cover V30 general word registers except SP and native
+W65C816 A, X and Y at their active widths. Pulls still undergo flag checks.
+Peak stack depth includes the two-byte near or three-byte long call frame.
+
+Default options grant no non-stack data accesses. For ordinary RAM,
+supply separate read and write byte sets, a disjoint stack set covering
+the peak, and a reference mapper that returns every addressed byte in order.
+The same physical key applies to code, data and stack. A grant never
+authorizes an access into either code window, the scratch stack, the
+resume address, a supplied predecessor or known code starts and targets.
+Stack grants must also exclude mapped references of retained instructions.
+Callers still protect the full extents of retained code.
+The checked body lists the resulting logical operations in `Plan::accesses`.
+The consumer establishes the stack location, valid memory, comparable
+input values and the absence of asynchronous or device effects.
+
+Supply exact invariant `bindings` for each address input that needs one.
+V30 uses the selected segment and any BX, BP, SI and DI operands. Native
+W65C816 uses D for direct page, DBR for absolute addresses and the active
+X or Y view for indexed addresses. The hook rejects invalid widths, changes
+to those registers, missing inputs and offset wrap. The mapper receives
+the resulting direct reference. The original ISA facts remain symbolic.
+
+### Delayed transfers
+
+SH-2 and PSX hooks emit an explicit NOP after each transfer. By default,
+both branches leave the link register alone. `LinkMode::Clobber` requires
+PR or RA as an explicit output. `SaveIn` saves the old link in an authorized
+scratch register and restores it after returning. The linked body cannot
+use the link or scratch. A PSX `target_register` names a separate scratch
+output for LUI, ADDIU and JALR, including across jump regions. The [register
+analysis](SEMANTICS.md#register-analysis) must prove the exact destination.
+JR through RA serves as a return only within this checked pairing.
+
+Supply the immediate predecessor bytes in `preceding` when execution can
+fall into the site. A control transfer or pending GPR load there prevents
+admission. Map each static reference of this predecessor in full, including
+any SH-2 literal pool bytes. Neither window may replace them. Omitting the
+predecessor asserts an independent entry. The caller still owns every
+incoming path and retained instruction extent.
+
+For an existing call whose slot lies outside the changed bytes, use
+`check_delayed_call` with the typed prefix ending in the call, the expected
+slot, its separately observed bytes and the expected target. It checks one
+straight-line edge including the link value. `check_sh2_literal_call`
+accepts MOV.L followed by JSR through the loaded register when the caller
+also provides the matching pool address and immutable four-byte value.
+These checks do not authorize the replacement, infer callee effects or
+prove equivalence to the original call.
 
 ## Comparing recorded hook runs
 
-`Hook::compare` accepts two externally collected sequences of
-`checked_trampoline::trace::Sample` for a supported call profile. It
-repeats static preflight with the same address and reference mapping.
-Capture both runs from matching inputs. Take a sample **before** every
-instruction, starting at the site. Append one final sample at resume with
-empty instruction bytes. Record the entire active stack extension in
-ascending address order, from SP through entry SP minus one on V30 or
-from S plus one through entry S on native W65C816. The initial and final
-extensions are empty. Stack pointer wrap is unsupported.
+`Hook::compare` and `compare_with` repeat preflight and compare externally
+recorded `trace::Sample` sequences. Start from matching registers and SP.
+Take one observation **before** each instruction plus a final sample at
+resume with empty instruction bytes. The original follows the displaced
+instructions. The hooked path follows the site through the outbound slot,
+the body including return and its slot, then the remaining site instructions.
 
-The original path covers the displaced instructions. The hooked path
-covers the call, body including return, and site padding. Each sample
-must match the placed address, bytes, execution mode, stack pointer and
-active frame. This includes the saved return offset on V30 and the bank
-and offset of the last JSL byte on W65C816. The verifier checks saved
-register values, matching pulls and peak depth. A register or flag may
-change only after a modeled write to that exact view.
+Record each PC, instruction bytes, register file, flags and all active stack
+bytes in ascending address order. The stack extension starts at SP on V30
+or S plus one on native W65C816. It must be empty at entry and resume.
+The verifier checks the return frame, saved register values, restores,
+peak depth, address bindings and modeled changes. On SH-2 and PSX supply
+the latched destination only during a delay slot. A pending PSX load at
+any boundary is incompatible with the admitted hooks.
 
-Entry registers must match across runs. At resume, an expected pair
-such as `(Location::Register16(Register16::CX), 40)` requires both
-authorization in `Hook::outputs` and the value 40 in the hooked recording.
-All omitted views must match the original result. A mismatch identifies
-the run and zero-based sample or the divergent resume value.
+For non-stack memory supply `compare_recorded` with both recordings and
+all logical `DataEvent` observations in execution order. Include every
+byte, its architectural address, the direction and executing PC. Exclude
+instruction fetches and stack traffic. Replay must agree with the original
+data bytes. The verifier checks payload and replay transfers against the
+observed source or destination registers or store immediate. It rejects
+inconsistent repeated reads without intervening writes and checks actual
+stack addresses against any supplied grant.
 
-The collector owns capture integrity, immutable image identity, comparable
-starting memory and the absence of unrecorded activity. The comparison
-covers the supplied observations. It cannot detect identical faults in
-both runs, infer arithmetic results of every instruction, inspect writes
-outside the sampled stack, or certify device behavior or timing. External
-emulators remain manual comparison tools outside the workspace.
+At resume each differing register or flag needs both an exact output
+authorization and a supplied expected value. Omitted views must match the
+original, including authorized but unspecified outputs. A mismatch reports
+the run and sample or data event index, or the divergent resume value.
+The collector owns input identity, capture integrity, comparable memory
+and the absence of unrecorded activity. Matching recordings do not prove
+every arithmetic result, device behavior, timing or coverage of other paths.
+External emulators remain manual comparison tools outside the workspace.
 
 ## Final-write boundary
 

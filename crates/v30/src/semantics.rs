@@ -1199,7 +1199,9 @@ fn offset_inputs(
     }
 }
 
-fn base_registers(base: EffectiveAddressBase) -> &'static [Register16] {
+/// General registers read to form a native effective offset. A direct
+/// displacement has no register inputs. Segment selection is separate.
+pub fn base_registers(base: EffectiveAddressBase) -> &'static [Register16] {
     match base {
         EffectiveAddressBase::BxSi => &[Register16::BX, Register16::SI],
         EffectiveAddressBase::BxDi => &[Register16::BX, Register16::DI],
