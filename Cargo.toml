@@ -11,6 +11,7 @@ members = [
     "crates/i386",
     "crates/m68000",
     "crates/powerpc-gekko-750cl",
+    "crates/program-analysis",
     "crates/psx-r3000a",
     "crates/r5900",
     "crates/rp2a03",

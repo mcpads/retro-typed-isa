@@ -1,0 +1,320 @@
+//! Forward register analysis over a caller-declared typed inventory.
+//! Only synchronous, normally completing execution is covered. Supply an
+//! independent entry with no pending results. No memory contents are inferred.
+//!
+//! A PSX load in a branch slot leaves the old value visible to the first
+//! instruction at the destination. The subsequent read sees the new definition.
+//!
+//! ```
+//! use program_analysis::{Definition, RegisterAnalysis};
+//! use psx_r3000a::{Instruction as I, Location::Gpr, PsxR3000A, Register as R};
+//!
+//! let code = [
+//!     (0, I::Addiu { rt: R::T0, rs: R::ZERO, immediate: 9 }),
+//!     (4, I::J { target: 32 }),
+//!     (8, I::Lw { rt: R::T0, base: R::A0, offset: 0 }),
+//!     (32, I::Addiu { rt: R::T1, rs: R::T0, immediate: 1 }),
+//!     (36, I::Addu { rd: R::T2, rs: R::T0, rt: R::ZERO }),
+//! ];
+//! let t0 = Gpr(R::T0);
+//! let t1 = Gpr(R::T1);
+//! let analysis = RegisterAnalysis::<PsxR3000A>::analyze(&code, 0, &[t0, t1]).unwrap();
+//! assert_eq!(analysis.graph().slot_owner(2), Some(1));
+//! assert_eq!(analysis.before(4, &t1).unwrap().constant, Some(10));
+//! assert_eq!(analysis.before(4, &t0).unwrap().constant, None);
+//! assert_eq!(analysis.uses(Definition::Write(2), &t0), Some(vec![4]));
+//! ```
+#![deny(missing_docs)]
+mod profiles;
+pub use profiles::pending_load;
+
+use std::{
+    collections::{BTreeSet, VecDeque},
+    hash::Hash,
+};
+use typed_isa_core::{
+    AccessKind, AccessOccurrence, FlowError, FlowGraph, LocatedPoint, StaticSemantics,
+    StorageRelation,
+};
+
+/// Consumer rules for a supported register domain. All other effects come
+/// from the underlying profile. Unsupported constant expressions yield None.
+pub trait RegisterProfile: StaticSemantics {
+    /// Whether this location is a supported integer register or flag.
+    fn tracks(location: &Self::Location) -> bool;
+    /// Fixed architectural value on entry, such as the MIPS zero register.
+    fn initial(_location: &Self::Location) -> Option<u32> {
+        None
+    }
+    /// Whether a mandatory slot can use its ordinary static facts here.
+    fn slot(_ins: &Self::Instruction, _point: &Self::AnalysisPoint) -> bool {
+        false
+    }
+    /// A register whose new value is not visible to the following instruction.
+    fn delayed(_ins: &Self::Instruction) -> Option<Self::Location> {
+        None
+    }
+    /// Fold an exact, unconditional write using only known register inputs.
+    fn constant(
+        ins: &Self::Instruction,
+        at: &Self::AnalysisPoint,
+        location: &Self::Location,
+        read: impl Fn(&Self::Location) -> Option<u32>,
+    ) -> Option<u32>;
+}
+
+/// Possible origin of a register value, indexed in graph discovery order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Definition {
+    /// Value on entry to the inventory.
+    Entry,
+    /// Register written by this instruction.
+    Write(usize),
+}
+
+/// Possible definitions and the one value common to every incoming path,
+/// when known. A partial or conditional write retains earlier definitions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Value {
+    /// Origins that can contribute bits to the register.
+    pub definitions: BTreeSet<Definition>,
+    /// None when unknown or conflicting.
+    pub constant: Option<u32>,
+}
+
+impl Value {
+    fn join(&mut self, other: &Self) -> bool {
+        let old = self.definitions.len();
+        self.definitions.extend(other.definitions.iter().copied());
+        let changed = self.constant.is_some() && self.constant != other.constant;
+        if changed {
+            self.constant = None
+        }
+        changed || old != self.definitions.len()
+    }
+}
+
+/// Validation failure. Invalid input locations use original inventory indices.
+#[derive(Debug, thiserror::Error)]
+pub enum AnalysisError<E: std::error::Error + 'static> {
+    /// Control flow cannot be composed.
+    #[error(transparent)]
+    Flow(#[from] FlowError<E>),
+    /// A reachable input does not encode at its given address.
+    #[error("invalid encoding at input {0}")]
+    Encoding(usize),
+    /// Duplicate or unsupported register query.
+    #[error("invalid register at query index {0}")]
+    Register(usize),
+    /// The next instruction writes a still-pending register. Merge loads
+    /// and write cancellation need a more specialized forwarding policy.
+    #[error("write to pending register at input {0}")]
+    PendingWrite(usize),
+}
+
+// The next instruction reads visible. Its writes are applied to settled,
+// which includes the previous load, even if only one incoming edge had one.
+#[derive(Debug, Clone)]
+struct State {
+    visible: Vec<Value>,
+    settled: Vec<Value>,
+}
+impl State {
+    fn join(&mut self, other: &Self) -> bool {
+        let mut changed = false;
+        for (a, b) in self
+            .visible
+            .iter_mut()
+            .chain(&mut self.settled)
+            .zip(other.visible.iter().chain(&other.settled))
+        {
+            changed |= a.join(b);
+        }
+        changed
+    }
+}
+
+/// Facts indexed by discovery order. Use [FlowGraph::input_index] to
+/// map back to the caller's inventory, which may include unreachable code.
+#[derive(Debug)]
+pub struct RegisterAnalysis<S: RegisterProfile> {
+    graph: FlowGraph<S>,
+    locations: Vec<S::Location>,
+    states: Vec<State>,
+    delayed: Vec<Option<S::Location>>,
+}
+
+impl<S: RegisterProfile> RegisterAnalysis<S>
+where
+    S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
+    S::CodeLocation: Hash,
+{
+    /// Compute reaching definitions and constants for selected locations.
+    /// Include source registers needed for folding. Untracked operands are
+    /// unknown. Control conditions are never pruned using constants.
+    pub fn analyze(
+        code: &[(S::CodeLocation, S::Instruction)],
+        entry: S::AnalysisPoint,
+        locations: &[S::Location],
+    ) -> Result<Self, AnalysisError<S::SemanticError>> {
+        for (i, l) in locations.iter().enumerate() {
+            if !S::tracks(l) || locations[..i].contains(l) {
+                return Err(AnalysisError::Register(i));
+            }
+        }
+        let graph = FlowGraph::<S>::propagate_with_slots(code, entry, S::slot)?;
+        let items = graph.facts().instructions();
+        let ins = |i| &code[graph.input_index(i).unwrap()].1;
+        let mut delayed = Vec::with_capacity(items.len());
+        for (i, item) in items.iter().enumerate() {
+            S::encode_one(ins(i), &item.point.code_location())
+                .map_err(|_| AnalysisError::Encoding(graph.input_index(i).unwrap()))?;
+            delayed.push(S::delayed(ins(i)));
+        }
+        for (i, item) in items.iter().enumerate() {
+            for &pred in graph.predecessors(i).unwrap() {
+                if let Some(l) = &delayed[pred]
+                    && item.semantics.may_write::<S>(l)
+                {
+                    return Err(AnalysisError::PendingWrite(graph.input_index(i).unwrap()));
+                }
+            }
+        }
+        let seed: Vec<_> = locations
+            .iter()
+            .map(|l| Value {
+                definitions: BTreeSet::from([Definition::Entry]),
+                constant: S::initial(l),
+            })
+            .collect();
+        let mut incoming = vec![None; items.len()];
+        incoming[0] = Some(State {
+            visible: seed.clone(),
+            settled: seed,
+        });
+        let mut work = VecDeque::from([0]);
+        let mut queued = vec![false; items.len()];
+        while let Some(i) = work.pop_front() {
+            queued[i] = false;
+            let item = &items[i];
+            let state = incoming[i].as_ref().unwrap();
+            let read = |l: &S::Location| {
+                locations
+                    .iter()
+                    .position(|r| r == l)
+                    .and_then(|j| state.visible[j].constant)
+            };
+            let mut out = State {
+                visible: state.settled.clone(),
+                settled: state.settled.clone(),
+            };
+            for (j, l) in locations.iter().enumerate() {
+                let mut exact = false;
+                let mut possible = false;
+                for access in &item.semantics.location_accesses {
+                    if access.kind != AccessKind::Write {
+                        continue;
+                    }
+                    match S::storage_relation(&access.location, l) {
+                        StorageRelation::Disjoint => (),
+                        StorageRelation::Same if access.occurrence == AccessOccurrence::Always => {
+                            exact = true
+                        }
+                        _ => possible = true,
+                    }
+                }
+                if !possible && !exact {
+                    continue;
+                }
+                let mut value = Value {
+                    definitions: BTreeSet::from([Definition::Write(i)]),
+                    constant: None,
+                };
+                if !exact {
+                    value
+                        .definitions
+                        .extend(state.settled[j].definitions.iter().copied());
+                }
+                if exact && !possible {
+                    value.constant = S::constant(ins(i), &item.point, l, read)
+                }
+                if delayed[i].as_ref() != Some(l) {
+                    out.visible[j] = value.clone()
+                }
+                out.settled[j] = value;
+            }
+            for &next in graph.successors(i).unwrap() {
+                let changed = match &mut incoming[next] {
+                    None => {
+                        incoming[next] = Some(out.clone());
+                        true
+                    }
+                    Some(other) => other.join(&out),
+                };
+                if changed && !queued[next] {
+                    queued[next] = true;
+                    work.push_back(next)
+                }
+            }
+        }
+        Ok(Self {
+            graph,
+            locations: locations.to_vec(),
+            states: incoming
+                .into_iter()
+                .map(|s| s.expect("reachable node"))
+                .collect(),
+            delayed,
+        })
+    }
+
+    /// Reachability and control successors, including composed slots.
+    pub fn graph(&self) -> &FlowGraph<S> {
+        &self.graph
+    }
+
+    /// Value visible to this instruction, before its writes.
+    pub fn before(&self, index: usize, location: &S::Location) -> Option<&Value> {
+        let j = self.locations.iter().position(|l| l == location)?;
+        self.states.get(index)?.visible.get(j)
+    }
+
+    /// Definition-to-use query. Includes conditional and overlapping reads.
+    /// Returns None for an untracked location or a nonexistent definition.
+    pub fn uses(&self, definition: Definition, location: &S::Location) -> Option<Vec<usize>> {
+        let items = self.graph.facts().instructions();
+        let j = self.locations.iter().position(|l| l == location)?;
+        if let Definition::Write(i) = definition
+            && !items.get(i)?.semantics.may_write::<S>(location)
+        {
+            return None;
+        }
+        Some(
+            items
+                .iter()
+                .enumerate()
+                .filter_map(|(i, item)| {
+                    (item.semantics.may_read::<S>(location)
+                        && self.states[i].visible[j].definitions.contains(&definition))
+                    .then_some(i)
+                })
+                .collect(),
+        )
+    }
+
+    /// Register written after the next instruction's reads. Carry this
+    /// hazard over an external successor even when no local user exists.
+    pub fn delayed_write(&self, index: usize) -> Option<&S::Location> {
+        self.delayed.get(index)?.as_ref()
+    }
+
+    /// Loads whose destination may still be pending on arrival here.
+    /// Only the incoming paths through these predecessors are affected.
+    pub fn pending(&self, index: usize) -> impl Iterator<Item = (usize, &S::Location)> {
+        self.graph
+            .predecessors(index)
+            .into_iter()
+            .flatten()
+            .filter_map(|&p| self.delayed_write(p).map(|l| (p, l)))
+    }
+}

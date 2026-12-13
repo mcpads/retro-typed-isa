@@ -11,7 +11,10 @@ use std::collections::{HashMap, VecDeque};
 #[derive(Debug)]
 pub struct FlowGraph<S: StaticSemantics> {
     facts: ProfileSequence<S>,
+    input: Vec<usize>,
     predecessors: Vec<Vec<usize>>,
+    successors: Vec<Vec<usize>>,
+    slot_owners: Vec<Option<usize>>,
     opaque: Vec<bool>,
     exits: Vec<Vec<S::AnalysisPoint>>,
 }
@@ -25,6 +28,10 @@ pub enum FlowError<E> {
     DuplicateLocation,
     /// Different states reached one instruction in the input slice.
     ConflictingEntry(usize),
+    /// A reachable delayed transfer has no supplied slot at its required point.
+    MissingSlot(usize),
+    /// Unsupported slot execution condition, slot instruction or independent entry.
+    UnsafeSlot(usize),
     /// The selected profile rejected an instruction at its derived point.
     Semantics(SequenceError<E>),
 }
@@ -35,12 +42,16 @@ impl<E: std::fmt::Display> std::fmt::Display for FlowError<E> {
             Self::MissingEntry => write!(f, "missing graph entry"),
             Self::DuplicateLocation => write!(f, "duplicate graph address"),
             Self::ConflictingEntry(i) => write!(f, "conflicting contexts at input instruction {i}"),
+            Self::MissingSlot(i) => write!(f, "missing slot after input instruction {i}"),
+            Self::UnsafeSlot(i) => write!(f, "unsafe slot or arrival at input instruction {i}"),
             Self::Semantics(e) => e.fmt(f),
         }
     }
 }
 impl<E: std::error::Error + 'static> std::error::Error for FlowError<E> {}
 
+type SlotPolicy<'a, S> =
+    dyn Fn(&<S as TypedIsa>::Instruction, &<S as StaticSemantics>::AnalysisPoint) -> bool + 'a;
 type Input<S> = (<S as TypedIsa>::CodeLocation, <S as TypedIsa>::Instruction);
 
 impl<S: StaticSemantics> FlowGraph<S>
@@ -66,6 +77,29 @@ where
         entry: S::AnalysisPoint,
         semantics: impl Fn(&S::Instruction, &S::AnalysisPoint) -> crate::ProfileSemanticsResult<S>,
     ) -> Result<Self, FlowError<S::SemanticError>> {
+        Self::build(code, entry, semantics, None)
+    }
+
+    /// Follow mandatory delay slots before taking either successor. Supply an
+    /// architecture policy that certifies the slot's standalone facts apply at
+    /// this placement, including PC-relative behavior. The slot must be an
+    /// ordinary instruction with a known context, with no independent arrival
+    /// on any reached path. Other slot conditions and missing slots fail.
+    /// A call or indirect transfer ends at its slot with an opaque exit.
+    pub fn propagate_with_slots(
+        code: &[Input<S>],
+        entry: S::AnalysisPoint,
+        admits: impl Fn(&S::Instruction, &S::AnalysisPoint) -> bool,
+    ) -> Result<Self, FlowError<S::SemanticError>> {
+        Self::build(code, entry, S::semantics, Some(&admits))
+    }
+
+    fn build(
+        code: &[Input<S>],
+        entry: S::AnalysisPoint,
+        semantics: impl Fn(&S::Instruction, &S::AnalysisPoint) -> crate::ProfileSemanticsResult<S>,
+        admits: Option<&SlotPolicy<'_, S>>,
+    ) -> Result<Self, FlowError<S::SemanticError>> {
         let mut indices = HashMap::new();
         for (i, (address, _)) in code.iter().enumerate() {
             if indices.insert(address.clone(), i).is_some() {
@@ -75,58 +109,108 @@ where
         let start = *indices
             .get(&entry.code_location())
             .ok_or(FlowError::MissingEntry)?;
-        let mut queue = VecDeque::from([(start, entry)]);
+        // A slot inherits its owner's post-slot destinations. Keep that context
+        // distinct from execution at the same PC as an ordinary instruction.
+        let mut queue = VecDeque::from([(start, entry, None)]);
         let mut seen = HashMap::new();
         let mut reached = Vec::new();
         let mut preds = vec![Vec::new(); code.len()];
         let mut opaque = Vec::new();
         let mut exits = Vec::new();
-        while let Some((i, point)) = queue.pop_front() {
-            if let Some(previous) = seen.get(&i) {
+        let mut input = Vec::new();
+        let mut slot_owners = Vec::new();
+        while let Some((i, point, incoming)) = queue.pop_front() {
+            let owner = incoming.as_ref().map(|(index, _, _)| *index);
+            if let Some((previous, old_owner)) = seen.get(&i) {
                 if previous != &point {
                     return Err(FlowError::ConflictingEntry(i));
                 }
+                if *old_owner != owner {
+                    return Err(FlowError::UnsafeSlot(i));
+                }
                 continue;
             }
-            seen.insert(i, point.clone());
+            seen.insert(i, (point.clone(), owner));
             let facts = semantics(&code[i].1, &point).map_err(|source| {
                 FlowError::Semantics(SequenceError::Semantics { index: i, source })
             })?;
             let flow = &facts.control_flow;
-            let blocked = flow.delay_slot.is_some()
-                || (matches!(flow.action, ControlAction::Continue) && flow.fallthrough.is_none())
-                || S::invalidates_fallthrough_profile(&facts.location_accesses)
-                || !matches!(
-                    flow.action,
-                    ControlAction::Continue
-                        | ControlAction::Transfer {
+            let lost = S::invalidates_fallthrough_profile(&facts.location_accesses);
+            let ordinary =
+                matches!(flow.action, ControlAction::Continue) && flow.fallthrough.is_some();
+            let mut blocked = lost
+                || !(ordinary
+                    || matches!(
+                        flow.action,
+                        ControlAction::Transfer {
                             target: ControlTarget::Direct(_)
                         }
-                );
+                    ));
+            let mut next: Vec<_> = flow
+                .fallthrough
+                .iter()
+                .chain(flow.action.direct_transfer().map(|(p, _)| p))
+                .cloned()
+                .collect();
+            let id = reached.len();
+            if let Some((_, stop, destinations)) = incoming {
+                if lost
+                    || !ordinary
+                    || flow.delay_slot.is_some()
+                    || !admits.is_some_and(|allows| allows(&code[i].1, &point))
+                {
+                    return Err(FlowError::UnsafeSlot(i));
+                }
+                blocked = stop;
+                next = destinations;
+            } else if let Some(slot) = &flow.delay_slot {
+                if admits.is_some() {
+                    if lost || slot.execution != crate::DelaySlotExecution::Always {
+                        return Err(FlowError::UnsafeSlot(i));
+                    }
+                    let target = *indices
+                        .get(&slot.point.code_location())
+                        .ok_or(FlowError::MissingSlot(i))?;
+                    preds[target].push(id);
+                    queue.push_back((
+                        target,
+                        slot.point.clone(),
+                        Some((id, blocked, std::mem::take(&mut next))),
+                    ));
+                    blocked = false;
+                } else {
+                    blocked = true
+                }
+            }
             let mut outside = Vec::new();
             if !blocked {
-                let direct = flow.action.direct_transfer().map(|(point, _)| point);
-                for next in flow.fallthrough.iter().chain(direct) {
-                    if let Some(&target) = indices.get(&next.code_location()) {
-                        if preds[target].last() != Some(&reached.len()) {
-                            preds[target].push(reached.len());
+                for dest in next {
+                    if let Some(&target) = indices.get(&dest.code_location()) {
+                        if preds[target].last() != Some(&id) {
+                            preds[target].push(id);
                         }
-                        queue.push_back((target, next.clone()));
-                    } else {
-                        outside.push(next.clone());
+                        queue.push_back((target, dest, None));
+                    } else if !outside.contains(&dest) {
+                        outside.push(dest);
                     }
                 }
             }
             opaque.push(blocked);
             exits.push(outside);
-            reached.push((i, point, facts));
+            input.push(i);
+            slot_owners.push(owner);
+            reached.push((point, facts));
         }
-        let predecessors = reached
-            .iter()
-            .map(|(i, ..)| std::mem::take(&mut preds[*i]))
-            .collect();
+        let mut successors = vec![Vec::new(); reached.len()];
+        let mut predecessors = Vec::with_capacity(reached.len());
+        for (id, &i) in input.iter().enumerate() {
+            for &p in &preds[i] {
+                successors[p].push(id)
+            }
+            predecessors.push(std::mem::take(&mut preds[i]));
+        }
         let facts = crate::SequenceAnalysis::try_analyze(
-            reached.into_iter().map(|(_, p, f)| (p, f)),
+            reached,
             |f, _| Ok(f),
             |_| false,
             S::invalidates_fallthrough_profile,
@@ -135,6 +219,9 @@ where
         Ok(Self {
             facts,
             predecessors,
+            input,
+            successors,
+            slot_owners,
             opaque,
             exits,
         })
@@ -144,6 +231,27 @@ where
     /// Named destinations on opaque instructions remain descriptive only.
     pub fn facts(&self) -> &ProfileSequence<S> {
         &self.facts
+    }
+
+    /// Original input position for a discovery index.
+    pub fn input_index(&self, index: usize) -> Option<usize> {
+        self.input.get(index).copied()
+    }
+
+    /// The delayed transfer governing this slot, if any, in discovery order.
+    pub fn slot_owner(&self, index: usize) -> Option<usize> {
+        self.slot_owners.get(index).copied().flatten()
+    }
+
+    /// Actual reachable successors within this graph. With composition enabled
+    /// a transfer leads to its slot and the slot leads to the destinations.
+    pub fn successors(&self, index: usize) -> Option<&[usize]> {
+        self.successors.get(index).map(Vec::as_slice)
+    }
+
+    /// Known destinations outside the supplied inventory by discovery index.
+    pub fn external_successors(&self, index: usize) -> Option<&[S::AnalysisPoint]> {
+        self.exits.get(index).map(Vec::as_slice)
     }
 
     /// Graph predecessors by discovery index. None for an invalid index.

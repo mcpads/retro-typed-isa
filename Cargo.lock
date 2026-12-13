@@ -106,6 +106,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "program-analysis"
+version = "0.1.0"
+dependencies = [
+ "psx-r3000a",
+ "sh2",
+ "thiserror",
+ "typed-isa-core",
+ "v30",
+ "w65c816",
+]
+
+[[package]]
 name = "psx-r3000a"
 version = "0.1.0"
 dependencies = [

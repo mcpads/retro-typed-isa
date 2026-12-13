@@ -20,6 +20,7 @@ Read the documents that own the relevant decision:
 
 - CPU profiles: `w65c816`, `psx-r3000a`, `huc6280`, `rp2a03`, `sh2`, `z80`, `sh4`, `m68000`, `v30`, `v30mz`, `sm83`, `v810`, `arm7tdmi`, `arm946e-s`, `tlcs900h`, `vr4300`, `powerpc-gekko-750cl`, `i386`, `allegrex`, `r5900`
 - Shared protocol: `typed-isa-core`
+- Reaching definitions and constants: `program-analysis`
 - Inline patch preflight: `checked-replacement`
 - Call hooks and relocation: `checked-trampoline`
 - Final-byte verification: `expected-write`
@@ -37,7 +38,13 @@ instruction during assembly.
 
 Use [FlowGraph](SEMANTICS.md#entry-propagation-and-liveness) to derive
 reachable points from a known entry and query live registers on branches
-and loops.
+and loops. The [register analysis](SEMANTICS.md#register-analysis) tracks
+which writes reach each read. Its [runnable example](crates/program-analysis/src/lib.rs)
+shows a PSX load in a branch slot.
+
+```sh
+cargo test -p program-analysis --doc
+```
 
 ## Checking a patch before writing
 

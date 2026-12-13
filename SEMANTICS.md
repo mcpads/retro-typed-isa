@@ -292,11 +292,23 @@ An incompatible arrival fails the graph. `propagate_with` allows point-based
 selection such as W65C816 native width changes when the point carries every
 varying input. This query assumes known instruction boundaries.
 
-Facts and predecessors use discovery order, with entry at index zero.
-Calls, delayed transfers, indirect control, boundaries and loss of the
-selected profile stop traversal. Named edges remain visible in the facts
-even at these opaque exits. Unreachable input is absent. Keep a separate
-complete inventory for incoming-edge checks.
+Graph queries use discovery order, with entry at index zero. Use
+`input_index` to recover the original inventory index. `successors` and
+`predecessors` link reached instructions, while `external_successors`
+reports known destinations beyond the inventory. Keep a separate complete
+inventory for incoming-edge checks. Unreachable instructions have no graph
+index.
+
+By default calls, delayed transfers, indirect control, boundaries and loss
+of the selected profile stop traversal. `propagate_with_slots` can follow
+an always-executed slot when a caller-supplied policy certifies that its
+ordinary facts apply at this placement. A delayed branch leads to its slot,
+then the slot leads to the branch destinations. A call or indirect transfer
+ends in an opaque exit at its slot. `slot_owner` identifies that transfer.
+Missing slots, conditional slot execution, nested transfers, lost context
+and simultaneous slot and ordinary entry at one instruction are errors.
+`facts()` still describes the ISA's original edges, including named targets
+on opaque exits. Use the graph queries for execution order.
 
 `live_in` queries one register or flag across the graph. A possible read
 makes it live. Only an unconditional write to the same storage kills
@@ -307,6 +319,40 @@ external points and should return true for unknown continuations.
 Use only for immediately visible writes. Pending results, load delays,
 symbolic memory, asynchronous observation and ABI rules need additional
 consumer analysis.
+
+## Register analysis
+
+The [program-analysis consumer](crates/program-analysis/src/lib.rs) computes
+constants and reaching definitions from one independent entry on SH-2,
+PSX R3000A, V30 and the four fixed W65C816 width profiles. Supply exact
+instruction starts, matching decode context, a list of distinct tracked
+registers or flags, and no pending input. Include every source register
+needed for folding. All reachable instructions must encode. The consumer
+uses the graph's mandatory-slot policy and excludes SH-2 PC-relative
+operands in slots.
+
+`RegisterAnalysis::before` returns the definitions visible at a read.
+`Definition::Entry` denotes the original value and `Write(i)` identifies
+a writer by graph index. At a join, the definition sets are combined and
+a constant survives only when all incoming paths agree. A partial,
+conditional or uncertain write can keep earlier origins. Unmodeled writes
+lose their known value. The worklist follows all branches to a fixed point.
+`uses` finds possible readers for one definition, including overlapping
+reads. An untracked register or nonexistent definition returns `None`.
+A tracked definition with no local reader returns an empty list. External
+consumers can still observe that value.
+
+The [profile rules](crates/program-analysis/src/profiles.rs) fold selected
+immediates, copies, arithmetic, address construction and link values.
+They assume normally completing instructions. They infer no memory
+contents, callee effects, ABI promises or timing. On PSX, an integer load
+or supported coprocessor read into a nonzero GPR leaves the old value
+visible for the next instruction. This includes a load in a slot followed
+by a read at the branch destination. `pending` identifies the incoming
+edges with that hazard. Carry `delayed_write` into any external continuation.
+A write to the pending register is rejected, including consecutive merge
+loads. Forwarding and cancellation need a more specific policy.
+The ordinary `live_in` query still requires immediately visible writes.
 
 ## Semantic coverage gate
 
