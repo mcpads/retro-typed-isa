@@ -373,9 +373,14 @@ pub fn verify_placed_program(
     fpscr: FpscrState,
 ) -> Result<Vec<Instruction>, VerifyError> {
     let instructions = decode_program(bytes, origin, fpscr)?;
-    for (index, (chunk, instruction)) in bytes.chunks_exact(2).zip(instructions.iter()).enumerate()
+    for (index, (chunk, instruction)) in bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .zip(instructions.iter())
+        .enumerate()
     {
-        let expected: [u8; 2] = chunk.try_into().expect("two-byte instruction");
+        let expected = *chunk;
         let actual = encode_bytes(instruction)?;
         if expected != actual {
             return Err(VerifyError::ByteMismatch {

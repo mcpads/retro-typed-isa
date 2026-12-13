@@ -1582,7 +1582,7 @@ fn check_unsigned_scaled(
     if value > maximum {
         return field_error(field, u32::from(value), u32::from(maximum));
     }
-    if value % u16::from(alignment) != 0 {
+    if !value.is_multiple_of(u16::from(alignment)) {
         return Err(EncodeError::UnalignedField {
             field,
             value: i32::from(value),

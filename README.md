@@ -24,7 +24,7 @@ Read the documents that own the relevant decision:
 - Call hooks and relocation: `checked-trampoline`
 - Final-byte verification: `expected-write`
 
-Cargo registry publishing is currently disabled.
+The workspace requires Rust 1.88 or newer. Cargo registry publishing is currently disabled.
 
 ## Analyzing placed instructions
 

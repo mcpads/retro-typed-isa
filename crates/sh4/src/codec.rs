@@ -1049,11 +1049,12 @@ pub(crate) fn decode_program(
     if origin & 1 != 0 {
         return Err(DecodeError::UnalignedCodeLocation { location: origin });
     }
-    if bytes.len() % 2 != 0 {
+    let (words, remainder) = bytes.as_chunks::<2>();
+    if !remainder.is_empty() {
         return Err(DecodeError::TruncatedInput { len: bytes.len() });
     }
-    let mut instructions = Vec::with_capacity(bytes.len() / 2);
-    for (index, chunk) in bytes.chunks_exact(2).enumerate() {
+    let mut instructions = Vec::with_capacity(words.len());
+    for (index, chunk) in words.iter().enumerate() {
         let offset = u32::try_from(index)
             .ok()
             .and_then(|value| value.checked_mul(2))

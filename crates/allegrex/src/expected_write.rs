@@ -56,7 +56,7 @@ impl ResolvedMachineCode for AssembledProgram {
         }
 
         let mut bytes = Vec::with_capacity(replacement.len());
-        for (index, chunk) in replacement.chunks_exact(4).enumerate() {
+        for (index, chunk) in replacement.as_chunks::<4>().0.iter().enumerate() {
             let location = placed_location(origin, index * 4)?;
             let decoded = <Allegrex as typed_isa_core::TypedIsa>::decode_one(chunk, &location)
                 .map_err(|error| MachineCodeVerifierError::new(error.to_string()))?;
@@ -80,14 +80,15 @@ fn decode_program(
             "replacement differs from the resolved typed source",
         ));
     }
-    if bytes.len() % 4 != 0 {
+    let (words, remainder) = bytes.as_chunks::<4>();
+    if !remainder.is_empty() {
         return Err(MachineCodeVerifierError::new(
             "Allegrex machine-code write length is not a multiple of four bytes",
         ));
     }
     let origin = source_origin(program)?;
-    let decoded = bytes
-        .chunks_exact(4)
+    let decoded = words
+        .iter()
         .enumerate()
         .map(|(index, chunk)| {
             let offset = index * 4;

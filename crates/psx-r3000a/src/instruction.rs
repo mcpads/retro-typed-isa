@@ -948,10 +948,10 @@ impl Instruction {
         let semantics =
             crate::semantics::semantics(self, 0).expect("zero is an aligned R3000A analysis point");
         let mut written = semantics.location_accesses.iter().filter_map(|access| {
-            if access.kind == typed_isa_core::AccessKind::Write {
-                if let crate::Location::Gpr(register) = access.location {
-                    return Some(register);
-                }
+            if access.kind == typed_isa_core::AccessKind::Write
+                && let crate::Location::Gpr(register) = access.location
+            {
+                return Some(register);
             }
             None
         });

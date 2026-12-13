@@ -258,14 +258,13 @@ fn inferred_truncated_len(bytes: &[u8]) -> Option<usize> {
         {
             return Some(opcode_offset + 2);
         }
-        if bytes.len() == opcode_offset + 2 && bytes[opcode_offset] == 0x0f {
-            if let SecondaryOpcodeClass::Instruction { operands, .. } =
+        if bytes.len() == opcode_offset + 2
+            && bytes[opcode_offset] == 0x0f
+            && let SecondaryOpcodeClass::Instruction { operands, .. } =
                 classify_secondary_opcode(bytes[opcode_offset + 1])
-            {
-                if !matches!(operands, SecondaryOperandEncoding::None) {
-                    return Some(opcode_offset + 3);
-                }
-            }
+            && !matches!(operands, SecondaryOperandEncoding::None)
+        {
+            return Some(opcode_offset + 3);
         }
     }
     if bytes.len() >= 15 {

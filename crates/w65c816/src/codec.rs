@@ -313,10 +313,10 @@ fn validate_operand(instruction: &Instruction, widths: WidthState) -> Result<(),
             found: instruction.operand.kind(),
         });
     }
-    if let Operand::Long(value) = instruction.operand {
-        if value > 0xFF_FFFF {
-            return Err(EncodeError::LongOperandOutOfRange(value));
-        }
+    if let Operand::Long(value) = instruction.operand
+        && value > 0xFF_FFFF
+    {
+        return Err(EncodeError::LongOperandOutOfRange(value));
     }
     Ok(())
 }

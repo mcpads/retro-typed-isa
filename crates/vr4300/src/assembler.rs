@@ -257,40 +257,35 @@ impl Assembler {
                 site,
             )
             .map_err(|error| AssemblerError::LocalControl(Box::new(error)))?;
-            if destination.is_some() {
-                if let Some(slot) = flow.delay_slot {
-                    if slot.execution != typed_isa_core::DelaySlotExecution::WhenFallthroughOccurs {
-                        let actual = instruction_spans
-                            .binary_search_by_key(&slot.point.location, |item| item.location)
-                            .ok()
-                            .map(|index| &instruction_spans[index])
-                            .ok_or_else(|| {
-                                AssemblerError::LocalControl(Box::new(site.error(
-                                    &resolved_labels,
-                                    typed_isa_core::LocalControlFailure::UnavailableState,
-                                )))
-                            })?;
-                        let semantics = match status_fr {
-                            StatusFr::Zero => {
-                                crate::Vr4300Fr0::semantics(&actual.instruction, &slot.point)
-                            }
-                            StatusFr::One => {
-                                crate::Vr4300Fr1::semantics(&actual.instruction, &slot.point)
-                            }
-                        }
-                        .map_err(AssemblerError::Semantics)?;
-                        if crate::semantics::writes_status(&semantics.location_accesses)
-                            || !matches!(
-                                semantics.control_flow.action,
-                                typed_isa_core::ControlAction::Continue
-                            )
-                        {
-                            return Err(AssemblerError::LocalControl(Box::new(site.error(
-                                &resolved_labels,
-                                typed_isa_core::LocalControlFailure::UnavailableState,
-                            ))));
-                        }
-                    }
+            if destination.is_some()
+                && let Some(slot) = flow.delay_slot
+                && slot.execution != typed_isa_core::DelaySlotExecution::WhenFallthroughOccurs
+            {
+                let actual = instruction_spans
+                    .binary_search_by_key(&slot.point.location, |item| item.location)
+                    .ok()
+                    .map(|index| &instruction_spans[index])
+                    .ok_or_else(|| {
+                        AssemblerError::LocalControl(Box::new(site.error(
+                            &resolved_labels,
+                            typed_isa_core::LocalControlFailure::UnavailableState,
+                        )))
+                    })?;
+                let semantics = match status_fr {
+                    StatusFr::Zero => crate::Vr4300Fr0::semantics(&actual.instruction, &slot.point),
+                    StatusFr::One => crate::Vr4300Fr1::semantics(&actual.instruction, &slot.point),
+                }
+                .map_err(AssemblerError::Semantics)?;
+                if crate::semantics::writes_status(&semantics.location_accesses)
+                    || !matches!(
+                        semantics.control_flow.action,
+                        typed_isa_core::ControlAction::Continue
+                    )
+                {
+                    return Err(AssemblerError::LocalControl(Box::new(site.error(
+                        &resolved_labels,
+                        typed_isa_core::LocalControlFailure::UnavailableState,
+                    ))));
                 }
             }
         }

@@ -304,35 +304,35 @@ impl Assembler {
             else {
                 continue;
             };
-            if let Some(slot) = flow.delay_slot {
-                if slot.execution != typed_isa_core::DelaySlotExecution::WhenFallthroughOccurs {
-                    let actual = placed_instructions
-                        .binary_search_by_key(&slot.point.location, |item| item.location)
-                        .ok()
-                        .map(|index| &placed_instructions[index])
-                        .ok_or(AssemblerError::MissingDelaySlot {
-                            branch_address: placed.location,
-                        })?;
-                    // The slot is entered under the branch's state, not its textual assumption.
-                    if slot.point.fpscr != Some(actual.fpscr) {
-                        let failure = match slot.point.fpscr {
-                            Some(arrival) => typed_isa_core::LocalControlFailure::StateMismatch {
-                                arrival,
-                                required: actual.fpscr,
-                            },
-                            None => typed_isa_core::LocalControlFailure::UnavailableState,
-                        };
-                        let slot_site = typed_isa_core::LocalControlSite {
-                            target: actual.location,
-                            ..site
-                        };
-                        return Err(AssemblerError::LocalControl(Box::new(
-                            slot_site.error(&resolved_labels, failure),
-                        )));
-                    }
-                    let slot_flow = assembly_control_flow(&actual.instruction, slot.point)?;
-                    target.fpscr = slot_flow.fallthrough.and_then(|point| point.fpscr);
+            if let Some(slot) = flow.delay_slot
+                && slot.execution != typed_isa_core::DelaySlotExecution::WhenFallthroughOccurs
+            {
+                let actual = placed_instructions
+                    .binary_search_by_key(&slot.point.location, |item| item.location)
+                    .ok()
+                    .map(|index| &placed_instructions[index])
+                    .ok_or(AssemblerError::MissingDelaySlot {
+                        branch_address: placed.location,
+                    })?;
+                // The slot is entered under the branch's state, not its textual assumption.
+                if slot.point.fpscr != Some(actual.fpscr) {
+                    let failure = match slot.point.fpscr {
+                        Some(arrival) => typed_isa_core::LocalControlFailure::StateMismatch {
+                            arrival,
+                            required: actual.fpscr,
+                        },
+                        None => typed_isa_core::LocalControlFailure::UnavailableState,
+                    };
+                    let slot_site = typed_isa_core::LocalControlSite {
+                        target: actual.location,
+                        ..site
+                    };
+                    return Err(AssemblerError::LocalControl(Box::new(
+                        slot_site.error(&resolved_labels, failure),
+                    )));
                 }
+                let slot_flow = assembly_control_flow(&actual.instruction, slot.point)?;
+                target.fpscr = slot_flow.fallthrough.and_then(|point| point.fpscr);
             }
             let required = placed_instructions[index].fpscr;
             let failure = match target.fpscr {

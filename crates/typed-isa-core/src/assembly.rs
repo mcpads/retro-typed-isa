@@ -183,10 +183,10 @@ pub fn validate_local_control_target<C: Copy + Eq, I, S>(
     site: LocalControlSite<C>,
 ) -> Result<Option<usize>, LocalControlError<C, S>> {
     if let Some(offset) = target_offset.filter(|&offset| offset < output_len) {
-        if let Ok(index) = spans.binary_search_by_key(&offset, |span| span.offset) {
-            if spans[index].location == site.target {
-                return Ok(Some(index));
-            }
+        if let Ok(index) = spans.binary_search_by_key(&offset, |span| span.offset)
+            && spans[index].location == site.target
+        {
+            return Ok(Some(index));
         }
         return Err(site.error(labels, LocalControlFailure::NotInstruction));
     }

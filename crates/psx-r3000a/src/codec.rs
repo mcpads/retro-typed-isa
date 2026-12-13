@@ -258,11 +258,12 @@ pub fn decode_le_bytes(
     if origin & 3 != 0 {
         return Err(DecodeError::UnalignedCodeLocation { location: origin });
     }
-    if bytes.len() % 4 != 0 {
+    let (words, remainder) = bytes.as_chunks::<4>();
+    if !remainder.is_empty() {
         return Err(DecodeError::TruncatedInput { len: bytes.len() });
     }
-    let mut instructions = Vec::with_capacity(bytes.len() / 4);
-    for (index, chunk) in bytes.chunks_exact(4).enumerate() {
+    let mut instructions = Vec::with_capacity(words.len());
+    for (index, chunk) in words.iter().enumerate() {
         let offset = u32::try_from(index)
             .ok()
             .and_then(|value| value.checked_mul(4))
@@ -304,10 +305,13 @@ pub fn verify_placed_program(
     origin: crate::CodeLocation,
 ) -> Result<Vec<Instruction>, VerifyError> {
     let instructions = decode_le_bytes(bytes, origin).map_err(VerifyError::Decode)?;
-    for (index, (instruction, chunk)) in instructions.iter().zip(bytes.chunks_exact(4)).enumerate()
+    for (index, (instruction, chunk)) in instructions
+        .iter()
+        .zip(bytes.as_chunks::<4>().0)
+        .enumerate()
     {
         let pc = origin + (index as u32) * 4;
-        let original = u32::from_le_bytes(chunk.try_into().expect("chunk length is four"));
+        let original = u32::from_le_bytes(*chunk);
         let encoded = encode_word(instruction, pc).map_err(VerifyError::Encode)?;
         if encoded != original {
             return Err(VerifyError::RoundTripMismatch {

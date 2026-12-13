@@ -674,21 +674,20 @@ fn branch_condition_accesses(
                 Location::SpecialPurposeRegister(SpecialPurposeRegister::Count),
             );
         }
-        if options.value() & 0b1_0000 == 0 {
-            if let Some(bit) = instruction
+        if options.value() & 0b1_0000 == 0
+            && let Some(bit) = instruction
                 .operands()
                 .iter()
                 .find_map(|operand| match operand {
                     Operand::ConditionRegisterBit(bit) => Some(*bit),
                     _ => None,
                 })
-            {
-                read(
-                    accesses,
-                    Location::ConditionBit(bit),
-                    AccessOccurrence::Always,
-                );
-            }
+        {
+            read(
+                accesses,
+                Location::ConditionBit(bit),
+                AccessOccurrence::Always,
+            );
         }
     }
 }
@@ -838,21 +837,20 @@ fn memory_accesses(
             AccessOccurrence::Always,
         );
     }
-    if is_quantized_form(form) {
-        if let Some(register) = instruction
+    if is_quantized_form(form)
+        && let Some(register) = instruction
             .operands()
             .iter()
             .find_map(|operand| match operand {
                 Operand::QuantizationRegister(register) => Some(*register),
                 _ => None,
             })
-        {
-            read(
-                accesses,
-                Location::QuantizationRegister(register),
-                AccessOccurrence::Always,
-            );
-        }
+    {
+        read(
+            accesses,
+            Location::QuantizationRegister(register),
+            AccessOccurrence::Always,
+        );
     }
     if let Some(byte_len) = fixed_width_bytes(width) {
         add_static_memory_reference(
