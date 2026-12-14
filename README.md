@@ -92,6 +92,13 @@ dependency, so the proof gives no total stack bound.
 cargo run -p program-analysis --example guarded_callback
 ```
 
+For a [bounded PSX jump table](SEMANTICS.md#bounded-psx-jump-tables),
+pass the guard, lookup and jump with their slots to
+[`dispatch::verify_psx`](crates/program-analysis/src/dispatch.rs).
+It checks the address selected by each input and compares each stored
+destination with the expected row. You can check the destination blocks
+separately. Ordinary flow analysis still leaves the indirect exit open.
+
 ## Checking a patch before writing
 
 For a fixed-size image, use [`FixedImagePlan`](ISA.md#instruction-sources-and-fixed-images)

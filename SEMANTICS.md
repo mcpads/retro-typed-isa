@@ -662,6 +662,31 @@ classification, encoding denominator, semantic table or completeness
 gate changes. These checks do not enumerate possible writers outside
 the inventory or establish which callback, if any, will run.
 
+### Bounded PSX jump tables
+
+The local dispatch check starts at a positive immediate SLTIU and an
+adjacent BEQ that sends a false result to an explicit default. The
+selector and flag are distinct. This partition is over all 32-bit
+selector values. Enter at the comparison with no pending load, and
+check the branch slot on both arms. After the guard, a straight-line
+address calculation must load exactly the selected little-endian table
+word, observe the load delay, and use that register for a non-linking
+JR. The jump has its own mandatory slot. Check the address separately
+for every in-range selector with the ordinary typed value analysis.
+
+The caller supplies the exact immutable table bytes, their address, and
+the expected destination of every row in order. Several rows may enter
+the same code. Reject truncation, extra rows, misalignment, wrapping
+extents and overlaps between code and data. Report absolute destinations
+as stored. A virtual alias of the dispatch code never rebases the table
+contents. The caller owns physical placement, stack isolation, alternate
+entries and the semantics of each destination.
+
+This establishes a finite mapping at a particular guard. It neither
+proves which selector occurs nor closes an indirect exit in ordinary
+flow, liveness or the function policy. No other profile, encoding,
+instruction semantics or coverage denominator changes.
+
 ## Semantic coverage gate
 
 A profile exposes this protocol only after an independent source-derived semantic denominator covers every instruction form in that exact profile.

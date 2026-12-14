@@ -27,6 +27,7 @@
 //! ```
 #![deny(missing_docs)]
 pub mod calls;
+pub mod dispatch;
 mod paths;
 mod profiles;
 mod values;
