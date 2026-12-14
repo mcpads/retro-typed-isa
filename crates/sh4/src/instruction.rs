@@ -2628,20 +2628,15 @@ impl Instruction {
     ///
     /// `pc` is the address of this instruction itself.
     pub fn literal_pool_address(&self, location: crate::CodeLocation) -> Option<u32> {
-        let pc = location;
-        match self {
-            Self::MovLPcRel { disp, .. } => {
-                // addr = (PC & 0xFFFFFFFC) + 4 + disp * 4
-                Some((pc & 0xFFFF_FFFC) + 4 + (*disp as u32) * 4)
-            }
+        match *self {
             Self::MovWPcRel { disp, .. } => {
-                // addr = PC + 4 + disp * 2  (no alignment)
-                Some(pc + 4 + (*disp as u32) * 2)
+                Some(location.wrapping_add(4).wrapping_add(u32::from(disp) * 2))
             }
-            Self::Mova { disp } => {
-                // addr = (PC & 0xFFFFFFFC) + 4 + disp * 4
-                Some((pc & 0xFFFF_FFFC) + 4 + (*disp as u32) * 4)
-            }
+            Self::MovLPcRel { disp, .. } | Self::Mova { disp } => Some(
+                (location & !3)
+                    .wrapping_add(4)
+                    .wrapping_add(u32::from(disp) * 4),
+            ),
             _ => None,
         }
     }

@@ -7,14 +7,17 @@ use crate::{
 use std::collections::{HashMap, VecDeque};
 
 mod paths;
-pub use paths::{IndirectCall, PathAction, PathError, PathPolicy, PathStep};
+pub use paths::{IndirectCall, PathAction, PathError, PathPolicy, PathRoutes, PathStep};
 
 // A graph with assumed returns is private to the invariant check. It cannot
 // be used for liveness or reaching definitions across unmodeled callees.
 #[derive(Clone, Copy)]
 enum Calls<'a, P> {
     Opaque,
-    CheckReturns(&'a [(usize, IndirectCall<P>)]),
+    Check {
+        linked: &'a [(usize, IndirectCall<P>)],
+        local: &'a [(usize, P)],
+    },
 }
 
 /// A reachable graph in discovery order. Each instruction starts at one
@@ -164,7 +167,23 @@ where
                 .chain(flow.action.direct_transfer().map(|(p, _)| p))
                 .cloned()
                 .collect();
-            if let Calls::CheckReturns(resolved) = calls
+            if let Calls::Check { local, .. } = calls
+                && !lost
+                && flow.fallthrough.is_none()
+                && matches!(
+                    flow.action,
+                    ControlAction::Transfer {
+                        target: ControlTarget::Indirect(_)
+                    }
+                )
+                && let Some((_, target)) = local.iter().find(|(site, _)| *site == i)
+            {
+                blocked = false;
+                next.push(target.clone());
+            }
+            if let Calls::Check {
+                linked: resolved, ..
+            } = calls
                 && !lost
                 && flow.fallthrough.is_none()
                 && let ControlAction::LinkedTransfer {

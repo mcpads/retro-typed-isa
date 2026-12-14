@@ -39,7 +39,7 @@ pub use values::{
 };
 
 use std::{
-    collections::{BTreeSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     hash::Hash,
 };
 use typed_isa_core::{
@@ -71,6 +71,17 @@ pub trait RegisterProfile: StaticSemantics {
         location: &Self::Location,
         read: impl Fn(&Self::Location) -> Option<u32>,
     ) -> Option<u32>;
+    /// A direct load from an explicitly supplied immutable literal pool.
+    /// The byte order and any extension are specific to the profile. Return
+    /// None for an unsupported load or an absent word.
+    fn literal(
+        _ins: &Self::Instruction,
+        _at: &Self::AnalysisPoint,
+        _facts: &ProfileSemantics<Self>,
+        _pool: &BTreeMap<u32, [u8; 4]>,
+    ) -> Option<(Self::Location, u32)> {
+        None
+    }
     /// Whether this location can name a 32-bit base at routine entry.
     fn entry_base(_location: &Self::Location) -> bool {
         false
@@ -157,6 +168,9 @@ pub enum AnalysisError<E: std::error::Error + 'static> {
     /// A reachable input does not encode at its given address.
     #[error("invalid encoding at input {0}")]
     Encoding(usize),
+    /// Unaligned, duplicate, or code-overlapping literal pool word.
+    #[error("invalid literal at {0:#x}")]
+    Literal(u32),
     /// Duplicate or unsupported register query.
     #[error("invalid register at query index {0}")]
     Register(usize),
@@ -194,8 +208,44 @@ impl State {
 pub struct RegisterAnalysis<S: RegisterProfile> {
     graph: FlowGraph<S>,
     locations: Vec<S::Location>,
-    states: Vec<State>,
+    before: Vec<Vec<Value>>,
+    after: Vec<Vec<Value>>,
     delayed: Vec<Option<S::Location>>,
+}
+
+impl<S: RegisterProfile<CodeLocation = u32>> RegisterAnalysis<S>
+where
+    S::AnalysisPoint: LocatedPoint<CodeLocation = u32>,
+{
+    /// Like [Self::analyze], with aligned, immutable words in image byte order.
+    /// The caller must establish the mapping and immutability, including across
+    /// aliases. The whole supplied code inventory is checked for encodability,
+    /// address wrap and overlap with the pool, including unreachable inputs.
+    /// Only loads recognized by [RegisterProfile::literal] can use the words.
+    pub fn analyze_with_literals(
+        code: &[(u32, S::Instruction)],
+        entry: S::AnalysisPoint,
+        locations: &[S::Location],
+        literals: &[(u32, [u8; 4])],
+    ) -> Result<Self, AnalysisError<S::SemanticError>> {
+        let mut pool = BTreeMap::new();
+        for &(at, bytes) in literals {
+            if !at.is_multiple_of(4) || pool.insert(at, bytes).is_some() {
+                return Err(AnalysisError::Literal(at));
+            }
+        }
+        for (index, (pc, ins)) in code.iter().enumerate() {
+            let encoded = S::encode_one(ins, pc).map_err(|_| AnalysisError::Encoding(index))?;
+            let last = u32::try_from(encoded.len().get() - 1)
+                .ok()
+                .and_then(|offset| pc.checked_add(offset))
+                .ok_or(AnalysisError::Encoding(index))?;
+            if let Some((&at, _)) = pool.range((pc & !3)..=last).next() {
+                return Err(AnalysisError::Literal(at));
+            }
+        }
+        Self::analyze_with_pool(code, entry, locations, &pool)
+    }
 }
 
 impl<S: RegisterProfile> RegisterAnalysis<S>
@@ -210,6 +260,15 @@ where
         code: &[(S::CodeLocation, S::Instruction)],
         entry: S::AnalysisPoint,
         locations: &[S::Location],
+    ) -> Result<Self, AnalysisError<S::SemanticError>> {
+        Self::analyze_with_pool(code, entry, locations, &BTreeMap::new())
+    }
+
+    fn analyze_with_pool(
+        code: &[(S::CodeLocation, S::Instruction)],
+        entry: S::AnalysisPoint,
+        locations: &[S::Location],
+        pool: &BTreeMap<u32, [u8; 4]>,
     ) -> Result<Self, AnalysisError<S::SemanticError>> {
         if let Some(i) = invalid_register::<S>(locations) {
             return Err(AnalysisError::Register(i));
@@ -244,6 +303,7 @@ where
             visible: seed.clone(),
             settled: seed,
         });
+        let mut after = vec![Vec::new(); items.len()];
         let mut work = VecDeque::from([0]);
         let mut queued = vec![false; items.len()];
         while let Some(i) = work.pop_front() {
@@ -260,6 +320,7 @@ where
                 visible: state.settled.clone(),
                 settled: state.settled.clone(),
             };
+            let literal = S::literal(ins(i), &item.point, &item.semantics, pool);
             for (j, l) in locations.iter().enumerate() {
                 let Writes { exact, possible } = writes::<S>(&item.semantics, l);
                 if !possible && !exact {
@@ -275,7 +336,11 @@ where
                         .extend(state.settled[j].definitions.iter().copied());
                 }
                 if exact && !possible {
-                    value.constant = S::constant(ins(i), &item.point, l, read)
+                    value.constant = literal
+                        .as_ref()
+                        .filter(|(dest, _)| dest == l)
+                        .map(|(_, value)| *value)
+                        .or_else(|| S::constant(ins(i), &item.point, l, read));
                 }
                 if delayed[i].as_ref() != Some(l) {
                     out.visible[j] = value.clone()
@@ -295,14 +360,16 @@ where
                     work.push_back(next)
                 }
             }
+            after[i] = out.visible;
         }
         Ok(Self {
             graph,
             locations: locations.to_vec(),
-            states: incoming
+            before: incoming
                 .into_iter()
-                .map(|s| s.expect("reachable node"))
+                .map(|s| s.expect("reachable node").visible)
                 .collect(),
+            after,
             delayed,
         })
     }
@@ -315,7 +382,15 @@ where
     /// Value visible to this instruction, before its writes.
     pub fn before(&self, index: usize, location: &S::Location) -> Option<&Value> {
         let j = self.locations.iter().position(|l| l == location)?;
-        self.states.get(index)?.visible.get(j)
+        self.before.get(index)?.get(j)
+    }
+
+    /// Value visible on departure from this instruction, before joining
+    /// other paths at its successor. A newly delayed result is still pending.
+    /// A call reports only architectural effects, never a callee's output.
+    pub fn after(&self, index: usize, location: &S::Location) -> Option<&Value> {
+        let j = self.locations.iter().position(|l| l == location)?;
+        self.after.get(index)?.get(j)
     }
 
     /// Definition-to-use query. Includes conditional and overlapping reads.
@@ -334,7 +409,7 @@ where
                 .enumerate()
                 .filter_map(|(i, item)| {
                     (item.semantics.may_read::<S>(location)
-                        && self.states[i].visible[j].definitions.contains(&definition))
+                        && self.before[i][j].definitions.contains(&definition))
                     .then_some(i)
                 })
                 .collect(),

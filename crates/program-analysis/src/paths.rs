@@ -3,7 +3,8 @@
 use crate::RegisterProfile;
 use std::hash::Hash;
 use typed_isa_core::{
-    FlowGraph, LocatedPoint, PathAction, PathError, PathPolicy, PathStep, StaticSemantics,
+    FlowGraph, LocatedPoint, PathAction, PathError, PathPolicy, PathRoutes, PathStep,
+    StaticSemantics,
 };
 
 /// A delayed register hazard or a failure of the routine's own invariant.
@@ -66,7 +67,10 @@ where
         initial,
         join,
         None,
-        PathPolicy::default(),
+        PathRoutes {
+            policy: PathPolicy::default(),
+            local_jumps: &[],
+        },
         visit,
     )
 }
@@ -80,19 +84,23 @@ pub(crate) fn verify_pending<S: RegisterProfile, T: Clone + Eq, E>(
     initial: T,
     join: impl Fn(&T, &T) -> Option<T>,
     domain: Option<&[S::Location]>,
-    policy: PathPolicy<'_, S::AnalysisPoint, T>,
+    routes: PathRoutes<'_, S::AnalysisPoint, T>,
     visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
 ) -> Result<(), ReadyPathError<S, E>>
 where
     S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
     S::CodeLocation: Hash,
 {
+    let PathRoutes {
+        policy,
+        local_jumps,
+    } = routes;
     let refine = |src, dst, state: &mut (T, Vec<S::Location>)| {
         if let Some(update) = policy.refine {
             update(src, dst, &mut state.0);
         }
     };
-    FlowGraph::<S>::verify_paths_with_policy(
+    FlowGraph::<S>::verify_paths_with_routes(
         code,
         entry,
         S::slot,
@@ -112,9 +120,12 @@ where
                 .collect();
             Some((join(a, b)?, union))
         },
-        PathPolicy {
-            indirect: policy.indirect,
-            refine: policy.refine.map(|_| &refine as _),
+        PathRoutes {
+            local_jumps,
+            policy: PathPolicy {
+                indirect: policy.indirect,
+                refine: policy.refine.map(|_| &refine as _),
+            },
         },
         |step, (state, pending)| {
             for location in pending.drain(..) {

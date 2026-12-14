@@ -3,9 +3,10 @@
 //! liveness. No callee behavior is inferred from an address or a name.
 //!
 //! Supply exact instruction inventories, each with a single entry. All
-//! declarations are checked together, in any order. Concrete call cycles, undeclared
-//! calls, tail calls, partial inventories and pending results across a
-//! boundary are rejected. A result is conditional on normal completion,
+//! declarations are checked together, in any order. Concrete call cycles,
+//! undeclared calls, implicit tail calls, partial inventories and pending
+//! results across a boundary are rejected. Explicit detour exits require
+//! [Function::with_exit_jumps]. A result is conditional on normal completion,
 //! valid and disjoint code and stack placement, aligned entry SP, the
 //! external contracts and the caller's non-stack store policy.
 
@@ -17,11 +18,13 @@ mod graph;
 mod guard;
 mod memory;
 mod stack;
+mod superh4;
 mod transfer;
 mod words;
 
 pub use contract::Contract;
 pub use graph::{Call, CallbackCall, Proof, StackUsage};
+pub use superh4::verify_sh4_with_literals;
 pub use words::{Callback, Inputs, Origin, Permit, WordContract, WordProof, WordStore};
 
 use self::{architecture::Machine, contract::Bounds, stack::Frame, transfer::Transfer};
@@ -31,7 +34,7 @@ use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
 };
-use typed_isa_core::{IndirectCall, PathError};
+use typed_isa_core::{IndirectCall, PathError, PathRoutes};
 use words::Observations;
 
 /// One definition, or an explicitly assumed external implementation.
@@ -41,6 +44,8 @@ pub struct Function<'a, I, L> {
     contract: Contract<'a, L>,
     scratch: u32,
     indirect: &'a [(u32, u32)],
+    local_jumps: &'a [(u32, u32)],
+    exit_jumps: &'a [(u32, u32)],
     words: WordContract<'a, L>,
     callbacks: &'a [Callback<'a, L>],
     captures: &'a [(u32, u32)],
@@ -65,6 +70,8 @@ impl<'a, I, L> Function<'a, I, L> {
             contract,
             scratch: 0,
             indirect: &[],
+            local_jumps: &[],
+            exit_jumps: &[],
             words: WordContract::default(),
             callbacks: &[],
             captures: &[],
@@ -97,6 +104,23 @@ impl<'a, I, L> Function<'a, I, L> {
     /// the call, before the slot. Unlisted indirect calls are rejected.
     pub fn with_indirect_calls(mut self, sites: &'a [(u32, u32)]) -> Self {
         self.indirect = sites;
+        self
+    }
+
+    /// Follow non-linking register jumps inside this definition. Each
+    /// (owner, destination) pair must resolve exactly before the delay slot.
+    /// Both endpoints are instruction addresses in this same body.
+    pub fn with_local_jumps(mut self, sites: &'a [(u32, u32)]) -> Self {
+        self.local_jumps = sites;
+        self
+    }
+
+    /// Declare exact (owner, external continuation) detour exits. Require
+    /// balanced SP, restored link and all output guarantees after the slot.
+    /// This definition cannot be used as a returning callee. The caller
+    /// establishes the continuation's identity and required entry state.
+    pub fn with_exit_jumps(mut self, sites: &'a [(u32, u32)]) -> Self {
+        self.exit_jumps = sites;
         self
     }
 
@@ -161,8 +185,8 @@ pub enum Violation<L> {
     /// A named capture is not returned by this callee.
     #[error("invalid word capture at {0:#010x}")]
     Capture(u32),
-    /// No such function entry.
-    #[error("undeclared callee {0:#010x}")]
+    /// No returning function with that entry.
+    #[error("undeclared callee or detour at {0:#010x}")]
     Target(u32),
     /// An unsupported transfer was used.
     #[error("unsupported transfer")]
@@ -170,6 +194,9 @@ pub enum Violation<L> {
     /// A register-indirect call does not have the declared target on every path.
     #[error("unproved indirect callee at {0:#010x}")]
     Indirect(u32),
+    /// A non-linking register jump did not have its declared destination.
+    #[error("unproved indirect jump at {0:#010x}")]
+    Jump(u32),
     /// The link was not established at a call or restored before a return.
     #[error("unproved return address")]
     Link,
@@ -301,7 +328,8 @@ struct Summary<'a, L> {
 
 struct Policy<'a, L, A> {
     entries: BTreeMap<u32, Summary<'a, L>>,
-    literals: BTreeMap<u32, u32>,
+    detours: BTreeSet<u32>,
+    literals: BTreeMap<u32, [u8; 4]>,
     words: BTreeSet<u32>,
     observations: Option<RefCell<Observations<L>>>,
     alignment: u32,
@@ -380,13 +408,18 @@ fn verify<S: Machine>(
         if !at.is_multiple_of(4)
             || tracked.contains(&at)
             || (at..=(at | 3)).any(|p| owners.contains_key(&p) || entries.contains_key(&p))
-            || pool.insert(at, S::literal_value(bytes)).is_some()
+            || pool.insert(at, bytes).is_some()
         {
             return Err(Error::Inventory(at));
         }
     }
     let policy = Policy {
         entries,
+        detours: functions
+            .iter()
+            .filter(|f| !f.exit_jumps.is_empty())
+            .map(|f| f.entry)
+            .collect(),
         literals: pool,
         words: tracked,
         observations: words.map(|_| RefCell::new(Observations::default())),
@@ -398,6 +431,8 @@ fn verify<S: Machine>(
         let entry = f.entry;
         let Some(code) = f.code else {
             if !f.indirect.is_empty()
+                || !f.local_jumps.is_empty()
+                || !f.exit_jumps.is_empty()
                 || !f.callbacks.is_empty()
                 || !f.captures.is_empty()
                 || !f.cursors.is_empty()
@@ -408,11 +443,36 @@ fn verify<S: Machine>(
             graph.assume(entry);
             continue;
         };
+        let mut local_jumps = Vec::with_capacity(f.local_jumps.len());
+        let mut seen = BTreeSet::new();
+        for &(site, target) in f.local_jumps.iter().chain(f.exit_jumps) {
+            let Some(index) = code
+                .iter()
+                .position(|(pc, op)| *pc == site && S::jump_register(op).is_some())
+            else {
+                return Err(Error::Inventory(site));
+            };
+            if !seen.insert(site) || !target.is_multiple_of(S::WIDTH) {
+                return Err(Error::Inventory(site));
+            }
+            if f.local_jumps.contains(&(site, target)) {
+                if owners.get(&target) != Some(&entry) {
+                    return Err(Error::Inventory(target));
+                }
+                local_jumps.push((index, S::point(target)));
+            } else if owners.contains_key(&target)
+                || policy.entries.contains_key(&target)
+                || policy.literals.contains_key(&(target & !3))
+                || policy.words.contains(&(target & !3))
+            {
+                return Err(Error::Inventory(target));
+            }
+        }
         let mut resolved = Vec::with_capacity(f.indirect.len() + f.callbacks.len());
         for (site, target) in f
             .indirect
             .iter()
-            .map(|&(p, t)| (p, IndirectCall::Target(t)))
+            .map(|&(p, t)| (p, IndirectCall::Target(S::point(t))))
             .chain(
                 f.callbacks
                     .iter()
@@ -442,13 +502,16 @@ fn verify<S: Machine>(
         let usage = RefCell::new(graph::Local::default());
         paths::verify_pending::<S, _, _>(
             code,
-            entry,
+            S::point(entry),
             frame,
             |a, b| a.join(b, &bounds),
             Some(&registers),
-            typed_isa_core::PathPolicy {
-                indirect: &resolved,
-                refine: Some(&|src, dst, frame| frame.refine(code[src].0, code[dst].0)),
+            PathRoutes {
+                local_jumps: &local_jumps,
+                policy: typed_isa_core::PathPolicy {
+                    indirect: &resolved,
+                    refine: Some(&|src, dst, frame| frame.refine(code[src].0, code[dst].0)),
+                },
             },
             |step, frame| {
                 let action = frame.step::<S>(&step, f, &policy, &usage)?;

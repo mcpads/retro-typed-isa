@@ -5,7 +5,7 @@ use super::{
     Violation, WordContract, graph, identity, stack::Frame,
 };
 use std::cell::RefCell;
-use typed_isa_core::{ControlAction, ControlTarget, PathAction, PathStep};
+use typed_isa_core::{ControlAction, ControlTarget, LocatedPoint, PathAction, PathStep};
 
 impl<L: Copy + Eq> Frame<L> {
     pub(super) fn step<S: Machine<Location = L>>(
@@ -15,6 +15,32 @@ impl<L: Copy + Eq> Frame<L> {
         policy: &Policy<'_, L, impl Fn(Store<'_, L>) -> Permit>,
         usage: &RefCell<graph::Local>,
     ) -> Result<PathAction, Violation<L>> {
+        let site = step.point.code_location();
+        let flow = &step.semantics.control_flow;
+        // The word-stack policy admits one physical bank and profile
+        // throughout. A slot must also preserve the selected context.
+        if *step.point != S::point(site)
+            || (flow.delay_slot.is_none()
+                && flow
+                    .fallthrough
+                    .is_some_and(|p| p != S::point(p.code_location())))
+        {
+            return Err(Violation::Transfer);
+        }
+        // Sample the register before the slot can reuse it. A local jump
+        // carries the entire frame to the existing destination node.
+        let mut exit = false;
+        if let Some(reg) = S::jump_register(step.instruction) {
+            let target = self
+                .values
+                .get(&reg)
+                .constant()
+                .ok_or(Violation::Jump(site))?;
+            exit = function.exit_jumps.contains(&(site, target));
+            if !exit && !function.local_jumps.contains(&(site, target)) {
+                return Err(Violation::Jump(site));
+            }
+        }
         // The return target is sampled by the owner, not by its slot.
         if S::is_return(step.instruction) && self.values.get(&S::LINK) != identity(S::LINK) {
             return Err(Violation::Link);
@@ -39,6 +65,9 @@ impl<L: Copy + Eq> Frame<L> {
                     let depth = self.depth();
                     let callee = match target {
                         Some(address) => {
+                            if policy.detours.contains(&address) {
+                                return Err(Violation::Target(address));
+                            }
                             usage.borrow_mut().call(Call {
                                 site,
                                 target: address,
@@ -88,7 +117,11 @@ impl<L: Copy + Eq> Frame<L> {
                     self.resume::<S>(site, target, &callee, function)?;
                     Ok(PathAction::ResumeCall)
                 }
-                Transfer::Return => {
+                Transfer::Return | Transfer::Exit => {
+                    if transfer == Transfer::Exit && self.values.get(&S::LINK) != identity(S::LINK)
+                    {
+                        return Err(Violation::Link);
+                    }
                     self.check_exit(&function.contract)?;
                     self.memory.check_exit(&function.words, &self.values)?;
                     Ok(PathAction::Exit)
@@ -100,15 +133,17 @@ impl<L: Copy + Eq> Frame<L> {
                     target,
                     return_site,
                 } => {
-                    let site = *step.point;
                     let target = match target {
-                        ControlTarget::Direct(p) if S::is_call(step.instruction) => Some(*p),
+                        ControlTarget::Direct(p) if S::is_call(step.instruction) => {
+                            Some(p.code_location())
+                        }
                         ControlTarget::Indirect(_) => {
                             let (reg, exact) = indirect.ok_or(Violation::Indirect(site))?;
                             if let Some(cb) = function.callbacks.iter().find(|cb| cb.site == site) {
                                 let invalid = exact.is_some_and(|p| {
                                     p != 0
                                         && (!p.is_multiple_of(S::WIDTH)
+                                            || policy.detours.contains(&p)
                                             || policy.literals.contains_key(&(p & !3))
                                             || policy.words.contains(&(p & !3))
                                             || function
@@ -134,9 +169,10 @@ impl<L: Copy + Eq> Frame<L> {
                     self.transfer = Some(Transfer::Call {
                         site,
                         target,
-                        resume: *return_site,
+                        resume: return_site.code_location(),
                     });
                 }
+                _ if exit => self.transfer = Some(Transfer::Exit),
                 _ if S::is_return(step.instruction) => self.transfer = Some(Transfer::Return),
                 _ => {}
             }
@@ -153,4 +189,5 @@ pub(super) enum Transfer {
         resume: u32,
     },
     Return,
+    Exit,
 }

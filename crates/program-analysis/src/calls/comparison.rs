@@ -2,7 +2,7 @@
 //! branch. Keep both edges, including the one that terminates a loop.
 
 use super::{Machine, RegisterValue, RegisterValues};
-use typed_isa_core::{ControlAction, ControlTarget, PathStep};
+use typed_isa_core::{ControlAction, ControlTarget, LocatedPoint, PathStep};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Comparison<L> {
@@ -30,7 +30,7 @@ impl<L: Copy + Eq> Predicate<L> {
         values: &RegisterValues<L>,
     ) -> Option<Self> {
         if let Some(Self::Taken { slot, reg, .. }) = prior
-            && slot == *step.point
+            && slot == step.point.code_location()
             && step.slot_owner.is_some()
             && !step.semantics.may_write::<S>(&reg)
             && S::delayed(step.instruction) != Some(reg)
@@ -48,8 +48,8 @@ impl<L: Copy + Eq> Predicate<L> {
             && flow.fallthrough.is_some_and(|other| other != target)
         {
             return Some(Self::Taken {
-                slot: slot.point,
-                target,
+                slot: slot.point.code_location(),
+                target: target.code_location(),
                 reg: test.source,
                 limit: test.limit,
             });

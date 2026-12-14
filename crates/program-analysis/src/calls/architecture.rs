@@ -1,4 +1,4 @@
-//! The two explicit word-stack conventions. Access kinds, widths, alias
+//! Explicit word-stack conventions. Access kinds, widths, alias
 //! relations, control edges and load hazards still come from the profiles.
 
 use super::comparison::Comparison;
@@ -24,13 +24,18 @@ pub(super) enum Address {
 }
 
 pub(super) trait Machine:
-    RegisterProfile<CodeLocation = u32, AnalysisPoint = u32, Location: Copy>
+    RegisterProfile<
+        CodeLocation = u32,
+        AnalysisPoint: typed_isa_core::LocatedPoint<CodeLocation = u32> + Copy,
+        Location: Copy,
+    >
 {
+    fn point(pc: u32) -> Self::AnalysisPoint;
+    fn jump_register(i: &Self::Instruction) -> Option<Self::Location>;
     const SP: Self::Location;
     const LINK: Self::Location;
     const WIDTH: u32;
     const LOAD_ABSOLUTE_LITERAL: bool;
-    fn literal_value(bytes: [u8; 4]) -> u32;
     fn registers() -> Vec<Self::Location>;
     fn is_call(i: &Self::Instruction) -> bool;
     fn call_register(i: &Self::Instruction) -> Option<Self::Location>;
@@ -50,9 +55,6 @@ pub(super) trait Machine:
     fn branches_on_set(_: &Self::Instruction, _: Self::Location) -> bool {
         false
     }
-    fn literal(_: &Self::Instruction, _: u32) -> Option<(Self::Location, u32)> {
-        None
-    }
     fn unsigned_load(_: &Self::Instruction) -> Option<(Self::Location, u32)> {
         None
     }
@@ -63,13 +65,19 @@ pub(super) trait Machine:
 }
 
 impl Machine for p::PsxR3000A {
+    fn point(pc: u32) -> u32 {
+        pc
+    }
+    fn jump_register(i: &p::Instruction) -> Option<p::Location> {
+        match *i {
+            p::Instruction::Jr { rs } if rs != p::Register::RA => Some(p::Location::Gpr(rs)),
+            _ => None,
+        }
+    }
     const SP: p::Location = p::Location::Gpr(p::Register::SP);
     const LINK: p::Location = p::Location::Gpr(p::Register::RA);
     const WIDTH: u32 = 4;
     const LOAD_ABSOLUTE_LITERAL: bool = true;
-    fn literal_value(bytes: [u8; 4]) -> u32 {
-        u32::from_le_bytes(bytes)
-    }
 
     fn registers() -> Vec<p::Location> {
         use p::Location::*;
@@ -222,13 +230,19 @@ impl Machine for p::PsxR3000A {
 }
 
 impl Machine for h::Sh2 {
+    fn point(pc: u32) -> u32 {
+        pc
+    }
+    fn jump_register(i: &h::Instruction) -> Option<h::Location> {
+        match *i {
+            h::Instruction::Jmp { rm } => Some(h::Location::Register(rm)),
+            _ => None,
+        }
+    }
     const SP: h::Location = h::Location::Register(h::Register::R15);
     const LINK: h::Location = h::Location::Pr;
     const WIDTH: u32 = 2;
     const LOAD_ABSOLUTE_LITERAL: bool = false;
-    fn literal_value(bytes: [u8; 4]) -> u32 {
-        u32::from_be_bytes(bytes)
-    }
 
     fn registers() -> Vec<h::Location> {
         use h::Location::*;
@@ -243,14 +257,6 @@ impl Machine for h::Sh2 {
     fn call_register(i: &h::Instruction) -> Option<h::Location> {
         match *i {
             h::Instruction::Jsr { rm } => Some(h::Location::Register(rm)),
-            _ => None,
-        }
-    }
-    fn literal(i: &h::Instruction, pc: u32) -> Option<(h::Location, u32)> {
-        match *i {
-            h::Instruction::MovLPcRel { rn, .. } => {
-                Some((h::Location::Register(rn), i.literal_pool_address(pc)?))
-            }
             _ => None,
         }
     }
@@ -339,13 +345,17 @@ impl Machine for h::Sh2 {
     }
 }
 
-fn span<L>(base: RegisterValue<L>, offset: i32, width: u8) -> Option<ByteSpan> {
+pub(super) fn span<L>(base: RegisterValue<L>, offset: i32, width: u8) -> Option<ByteSpan> {
     indexed_span(base, RegisterValue::Constant(offset as u32), width)
 }
 
 // None means an unresolved pointer. Never turn a known wraparound
 // interval into permission to ignore a possible word overlap.
-fn indexed_span<L>(base: RegisterValue<L>, index: RegisterValue<L>, width: u8) -> Option<ByteSpan> {
+pub(super) fn indexed_span<L>(
+    base: RegisterValue<L>,
+    index: RegisterValue<L>,
+    width: u8,
+) -> Option<ByteSpan> {
     let a = base.unsigned_range()?;
     let b = index.unsigned_range()?;
     let first = a.start().wrapping_add(*b.start());

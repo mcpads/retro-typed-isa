@@ -11,6 +11,7 @@ description = "Register definitions, uses and constant propagation over typed co
 typed-isa-core = { path = "../typed-isa-core" }
 psx-r3000a = { path = "../psx-r3000a" }
 sh2 = { path = "../sh2" }
+sh4 = { path = "../sh4" }
 v30 = { path = "../v30" }
 w65c816 = { path = "../w65c816" }
 thiserror.workspace = true

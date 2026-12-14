@@ -73,6 +73,11 @@ impl AnalysisPoint {
         }
     }
 
+    /// Physical location selected by an ordinary R0-R15 operand at this point.
+    pub fn general_register(self, register: Register) -> GeneralRegisterLocation {
+        general_location(self.general_bank, register)
+    }
+
     /// Constructs a point whose decode state matches an exact SH-4 profile.
     pub fn for_profile<P: Sh4Profile>(
         location: CodeLocation,
@@ -584,7 +589,11 @@ fn add_instruction_accesses(
         Mova { .. } => {
             write_general(accesses, at, Register::R0);
             references.push(StaticReference {
-                target: Reference::Address(literal_address(instruction, at.location)),
+                target: Reference::Address(
+                    instruction
+                        .literal_pool_address(at.location)
+                        .expect("PC-relative addressing"),
+                ),
                 kind: ReferenceKind::Address,
                 occurrence: AccessOccurrence::Always,
             });
@@ -1180,7 +1189,9 @@ fn pc_relative_load(
     accesses: &mut Vec<LocationAccess<Location>>,
     references: &mut Vec<StaticReference<Reference>>,
 ) {
-    let address = literal_address(instruction, at.location);
+    let address = instruction
+        .literal_pool_address(at.location)
+        .expect("PC-relative addressing");
     read(
         accesses,
         Location::Memory(MemoryLocation {
@@ -1194,18 +1205,6 @@ fn pc_relative_load(
         kind: ReferenceKind::Read,
         occurrence: AccessOccurrence::Always,
     });
-}
-
-fn literal_address(instruction: &Instruction, location: u32) -> u32 {
-    match *instruction {
-        Instruction::MovWPcRel { disp, .. } => {
-            location.wrapping_add(4).wrapping_add(u32::from(disp) * 2)
-        }
-        Instruction::MovLPcRel { disp, .. } | Instruction::Mova { disp } => (location & !3)
-            .wrapping_add(4)
-            .wrapping_add(u32::from(disp) * 4),
-        _ => unreachable!(),
-    }
 }
 
 fn register_store(
@@ -1774,9 +1773,16 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
                 _ => Unknown,
             }
         }
-        (Location::Memory(_), _)
-        | (_, Location::Memory(_))
-        | (Location::CacheLine(_), Location::CacheLine(_)) => Unknown,
+        (Location::Memory(_), other) | (other, Location::Memory(_)) => match other {
+            Location::CacheLine(_)
+            | Location::Tlb
+            | Location::Pteh
+            | Location::Ptel
+            | Location::Ptea
+            | Location::Mmucr => Unknown,
+            _ => Disjoint,
+        },
+        (Location::CacheLine(_), Location::CacheLine(_)) => Unknown,
         (Location::CacheLine(_), _) | (_, Location::CacheLine(_)) => Disjoint,
         _ => Disjoint,
     }

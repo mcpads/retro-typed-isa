@@ -39,8 +39,9 @@ instruction during assembly.
 Use [FlowGraph](SEMANTICS.md#entry-propagation-and-liveness) to derive
 reachable points from a known entry and query live registers on branches
 and loops. The [register analysis](SEMANTICS.md#register-analysis) tracks
-which writes reach each read. Its [runnable example](crates/program-analysis/src/lib.rs)
-shows a PSX load in a branch slot.
+which writes reach each read. Inspect both sides of an instruction before
+merging different branch values. The [PSX example](crates/program-analysis/src/lib.rs)
+shows a load in a branch slot.
 
 ```sh
 cargo test -p program-analysis --doc
@@ -71,8 +72,10 @@ cargo run -p program-analysis --example checked_table
 
 To [check a set of functions](SEMANTICS.md#function-contracts-across-calls),
 declare the inputs, preserved registers, results and writable argument
-area for each body. The PSX and SH-2 policies check the link, stack and
+area for each body. The PSX, SH-2 and SH-4 policies check the link, stack and
 registers across nested calls, including declared indirect targets. The
+[SH-4 tests](crates/program-analysis/tests/sh4_calls.rs) also show how to
+check a local register jump and a detour back to external code. The
 [call example](crates/program-analysis/examples/checked_calls.rs) proves a
 bounded result and the peak nested depth, then moves a saved return address
 into the callee's writable argument area.

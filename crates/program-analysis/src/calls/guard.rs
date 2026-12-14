@@ -2,7 +2,7 @@
 //! of the word are known. Keep only the most recent tracked load.
 
 use super::Machine;
-use typed_isa_core::{ControlAction, ControlTarget, PathStep};
+use typed_isa_core::{ControlAction, ControlTarget, LocatedPoint, PathStep};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Phase {
@@ -71,8 +71,9 @@ impl<L: Copy + Eq> Guard<L> {
                 source: flow
                     .delay_slot
                     .as_ref()
-                    .map_or(*step.point, |slot| slot.point),
-                fallthrough: pc,
+                    .map_or(*step.point, |slot| slot.point)
+                    .code_location(),
+                fallthrough: pc.code_location(),
             };
         } else if S::tests_zero(step.instruction, self.reg) {
             self.phase = Phase::Tested;

@@ -129,6 +129,37 @@ fn delayed_transfer_defers_post_slot_float_context_until_slot_composition() {
 }
 
 #[test]
+fn predecrement_writes_the_base_and_memory_without_clobbering_registers() {
+    let at = point(GeneralRegisterBank::Primary, FloatBank::Primary);
+    let save = Sh4Pr0Sz0::semantics(
+        &Instruction::MovLStorePreDec {
+            rm: Register::R14,
+            rn: Register::R15,
+        },
+        &at,
+    )
+    .unwrap();
+    for reg in [
+        Location::Pr,
+        Location::General(at.general_register(Register::R14)),
+        Location::FloatLane {
+            bank: FloatLaneBank::Primary,
+            index: 15,
+        },
+    ] {
+        assert!(!save.may_write::<Sh4Pr0Sz0>(&reg));
+    }
+    assert!(save.may_write::<Sh4Pr0Sz0>(&Location::General(at.general_register(Register::R15))));
+    assert!(
+        save.may_write::<Sh4Pr0Sz0>(&Location::Memory(sh4::MemoryLocation {
+            addressing: sh4::Addressing::Register(at.general_register(Register::R1)),
+            byte_len: 4
+        }))
+    );
+    assert!(save.may_write::<Sh4Pr0Sz0>(&Location::Mmucr));
+}
+
+#[test]
 fn only_the_admitted_slot_supplies_the_destination_context() {
     use typed_isa_core::FlowGraph;
     let at = point(GeneralRegisterBank::Banked, FloatBank::Primary);

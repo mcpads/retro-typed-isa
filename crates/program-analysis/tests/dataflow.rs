@@ -132,6 +132,8 @@ fn load_delay_reads_old_value_and_propagates_new_definition_afterward() {
         let a =
             RegisterAnalysis::<PsxR3000A>::analyze(&code, 0, &[t, Gpr(R::T1), Gpr(R::T2)]).unwrap();
         assert_eq!(a.pending(2).collect::<Vec<_>>(), [(1, &t)]);
+        assert_eq!(a.after(1, &t), a.before(2, &t));
+        assert_eq!(a.after(2, &t), a.before(3, &t));
         assert_eq!(a.before(2, &t).unwrap().constant, Some(9));
         assert_eq!(a.before(3, &Gpr(R::T1)).unwrap().constant, Some(9));
         assert_eq!(a.before(4, &Gpr(R::T2)).unwrap().constant, None);

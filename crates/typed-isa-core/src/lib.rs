@@ -13,7 +13,9 @@ use std::num::NonZeroUsize;
 
 mod assembly;
 mod flow;
-pub use flow::{FlowError, FlowGraph, IndirectCall, PathAction, PathError, PathPolicy, PathStep};
+pub use flow::{
+    FlowError, FlowGraph, IndirectCall, PathAction, PathError, PathPolicy, PathRoutes, PathStep,
+};
 mod query;
 mod sequence;
 pub use assembly::{

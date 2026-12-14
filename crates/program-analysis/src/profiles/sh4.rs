@@ -1,0 +1,120 @@
+//! Hitachi SH-4 Software Manual, data transfer, arithmetic and branch
+//! instructions. Memory and floating-point arithmetic stay unknown.
+use crate::{RegisterProfile, RegisterValue};
+use ::sh4::{
+    AnalysisPoint, FloatLaneBank, GeneralRegisterLocation, Instruction, Location, Register,
+};
+use RegisterValue::{Constant, Unknown};
+
+fn tracked(l: &Location) -> bool {
+    use Location::*;
+    matches!(
+        l,
+        General(GeneralRegisterLocation::Primary(_) | GeneralRegisterLocation::Banked(_))
+            | Gbr
+            | Vbr
+            | Pr
+            | Mach
+            | Macl
+            | Fpul
+            | Sr
+            | SrField(_)
+            | Fpscr
+            | FpscrField(_)
+            | FloatLane {
+                bank: FloatLaneBank::Primary | FloatLaneBank::Extended,
+                index: 0..=15
+            }
+    )
+}
+
+fn fold(
+    i: &Instruction,
+    at: &AnalysisPoint,
+    dest: &Location,
+    read: impl Fn(&Location) -> RegisterValue<Location>,
+) -> RegisterValue<Location> {
+    use Instruction::*;
+    let reg = |r| read(&Location::General(at.general_register(r)));
+    match *i {
+        Bsr { .. } | Bsrf { .. } | Jsr { .. } if *dest == Location::Pr => {
+            Constant(at.location.wrapping_add(4))
+        }
+        LdsPr { rm } | LdsFpul { rm } => reg(rm),
+        StsPr { .. } => read(&Location::Pr),
+        StsFpul { .. } => read(&Location::Fpul),
+        Fldi0 { .. } => Constant(0),
+        Fldi1 { .. } => Constant(1.0f32.to_bits()),
+        _ if !matches!(dest, Location::General(_)) => Unknown,
+        MovImm { imm, .. } => Constant(i32::from(imm) as u32),
+        MovReg { rm, .. } => reg(rm),
+        AddImm { rn, imm } => reg(rn).add_signed(i32::from(imm)),
+        Add { rn, rm } => reg(rn).plus(reg(rm)),
+        ExtuB { rm, .. } => reg(rm).masked(0xff),
+        ExtuW { rm, .. } => reg(rm).masked(0xffff),
+        AndImm { imm } => reg(Register::R0).masked(u32::from(imm)),
+        Shll { rn } | Shal { rn } => reg(rn).left(1),
+        Shll2 { rn } => reg(rn).left(2),
+        Shll8 { rn } => reg(rn).left(8),
+        Shll16 { rn } => reg(rn).left(16),
+        Shlr { rn } => reg(rn).right(1),
+        Shlr2 { rn } => reg(rn).right(2),
+        Shlr8 { rn } => reg(rn).right(8),
+        Shlr16 { rn } => reg(rn).right(16),
+        Mova { .. } => i.literal_pool_address(at.location).into(),
+        _ => Unknown,
+    }
+}
+
+macro_rules! profile {
+    ($cpu:ty) => {
+        impl RegisterProfile for $cpu {
+            fn tracks(l: &Location) -> bool {
+                tracked(l)
+            }
+            fn slot(i: &Instruction, _: &AnalysisPoint) -> bool {
+                !i.is_illegal_delay_slot()
+            }
+            fn literal(
+                i: &Instruction,
+                point: &AnalysisPoint,
+                _: &typed_isa_core::ProfileSemantics<Self>,
+                pool: &std::collections::BTreeMap<u32, [u8; 4]>,
+            ) -> Option<(Location, u32)> {
+                let addr = i.literal_pool_address(point.location)?;
+                let word = u32::from_le_bytes(*pool.get(&(addr & !3))?);
+                let (rn, value) = match *i {
+                    Instruction::MovLPcRel { rn, .. } => (rn, word),
+                    Instruction::MovWPcRel { rn, .. } => {
+                        (rn, i32::from((word >> ((addr & 2) * 8)) as i16) as u32)
+                    }
+                    _ => return None,
+                };
+                Some((Location::General(point.general_register(rn)), value))
+            }
+            fn entry_base(l: &Location) -> bool {
+                matches!(l, Location::General(_)) && tracked(l)
+            }
+            fn constant(
+                i: &Instruction,
+                at: &AnalysisPoint,
+                dest: &Location,
+                read: impl Fn(&Location) -> Option<u32>,
+            ) -> Option<u32> {
+                fold(i, at, dest, |r| read(r).into()).constant()
+            }
+            fn value(
+                i: &Instruction,
+                at: &AnalysisPoint,
+                dest: &Location,
+                read: impl Fn(&Location) -> RegisterValue<Location>,
+            ) -> RegisterValue<Location> {
+                fold(i, at, dest, read)
+            }
+        }
+    };
+}
+profile!(::sh4::Sh4Pr0Sz0);
+profile!(::sh4::Sh4Pr0Sz1);
+profile!(::sh4::Sh4Pr1Sz0);
+profile!(::sh4::Sh4Pr1Sz1);

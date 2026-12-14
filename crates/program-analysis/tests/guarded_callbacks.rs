@@ -108,8 +108,14 @@ fn psx_check(
         (0x118, I::Jr { rs: R::RA }),
         (0x11c, I::nop()),
     ];
+    let detour = [
+        (0x200, add(R::T1, R::ZERO, 0x380)),
+        (0x204, I::Jr { rs: R::T1 }),
+        (0x208, I::nop()),
+    ];
     verify_psx_with_words(
         &[
+            Function::new(0x200, &detour, Contract::default()).with_exit_jumps(&[(0x204, 0x380)]),
             Function::new(0x100, &root, Contract::default()),
             Function::new(0, body, Contract::default())
                 .with_callbacks(&[cb])
@@ -223,6 +229,7 @@ fn an_external_guard_cannot_turn_local_code_or_data_into_an_interface() {
         (4, false),
         (44, false),
         (0x302, false),
+        (0x200, false),
         (OTHER, false),
         (0x300, true),
     ] {

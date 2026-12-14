@@ -39,6 +39,15 @@ impl<P, T> Default for PathPolicy<'_, P, T> {
     }
 }
 
+/// An opt-in set of edges for [FlowGraph::verify_paths_with_routes].
+pub struct PathRoutes<'a, P, T> {
+    /// Linked calls and optional branch refinements.
+    pub policy: PathPolicy<'a, P, T>,
+    /// Unique pairs of (original input index, proposed local destination).
+    /// Prove each exact point before the owner's slot, on every visit.
+    pub local_jumps: &'a [(usize, P)],
+}
+
 /// Disposition *after* an instruction. For a delayed transfer the owner
 /// must continue to its slot. The slot acknowledges the resulting action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -228,13 +237,48 @@ where
         policy: PathPolicy<'_, S::AnalysisPoint, T>,
         visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
     ) -> Result<(), PathError<S::SemanticError, E>> {
+        Self::verify_paths_with_routes(
+            code,
+            entry,
+            admits,
+            initial,
+            join,
+            PathRoutes {
+                policy,
+                local_jumps: &[],
+            },
+            visit,
+        )
+    }
+
+    /// As [Self::verify_paths_with_policy], also following proposed local
+    /// jumps. The visitor must establish the exact destination, including
+    /// state, for each listed unconditional indirect jump before its slot.
+    /// The target must be in this inventory. Its incoming state must agree
+    /// with any slot effects. The owner and slot both continue normally.
+    pub fn verify_paths_with_routes<T: Clone + Eq, E>(
+        code: &[Input<S>],
+        entry: S::AnalysisPoint,
+        admits: impl Fn(&S::Instruction, &S::AnalysisPoint) -> bool,
+        initial: T,
+        join: impl Fn(&T, &T) -> Option<T>,
+        routes: PathRoutes<'_, S::AnalysisPoint, T>,
+        visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
+    ) -> Result<(), PathError<S::SemanticError, E>> {
+        let PathRoutes {
+            policy,
+            local_jumps,
+        } = routes;
         let resolved = policy.indirect;
         let graph = Self::build(
             code,
             entry,
             S::semantics,
             Some(&admits),
-            Calls::CheckReturns(resolved),
+            Calls::Check {
+                linked: resolved,
+                local: local_jumps,
+            },
         )
         .map_err(PathError::Flow)?;
         if graph.input.len() != code.len() {
@@ -245,6 +289,26 @@ where
             return Err(PathError::Unreachable(
                 seen.iter().position(|v| !*v).unwrap(),
             ));
+        }
+
+        for (index, (site, target)) in local_jumps.iter().enumerate() {
+            let nodes = graph.facts.instructions();
+            let Some(node) = graph.input.iter().position(|i| i == site) else {
+                return Err(PathError::Unsupported(*site));
+            };
+            let flow = &nodes[node].semantics.control_flow;
+            if local_jumps[..index].iter().any(|(prior, _)| prior == site)
+                || flow.fallthrough.is_some()
+                || !matches!(
+                    flow.action,
+                    ControlAction::Transfer {
+                        target: ControlTarget::Indirect(_)
+                    }
+                )
+                || !nodes.iter().any(|i| i.point == *target)
+            {
+                return Err(PathError::Unsupported(*site));
+            }
         }
 
         for (index, &(site, _)) in resolved.iter().enumerate() {

@@ -359,7 +359,7 @@ transfer accepted by the policy. The consumer must check the exact return
 form, destination assumptions and restored state, including any pending
 results. Known outgoing branches and unresolved calls cannot serve as exits.
 
-The only extra edges in this private check are from unconditional direct
+By default the only extra edges in this private check are from unconditional direct
 calls to external callees back to their architectural return sites inside
 the inventory. The policy must explicitly summarize each such call after
 its slot, identifying the allowed target and modeling all relevant clobbers
@@ -399,6 +399,18 @@ the proposed target on **every** arrival at the owner, before any slot
 can reuse the source register, and check the summary after the slot.
 Unlisted indirect calls stay opaque. No ordinary indirect jump qualifies.
 
+`FlowGraph::verify_paths_with_routes` also admits a separate list of
+**local indirect jumps**. Each input owner must be an unconditional
+non-linking indirect transfer with a single proposed point in the same
+inventory. No return, link, trap, conditional edge, slot entry or external
+destination qualifies. The policy must prove the proposed destination at
+the owner on every path. A mandatory slot executes before the successor
+and its composed state must agree with the proposal. These edges carry
+the same frame, participate in joins and require a path to an approved
+exit. They do not summarize a call or change ordinary graph queries.
+The rule uses existing flow facts for all located profiles. Profiles
+with interworking require the caller to prove instruction-set state too.
+
 An opt-in call policy can also classify an indirect linked owner as an
 **external callback**. It supplies no destination. The consumer must
 prove the origin of the sampled target and explicitly assume an interface
@@ -421,14 +433,18 @@ ensure convergence. The original exact and joined APIs keep their joins.
 
 The [program-analysis consumer](crates/program-analysis/src/lib.rs) computes
 constants and reaching definitions from one independent entry on SH-2,
-PSX R3000A, V30 and the four fixed W65C816 width profiles. Supply exact
-instruction starts, matching decode context, a list of distinct tracked
+the four SH-4 PR/SZ profiles, PSX R3000A, V30 and the four fixed W65C816 width profiles.
+Supply exact instruction starts, matching decode context, a list of distinct tracked
 registers or flags, and no pending input. Include every source register
 needed for folding. All reachable instructions must encode. The consumer
 uses the graph's mandatory-slot policy and excludes SH-2 PC-relative
 operands in slots.
 
 `RegisterAnalysis::before` returns the definitions visible at a read.
+`after` gives the value leaving that instruction, before any successor
+join. This keeps values on different arms inspectable even when they
+disagree at the join. A fresh delayed write is still pending there.
+A call only has its own architectural effects.
 `Definition::Entry` denotes the original value and `Write(i)` identifies
 a writer by graph index. At a join, the definition sets are combined and
 a constant survives only when all incoming paths agree. A partial,
@@ -439,10 +455,18 @@ reads. An untracked register or nonexistent definition returns `None`.
 A tracked definition with no local reader returns an empty list. External
 consumers can still observe that value.
 
+`RegisterAnalysis::analyze_with_literals` accepts an additional list of
+aligned, immutable four-byte words in image order. It checks the full
+inventory for encodability, address wrap and code/pool collisions, and
+rejects repeated words. SH-2 reads big-endian MOV.L. SH-4 reads little-endian
+MOV.L and sign-extends either MOV.W half. A missing word or an unsupported
+load supplies no constant. The caller establishes mapping, immutability
+and non-aliasing, including through external effects.
+
 The [profile rules](crates/program-analysis/src/profiles.rs) fold selected
 immediates, copies, arithmetic, address construction and link values.
-They assume normally completing instructions. They infer no memory
-contents, callee effects, ABI promises or timing. On PSX, an integer load
+They assume normally completing instructions. They infer no undeclared
+memory contents, callee effects, ABI promises or timing. On PSX, an integer load
 or supported coprocessor read into a nonzero GPR leaves the old value
 visible for the next instruction. This includes a load in a slot followed
 by a read at the branch destination. `pending` identifies the incoming
@@ -488,8 +512,8 @@ rewrite a register fact, mask a pending load or discard a successor.
 The caller must still justify any proposed indirect interface or address
 before the slot and all assumed effects at the call boundary.
 
-All register profiles can fold constants. For PSX and SH-2 integer
-registers, selected copies and additions can also preserve a signed byte
+All register profiles can fold constants. For PSX, SH-2 and SH-4
+integer registers, selected copies and additions can also preserve a signed byte
 offset from a named entry register, modulo 32 bits. Selected masks, shifts
 and zero extensions can bound an unsigned index. A bound that could wrap
 is discarded. V30 subregisters and fixed-width W65C816 profiles retain
@@ -533,22 +557,40 @@ For a chosen definition, reachability includes the entry, its transitive
 callees and the assumptions they use. It stops at each external entry.
 Other supplied definitions and unused assumptions cannot inflate this scope.
 
-This layer has two explicit calling conventions. The PSX convention uses
-R29 as SP, JAL or JALR linking R31 and JR through R31. The SH-2 convention
-uses R15 as SP, BSR or JSR and RTS through PR. Both require a word-aligned
-stack, an explicit call alignment and normally completing instructions. The generic profile
+The PSX convention uses R29 as SP, JAL or JALR linking R31 and JR through
+R31. The SH-2 and SH-4 conventions use R15 as SP, BSR or JSR and RTS
+through PR. All require a word-aligned stack, an explicit call alignment
+and normally completing instructions. The generic profile
 facts still classify JR as an indirect transfer. An unresolved call, tail
 jump, conditional call, recursive component, missing target, overlapping
 inventory or jump into a different function cannot certify a return.
 For each concrete register-indirect site the value analysis must prove
 its exact destination at the owner. Open interfaces require the additional
-guards below. Both policies can take aligned immutable words separately
-from executable code. SH-2 reads a big-endian word only with a PC-relative
-MOV.L referencing its exact address. PSX reads a little-endian word
+guards below. Each policy can take aligned immutable words separately
+from executable code. SH-2 and SH-4 use the same PC-relative literal
+rules as the register analysis. PSX reads a little-endian word
 only with LW at a proven absolute address, still subject to load delay.
 Reject a known store overlap with these words. The caller establishes
 the supplied bytes, immutability and disjointness through all aliases
 and external effects. The ordinary graph and liveness still stop at calls.
+
+The SH-4 policy `verify_sh4_with_literals` takes explicit FPSCR precision
+and transfer size. It requires the same profile and primary general and
+floating-point banks throughout, including every slot and assumed return.
+It supports R15 word frames, PR and general register saves, and single-lane
+FMOV pushes and pops. The store predicate covers other writes. An
+external function must honor all supplied register and stack guarantees.
+
+`Function::with_local_jumps` gives exact owner and destination addresses
+for non-linking JR through a register other than R31 or JMP through a
+general register. The register is sampled before the slot. The slot can
+reuse it. The destination belongs to the same body. An explicit
+`with_exit_jumps` site instead leaves the inventory at a specified aligned
+continuation outside every declared body, entry, literal and tracked word.
+It must restore SP and the incoming link and establish its output contract
+after its slot. A body with such an exit cannot serve as a returning
+callee. The caller must justify the external continuation and its required
+state. General tail-call summaries remain unsupported.
 
 The call slot must leave the architectural link pointing at the return
 site and establish every input bound. Verify each body with fresh entry
@@ -658,7 +700,7 @@ immediately followed by BT or BT/S. Only the nonzero fallthrough can
 carry the guard, after any mandatory slot. No source overwrite, word
 replacement, call or bypass may intervene. Check the register before
 the indirect call slot and the interface after it. Both branch arms
-remain in the graph. A known nonzero address inside the current routine,
+remain in the graph. A known nonzero address at a detour entry, inside the current routine,
 inside a declared data word or at an invalid instruction alignment
 contradicts the assumed external interface. Separate checks of other
 routines do not identify them as implementations of the interface.

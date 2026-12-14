@@ -146,6 +146,13 @@ assumptions and callee return state remain outside the check; see
 
 **Locations and flow.** Locations cover physical general and banked registers, SR fields, GBR, VBR, SSR, SPC, SGR, DBR, MACH, MACL, PR, FPSCR fields, FPUL, scalar, double, extended, pair, and vector floating registers, plus symbolic memory. Physical R0-R7 bank selection and FR/XF overlap are resolved from explicit context or conservatively unioned when the context is unknown. Flow uses the same SuperH transfer and delay-slot concepts as SH-2 while retaining SH-4-specific trap, exception-return, wait, and state locations.
 
+**Register and memory identity.** The [SH-4 Software Manual](https://www.renesas.com/en/document/mas/sh-4-software-manual)
+sections 2 and 7 distinguish architectural registers from memory operands.
+For example, a pre-decrement save writes the base register and memory.
+The memory write cannot name PR or an FR lane. Possible overlap between
+symbolic memory addresses, cache lines and addressable MMU state remains
+conservative. Device behavior and physical aliases require separate evidence.
+
 **References and classification.** PC-relative literal loads and MOVA produce static references with the SH-4 alignment rules. Every 16-bit word is classified under one explicit FPSCR profile; the same word may legitimately classify differently under another profile, and no implicit default is permitted.
 
 **Semantic gate.** The SH-4 manual opcode space is evaluated independently for every FPSCR profile. Semantic coverage separately proves FPU register grouping, banked-register effects, FPSCR writes, delay slots, and implicit system-register accesses.

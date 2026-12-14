@@ -7,7 +7,7 @@ use super::{
     memory::Memory,
 };
 use std::collections::{BTreeMap, BTreeSet};
-use typed_isa_core::{AccessKind, AccessOccurrence, PathStep};
+use typed_isa_core::{AccessKind, AccessOccurrence, LocatedPoint, PathStep};
 
 #[derive(Clone, PartialEq, Eq)]
 struct Saved<L> {
@@ -239,7 +239,7 @@ impl<L: Copy + Eq> Frame<L> {
                     if write {
                         let store = Store {
                             entry: function.entry,
-                            pc: *step.point,
+                            pc: step.point.code_location(),
                             location: &access.location,
                             before: &self.values,
                         };
@@ -257,7 +257,7 @@ impl<L: Copy + Eq> Frame<L> {
                         } else if S::LOAD_ABSOLUTE_LITERAL
                             && let Some(&n) = policy.literals.get(&span.first())
                         {
-                            after.set(r, RegisterValue::Constant(n));
+                            after.set(r, RegisterValue::Constant(u32::from_le_bytes(n)));
                         }
                     }
                     continue;
@@ -319,9 +319,12 @@ impl<L: Copy + Eq> Frame<L> {
         if let Some((dest, max)) = S::unsigned_load(step.instruction) {
             after.set(dest, RegisterValue::UnsignedRange { min: 0, max });
         }
-        if let Some((dest, address)) = S::literal(step.instruction, *step.point)
-            && let Some(&value) = policy.literals.get(&address)
-        {
+        if let Some((dest, value)) = S::literal(
+            step.instruction,
+            step.point,
+            step.semantics,
+            &policy.literals,
+        ) {
             after.set(dest, RegisterValue::Constant(value));
         }
         if matches!(op, Some(Action::Pop(_))) {

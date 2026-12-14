@@ -116,6 +116,7 @@ version = "0.1.0"
 dependencies = [
  "psx-r3000a",
  "sh2",
+ "sh4",
  "thiserror",
  "typed-isa-core",
  "v30",

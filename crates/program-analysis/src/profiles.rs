@@ -1,6 +1,7 @@
 //! Register-only transfer rules. The ISA remains the owner of reads/writes.
 //! Sources: IDT R30xx Software Reference Manual, Hitachi SH-1/SH-2 Programming
 //! Manual, WDC W65C816S data sheet and NEC V-series User's Manual.
+mod sh4;
 use super::{RegisterProfile, RegisterValue};
 use RegisterValue::{Constant, EntryOffset, Unknown, UnsignedRange};
 use psx_r3000a as p;
@@ -200,6 +201,19 @@ impl RegisterProfile for p::PsxR3000A {
 }
 
 impl RegisterProfile for h::Sh2 {
+    fn literal(
+        i: &h::Instruction,
+        pc: &u32,
+        _: &typed_isa_core::ProfileSemantics<Self>,
+        pool: &std::collections::BTreeMap<u32, [u8; 4]>,
+    ) -> Option<(h::Location, u32)> {
+        if let h::Instruction::MovLPcRel { rn, .. } = *i {
+            let word = pool.get(&i.literal_pool_address(*pc)?)?;
+            Some((h::Location::Register(rn), u32::from_be_bytes(*word)))
+        } else {
+            None
+        }
+    }
     fn tracks(l: &h::Location) -> bool {
         !matches!(l, h::Location::Memory(_))
     }
