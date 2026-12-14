@@ -9,6 +9,7 @@ description = "Fail-closed W65C816 instruction model and placement-aware assembl
 
 [dependencies]
 typed-isa-core = { path = "../typed-isa-core" }
+expected-write = { path = "../expected-write", optional = true }
 
 [lints]
 workspace = true

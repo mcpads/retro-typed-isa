@@ -1,12 +1,10 @@
 //! Append a width-changing routine to a synthetic banked image.
 //! Run with `cargo run -p expected-write --example w65c816_runs`.
 
-use expected_write::{
-    ImageRegion, RegionKind, ResizePlan, TypedSource, TypedSources, WritePlan, WriteSite,
-};
+use expected_write::{ImageRegion, RegionKind, ResizePlan, TypedSources, WritePlan, WriteSite};
 use w65c816::{
     AddressingMode, AssembledProgram, Assembler, CodeLocation, CpuMode, Instruction, Mnemonic,
-    Operand, W65C816M8X16, W65C816M16X16, WidthState,
+    Operand, bind_program_writes,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -64,41 +62,21 @@ fn plan(program: &AssembledProgram) -> Result<(WritePlan, TypedSources)> {
             reason: "one bank of executable code".into(),
         });
     let mut sources = TypedSources::new();
-    let mut spans = program.instruction_spans();
-    for run in program
-        .instruction_modes()
-        .chunk_by(|a, b| a.widths() == b.widths())
-    {
-        let (instructions, rest) = spans.split_at(run.len());
-        spans = rest;
-        let offset = instructions[0].offset;
-        let id = format!("load-{offset}");
-        let site = WriteSite {
-            id: &id,
-            owner: "layout",
-            purpose: "load constants",
-            offset: HEADER.len() + offset,
-            expected_original: &[], // Entirely new bytes.
-        };
-        let write = match run[0].widths() {
-            WidthState::M8_X16 => sources.bind(
-                "extension",
-                site,
-                &id,
-                TypedSource::<W65C816M8X16>::from_run(program.bytes(), instructions)?,
-                image_offset,
-            )?,
-            WidthState::M16_X16 => sources.bind(
-                "extension",
-                site,
-                &id,
-                TypedSource::<W65C816M16X16>::from_run(program.bytes(), instructions)?,
-                image_offset,
-            )?,
-            _ => return Err("unexpected index width".into()),
-        };
-        plan.writes.push(write);
-    }
+    let site = WriteSite {
+        id: "install",
+        owner: "layout",
+        purpose: "load constants",
+        offset: HEADER.len(),
+        expected_original: &[], // Entirely new bytes.
+    };
+    plan.writes.extend(bind_program_writes(
+        &mut sources,
+        "extension",
+        site,
+        "load",
+        program,
+        image_offset,
+    )?);
     Ok((plan, sources))
 }
 
@@ -117,7 +95,8 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use expected_write::ResolvedMachineCode;
+    use expected_write::{ResolvedMachineCode, TypedSource};
+    use w65c816::W65C816M16X16;
 
     #[test]
     fn transition_instructions_use_the_incoming_width() -> Result<()> {

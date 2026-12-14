@@ -12,7 +12,7 @@ typed-isa-core = { path = "../typed-isa-core" }
 
 [dev-dependencies]
 sh2 = { path = "../sh2" }
-w65c816 = { path = "../w65c816" }
+w65c816 = { path = "../w65c816", features = ["expected-write"] }
 z80 = { path = "../z80" }
 
 [lints]

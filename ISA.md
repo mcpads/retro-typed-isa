@@ -500,6 +500,22 @@ resize rules. Source registration alone cannot require the presence of a
 write. A project with custom lookup can also return a single `TypedSource`
 from `pin_source` after checking its placement and identity.
 
+A consumer can prepare several related sources in a separate registry and
+use `TypedSources::try_extend` to register them together. Any source ID
+collision leaves the receiving registry unchanged. The caller still owns
+the write inventory and must submit all returned writes to the plan.
+
+With the `expected-write` feature, `w65c816::bind_program_writes` does this
+for a nonempty, code-only assembly. It groups adjacent instructions by the
+incoming M/X widths recorded during assembly. A change of width takes
+effect at the following instruction. Each group uses the corresponding
+exact profile, keeps the original bank and PC, and receives only its
+overlap with the site's original bytes. The caller supplies that original
+prefix and a mapping for every instruction byte. The adapter rejects
+uncovered bytes, invalid placement and conflicting source IDs before
+registering any group. It does not infer the active bank mapping or
+prove the caller's emulation/native state or mode assumptions.
+
 ### Source resolution and audit
 
 `MachineCodeVerifier::pin_source` binds one `ResolvedMachineCode` to one

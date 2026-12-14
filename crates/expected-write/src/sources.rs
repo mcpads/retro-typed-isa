@@ -82,6 +82,21 @@ impl TypedSources {
         Self::default()
     }
 
+    /// Register a prepared group of sources together. A duplicate source ID
+    /// rejects the entire group and leaves this registry unchanged. The
+    /// caller submits the corresponding writes to its plan after success.
+    pub fn try_extend(&mut self, group: Self) -> Result<(), Error> {
+        if let Some((id, binding)) = group.0.iter().find(|(id, _)| self.0.contains_key(*id)) {
+            return Err(Error::MachineCodeVerification {
+                write_id: binding.write.id.clone(),
+                stage: "register source",
+                message: format!("duplicate assembly source {id}"),
+            });
+        }
+        self.0.extend(group.0);
+        Ok(())
+    }
+
     /// Map every instruction byte, pin the source to this write in the
     /// specified region, and return the write for inclusion in the plan.
     /// Several runs with distinct IDs and profiles may share one region.

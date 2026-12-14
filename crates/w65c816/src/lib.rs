@@ -52,6 +52,11 @@ mod codec;
 mod disassembly;
 mod isa;
 mod semantics;
+#[cfg(feature = "expected-write")]
+mod writes;
+
+#[cfg(feature = "expected-write")]
+pub use writes::bind_program_writes;
 
 pub use assembler::{
     AssembledProgram, Assembler, AssemblerError, CpuMode, InstructionSpan, InstructionWidthState,

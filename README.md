@@ -64,8 +64,10 @@ cargo run -p checked-replacement --example v30_inline
 ```
 
 For an existing `WritePlan`, `TypedSources` can bind several code writes to
-one region. The [W65C816 example](crates/expected-write/examples/w65c816_runs.rs)
-grows an image and switches decode profiles at the accumulator width changes
+one region. Enable the `expected-write` feature of `w65c816` to use
+[`bind_program_writes`](crates/w65c816/src/writes.rs). The
+[W65C816 example](crates/expected-write/examples/w65c816_runs.rs) grows an
+image and binds the entire routine using the accumulator and index widths
 recorded by the assembler.
 
 ```sh
