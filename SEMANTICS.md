@@ -320,6 +320,53 @@ Use only for immediately visible writes. Pending results, load delays,
 symbolic memory, asynchronous observation and ABI rules need additional
 consumer analysis.
 
+### Checking every path through a routine
+
+`FlowGraph::verify_paths` checks a closed instruction inventory and an
+explicit entry against a consumer's invariant. It uses the same profile
+facts, point propagation and mandatory slot checks as `propagate_with_slots`.
+All inputs must be reachable and encodable at their supplied locations.
+The caller establishes instruction boundaries, physical aliases, independent
+entries and applicable decode state. Branches keep every possible successor.
+Falling out of the inventory, losing the profile or reaching a synchronous
+boundary fails the check.
+
+The policy transforms a clone of the incoming proof state for each
+instruction. It must be deterministic and include every fact relevant to
+future checks in state equality. Every arrival at an instruction, including
+the initial entry and loop backedges, must agree exactly. Equal arrivals
+reuse the same result. This finite check also requires a path from each
+instruction to an approved exit. It does not prove termination. A consumer
+can exclude loops by requiring successors later in its ordered inventory.
+
+The policy explicitly acknowledges the action after each instruction.
+For a delayed transfer the owner continues to its slot. The slot completes
+the transfer. An exit can only be an unconditional return or indirect
+transfer accepted by the policy. The consumer must check the exact return
+form, destination assumptions and restored state, including any pending
+results. Known outgoing branches and unresolved calls cannot serve as exits.
+
+The only extra edges in this private check are from unconditional direct
+calls to external callees back to their architectural return sites inside
+the inventory. The policy must explicitly summarize each such call after
+its slot, identifying the allowed target and modeling all relevant clobbers
+and preservation assumptions. An absent summary fails. Local, indirect and
+conditional calls are excluded. The resulting edges are never exposed to
+ordinary graph, liveness or register queries. Those still stop at calls.
+
+This is a structural check over existing static facts for any profile with
+a located point. It introduces no instruction forms, profile facts, ABI
+defaults or changes to encoding or semantic coverage. The policy owns the
+stack discipline, delay hazards and any restrictions on memory effects.
+It assumes normal completion and the declared callee behavior. It cannot
+establish that an external routine actually returns or satisfies a summary.
+
+The [path closure test](crates/program-analysis/tests/path_closure.rs)
+independently enumerates four-block routines with two possible states at
+each block. It checks the verifier against transitive closure for every
+combination of the selected transfers and Boolean slot effects. That test
+checks the traversal and state agreement within this finite model.
+
 ## Register analysis
 
 The [program-analysis consumer](crates/program-analysis/src/lib.rs) computes
@@ -353,6 +400,18 @@ edges with that hazard. Carry `delayed_write` into any external continuation.
 A write to the pending register is rejected, including consecutive merge
 loads. Forwarding and cancellation need a more specific policy.
 The ordinary `live_in` query still requires immediately visible writes.
+
+For routines that must never consume an earlier value during a load delay,
+`program_analysis::verify_ready_paths` adds a stricter policy to
+[`verify_paths`](#checking-every-path-through-a-routine). It selects the
+profile's slot rules and carries the pending location alongside the caller's
+proof state. It assumes no pending input at entry or after a summarized call.
+An immediate read or write of overlapping storage fails, as does a pending
+result at a call or exit boundary after its slot. A load in an internal
+branch slot reaches each successor. A join with different pending locations,
+including an arrival without a pending result, fails conservatively.
+This uses the same register delay rules as `RegisterAnalysis`. It adds no
+timing model or hardware interlocks.
 
 ## Semantic coverage gate
 

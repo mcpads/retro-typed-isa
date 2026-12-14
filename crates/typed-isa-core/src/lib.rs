@@ -13,7 +13,7 @@ use std::num::NonZeroUsize;
 
 mod assembly;
 mod flow;
-pub use flow::{FlowError, FlowGraph};
+pub use flow::{FlowError, FlowGraph, PathAction, PathError, PathStep};
 mod query;
 mod sequence;
 pub use assembly::{
@@ -161,15 +161,18 @@ pub struct InstructionSemantics<P, I, B, L, R> {
 /// Result of deriving one profile's static instruction semantics.
 pub type StaticSemanticResult<P, I, B, L, R, E> = Result<InstructionSemantics<P, I, B, L, R>, E>;
 
-/// Static-semantics result specialized by a profile implementing [`StaticSemantics`].
-pub type ProfileSemanticsResult<P> = StaticSemanticResult<
+/// Instruction facts with the vocabulary of a single profile.
+pub type ProfileSemantics<P> = InstructionSemantics<
     <P as StaticSemantics>::AnalysisPoint,
     <P as StaticSemantics>::IndirectTarget,
     <P as StaticSemantics>::Boundary,
     <P as StaticSemantics>::Location,
     <P as StaticSemantics>::Reference,
-    <P as StaticSemantics>::SemanticError,
 >;
+
+/// Static-semantics result specialized by a profile implementing [`StaticSemantics`].
+pub type ProfileSemanticsResult<P> =
+    Result<ProfileSemantics<P>, <P as StaticSemantics>::SemanticError>;
 
 /// Static control-flow facts for one placed instruction.
 #[derive(Debug, Clone, PartialEq, Eq)]

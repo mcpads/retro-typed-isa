@@ -1,0 +1,215 @@
+//! Equal-state invariants on closed routines with explicit call summaries.
+
+use super::{Calls, FlowError, FlowGraph, Input};
+use crate::{ControlAction, ControlTarget, LocatedPoint, ProfileSemantics, StaticSemantics};
+use std::{fmt, hash::Hash};
+
+/// Disposition *after* an instruction. For a delayed transfer the owner
+/// must continue to its slot. The slot acknowledges the resulting action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathAction {
+    /// All ordinary successors, including both arms of a conditional branch.
+    Continue,
+    /// The policy has checked an unconditional external direct call and
+    /// applied the callee's assumed effects to the state at the return site.
+    ResumeCall,
+    /// The policy has verified an unconditional return or indirect exit.
+    Exit,
+}
+
+/// One instruction and its control context. All indices refer to the input
+/// inventory, even when the entry is in the middle or a branch runs backwards.
+pub struct PathStep<'a, S: StaticSemantics> {
+    /// Position in the caller's instruction inventory.
+    pub index: usize,
+    /// Typed instruction being checked, including when this is a slot.
+    pub instruction: &'a S::Instruction,
+    /// Propagated architectural point of the instruction.
+    pub point: &'a S::AnalysisPoint,
+    /// Standalone facts at this point.
+    pub semantics: &'a ProfileSemantics<S>,
+    /// Input index of the transfer that owns this slot, if any.
+    pub slot_owner: Option<usize>,
+    /// All next inputs after this step, including a local return site
+    /// when the policy must supply a call summary.
+    pub successors: &'a [usize],
+}
+
+/// Failure to establish a path invariant. Indices refer to the input.
+#[derive(Debug)]
+pub enum PathError<F, E> {
+    /// Invalid instruction inventory, context or slot.
+    Flow(FlowError<F>),
+    /// No path from the entry reaches this input.
+    Unreachable(usize),
+    /// Instruction cannot be encoded at this point.
+    Encoding(usize),
+    /// At least one known successor falls outside the inventory.
+    Outside(usize),
+    /// Lost profile, unsupported call or other unmodeled control boundary.
+    Unsupported(usize),
+    /// The policy did not acknowledge the required action at this input.
+    Action(usize, PathAction),
+    /// The policy rejected this input.
+    Rejected(usize, E),
+    /// Incoming states disagree at this input, including on a backedge.
+    Conflict(usize),
+    /// This input cannot reach any approved exit.
+    NoExit(usize),
+}
+
+impl<F: fmt::Display, E: fmt::Display> fmt::Display for PathError<F, E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Flow(e) => e.fmt(f),
+            Self::Unreachable(i) => write!(f, "unreachable input {i}"),
+            Self::Encoding(i) => write!(f, "invalid encoding at input {i}"),
+            Self::Outside(i) => write!(f, "successor outside routine at input {i}"),
+            Self::Unsupported(i) => write!(f, "unsupported boundary at input {i}"),
+            Self::Action(i, action) => write!(f, "expected {action:?} at input {i}"),
+            Self::Rejected(i, e) => write!(f, "path rejected at input {i}: {e:#}"),
+            Self::Conflict(i) => write!(f, "conflicting incoming states at input {i}"),
+            Self::NoExit(i) => write!(f, "no path to an approved exit from input {i}"),
+        }
+    }
+}
+
+impl<F: std::error::Error + 'static, E: fmt::Debug + fmt::Display> std::error::Error
+    for PathError<F, E>
+{
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Flow(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl<S: StaticSemantics> FlowGraph<S>
+where
+    S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
+    S::CodeLocation: Hash,
+{
+    /// Check one invariant over an entire routine. Supply exact instruction
+    /// starts, entry context and the slot policy of [Self::propagate_with_slots].
+    /// Every instruction must be reachable, encodable and able to reach an exit.
+    ///
+    /// `visit` checks the current instruction, updates its incoming proof state
+    /// and declares the action after that instruction. It must be deterministic.
+    /// Include every relevant fact in state equality. Each join and backedge
+    /// must agree exactly, including with the initial state on re-entry.
+    /// Equal arrivals reuse the result. Cycles need an exit path, but the
+    /// check does not establish termination.
+    ///
+    /// Only unconditional direct calls outside the inventory can resume, at
+    /// their architectural return sites within the routine. At each such call
+    /// (after any slot), check the target and summarize its effects explicitly
+    /// with [PathAction::ResumeCall]. The caller owns physical aliases, ABI
+    /// assumptions, delayed results and exact exit contracts. An omitted or
+    /// incorrect disposition fails. Other graph queries still stop at calls.
+    pub fn verify_paths<T: Clone + Eq, E>(
+        code: &[Input<S>],
+        entry: S::AnalysisPoint,
+        admits: impl Fn(&S::Instruction, &S::AnalysisPoint) -> bool,
+        initial: T,
+        visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
+    ) -> Result<(), PathError<S::SemanticError, E>> {
+        let graph = Self::build(
+            code,
+            entry,
+            S::semantics,
+            Some(&admits),
+            Calls::CheckReturns,
+        )
+        .map_err(PathError::Flow)?;
+        if graph.input.len() != code.len() {
+            let mut seen = vec![false; code.len()];
+            for &i in &graph.input {
+                seen[i] = true;
+            }
+            return Err(PathError::Unreachable(
+                seen.iter().position(|v| !*v).unwrap(),
+            ));
+        }
+
+        // Discovery order guarantees an incoming edge from a previously
+        // visited node. Later arrivals only need to check the same invariant.
+        let mut incoming = vec![None; code.len()];
+        incoming[0] = Some(initial);
+        let mut exits = Vec::new();
+        let mut next = Vec::new();
+        for (node, facts) in graph.facts.instructions().iter().enumerate() {
+            let i = graph.input[node];
+            let instruction = &code[i].1;
+            S::encode_one(instruction, &code[i].0).map_err(|_| PathError::Encoding(i))?;
+            if !graph.exits[node].is_empty() {
+                return Err(PathError::Outside(i));
+            }
+            let expected = graph.disposition(node).ok_or(PathError::Unsupported(i))?;
+            next.clear();
+            next.extend(graph.successors[node].iter().map(|&n| graph.input[n]));
+            let step = PathStep {
+                index: i,
+                instruction,
+                point: &facts.point,
+                semantics: &facts.semantics,
+                slot_owner: graph.slot_owner(node).map(|owner| graph.input[owner]),
+                successors: &next,
+            };
+            let mut state = incoming[node].clone().expect("reachable input");
+            let action = visit(step, &mut state).map_err(|error| PathError::Rejected(i, error))?;
+            if action != expected {
+                return Err(PathError::Action(i, expected));
+            }
+            if action == PathAction::Exit {
+                exits.push(node);
+            }
+            for &dst in &graph.successors[node] {
+                if let Some(old) = &incoming[dst] {
+                    if *old != state {
+                        return Err(PathError::Conflict(graph.input[dst]));
+                    }
+                } else {
+                    incoming[dst] = Some(state.clone());
+                }
+            }
+        }
+
+        // A valid return on one arm cannot vouch for a closed loop on another.
+        let mut reaches_exit = vec![false; code.len()];
+        while let Some(node) = exits.pop() {
+            if !std::mem::replace(&mut reaches_exit[node], true) {
+                exits.extend(&graph.predecessors[node]);
+            }
+        }
+        if let Some(node) = reaches_exit.iter().position(|v| !*v) {
+            return Err(PathError::NoExit(graph.input[node]));
+        }
+        Ok(())
+    }
+
+    fn disposition(&self, node: usize) -> Option<PathAction> {
+        let owner = self.slot_owner(node).unwrap_or(node);
+        let facts = &self.facts.instructions()[owner].semantics;
+        let flow = &facts.control_flow;
+        if self.opaque[node] {
+            return (flow.fallthrough.is_none()
+                && !S::invalidates_fallthrough_profile(&facts.location_accesses)
+                && matches!(
+                    flow.action,
+                    ControlAction::Return { .. }
+                        | ControlAction::Transfer {
+                            target: ControlTarget::Indirect(_)
+                        }
+                ))
+            .then_some(PathAction::Exit);
+        }
+        if matches!(flow.action, ControlAction::LinkedTransfer { .. })
+            && (owner != node || flow.delay_slot.is_none())
+        {
+            Some(PathAction::ResumeCall)
+        } else {
+            Some(PathAction::Continue)
+        }
+    }
+}

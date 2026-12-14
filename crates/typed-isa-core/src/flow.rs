@@ -6,6 +6,17 @@ use crate::{
 };
 use std::collections::{HashMap, VecDeque};
 
+mod paths;
+pub use paths::{PathAction, PathError, PathStep};
+
+// A graph with assumed returns is private to the invariant check. It cannot
+// be used for liveness or reaching definitions across unmodeled callees.
+#[derive(Clone, Copy)]
+enum Calls {
+    Opaque,
+    CheckReturns,
+}
+
 /// A reachable graph in discovery order. Each instruction starts at one
 /// unambiguous point. Edges through unmodeled execution end at opaque exits.
 #[derive(Debug)]
@@ -77,7 +88,7 @@ where
         entry: S::AnalysisPoint,
         semantics: impl Fn(&S::Instruction, &S::AnalysisPoint) -> crate::ProfileSemanticsResult<S>,
     ) -> Result<Self, FlowError<S::SemanticError>> {
-        Self::build(code, entry, semantics, None)
+        Self::build(code, entry, semantics, None, Calls::Opaque)
     }
 
     /// Follow mandatory delay slots before taking either successor. Supply an
@@ -91,7 +102,7 @@ where
         entry: S::AnalysisPoint,
         admits: impl Fn(&S::Instruction, &S::AnalysisPoint) -> bool,
     ) -> Result<Self, FlowError<S::SemanticError>> {
-        Self::build(code, entry, S::semantics, Some(&admits))
+        Self::build(code, entry, S::semantics, Some(&admits), Calls::Opaque)
     }
 
     fn build(
@@ -99,6 +110,7 @@ where
         entry: S::AnalysisPoint,
         semantics: impl Fn(&S::Instruction, &S::AnalysisPoint) -> crate::ProfileSemanticsResult<S>,
         admits: Option<&SlotPolicy<'_, S>>,
+        calls: Calls,
     ) -> Result<Self, FlowError<S::SemanticError>> {
         let mut indices = HashMap::new();
         for (i, (address, _)) in code.iter().enumerate() {
@@ -152,6 +164,21 @@ where
                 .chain(flow.action.direct_transfer().map(|(p, _)| p))
                 .cloned()
                 .collect();
+            if matches!(calls, Calls::CheckReturns)
+                && !lost
+                && flow.fallthrough.is_none()
+                && let ControlAction::LinkedTransfer {
+                    target: ControlTarget::Direct(callee),
+                    return_site,
+                } = &flow.action
+                && !indices.contains_key(&callee.code_location())
+            {
+                // Admission still requires an explicit summary at the call
+                // boundary (after any slot) and a local return site.
+                blocked = false;
+                next.clear();
+                next.push(return_site.clone());
+            }
             let id = reached.len();
             if let Some((_, stop, destinations)) = incoming {
                 if lost

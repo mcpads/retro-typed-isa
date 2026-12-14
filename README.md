@@ -46,6 +46,17 @@ shows a PSX load in a branch slot.
 cargo test -p program-analysis --doc
 ```
 
+For a whole routine, [check every path](SEMANTICS.md#checking-every-path-through-a-routine)
+with `FlowGraph::verify_paths`. Specify the state that must agree at joins,
+the effects of allowed external calls and the exact exit conditions.
+`program_analysis::verify_ready_paths` also rejects early uses of delayed
+register results. The [link preservation example](crates/program-analysis/examples/checked_paths.rs)
+checks a conditional call, then removes the restore on just one path.
+
+```sh
+cargo run -p program-analysis --example checked_paths
+```
+
 ## Checking a patch before writing
 
 For a fixed-size image, use [`FixedImagePlan`](ISA.md#instruction-sources-and-fixed-images)

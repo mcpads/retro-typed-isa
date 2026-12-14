@@ -25,7 +25,9 @@
 //! assert_eq!(analysis.uses(Definition::Write(2), &t0), Some(vec![4]));
 //! ```
 #![deny(missing_docs)]
+mod paths;
 mod profiles;
+pub use paths::{ReadyError, ReadyPathError, verify_ready_paths};
 pub use profiles::pending_load;
 
 use std::{
