@@ -74,6 +74,11 @@ recorded by the assembler.
 cargo run -p expected-write --example w65c816_runs
 ```
 
+If your generator already keeps an assembly catalog and a complete plan,
+[`mapped_verifier`](ISA.md#source-resolution-and-audit) can borrow the typed
+instructions by source ID. Supply the target's address mapping to check
+every instruction byte against its destination during application and audit.
+
 The [inline replacement policy](ISA.md#inline-replacement) covers equal-size
 straight-line code. Its scope depends on the code ranges, entry points,
 address mapping and protected storage supplied by the patch generator.

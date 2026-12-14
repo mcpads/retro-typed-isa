@@ -62,6 +62,76 @@ impl WriteSite<'_> {
     }
 }
 
+/// Verify an existing plan using a borrowed or owned source catalog.
+///
+/// Resolve each source ID once per machine-code write in each application
+/// or audit. The mapper receives that ID, the instruction location and its
+/// byte index. It supplies an independent image offset for every byte.
+/// Only the submitted writes are checked. Use [`TypedSources`] to authorize
+/// specific write and region identities in advance.
+///
+/// ```
+/// use expected_write::{MachineCodeVerifierError, TypedSource, mapped_verifier};
+/// use z80::{Assembler, Instruction, Z80};
+///
+/// let program = Assembler::new().emit(Instruction::Nop).assemble(0x8000).unwrap();
+/// let verifier = mapped_verifier(
+///     |id| match id {
+///         "entry" => Ok(TypedSource::<Z80>::from_spans(
+///             program.bytes(), program.instruction_spans(),
+///         )),
+///         _ => Err(MachineCodeVerifierError::new("unknown entry")),
+///     },
+///     |_, pc, byte| {
+///         let address = pc.checked_add(u16::try_from(byte).ok()?)?;
+///         Some(usize::from(address.checked_sub(0x8000)?))
+///     },
+/// );
+/// // Pass Some(&verifier) to WritePlan::apply or WritePlan::audit.
+/// ```
+pub fn mapped_verifier<'a, P: TypedIsa + 'a>(
+    resolve: impl Fn(&str) -> Result<TypedSource<'a, P>, Failure> + 'a,
+    image_offset: impl Fn(&str, &P::CodeLocation, usize) -> Option<usize> + 'a,
+) -> impl MachineCodeVerifier + 'a {
+    MappedVerifier {
+        resolve,
+        image_offset,
+        catalog: std::marker::PhantomData,
+    }
+}
+
+struct MappedVerifier<'a, R, M> {
+    resolve: R,
+    image_offset: M,
+    // The pinned object can borrow the resolver's output for this lifetime.
+    catalog: std::marker::PhantomData<&'a ()>,
+}
+
+impl<'a, P: TypedIsa + 'a, R, M> MachineCodeVerifier for MappedVerifier<'a, R, M>
+where
+    R: Fn(&str) -> Result<TypedSource<'a, P>, Failure>,
+    M: Fn(&str, &P::CodeLocation, usize) -> Option<usize>,
+{
+    fn pin_source(
+        &self,
+        check: &MachineCodeCheck<'_>,
+    ) -> Result<Option<Box<dyn ResolvedMachineCode + '_>>, Failure> {
+        if check.provenance.isa_profile_id != P::PROFILE_ID {
+            return Err(Failure::new(format!(
+                "ISA profile {} is not {}",
+                check.provenance.isa_profile_id,
+                P::PROFILE_ID
+            )));
+        }
+        let id = &check.provenance.assembly_source_id;
+        let source = (self.resolve)(id)?;
+        source.check_placement(check.write.offset, |pc, byte| {
+            (self.image_offset)(id, pc, byte)
+        })?;
+        Ok(Some(Box::new(source)))
+    }
+}
+
 /// Pinned machine-code writes for an existing [`WritePlan`](crate::WritePlan).
 ///
 /// Use the same registry for application and audit. Only machine-code
@@ -80,6 +150,11 @@ impl TypedSources {
     /// Start with no authorized machine-code sources.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Registered IDs in sorted order, for [`crate::WritePlan::check_source_inventory`].
+    pub fn source_ids(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().map(String::as_str)
     }
 
     /// Register a prepared group of sources together. A duplicate source ID

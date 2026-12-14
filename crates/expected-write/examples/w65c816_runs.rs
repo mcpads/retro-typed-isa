@@ -77,6 +77,7 @@ fn plan(program: &AssembledProgram) -> Result<(WritePlan, TypedSources)> {
         program,
         image_offset,
     )?);
+    plan.check_source_inventory(sources.source_ids())?;
     Ok((plan, sources))
 }
 

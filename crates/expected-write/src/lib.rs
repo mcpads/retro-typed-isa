@@ -38,7 +38,7 @@ mod sources;
 mod typed_source;
 
 pub use fixed_image::FixedImagePlan;
-pub use sources::{TypedSources, WriteSite};
+pub use sources::{TypedSources, WriteSite, mapped_verifier};
 pub use typed_source::TypedSource;
 
 use std::{
@@ -302,6 +302,41 @@ impl WritePlan {
     pub fn write(mut self, write: ExpectedWrite) -> Self {
         self.writes.push(write);
         self
+    }
+
+    /// Require one machine-code write per supplied source ID and no others.
+    ///
+    /// Pass an independent inventory, e.g. [`TypedSources::source_ids`].
+    /// The IDs must be unique and nonblank. This optional check covers the
+    /// current plan only. It does not validate the sources or their placement.
+    pub fn check_source_inventory<'a>(
+        &self,
+        source_ids: impl IntoIterator<Item = &'a str>,
+    ) -> Result<(), MachineCodeVerifierError> {
+        let mut unused = BTreeSet::new();
+        for id in source_ids {
+            if id.trim().is_empty() || !unused.insert(id) {
+                return Err(MachineCodeVerifierError::new(format!(
+                    "blank or duplicate assembly source ID {id:?}"
+                )));
+            }
+        }
+        for write in &self.writes {
+            if let WriteIntent::MachineCode(source) = &write.intent
+                && !unused.remove(source.assembly_source_id.as_str())
+            {
+                return Err(MachineCodeVerifierError::new(format!(
+                    "write {} has unknown or reused assembly source {}",
+                    write.id, source.assembly_source_id
+                )));
+            }
+        }
+        if let Some(id) = unused.first() {
+            return Err(MachineCodeVerifierError::new(format!(
+                "unused assembly source {id}"
+            )));
+        }
+        Ok(())
     }
 
     /// Validate the complete plan against immutable input, then build the final image.

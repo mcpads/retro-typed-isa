@@ -518,6 +518,29 @@ prove the caller's emulation/native state or mode assumptions.
 
 ### Source resolution and audit
 
+For a plan that already declares its writes, `mapped_verifier` can borrow
+an existing catalog of typed assemblies. It handles one exact `TypedIsa`
+profile. The resolver receives only an assembly source ID. The mapper
+receives that ID, an instruction's architectural location and the byte
+index within the instruction. It must return the independent image offset
+of that byte, or reject it. A wrong profile, unknown source, unmapped byte
+or disagreement with the declared write offset fails verification. The
+same resolved source supplies placement, bytes, decoding and reassembly.
+
+This checks the writes present in the plan. The caller still identifies
+the image and assigns each source to the right file or bank. Use
+`TypedSources` to preauthorize specific write and region identities.
+Internal continuity relative to the assembly origin alone cannot establish
+the destination in an image.
+
+When each source must be installed exactly once, call
+`WritePlan::check_source_inventory` on the completed plan before applying
+or auditing it. Pass the required IDs from an independent catalog or
+`TypedSources::source_ids()`. This optional check rejects missing, repeated
+and unknown IDs. It only checks membership and multiplicity. Verification
+of the profile, placement, input and output still belongs to the plan and
+its verifier. Recheck the inventory after any edits to the plan.
+
 `MachineCodeVerifier::pin_source` binds one `ResolvedMachineCode` to one
 machine-code write. The Allegrex, i386, R5900, V30 and V30MZ adapters resolve
 the source once per write and use its bytes, locations and typed instructions

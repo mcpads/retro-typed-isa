@@ -1,6 +1,6 @@
 use expected_write::{
     ImageRegion, MachineCodeVerifier, RegionKind, ResizePlan, ResolvedMachineCode, TypedSource,
-    TypedSources, WriteIntent, WritePlan, WriteSite,
+    TypedSources, WriteIntent, WritePlan, WriteSite, mapped_verifier,
 };
 use z80::{Assembler, Instruction, Z80};
 
@@ -39,6 +39,61 @@ fn shared_region() -> (TypedSources, WritePlan) {
         plan.writes.push(write);
     }
     (sources, plan)
+}
+
+#[test]
+fn exact_inventory_rejects_uninstalled_unknown_and_reused_sources() {
+    let (sources, mut plan) = shared_region();
+    let check = |plan: &WritePlan| plan.check_source_inventory(sources.source_ids());
+    check(&plan).unwrap();
+    plan.check_source_inventory(["asm-right", "asm-left"])
+        .unwrap();
+    assert!(plan.check_source_inventory(["asm-left"]).is_err());
+    assert!(
+        plan.check_source_inventory(["asm-left", "asm-right", "asm-left"])
+            .is_err()
+    );
+    assert!(
+        plan.check_source_inventory(["asm-left", "asm-right", " "])
+            .is_err()
+    );
+    plan.writes[1].intent = plan.writes[0].intent.clone();
+    assert!(check(&plan).is_err());
+    plan.writes[1].intent = WriteIntent::Data;
+    assert!(check(&plan).is_err());
+    plan.check_source_inventory(["asm-left"]).unwrap();
+    plan.writes.clear();
+    assert!(check(&plan).is_err());
+    plan.check_source_inventory([]).unwrap();
+}
+
+#[test]
+fn source_identifiers_select_independent_windows_at_the_same_cpu_address() {
+    let (_, mut plan) = shared_region();
+    let code = Assembler::new()
+        .emit(Instruction::Nop)
+        .assemble(0x8000)
+        .unwrap();
+    let verifier = mapped_verifier(
+        |_| {
+            Ok(TypedSource::<Z80>::from_spans(
+                code.bytes(),
+                code.instruction_spans(),
+            ))
+        },
+        |id, pc, byte| match (id, *pc, byte) {
+            ("asm-left", 0x8000, 0) => Some(1),
+            ("asm-right", 0x8000, 0) => Some(2),
+            _ => None,
+        },
+    );
+    let input = [1, 7, 7];
+    let output = [1, 0, 0];
+    assert_eq!(plan.apply(&input, Some(&verifier)).unwrap(), output);
+    plan.writes[0].offset = 2;
+    plan.writes[1].offset = 1;
+    assert!(plan.apply(&input, Some(&verifier)).is_err());
+    assert!(plan.audit(&input, &output, Some(&verifier)).is_err());
 }
 
 #[test]
