@@ -42,7 +42,8 @@ and loops. The [register analysis](SEMANTICS.md#register-analysis) tracks
 which writes reach each read. Inspect both sides of an instruction before
 merging different branch values. The [PSX example](crates/program-analysis/src/lib.rs)
 shows a load in a branch slot. Tests illustrate
-[SM83 register pairs](crates/program-analysis/tests/sm83.rs) and
+[SM83 register pairs](crates/program-analysis/tests/sm83.rs),
+[ARM immediates and predication](crates/program-analysis/tests/arm.rs) and
 [Thumb literal loads](crates/program-analysis/tests/thumb.rs) on ARM7TDMI
 and ARM946E-S.
 

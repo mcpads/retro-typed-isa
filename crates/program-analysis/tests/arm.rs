@@ -1,0 +1,189 @@
+//! ARM DDI 0100I, A2.4 (the PC), A4 (instruction descriptions) and
+//! A5 (addressing modes 1 and 2). Decode fixed ARM words independently
+//! of the register transfer rules under test.
+use arm7tdmi::{
+    AnalysisPoint, Arm7TdmiArm, ArmInstruction, Condition, Location, ProcessorMode, Register,
+    decode_arm_bytes,
+};
+use arm946e_s::{Arm946EsArm, ArmInstruction as V5};
+use program_analysis::{Definition, RegisterAnalysis, verify_value_paths};
+use std::collections::BTreeSet;
+use typed_isa_core::PathAction;
+
+type Arm = RegisterAnalysis<Arm7TdmiArm>;
+
+fn point(mode: ProcessorMode) -> AnalysisPoint {
+    AnalysisPoint::arm(0x100, mode)
+}
+fn loc(n: u8, mode: ProcessorMode) -> Location {
+    Location::Register(point(mode).register_location(Register::new(n).unwrap()))
+}
+fn r(n: u8) -> Location {
+    loc(n, ProcessorMode::Unknown)
+}
+fn code(words: &[u32]) -> Vec<(u32, ArmInstruction)> {
+    words
+        .iter()
+        .enumerate()
+        .map(|(idx, word)| {
+            (
+                0x100 + idx as u32 * 4,
+                decode_arm_bytes(&word.to_le_bytes()).unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn rotated_immediates_shifted_add_and_subtract_keep_exact_values_in_both_profiles() {
+    let program = code(&[
+        0xe3a0_2cab, // MOV r2, #0xab00
+        0xe382_201c, // ORR r2, r2, #0x1c
+        0xe082_4102, // ADD r4, r2, r2, LSL #2
+        0xe244_501c, // SUB r5, r4, #0x1c
+    ]);
+    let regs = [r(2), r(4), r(5)];
+    let entry = point(ProcessorMode::Unknown);
+    let base = Arm::analyze(&program, entry, &regs).unwrap();
+    let extended: Vec<_> = program.iter().map(|&(at, i)| (at, V5::Armv4T(i))).collect();
+    let v5 = RegisterAnalysis::<Arm946EsArm>::analyze(&extended, entry, &regs).unwrap();
+    for (idx, (reg, expected)) in [
+        (2, 0xab00),
+        (2, 0xab1c),
+        (4, 5 * 0xab1c),
+        (5, 5 * 0xab1c - 0x1c),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(base.after(idx, &r(reg)).unwrap().constant, Some(expected));
+        assert_eq!(base.after(idx, &r(reg)), v5.after(idx, &r(reg)));
+    }
+    let partial = Arm::analyze(&program, entry, &[r(4), r(5)]).unwrap();
+    assert_eq!(partial.after(3, &r(5)).unwrap().constant, None);
+}
+
+#[test]
+fn conditional_writers_keep_both_origins_and_extensions_cannot_reuse_a_stale_value() {
+    let entry = point(ProcessorMode::Unknown);
+    let program = code(&[0xe3a0_2cab, 0x1382_2020]); // MOV then ORRNE
+    let f = Arm::analyze(&program, entry, &[r(2)]).unwrap();
+    let value = f.after(1, &r(2)).unwrap();
+    assert_eq!(value.constant, None);
+    assert_eq!(
+        value.definitions,
+        BTreeSet::from([Definition::Write(0), Definition::Write(1)])
+    );
+    let r2 = Register::new(2).unwrap();
+    let v5 = RegisterAnalysis::<Arm946EsArm>::analyze(
+        &[
+            (0x100, V5::Armv4T(program[0].1)),
+            (
+                0x104,
+                V5::CountLeadingZeros {
+                    condition: Condition::Always,
+                    destination: r2,
+                    source: r2,
+                },
+            ),
+        ],
+        entry,
+        &[r(2)],
+    )
+    .unwrap();
+    assert_eq!(v5.before(1, &r(2)).unwrap().constant, Some(0xab00));
+    assert_eq!(v5.after(1, &r(2)).unwrap().constant, None);
+}
+
+#[test]
+fn carry_dynamic_shifts_and_pc_operands_do_not_supply_immediate_values() {
+    for word in [0xe1a0_3062, 0xe1a0_3212, 0xe2a2_3001, 0xe1a0_300f] {
+        // RRX, LSL by register, ADC, MOV from PC
+        let f = Arm::analyze(
+            &code(&[0xe3a0_2001, 0xe3a0_3001, word]),
+            point(ProcessorMode::Unknown),
+            &[r(2), r(3)],
+        )
+        .unwrap();
+        assert_eq!(f.before(2, &r(3)).unwrap().constant, Some(1));
+        assert_eq!(f.after(2, &r(3)).unwrap().constant, None);
+    }
+}
+
+#[test]
+fn literal_uses_arm_pc_bias_sign_and_width_and_rejects_a_false_predicate_assumption() {
+    let pool = [
+        (0x120, [0xef, 0xbe, 0xad, 0xde]),
+        (0xf0, [1, 2, 3, 4]),
+        (0x11c, [0; 4]),
+    ];
+    for (word, expected) in [
+        (0xe59f_1018, Some(0xdead_beef)), // LDR r1, [pc, #24]
+        (0xe51f_1018, Some(0x0403_0201)), // LDR r1, [pc, #-24]
+        (0x159f_1018, None),              // LDRNE
+        (0xe5df_1018, None),              // LDRB
+        (0xe590_1018, None),              // base r0
+        (0xe59f_101a, None),              // unaligned
+        (0xe59f_1020, None),              // absent
+    ] {
+        let program = code(&[word]);
+        let entry = point(ProcessorMode::Unknown);
+        let base = Arm::analyze_with_literals(&program, entry, &[r(1)], &pool).unwrap();
+        let v5 = RegisterAnalysis::<Arm946EsArm>::analyze_with_literals(
+            &[(0x100, V5::Armv4T(program[0].1))],
+            entry,
+            &[r(1)],
+            &pool,
+        )
+        .unwrap();
+        assert_eq!(
+            base.after(0, &r(1)).unwrap().constant,
+            expected,
+            "{word:#x}"
+        );
+        assert_eq!(base.after(0, &r(1)), v5.after(0, &r(1)));
+    }
+}
+
+#[test]
+fn resolved_and_unknown_banks_have_distinct_reaching_definitions() {
+    use ProcessorMode::{Fiq, System, Unknown};
+    let regs = [loc(8, System), loc(8, Fiq)];
+    let program = code(&[0xe3a0_8007]); // MOV r8, #7
+    assert!(Arm::analyze(&program, point(Unknown), &[r(8)]).is_err());
+    for mode in [System, Fiq, Unknown] {
+        let f = Arm::analyze(&program, point(mode), &regs).unwrap();
+        for reg in &regs {
+            let value = f.after(0, reg).unwrap();
+            let exact = *reg == loc(8, mode);
+            assert_eq!(value.constant, exact.then_some(7));
+            assert_eq!(value.definitions.contains(&Definition::Entry), !exact);
+            assert_eq!(
+                value.definitions.contains(&Definition::Write(0)),
+                exact || mode == Unknown
+            );
+        }
+    }
+}
+
+#[test]
+fn stack_adjustment_and_copy_are_relative_to_the_selected_entry_stack() {
+    let sp = loc(13, ProcessorMode::System);
+    let program = code(&[0xe24d_d020, 0xe1a0_400d, 0xe284_4010, 0xe12f_ff1e]); // SUB, MOV, ADD, BX lr
+    verify_value_paths::<Arm7TdmiArm, _, _>(
+        &program,
+        point(ProcessorMode::System),
+        &[sp, r(4)],
+        (),
+        |step, _, before, _| {
+            if step.index == 3 {
+                assert_eq!(before.get(&sp).offset_from(&sp), Some(-32));
+                assert_eq!(before.get(&r(4)).offset_from(&sp), Some(-16));
+                Ok::<_, &str>(PathAction::Exit)
+            } else {
+                Ok(PathAction::Continue)
+            }
+        },
+    )
+    .unwrap();
+}

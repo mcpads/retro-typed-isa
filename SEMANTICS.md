@@ -433,7 +433,7 @@ ensure convergence. The original exact and joined APIs keep their joins.
 
 The [program-analysis consumer](crates/program-analysis/src/lib.rs) computes
 constants and reaching definitions from one independent entry on SH-2,
-the four SH-4 PR/SZ profiles, PSX R3000A, SM83, the Thumb profiles of
+the four SH-4 PR/SZ profiles, PSX R3000A, SM83, the ARM and Thumb profiles of
 ARM7TDMI and ARM946E-S, V30 and the four fixed W65C816 width profiles.
 Supply exact instruction starts, matching decode context, a list of distinct tracked
 registers or flags, and no pending input. Include every source register
@@ -463,21 +463,25 @@ missing input loses the pair. `AssembledProgram::instruction_label` checks
 a label against instruction starts, including programs with embedded data.
 A consumer must bind the bank, mapping and restart handlers separately.
 
-On Thumb, track physical registers selected by the analysis point. R0–R7
+On ARM and Thumb, track physical registers selected by the analysis point. R0–R7
 are available even with an unknown mode. Unresolved bank selectors and
 the program counter are excluded. ARM946E-S extensions retain their own
-access and flow facts. Only shared ARMv4T forms receive Thumb value rules.
-An exchange address retains bit zero. A consumer following it must check
-the required destination state and address.
+access and flow facts. Only shared ARMv4T forms receive value rules.
+ARM-state MOV, ADD, SUB and ORR accept rotated immediates and registers
+with a fixed logical left shift. Conditional writes retain the previous
+definitions and lose the constant. Carry-dependent and register-specified
+shifts supply no value. An exchange address retains bit zero. A consumer
+following it must check the required destination state and address.
 
 `RegisterAnalysis::analyze_with_literals` accepts an additional list of
 aligned, immutable four-byte words in image order. It checks the full
 inventory for encodability, address wrap and code/pool collisions, and
-rejects repeated words. Thumb literal LDR uses the profile's resolved
-memory reference. SH-2 reads big-endian MOV.L. SH-4 reads little-endian
-MOV.L and sign-extends either MOV.W half. A missing word or an unsupported
-load supplies no constant. The caller establishes mapping, immutability
-and non-aliasing, including through external effects.
+rejects repeated words. ARM and Thumb literal LDR use the profile's
+resolved memory reference for an unconditional word load. SH-2 reads
+big-endian MOV.L. SH-4 reads little-endian MOV.L and sign-extends either
+MOV.W half. A missing word or an unsupported load supplies no constant.
+The caller establishes mapping, immutability and non-aliasing, including
+through external effects.
 
 The [profile rules](crates/program-analysis/src/profiles.rs) fold selected
 immediates, copies, arithmetic, address construction and link values.
@@ -528,7 +532,7 @@ rewrite a register fact, mask a pending load or discard a successor.
 The caller must still justify any proposed indirect interface or address
 before the slot and all assumed effects at the call boundary.
 
-All register profiles can fold constants. For PSX, SH-2, SH-4 and Thumb
+All register profiles can fold constants. For PSX, SH-2, SH-4, ARM and Thumb
 integer registers, selected copies and additions can also preserve a signed byte
 offset from a named entry register, modulo 32 bits. Selected masks, shifts
 and zero extensions can bound an unsigned index. A bound that could wrap

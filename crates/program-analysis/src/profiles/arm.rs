@@ -1,13 +1,15 @@
-//! ARM DDI 0029E, Thumb instruction set, and ARM DDI 0100I.
+//! ARM DDI 0029E, ARM and Thumb instruction sets, and ARM DDI 0100I,
+//! sections A4 and A5 (data processing and PC-relative word loads).
 //! ARMv5TE-only forms keep their profile effects without additional folding.
 use crate::{RegisterProfile, RegisterValue};
 use RegisterValue::{Constant, Unknown};
 use arm7tdmi::{
-    AnalysisPoint, Arm7TdmiThumb, Location, LowRegister, Reference, Register, RegisterBank,
+    AnalysisPoint, Arm7TdmiArm, Arm7TdmiThumb, ArmInstruction as A, Condition, DataOperation,
+    ImmediateShift, IndexMode, Location, LowRegister, Operand2, Reference, Register, RegisterBank,
     RegisterLocation, ShiftKind, ThumbAddOperand, ThumbHighOperation, ThumbImmediateOperation,
-    ThumbInstruction as I,
+    ThumbInstruction as I, TransferWidth,
 };
-use arm946e_s::{Arm946EsThumb, ThumbInstruction as V5};
+use arm946e_s::{Arm946EsArm, Arm946EsThumb, ArmInstruction as ArmV5, ThumbInstruction as V5};
 use std::collections::BTreeMap;
 use typed_isa_core::{AccessOccurrence, ProfileSemantics, ReferenceKind, StaticReference};
 
@@ -27,17 +29,27 @@ fn tracked(l: &Location) -> bool {
     }
 }
 
-trait Inherited {
-    fn inherited(&self) -> Option<&I>;
+trait Inherited<Base> {
+    fn inherited(&self) -> Option<&Base>;
 }
 
-impl Inherited for I {
-    fn inherited(&self) -> Option<&I> {
+impl<T> Inherited<T> for T {
+    fn inherited(&self) -> Option<&Self> {
         Some(self)
     }
 }
 
-impl Inherited for V5 {
+impl Inherited<A> for ArmV5 {
+    fn inherited(&self) -> Option<&A> {
+        if let Self::Armv4T(i) = self {
+            Some(i)
+        } else {
+            None
+        }
+    }
+}
+
+impl Inherited<I> for V5 {
     fn inherited(&self) -> Option<&I> {
         if let Self::Armv4T(i) = self {
             Some(i)
@@ -47,8 +59,86 @@ impl Inherited for V5 {
     }
 }
 
-fn fold(
-    i: &impl Inherited,
+fn arm_load(i: &impl Inherited<A>) -> Option<Register> {
+    match *i.inherited()? {
+        A::SingleTransfer {
+            condition: Condition::Always,
+            load: true,
+            width: TransferWidth::Word,
+            register,
+            address,
+        } if address.base == Register::PC
+            && address.index == IndexMode::Offset
+            && register != Register::PC =>
+        {
+            Some(register)
+        }
+        _ => None,
+    }
+}
+
+fn thumb_load(i: &impl Inherited<I>) -> Option<Register> {
+    match *i.inherited()? {
+        I::PcRelativeLoad { destination, .. } => Some(destination.as_register()),
+        _ => None,
+    }
+}
+
+fn fold_arm(
+    i: &impl Inherited<A>,
+    at: &AnalysisPoint,
+    dest: &Location,
+    read: impl Fn(&Location) -> RegisterValue<Location>,
+) -> RegisterValue<Location> {
+    let Some(&A::DataProcessing {
+        condition: Condition::Always,
+        operation,
+        destination,
+        first,
+        second,
+        ..
+    }) = i.inherited()
+    else {
+        return Unknown;
+    };
+    let location = |r| Location::Register(at.register_location(r));
+    if destination == Register::PC || *dest != location(destination) {
+        return Unknown;
+    }
+    // A program counter operand has instruction-specific rules. Leave it
+    // unknown. Only the profile can supply a resolved literal address.
+    let reg = |r| {
+        if r == Register::PC {
+            Unknown
+        } else {
+            read(&location(r))
+        }
+    };
+    let rhs = match second {
+        Operand2::Immediate(n) => Constant(n.resolved_value()),
+        Operand2::Register {
+            register,
+            shift: ImmediateShift::LogicalLeft(n),
+        } => reg(register).left(n),
+        _ => return Unknown,
+    };
+    match operation {
+        DataOperation::Move => rhs,
+        DataOperation::Add => reg(first).plus(rhs),
+        DataOperation::Subtract => rhs
+            .constant()
+            .map_or(Unknown, |n| reg(first).add_signed(n.wrapping_neg() as i32)),
+        DataOperation::Or => reg(first)
+            .constant()
+            .zip(rhs.constant())
+            .map(|(x, y)| x | y)
+            .into(),
+        _ => Unknown,
+    }
+}
+
+fn fold_thumb(
+    i: &impl Inherited<I>,
     at: &AnalysisPoint,
     dest: &Location,
     read: impl Fn(&Location) -> RegisterValue<Location>,
@@ -137,8 +227,8 @@ fn fold(
     }
 }
 
-macro_rules! thumb {
-    ($cpu:ty) => {
+macro_rules! arm_profile {
+    ($cpu:ty, $fold:ident, $load:ident) => {
         impl RegisterProfile for $cpu {
             fn tracks(l: &Location) -> bool {
                 tracked(l)
@@ -152,7 +242,7 @@ macro_rules! thumb {
                 dest: &Location,
                 read: impl Fn(&Location) -> Option<u32>,
             ) -> Option<u32> {
-                fold(i, at, dest, |r| read(r).into()).constant()
+                $fold(i, at, dest, |r| read(r).into()).constant()
             }
             fn value(
                 i: &Self::Instruction,
@@ -160,7 +250,7 @@ macro_rules! thumb {
                 dest: &Location,
                 read: impl Fn(&Location) -> RegisterValue<Location>,
             ) -> RegisterValue<Location> {
-                fold(i, at, dest, read)
+                $fold(i, at, dest, read)
             }
             fn literal(
                 i: &Self::Instruction,
@@ -168,9 +258,7 @@ macro_rules! thumb {
                 facts: &ProfileSemantics<Self>,
                 pool: &BTreeMap<u32, [u8; 4]>,
             ) -> Option<(Location, u32)> {
-                let I::PcRelativeLoad { destination, .. } = i.inherited()? else {
-                    return None;
-                };
+                let destination = $load(i)?;
                 let [
                     StaticReference {
                         target:
@@ -185,7 +273,7 @@ macro_rules! thumb {
                 else {
                     return None;
                 };
-                let r = at.register_location(destination.as_register());
+                let r = at.register_location(destination);
                 Some((
                     Location::Register(r),
                     u32::from_le_bytes(*pool.get(address)?),
@@ -195,5 +283,7 @@ macro_rules! thumb {
     };
 }
 
-thumb!(Arm7TdmiThumb);
-thumb!(Arm946EsThumb);
+arm_profile!(Arm7TdmiArm, fold_arm, arm_load);
+arm_profile!(Arm946EsArm, fold_arm, arm_load);
+arm_profile!(Arm7TdmiThumb, fold_thumb, thumb_load);
+arm_profile!(Arm946EsThumb, fold_thumb, thumb_load);
