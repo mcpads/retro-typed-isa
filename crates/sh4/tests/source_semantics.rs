@@ -129,6 +129,41 @@ fn delayed_transfer_defers_post_slot_float_context_until_slot_composition() {
 }
 
 #[test]
+fn only_the_admitted_slot_supplies_the_destination_context() {
+    use typed_isa_core::FlowGraph;
+    let at = point(GeneralRegisterBank::Banked, FloatBank::Primary);
+    let graph = |slot| {
+        FlowGraph::<Sh4Pr0Sz0>::propagate_with_slots(
+            &[
+                (0x1000, Instruction::Bts { disp: 2 }),
+                (0x1002, slot),
+                (0x1004, Instruction::Nop),
+                (0x1008, Instruction::Nop),
+            ],
+            at,
+            |i, _| !i.is_illegal_delay_slot(),
+        )
+    };
+    let flow = graph(Instruction::Frchg).unwrap();
+    let nodes = flow.facts().instructions();
+    assert_eq!(nodes[1].point.float_bank, FloatBank::Primary);
+    for pc in [0x1004, 0x1008] {
+        let dest = nodes.iter().find(|i| i.point.location == pc).unwrap();
+        assert_eq!(
+            dest.point,
+            AnalysisPoint {
+                location: pc,
+                float_bank: FloatBank::Alternate,
+                ..at
+            }
+        );
+    }
+    // Neither loss nor a change of the selected decode profile may be ignored.
+    assert!(graph(Instruction::LdsFpscr { rm: Register::R2 }).is_err());
+    assert!(graph(Instruction::Fschg).is_err());
+}
+
+#[test]
 fn rte_delay_slot_uses_the_sr_context_restored_from_ssr() {
     let initial = point(GeneralRegisterBank::Primary, FloatBank::Primary);
     let slot = Sh4Pr0Sz0::semantics(&Instruction::Rte, &initial)

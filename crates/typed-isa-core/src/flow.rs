@@ -201,6 +201,10 @@ where
                 }
                 blocked = stop;
                 next = destinations;
+                let after = flow.fallthrough.as_ref().expect("ordinary slot");
+                for dest in &mut next {
+                    *dest = S::after_delay_slot(dest.clone(), after);
+                }
             } else if let Some(slot) = &flow.delay_slot {
                 if admits.is_some() {
                     if lost || slot.execution != crate::DelaySlotExecution::Always {

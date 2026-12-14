@@ -324,6 +324,30 @@ fn source_prefix_instruction_carries_known_state_to_its_successor() {
         semantics.control_flow.fallthrough.unwrap().prefixes.source,
         SourcePrefixState::Known([lane; 4])
     );
+
+    // BEQ has a mandatory slot. Both edges see its prefix, even though
+    // the owner alone cannot claim any post-slot prefix.
+    let code = [
+        (ADDRESS, decode_word(0x1000_0003, ADDRESS).unwrap()),
+        (ADDRESS + 4, instruction),
+    ];
+    let flow = typed_isa_core::FlowGraph::<Allegrex>::propagate_with_slots(
+        &code,
+        AnalysisPoint::new(ADDRESS, VfpuPrefixState::inactive()),
+        |_, _| true,
+    )
+    .unwrap();
+    let successors = flow.external_successors(1).unwrap();
+    assert_eq!(successors.len(), 2);
+    for location in [ADDRESS + 8, ADDRESS + 16] {
+        assert!(successors.contains(&AnalysisPoint::new(
+            location,
+            VfpuPrefixState {
+                source: SourcePrefixState::Known([lane; 4]),
+                ..VfpuPrefixState::inactive()
+            }
+        )));
+    }
 }
 
 #[test]

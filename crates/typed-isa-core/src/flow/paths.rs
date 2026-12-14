@@ -47,6 +47,7 @@ pub enum PathAction {
     Continue,
     /// The policy has checked an unconditional external call and
     /// applied the callee's assumed effects to the state at the return site.
+    /// This includes preservation of required post-slot profile context.
     ResumeCall,
     /// The policy has verified an unconditional return or indirect exit.
     Exit,

@@ -140,6 +140,16 @@ macro_rules! implement_profile {
                 semantics::semantics::<Self>(instruction, *at)
             }
 
+            fn after_delay_slot(
+                destination: AnalysisPoint,
+                after: &AnalysisPoint,
+            ) -> AnalysisPoint {
+                AnalysisPoint {
+                    location: destination.location,
+                    ..*after
+                }
+            }
+
             fn storage_relation(
                 left: &Self::Location,
                 right: &Self::Location,

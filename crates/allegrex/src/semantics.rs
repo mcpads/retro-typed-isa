@@ -1844,6 +1844,10 @@ impl typed_isa_core::StaticSemantics for Allegrex {
         semantics(instruction, *at)
     }
 
+    fn after_delay_slot(destination: AnalysisPoint, after: &AnalysisPoint) -> AnalysisPoint {
+        with_location(*after, destination.location)
+    }
+
     fn storage_relation(left: &Self::Location, right: &Self::Location) -> StorageRelation {
         storage_relation(left, right)
     }

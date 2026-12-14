@@ -393,6 +393,17 @@ pub trait StaticSemantics: TypedIsa + Sized {
         false
     }
 
+    /// Refine a destination using the ordinary fallthrough of its actual,
+    /// always-executed delay slot. Preserve the destination's code location.
+    /// The default applies when the slot cannot refine any context.
+    /// A summarized callee must preserve any context required on resumption.
+    fn after_delay_slot(
+        destination: Self::AnalysisPoint,
+        _slot_fallthrough: &Self::AnalysisPoint,
+    ) -> Self::AnalysisPoint {
+        destination
+    }
+
     /// Determine whether two profile-owned locations can name common storage.
     fn storage_relation(left: &Self::Location, right: &Self::Location) -> StorageRelation;
 }

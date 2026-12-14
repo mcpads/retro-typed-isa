@@ -310,6 +310,19 @@ and simultaneous slot and ordinary entry at one instruction are errors.
 `facts()` still describes the ISA's original edges, including named targets
 on opaque exits. Use the graph queries for execution order.
 
+For an admitted mandatory slot, `StaticSemantics::after_delay_slot` combines
+each destination's **location** with context proved by the slot's ordinary
+fallthrough. The default preserves the destination. SH-4 carries the slot's
+general bank, floating bank and FPSCR selection. Allegrex carries its VFPU
+prefix state. Unknowns stay unknown. SH-2, PSX, R5900 and VR4300 carry no
+such context in a destination. In particular a VR4300 Status write still
+invalidates the profile before composition. Other profiles have no slots.
+The rule also applies to the site reached after a summarized call. Resuming
+asserts that the callee preserves the required post-slot context. A caller
+unable to establish this must reject the call. This leaves standalone
+semantics, instruction identity, placement and both coverage denominators
+unchanged.
+
 `live_in` queries one register or flag across the graph. A possible read
 makes it live. Only an unconditional write to the same storage kills
 incoming demand, and a read in the same instruction takes priority.
