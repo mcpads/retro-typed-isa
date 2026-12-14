@@ -1,13 +1,24 @@
 use super::Error;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-/// One checked call. Depth is measured after the call slot.
+/// One checked call with a concrete target. Depth is measured after the call slot.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Call {
     /// Address of the linked instruction.
     pub site: u32,
     /// Declared callee entry.
     pub target: u32,
+    /// Live caller frame bytes at this particular call.
+    pub depth: u32,
+}
+
+/// A guarded invocation whose possible implementations remain external.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CallbackCall {
+    /// Address of the linked instruction.
+    pub site: u32,
+    /// Address of the writable word, never a proposed callee address.
+    pub word: u32,
     /// Live caller frame bytes at this particular call.
     pub depth: u32,
 }
@@ -44,6 +55,7 @@ impl StackUsage {
 pub struct Proof {
     stacks: BTreeMap<u32, StackUsage>,
     calls: BTreeMap<u32, Vec<Call>>,
+    callbacks: BTreeMap<u32, Vec<CallbackCall>>,
     external: BTreeSet<u32>,
 }
 
@@ -53,13 +65,19 @@ impl Proof {
         self.stacks.get(&entry).copied()
     }
 
-    /// All calls in this definition, ordered by instruction address.
-    /// An empty slice denotes a checked leaf. An absent slice is not a leaf.
+    /// All concrete calls in this definition, ordered by instruction address.
+    /// A leaf has empty slices for both this and [Self::callbacks].
+    /// External and unknown entries have no slice.
     pub fn calls(&self, entry: u32) -> Option<&[Call]> {
         self.calls.get(&entry).map(Vec::as_slice)
     }
 
-    /// This definition and all its transitive callees, once each in address
+    /// All guarded callbacks in this definition, ordered by instruction address.
+    pub fn callbacks(&self, entry: u32) -> Option<&[CallbackCall]> {
+        self.callbacks.get(&entry).map(Vec::as_slice)
+    }
+
+    /// This definition and all its concrete transitive callees, once each in address
     /// order. External targets are included and have no [Self::calls].
     /// Returns `None` for an unknown or external starting address.
     pub fn reachable(&self, entry: u32) -> Option<impl Iterator<Item = u32>> {
@@ -76,7 +94,8 @@ impl Proof {
         Some(seen.into_iter())
     }
 
-    /// All declared external entries, including unused assumptions.
+    /// All declared external addresses, including unused assumptions.
+    /// See [Self::callbacks] for assumptions with no concrete address.
     pub fn assumptions(&self) -> impl Iterator<Item = u32> + '_ {
         self.external.iter().copied()
     }
@@ -86,11 +105,16 @@ impl Proof {
 pub(super) struct Local {
     peak: u32,
     calls: BTreeMap<u32, Call>,
+    callbacks: BTreeMap<u32, CallbackCall>,
 }
 
 impl Local {
     pub(super) fn call(&mut self, edge: Call) {
         self.calls.entry(edge.site).or_insert(edge);
+    }
+
+    pub(super) fn callback(&mut self, edge: CallbackCall) {
+        self.callbacks.entry(edge.site).or_insert(edge);
     }
 
     pub(super) fn observe(&mut self, depth: u32) {
@@ -121,11 +145,12 @@ impl Graph {
         let mut ready = VecDeque::new();
         let mut stacks = BTreeMap::new();
         let mut calls = BTreeMap::new();
+        let mut callbacks = BTreeMap::new();
         for (entry, body) in self.bodies {
             let mut usage = StackUsage {
                 local: body.peak,
                 checked: body.peak,
-                open: false,
+                open: !body.callbacks.is_empty(),
             };
             let mut count = 0usize;
             for edge in body.calls.values() {
@@ -145,6 +170,7 @@ impl Graph {
             remaining.insert(entry, count);
             stacks.insert(entry, usage);
             calls.insert(entry, body.calls.into_values().collect());
+            callbacks.insert(entry, body.callbacks.into_values().collect());
         }
         while let Some(leaf) = ready.pop_front() {
             let child = stacks[&leaf];
@@ -168,6 +194,7 @@ impl Graph {
         Ok(Proof {
             stacks,
             calls,
+            callbacks,
             external: self.external,
         })
     }

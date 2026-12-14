@@ -1,7 +1,8 @@
 //! The two explicit word-stack conventions. Access kinds, widths, alias
 //! relations, control edges and load hazards still come from the profiles.
 
-use crate::{RegisterProfile, RegisterValues};
+use super::comparison::Comparison;
+use crate::{ByteSpan, RegisterProfile, RegisterValue, RegisterValues};
 use Action::*;
 use Address::*;
 use psx_r3000a as p;
@@ -28,12 +29,27 @@ pub(super) trait Machine:
     const SP: Self::Location;
     const LINK: Self::Location;
     const WIDTH: u32;
+    const LOAD_ABSOLUTE_LITERAL: bool;
+    fn literal_value(bytes: [u8; 4]) -> u32;
     fn registers() -> Vec<Self::Location>;
     fn is_call(i: &Self::Instruction) -> bool;
     fn call_register(i: &Self::Instruction) -> Option<Self::Location>;
     fn is_return(i: &Self::Instruction) -> bool;
     fn frame(i: &Self::Instruction) -> Option<Action<Self::Location>>;
     fn memory(l: &Self::Location, values: &RegisterValues<Self::Location>) -> Option<Address>;
+    fn span(l: &Self::Location, values: &RegisterValues<Self::Location>) -> Option<ByteSpan>;
+    fn word_operand(i: &Self::Instruction) -> Option<Self::Location>;
+    fn tests_zero(i: &Self::Instruction, r: Self::Location) -> bool;
+    fn branches_on_zero(i: &Self::Instruction, r: Self::Location, tested: bool) -> bool;
+    fn comparison(
+        _: &Self::Instruction,
+        _: Option<&RegisterValues<Self::Location>>,
+    ) -> Option<Comparison<Self::Location>> {
+        None
+    }
+    fn branches_on_set(_: &Self::Instruction, _: Self::Location) -> bool {
+        false
+    }
     fn literal(_: &Self::Instruction, _: u32) -> Option<(Self::Location, u32)> {
         None
     }
@@ -50,6 +66,10 @@ impl Machine for p::PsxR3000A {
     const SP: p::Location = p::Location::Gpr(p::Register::SP);
     const LINK: p::Location = p::Location::Gpr(p::Register::RA);
     const WIDTH: u32 = 4;
+    const LOAD_ABSOLUTE_LITERAL: bool = true;
+    fn literal_value(bytes: [u8; 4]) -> u32 {
+        u32::from_le_bytes(bytes)
+    }
 
     fn registers() -> Vec<p::Location> {
         use p::Location::*;
@@ -127,6 +147,70 @@ impl Machine for p::PsxR3000A {
         })
     }
 
+    fn span(l: &p::Location, values: &RegisterValues<p::Location>) -> Option<ByteSpan> {
+        let p::Location::Memory(m) = l else {
+            return None;
+        };
+        let base = values.get(&p::Location::Gpr(m.base));
+        let offset = i32::from(m.displacement);
+        // A merge touches only the aligned word containing its effective
+        // address. The overlap check already rounds down to word indices.
+        span(base, offset, if m.merge { 1 } else { m.byte_len })
+    }
+
+    fn word_operand(i: &p::Instruction) -> Option<p::Location> {
+        match *i {
+            p::Instruction::Lw { rt, .. } | p::Instruction::Sw { rt, .. } => {
+                Some(p::Location::Gpr(rt))
+            }
+            _ => None,
+        }
+    }
+
+    fn tests_zero(_: &p::Instruction, _: p::Location) -> bool {
+        false
+    }
+
+    fn branches_on_zero(i: &p::Instruction, r: p::Location, _: bool) -> bool {
+        use p::{Location::Gpr, Register as R};
+        matches!(*i, p::Instruction::Beq { rs, rt, .. }
+            if (rs == R::ZERO && r == Gpr(rt)) || (rt == R::ZERO && r == Gpr(rs)))
+    }
+
+    fn comparison(
+        i: &p::Instruction,
+        values: Option<&RegisterValues<p::Location>>,
+    ) -> Option<Comparison<p::Location>> {
+        use p::{Instruction::*, Location::Gpr, Register as R};
+        match *i {
+            Sltu { rd, rs, rt } if rd != rs && rs != R::ZERO && rd != R::ZERO => {
+                let limit = values?.get(&Gpr(rt)).constant()?;
+                (limit > 0).then_some(Comparison {
+                    source: Gpr(rs),
+                    flag: Gpr(rd),
+                    limit,
+                    signed: false,
+                })
+            }
+            Slti { rs, rt, immediate } | Sltiu { rs, rt, immediate }
+                if rs != rt && rs != R::ZERO && rt != R::ZERO && immediate > 0 =>
+            {
+                Some(Comparison {
+                    source: Gpr(rs),
+                    flag: Gpr(rt),
+                    limit: immediate as u32,
+                    signed: matches!(i, Slti { .. }),
+                })
+            }
+            _ => None,
+        }
+    }
+    fn branches_on_set(i: &p::Instruction, r: p::Location) -> bool {
+        use p::{Location::Gpr, Register as R};
+        matches!(*i, p::Instruction::Bne { rs, rt, .. }
+            if (rs == R::ZERO && r == Gpr(rt)) || (rt == R::ZERO && r == Gpr(rs)))
+    }
+
     fn unsigned_load(i: &p::Instruction) -> Option<(p::Location, u32)> {
         let (rt, max) = match *i {
             p::Instruction::Lbu { rt, .. } => (rt, u32::from(u8::MAX)),
@@ -141,6 +225,10 @@ impl Machine for h::Sh2 {
     const SP: h::Location = h::Location::Register(h::Register::R15);
     const LINK: h::Location = h::Location::Pr;
     const WIDTH: u32 = 2;
+    const LOAD_ABSOLUTE_LITERAL: bool = false;
+    fn literal_value(bytes: [u8; 4]) -> u32 {
+        u32::from_be_bytes(bytes)
+    }
 
     fn registers() -> Vec<h::Location> {
         use h::Location::*;
@@ -188,6 +276,40 @@ impl Machine for h::Sh2 {
     fn status(l: h::Location) -> bool {
         l == h::Location::Sr
     }
+    fn span(l: &h::Location, values: &RegisterValues<h::Location>) -> Option<ByteSpan> {
+        use h::{Addressing::*, Location as L, Register as R};
+        let L::Memory(m) = l else { return None };
+        let gpr = |r| values.get(&L::Register(r));
+        let gbr = values.get(&L::Gbr);
+        let (base, offset) = match m.addressing {
+            Register(r) | PostIncrement(r) => (gpr(r), 0),
+            PreDecrement(r) => (gpr(r), -i32::from(m.byte_len)),
+            Displacement { base, displacement } => (gpr(base), i32::from(displacement)),
+            GbrDisplacement(d) => (gbr, i32::from(d)),
+            IndexedR0(r) => return indexed_span(gpr(r), gpr(R::R0), m.byte_len),
+            GbrIndexedR0 => return indexed_span(gbr, gpr(R::R0), m.byte_len),
+            PcRelative(a) => (RegisterValue::Constant(a), 0),
+            ExceptionFrame => return None,
+        };
+        span(base, offset, m.byte_len)
+    }
+
+    fn word_operand(i: &h::Instruction) -> Option<h::Location> {
+        match *i {
+            h::Instruction::MovLLoad { rn: r, .. } | h::Instruction::MovLStore { rm: r, .. } => {
+                Some(h::Location::Register(r))
+            }
+            _ => None,
+        }
+    }
+
+    fn tests_zero(i: &h::Instruction, r: h::Location) -> bool {
+        matches!(*i, h::Instruction::Tst { rm, rn } if rm == rn && r == h::Location::Register(rm))
+    }
+
+    fn branches_on_zero(i: &h::Instruction, _: h::Location, tested: bool) -> bool {
+        tested && matches!(i, h::Instruction::Bt { .. } | h::Instruction::Bts { .. })
+    }
     fn memory(l: &h::Location, values: &RegisterValues<h::Location>) -> Option<Address> {
         use h::{Addressing::*, Location as L, Register as R};
         let L::Memory(m) = l else { return None };
@@ -215,4 +337,22 @@ impl Machine for h::Sh2 {
             _ => Other,
         })
     }
+}
+
+fn span<L>(base: RegisterValue<L>, offset: i32, width: u8) -> Option<ByteSpan> {
+    indexed_span(base, RegisterValue::Constant(offset as u32), width)
+}
+
+// None means an unresolved pointer. Never turn a known wraparound
+// interval into permission to ignore a possible word overlap.
+fn indexed_span<L>(base: RegisterValue<L>, index: RegisterValue<L>, width: u8) -> Option<ByteSpan> {
+    let a = base.unsigned_range()?;
+    let b = index.unsigned_range()?;
+    let first = a.start().wrapping_add(*b.start());
+    let extent = (a.end() - a.start()).checked_add(b.end() - b.start());
+    Some(
+        extent
+            .and_then(|n| ByteSpan::indexed(first, 0..=n, 1, u32::from(width)))
+            .unwrap_or(ByteSpan::ALL),
+    )
 }

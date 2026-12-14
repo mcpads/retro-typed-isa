@@ -3,25 +3,36 @@
 //! liveness. No callee behavior is inferred from an address or a name.
 //!
 //! Supply exact instruction inventories, each with a single entry. All
-//! declarations are checked together, in any order. No recursion, unresolved
-//! calls, tail calls, partial inventories or pending register results across
-//! a boundary are admitted. A result is conditional on normal completion,
+//! declarations are checked together, in any order. Concrete call cycles, undeclared
+//! calls, tail calls, partial inventories and pending results across a
+//! boundary are rejected. A result is conditional on normal completion,
 //! valid and disjoint code and stack placement, aligned entry SP, the
 //! external contracts and the caller's non-stack store policy.
 
 mod architecture;
+mod comparison;
 mod contract;
+mod cursor;
 mod graph;
+mod guard;
+mod memory;
 mod stack;
+mod transfer;
+mod words;
 
 pub use contract::Contract;
-pub use graph::{Call, Proof, StackUsage};
+pub use graph::{Call, CallbackCall, Proof, StackUsage};
+pub use words::{Callback, Inputs, Origin, Permit, WordContract, WordProof, WordStore};
 
-use self::{architecture::Machine, contract::Bounds, stack::Frame};
+use self::{architecture::Machine, contract::Bounds, stack::Frame, transfer::Transfer};
 use crate::{ReadyError, RegisterValue, RegisterValues, paths};
 use psx_r3000a as psx;
-use std::{cell::RefCell, collections::BTreeMap};
-use typed_isa_core::{ControlAction, ControlTarget, PathAction, PathError, PathStep};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+};
+use typed_isa_core::{IndirectCall, PathError};
+use words::Observations;
 
 /// One definition, or an explicitly assumed external implementation.
 pub struct Function<'a, I, L> {
@@ -30,17 +41,18 @@ pub struct Function<'a, I, L> {
     contract: Contract<'a, L>,
     scratch: u32,
     indirect: &'a [(u32, u32)],
+    words: WordContract<'a, L>,
+    callbacks: &'a [Callback<'a, L>],
+    captures: &'a [(u32, u32)],
+    cursors: &'a [(L, L, u32)],
 }
 
 impl<'a, I, L> Function<'a, I, L> {
     /// A typed body to check, including all of its branches and slots.
     pub fn new(entry: u32, code: &'a [(u32, I)], contract: Contract<'a, L>) -> Self {
         Self {
-            entry,
             code: Some(code),
-            contract,
-            scratch: 0,
-            indirect: &[],
+            ..Self::external(entry, contract)
         }
     }
 
@@ -53,6 +65,10 @@ impl<'a, I, L> Function<'a, I, L> {
             contract,
             scratch: 0,
             indirect: &[],
+            words: WordContract::default(),
+            callbacks: &[],
+            captures: &[],
+            cursors: &[],
         }
     }
 
@@ -65,12 +81,44 @@ impl<'a, I, L> Function<'a, I, L> {
         self
     }
 
+    /// Track (pointer, index, stride in bytes) relations for this body.
+    /// These are queries, never assumed input bounds. Infer the base from
+    /// simultaneous constants. Keep the relation only across proved
+    /// increments and matching joins. Each pointer is unique and cannot
+    /// also serve as an index. Strides must be nonzero.
+    pub fn with_cursors(mut self, cursors: &'a [(L, L, u32)]) -> Self {
+        self.cursors = cursors;
+        self
+    }
+
     /// Require each listed (call instruction address, target entry) pair
     /// to be a JALR through a distinct source linking R31, or a JSR.
     /// The source must hold this exact address on **every** arrival at
     /// the call, before the slot. Unlisted indirect calls are rejected.
     pub fn with_indirect_calls(mut self, sites: &'a [(u32, u32)]) -> Self {
         self.indirect = sites;
+        self
+    }
+
+    /// Declare word effects to check in this definition or assume for an
+    /// external. Use [verify_psx_with_words] or [verify_sh2_with_words].
+    pub fn with_words(mut self, words: WordContract<'a, L>) -> Self {
+        self.words = words;
+        self
+    }
+
+    /// Admit explicitly guarded external calls in addition to any exact
+    /// indirect targets. No owner can appear in both lists.
+    pub fn with_callbacks(mut self, callbacks: &'a [Callback<'a, L>]) -> Self {
+        self.callbacks = callbacks;
+        self
+    }
+
+    /// Name the entry word returned by a concrete call, even when its
+    /// contents were previously unknown. Each pair is (call site, word).
+    /// A site can capture one word. Repeated calls invalidate old copies.
+    pub fn with_captures(mut self, captures: &'a [(u32, u32)]) -> Self {
+        self.captures = captures;
         self
     }
 }
@@ -101,6 +149,18 @@ pub enum Violation<L> {
     /// A store could clobber a protected word.
     #[error("unapproved store to {0:?}")]
     Store(L),
+    /// A tracked word no longer has its promised origin.
+    #[error("unproved contents of writable word {0:#010x}")]
+    Word(u32),
+    /// The target did not come from the declared word and nonzero arm.
+    #[error("unproved guarded callback at {0:#010x}")]
+    Callback(u32),
+    /// The guarded invocation did not establish an input bound.
+    #[error("unproved input {1:?} at callback site {0:#010x}")]
+    CallbackArgument(u32, L),
+    /// A named capture is not returned by this callee.
+    #[error("invalid word capture at {0:#010x}")]
+    Capture(u32),
     /// No such function entry.
     #[error("undeclared callee {0:#010x}")]
     Target(u32),
@@ -164,7 +224,8 @@ pub fn verify_psx(
     alignment: u32,
     allow: impl Fn(Store<'_, psx::Location>) -> bool,
 ) -> Result<Proof, Error<psx::SemanticError, psx::Location>> {
-    verify::<psx::PsxR3000A>(functions, alignment, &[], allow)
+    verify::<psx::PsxR3000A>(functions, alignment, &[], None, |s| ordinary(allow(s)))
+        .map(|p| p.graph)
 }
 
 /// Check SH-2 BSR, declared JSR and RTS through PR, with R15 as SP. Pass the required
@@ -189,22 +250,73 @@ pub fn verify_sh2_with_literals(
     literals: &[(u32, [u8; 4])],
     allow: impl Fn(Store<'_, sh2::Location>) -> bool,
 ) -> Result<Proof, Error<sh2::SemanticError, sh2::Location>> {
-    verify::<sh2::Sh2>(functions, alignment, literals, allow)
+    verify::<sh2::Sh2>(functions, alignment, literals, None, |s| ordinary(allow(s)))
+        .map(|p| p.graph)
+}
+
+fn ordinary(allowed: bool) -> Permit {
+    if allowed {
+        Permit::Disjoint
+    } else {
+        Permit::Reject
+    }
+}
+
+/// As [verify_psx], with aligned immutable little-endian literals, distinct
+/// writable words and explicit store permissions. Track LW/SW, including
+/// exchanges in return slots. Only LW at an exact literal address imports
+/// its value. The caller establishes these bytes and their immutability.
+/// An external callback requires BEQ against zero on the loaded register
+/// and JALR on the guarded fallthrough. The caller owns physical aliases
+/// and must account for asynchronous interference and reentrant writes.
+pub fn verify_psx_with_words(
+    functions: &[Function<'_, psx::Instruction, psx::Location>],
+    alignment: u32,
+    literals: &[(u32, [u8; 4])],
+    words: &[u32],
+    allow: impl Fn(Store<'_, psx::Location>) -> Permit,
+) -> Result<WordProof<psx::Location>, Error<psx::SemanticError, psx::Location>> {
+    verify::<psx::PsxR3000A>(functions, alignment, literals, Some(words), allow)
+}
+
+/// As [verify_sh2_with_literals], with the same word obligations as
+/// [verify_psx_with_words]. Use register-indirect MOV.L. A guarded JSR
+/// requires TST Rn,Rn followed immediately by BT or BT/S to skip zero.
+/// Writable words must be separate from immutable literal pools.
+pub fn verify_sh2_with_words(
+    functions: &[Function<'_, sh2::Instruction, sh2::Location>],
+    alignment: u32,
+    literals: &[(u32, [u8; 4])],
+    words: &[u32],
+    allow: impl Fn(Store<'_, sh2::Location>) -> Permit,
+) -> Result<WordProof<sh2::Location>, Error<sh2::SemanticError, sh2::Location>> {
+    verify::<sh2::Sh2>(functions, alignment, literals, Some(words), allow)
+}
+
+#[derive(Clone, Copy)]
+struct Summary<'a, L> {
+    contract: Contract<'a, L>,
+    words: WordContract<'a, L>,
 }
 
 struct Policy<'a, L, A> {
-    entries: BTreeMap<u32, &'a Contract<'a, L>>,
+    entries: BTreeMap<u32, Summary<'a, L>>,
     literals: BTreeMap<u32, u32>,
+    words: BTreeSet<u32>,
+    observations: Option<RefCell<Observations<L>>>,
     alignment: u32,
     allow: A,
 }
+
+type Verified<F, L> = Result<WordProof<L>, Error<F, L>>;
 
 fn verify<S: Machine>(
     functions: &[Function<'_, S::Instruction, S::Location>],
     alignment: u32,
     literals: &[(u32, [u8; 4])],
-    allow: impl Fn(Store<'_, S::Location>) -> bool,
-) -> Result<Proof, Error<S::SemanticError, S::Location>> {
+    words: Option<&[u32]>,
+    allow: impl Fn(Store<'_, S::Location>) -> Permit,
+) -> Verified<S::SemanticError, S::Location> {
     if alignment < 4 || !alignment.is_power_of_two() || functions.iter().all(|f| f.code.is_none()) {
         return Err(Error::Configuration);
     }
@@ -212,14 +324,42 @@ fn verify<S: Machine>(
     let mut owners = BTreeMap::new();
     let mut bounds = Bounds::default();
     let registers = S::registers();
+    let mut tracked = BTreeSet::new();
+    for &w in words.unwrap_or_default() {
+        if !w.is_multiple_of(4) || !tracked.insert(w) {
+            return Err(Error::Inventory(w));
+        }
+    }
     for f in functions {
-        if !f.entry.is_multiple_of(S::WIDTH) || entries.insert(f.entry, &f.contract).is_some() {
+        let summary = Summary {
+            contract: f.contract,
+            words: f.words,
+        };
+        if !f.entry.is_multiple_of(S::WIDTH) || entries.insert(f.entry, summary).is_some() {
             return Err(Error::Inventory(f.entry));
         }
-        if !f.contract.valid::<S>(&registers, &mut bounds) {
+        if !f.contract.valid::<S>(&registers, &mut bounds)
+            || !cursor::Cursor::valid::<S>(f.cursors, &registers)
+            || !f.words.valid::<S>(&f.contract, &registers, &tracked)
+        {
             return Err(Error::Contract(f.entry));
         }
-        for (pc, _) in f.code.unwrap_or_default() {
+        for cb in f.callbacks {
+            let effects = WordContract {
+                preserves: cb.preserves,
+                ..Default::default()
+            };
+            if !tracked.contains(&cb.word)
+                || !cb.contract.valid::<S>(&registers, &mut bounds)
+                || !effects.valid::<S>(&cb.contract, &registers, &tracked)
+            {
+                return Err(Error::Contract(f.entry));
+            }
+        }
+        for (pc, op) in f.code.unwrap_or_default() {
+            if let Some(test) = S::comparison(op, None) {
+                bounds.limit(test.limit);
+            }
             if !pc.is_multiple_of(S::WIDTH) || owners.insert(*pc, f.entry).is_some() {
                 return Err(Error::Inventory(*pc));
             }
@@ -231,10 +371,16 @@ fn verify<S: Machine>(
         }
     }
     let mut pool = BTreeMap::new();
+    for &w in &tracked {
+        if (w..=w | 3).any(|p| owners.contains_key(&p) || entries.contains_key(&p)) {
+            return Err(Error::Inventory(w));
+        }
+    }
     for &(at, bytes) in literals {
         if !at.is_multiple_of(4)
+            || tracked.contains(&at)
             || (at..=(at | 3)).any(|p| owners.contains_key(&p) || entries.contains_key(&p))
-            || pool.insert(at, u32::from_be_bytes(bytes)).is_some()
+            || pool.insert(at, S::literal_value(bytes)).is_some()
         {
             return Err(Error::Inventory(at));
         }
@@ -242,6 +388,8 @@ fn verify<S: Machine>(
     let policy = Policy {
         entries,
         literals: pool,
+        words: tracked,
+        observations: words.map(|_| RefCell::new(Observations::default())),
         alignment,
         allow,
     };
@@ -249,21 +397,46 @@ fn verify<S: Machine>(
     for f in functions {
         let entry = f.entry;
         let Some(code) = f.code else {
-            if !f.indirect.is_empty() || f.scratch != 0 {
+            if !f.indirect.is_empty()
+                || !f.callbacks.is_empty()
+                || !f.captures.is_empty()
+                || !f.cursors.is_empty()
+                || f.scratch != 0
+            {
                 return Err(Error::Contract(entry));
             }
             graph.assume(entry);
             continue;
         };
-        let mut resolved = Vec::with_capacity(f.indirect.len());
-        for &(site, target) in f.indirect {
+        let mut resolved = Vec::with_capacity(f.indirect.len() + f.callbacks.len());
+        for (site, target) in f
+            .indirect
+            .iter()
+            .map(|&(p, t)| (p, IndirectCall::Target(t)))
+            .chain(
+                f.callbacks
+                    .iter()
+                    .map(|cb| (cb.site, IndirectCall::External)),
+            )
+        {
             let index = code
                 .iter()
                 .position(|(pc, _)| *pc == site)
                 .ok_or(Error::Inventory(site))?;
             resolved.push((index, target));
         }
-        let frame = Frame::new::<S>(&registers, &f.contract);
+        for (i, &(site, word)) in f.captures.iter().enumerate() {
+            if !policy.words.contains(&word)
+                || owners.get(&site) != Some(&entry)
+                || f.captures[..i].iter().any(|&(p, _)| p == site)
+                || !code.iter().any(|(pc, op)| {
+                    *pc == site && (S::is_call(op) || S::call_register(op).is_some())
+                })
+            {
+                return Err(Error::Contract(entry));
+            }
+        }
+        let frame = Frame::new::<S>(&registers, &f.contract, &policy.words, f.cursors);
         // The observation is idempotent. It never influences a path
         // decision. Revisited slots record the same edge and depth.
         let usage = RefCell::new(graph::Local::default());
@@ -273,7 +446,10 @@ fn verify<S: Machine>(
             frame,
             |a, b| a.join(b, &bounds),
             Some(&registers),
-            &resolved,
+            typed_isa_core::PathPolicy {
+                indirect: &resolved,
+                refine: Some(&|src, dst, frame| frame.refine(code[src].0, code[dst].0)),
+            },
             |step, frame| {
                 let action = frame.step::<S>(&step, f, &policy, &usage)?;
                 usage.borrow_mut().observe(frame.depth());
@@ -283,92 +459,13 @@ fn verify<S: Machine>(
         .map_err(|source| Error::Path { entry, source })?;
         graph.add(entry, usage.into_inner());
     }
-    graph.finish()
-}
-
-impl<L: Copy + Eq> Frame<L> {
-    fn step<S: Machine<Location = L>>(
-        &mut self,
-        step: &PathStep<'_, S>,
-        function: &Function<'_, S::Instruction, L>,
-        policy: &Policy<'_, L, impl Fn(Store<'_, L>) -> bool>,
-        usage: &RefCell<graph::Local>,
-    ) -> Result<PathAction, Violation<L>> {
-        // The return target is sampled by the owner, not by its slot.
-        if S::is_return(step.instruction) && self.values.get(&S::LINK) != identity(S::LINK) {
-            return Err(Violation::Link);
-        }
-        let indirect =
-            S::call_register(step.instruction).and_then(|l| self.values.get(&l).constant());
-        self.apply::<S>(step, function, &policy.literals, &policy.allow)?;
-        if let Some(transfer) = self.transfer.take() {
-            if step.slot_owner.is_none() {
-                return Err(Violation::Transfer);
-            }
-            match transfer {
-                Transfer::Call {
-                    site,
-                    target,
-                    resume,
-                } => {
-                    if self.values.get(&S::LINK) != RegisterValue::Constant(resume) {
-                        return Err(Violation::Link);
-                    }
-                    let callee = policy
-                        .entries
-                        .get(&target)
-                        .ok_or(Violation::Target(target))?;
-                    let depth = self.depth();
-                    if !depth.is_multiple_of(policy.alignment)
-                        || callee.stack_arguments > depth + function.contract.stack_arguments
-                    {
-                        return Err(Violation::Stack(depth));
-                    }
-                    self.resume::<S>(target, callee, function.scratch)?;
-                    usage.borrow_mut().call(Call {
-                        site,
-                        target,
-                        depth,
-                    });
-                    Ok(PathAction::ResumeCall)
-                }
-                Transfer::Return => {
-                    self.check_exit(&function.contract)?;
-                    Ok(PathAction::Exit)
-                }
-            }
-        } else {
-            match &step.semantics.control_flow.action {
-                ControlAction::LinkedTransfer {
-                    target,
-                    return_site,
-                } => {
-                    let site = *step.point;
-                    let target = match target {
-                        ControlTarget::Direct(p) if S::is_call(step.instruction) => *p,
-                        ControlTarget::Indirect(_) => indirect
-                            .filter(|&p| function.indirect.contains(&(site, p)))
-                            .ok_or(Violation::Indirect(site))?,
-                        _ => return Err(Violation::Transfer),
-                    };
-                    self.transfer = Some(Transfer::Call {
-                        site,
-                        target,
-                        resume: *return_site,
-                    });
-                }
-                _ if S::is_return(step.instruction) => self.transfer = Some(Transfer::Return),
-                _ => {}
-            }
-            Ok(PathAction::Continue)
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Transfer {
-    Call { site: u32, target: u32, resume: u32 },
-    Return,
+    Ok(WordProof {
+        graph: graph.finish()?,
+        observations: policy
+            .observations
+            .map(RefCell::into_inner)
+            .unwrap_or_default(),
+    })
 }
 
 fn identity<L>(base: L) -> RegisterValue<L> {

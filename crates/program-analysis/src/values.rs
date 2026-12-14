@@ -2,7 +2,7 @@
 
 use crate::{ReadyError, RegisterProfile, invalid_register, paths, writes};
 use std::{hash::Hash, ops::RangeInclusive};
-use typed_isa_core::{LocatedPoint, PathAction, PathError, PathStep, StorageRelation};
+use typed_isa_core::{LocatedPoint, PathAction, PathError, PathPolicy, PathStep, StorageRelation};
 
 /// A register fact common to every incoming path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +88,11 @@ pub struct ByteSpan {
 }
 
 impl ByteSpan {
+    pub(crate) const ALL: Self = Self {
+        first: 0,
+        last: u32::MAX,
+    };
+
     /// One access. Reject a zero width or a last byte beyond the address space.
     pub fn new(first: u32, width: u32) -> Option<Self> {
         Some(Self {
@@ -243,6 +248,43 @@ where
     S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
     S::CodeLocation: Hash,
 {
+    verify_value_paths_with_policy::<S, _, _>(
+        code,
+        entry,
+        locations,
+        inputs,
+        initial,
+        PathPolicy::default(),
+        visit,
+    )
+}
+
+/// As [verify_value_paths_with_inputs], with an explicit [PathPolicy].
+/// Edge refinements see only the caller's state. They cannot modify the
+/// register facts or pending results. All successors must be checked,
+/// including both arms of a conditional transfer after its slot.
+///
+/// For every proposed indirect call, justify the target or external
+/// interface before the slot and check its preconditions after the slot.
+/// As for direct calls, resuming forgets all nonconstant registers.
+pub fn verify_value_paths_with_policy<S: RegisterProfile, T: Clone + Eq, E>(
+    code: &[(S::CodeLocation, S::Instruction)],
+    entry: S::AnalysisPoint,
+    locations: &[S::Location],
+    inputs: &[(S::Location, u32)],
+    initial: T,
+    policy: PathPolicy<'_, S::AnalysisPoint, T>,
+    visit: impl Fn(
+        PathStep<'_, S>,
+        &mut T,
+        &RegisterValues<S::Location>,
+        &RegisterValues<S::Location>,
+    ) -> Result<PathAction, E>,
+) -> Result<(), ValuePathError<S::SemanticError, S::Location, E>>
+where
+    S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
+    S::CodeLocation: Hash,
+{
     if let Some(i) = invalid_register::<S>(locations) {
         return Err(ValuePathError::Register(i));
     }
@@ -270,11 +312,21 @@ where
         };
         *value = RegisterValue::Constant(*n);
     }
-    paths::verify_with_join::<S, _, _>(
+    let refine = |src, dst, state: &mut (T, RegisterValues<S::Location>)| {
+        if let Some(update) = policy.refine {
+            update(src, dst, &mut state.0);
+        }
+    };
+    paths::verify_pending::<S, _, _>(
         code,
         entry,
         (initial, entry_values),
         |(a, left), (b, right)| (a == b).then(|| (a.clone(), left.join(right))),
+        None,
+        PathPolicy {
+            indirect: policy.indirect,
+            refine: policy.refine.map(|_| &refine as _),
+        },
         |step, (state, values)| {
             let mut after = values.after::<S>(&step);
             let action = visit(step, state, values, &after)?;

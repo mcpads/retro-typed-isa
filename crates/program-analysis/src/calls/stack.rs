@@ -1,13 +1,18 @@
+use super::comparison::Predicate;
+use super::cursor::Cursor;
 use super::{
-    Bounds, Contract, Function, Machine, RegisterValue, RegisterValues, Store, Transfer, Violation,
+    Bounds, Contract, Function, Machine, Origin, Permit, Policy, RegisterValue, RegisterValues,
+    Store, Summary, Transfer, Violation,
     architecture::{Action, Address},
+    memory::Memory,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use typed_isa_core::{AccessKind, AccessOccurrence, PathStep};
 
 #[derive(Clone, PartialEq, Eq)]
 struct Saved<L> {
     value: RegisterValue<L>,
+    tag: Option<Origin<L>>,
     // Never use a status save as a full GPR or vice versa.
     status: bool,
 }
@@ -15,20 +20,31 @@ struct Saved<L> {
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Frame<L> {
     pub(super) values: RegisterValues<L>,
+    pub(super) memory: Memory<L>,
+    predicate: Option<Predicate<L>>,
+    cursors: Vec<Cursor<L>>,
     pub(super) transfer: Option<Transfer>,
     sp: i32,
     words: BTreeMap<i32, Saved<L>>,
 }
 
 impl<L: Eq + Copy> RegisterValues<L> {
-    fn set(&mut self, l: L, value: RegisterValue<L>) {
+    pub(super) fn set(&mut self, l: L, value: RegisterValue<L>) {
         self.0.iter_mut().find(|(r, _)| *r == l).unwrap().1 = value;
     }
 }
 
 impl<L: Copy + Eq> Frame<L> {
-    pub(super) fn new<S: Machine<Location = L>>(domain: &[L], contract: &Contract<'_, L>) -> Self {
+    pub(super) fn new<S: Machine<Location = L>>(
+        domain: &[L],
+        contract: &Contract<'_, L>,
+        tracked: &BTreeSet<u32>,
+        cursors: &[(L, L, u32)],
+    ) -> Self {
         Self {
+            memory: Memory::new(tracked),
+            predicate: None,
+            cursors: cursors.iter().map(Cursor::new).collect(),
             values: RegisterValues(
                 domain
                     .iter()
@@ -50,6 +66,10 @@ impl<L: Copy + Eq> Frame<L> {
             return None;
         }
         let mut result = self.clone();
+        result.memory.join(&other.memory);
+        if result.predicate != other.predicate {
+            result.predicate = None;
+        }
         for ((_, value), (_, incoming)) in result.values.0.iter_mut().zip(&other.values.0) {
             *value = bounds.join(*value, *incoming);
         }
@@ -61,19 +81,55 @@ impl<L: Copy + Eq> Frame<L> {
                 return false;
             }
             saved.value = bounds.join(saved.value, incoming.value);
-            saved.value != RegisterValue::Unknown
+            if saved.tag != incoming.tag {
+                saved.tag = None;
+            }
+            saved.value != RegisterValue::Unknown || saved.tag.is_some()
         });
+        for (cursor, other) in result.cursors.iter_mut().zip(&other.cursors) {
+            cursor.join(other);
+            cursor.refine(&mut result.values);
+        }
         Some(result)
+    }
+
+    pub(super) fn refine(&mut self, src: u32, dst: u32) {
+        if let Some(guard) = &mut self.memory.guard {
+            guard.edge(src, dst);
+        }
+        Predicate::edge(src, dst, &mut self.predicate, &mut self.values);
+        for cursor in &self.cursors {
+            cursor.refine(&mut self.values);
+        }
     }
 
     pub(super) fn resume<S: Machine<Location = L>>(
         &mut self,
-        target: u32,
-        callee: &Contract<'_, L>,
-        scratch: u32,
+        site: u32,
+        target: Option<u32>,
+        summary: &Summary<'_, L>,
+        function: &Function<'_, S::Instruction, L>,
     ) -> Result<(), Violation<L>> {
-        let outputs = callee.apply::<S>(target, &self.values)?;
-        let lost = callee.stack_arguments.max(scratch.min(self.depth()));
+        let callee = &summary.contract;
+        self.predicate = None;
+        let mut outputs = callee
+            .apply::<S>(target.unwrap_or(site), &self.values)
+            .map_err(|e| match (target, e) {
+                (None, Violation::Argument(_, r)) => Violation::CallbackArgument(site, r),
+                (_, e) => e,
+            })?;
+        let capture = function.captures.iter().find(|(p, _)| *p == site).copied();
+        if let Some((_, w)) = capture {
+            if !summary.words.returns.iter().any(|(_, word)| w == *word) {
+                return Err(Violation::Capture(site));
+            }
+            self.memory.forget_capture(site);
+            self.words
+                .retain(|_, saved| !saved.tag.is_some_and(|t| t.captured_at(site)));
+        }
+        let lost = callee
+            .stack_arguments
+            .max(function.scratch.min(self.depth()));
         let first_safe = i64::from(self.sp) + i64::from(lost);
         self.words
             .retain(|&offset, _| i64::from(offset) >= first_safe);
@@ -83,16 +139,23 @@ impl<L: Copy + Eq> Frame<L> {
             }
             self.save(self.sp + offset as i32, reg, false);
         }
+        self.memory =
+            self.memory
+                .resume(callee, &summary.words, &self.values, &mut outputs, capture);
+        for cursor in &mut self.cursors {
+            cursor.resume(callee.preserves, &outputs);
+        }
         self.values = outputs;
         Ok(())
     }
 
     fn save(&mut self, at: i32, reg: L, status: bool) {
         let value = self.values.get(&reg);
-        if value == RegisterValue::Unknown {
+        let tag = self.memory.tag(reg);
+        if value == RegisterValue::Unknown && tag.is_none() {
             self.words.remove(&at);
         } else {
-            self.words.insert(at, Saved { value, status });
+            self.words.insert(at, Saved { value, status, tag });
         }
     }
 
@@ -104,6 +167,7 @@ impl<L: Copy + Eq> Frame<L> {
             let expected = Saved {
                 value: super::identity(reg),
                 status: false,
+                tag: None,
             };
             if self.words.get(&(offset as i32)) != Some(&expected) {
                 return Err(Violation::Save(offset, reg));
@@ -131,11 +195,12 @@ impl<L: Copy + Eq> Frame<L> {
         &mut self,
         step: &PathStep<'_, S>,
         function: &Function<'_, S::Instruction, L>,
-        literals: &BTreeMap<u32, u32>,
-        allow: &impl Fn(Store<'_, L>) -> bool,
+        policy: &Policy<'_, L, impl Fn(Store<'_, L>) -> Permit>,
     ) -> Result<(), Violation<L>> {
         let op = S::frame(step.instruction);
+        self.predicate = Predicate::after(self.predicate, step, &self.values);
         let mut after = self.values.after::<S>(step);
+        let mut memory = self.memory.after(step, &self.values);
         match op {
             Some(Action::Adjust(delta)) => self.adjust(delta)?,
             Some(Action::Restore(reg)) => {
@@ -168,15 +233,32 @@ impl<L: Copy + Eq> Frame<L> {
                 } => (displacement, i32::from(width)),
                 Address::Alias => return Err(invalid),
                 Address::Other => {
-                    if write
-                        && !allow(Store {
+                    let span = S::span(&access.location, &self.values);
+                    let operand = S::word_operand(step.instruction)
+                        .filter(|_| access.occurrence == AccessOccurrence::Always);
+                    if write {
+                        let store = Store {
                             entry: function.entry,
                             pc: *step.point,
                             location: &access.location,
                             before: &self.values,
-                        })
+                        };
+                        let source = operand.and_then(|r| self.memory.origin(&self.values, r));
+                        if let Some(fact) = policy.admit(store, span, operand.is_some(), source)? {
+                            memory.store(fact.address, fact.source);
+                        }
+                    } else if let (Some(r), Some(span)) = (operand, span)
+                        && span.first().is_multiple_of(4)
+                        && span.last() == span.first() | 3
+                        && S::initial(&r).is_none()
                     {
-                        return Err(Violation::Store(access.location));
+                        if memory.contains(span.first()) {
+                            memory.load(span.first(), r, &mut after);
+                        } else if S::LOAD_ABSOLUTE_LITERAL
+                            && let Some(&n) = policy.literals.get(&span.first())
+                        {
+                            after.set(r, RegisterValue::Constant(n));
+                        }
                     }
                     continue;
                 }
@@ -224,12 +306,12 @@ impl<L: Copy + Eq> Frame<L> {
             } else if S::initial(&word).is_none() {
                 // The ready-path policy bars use of a delayed load until
                 // settled. No value is taken from incoming argument memory.
-                let value = self
+                let saved = self
                     .words
                     .get(&at)
-                    .filter(|saved| saved.status == S::status(word))
-                    .map_or(RegisterValue::Unknown, |saved| saved.value);
-                after.set(word, value);
+                    .filter(|saved| saved.status == S::status(word));
+                after.set(word, saved.map_or(RegisterValue::Unknown, |s| s.value));
+                memory.restore(word, saved.and_then(|s| s.tag));
             }
         }
         // A pending load is inaccessible until the readiness check has
@@ -238,7 +320,7 @@ impl<L: Copy + Eq> Frame<L> {
             after.set(dest, RegisterValue::UnsignedRange { min: 0, max });
         }
         if let Some((dest, address)) = S::literal(step.instruction, *step.point)
-            && let Some(&value) = literals.get(&address)
+            && let Some(&value) = policy.literals.get(&address)
         {
             after.set(dest, RegisterValue::Constant(value));
         }
@@ -252,7 +334,11 @@ impl<L: Copy + Eq> Frame<L> {
                 offset: self.sp,
             },
         );
+        for cursor in &mut self.cursors {
+            cursor.advance(step, &after);
+        }
         self.values = after;
+        self.memory = memory;
         Ok(())
     }
 }

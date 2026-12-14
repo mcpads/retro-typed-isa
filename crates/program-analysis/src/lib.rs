@@ -34,7 +34,7 @@ pub use paths::{ReadyError, ReadyPathError, verify_ready_paths};
 pub use profiles::pending_load;
 pub use values::{
     ByteSpan, RegisterValue, RegisterValues, ValuePathError, verify_value_paths,
-    verify_value_paths_with_inputs,
+    verify_value_paths_with_inputs, verify_value_paths_with_policy,
 };
 
 use std::{

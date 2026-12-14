@@ -7,14 +7,14 @@ use crate::{
 use std::collections::{HashMap, VecDeque};
 
 mod paths;
-pub use paths::{PathAction, PathError, PathStep};
+pub use paths::{IndirectCall, PathAction, PathError, PathPolicy, PathStep};
 
 // A graph with assumed returns is private to the invariant check. It cannot
 // be used for liveness or reaching definitions across unmodeled callees.
 #[derive(Clone, Copy)]
 enum Calls<'a, P> {
     Opaque,
-    CheckReturns(&'a [(usize, P)]),
+    CheckReturns(&'a [(usize, IndirectCall<P>)]),
 }
 
 /// A reachable graph in discovery order. Each instruction starts at one
@@ -171,13 +171,18 @@ where
                     target,
                     return_site,
                 } = &flow.action
-                && let Some(callee) = (match target {
-                    ControlTarget::Direct(p) => Some(p),
-                    ControlTarget::Indirect(_) => {
-                        resolved.iter().find(|(site, _)| *site == i).map(|(_, p)| p)
-                    }
-                })
-                && !indices.contains_key(&callee.code_location())
+                && match target {
+                    ControlTarget::Direct(p) => !indices.contains_key(&p.code_location()),
+                    ControlTarget::Indirect(_) => resolved.iter().any(|(site, call)| {
+                        *site == i
+                            && match call {
+                                IndirectCall::Target(p) => {
+                                    !indices.contains_key(&p.code_location())
+                                }
+                                IndirectCall::External => true,
+                            }
+                    }),
+                }
             {
                 // Admission still requires an explicit summary at the call
                 // boundary (after any slot) and a local return site.

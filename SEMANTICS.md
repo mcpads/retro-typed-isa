@@ -386,6 +386,24 @@ the proposed target on **every** arrival at the owner, before any slot
 can reuse the source register, and check the summary after the slot.
 Unlisted indirect calls stay opaque. No ordinary indirect jump qualifies.
 
+An opt-in call policy can also classify an indirect linked owner as an
+**external callback**. It supplies no destination. The consumer must
+prove the origin of the sampled target and explicitly assume an interface
+for every possible invocation, including a normal return to this routine
+from outside it. The same owner, slot, local continuation, profile and
+inventory checks apply. This adds no edge to ordinary control flow or
+liveness and gives no concrete target to reachability queries.
+
+The optional path policy can refine a separate copy of the outgoing
+state for each successor **before** its join. Both indices refer to the
+original inventory, including a slot as the source of its outgoing
+edges. Refinements must be deterministic, monotone and justified by
+the control facts. They cannot remove an edge or change its destination.
+With this policy, widen at entries and actual merges. A non-entry with
+a single predecessor receives the predecessor's latest transfer directly.
+Every cycle crosses an entry or a merge, so finite ascending joins still
+ensure convergence. The original exact and joined APIs keep their joins.
+
 ## Register analysis
 
 The [program-analysis consumer](crates/program-analysis/src/lib.rs) computes
@@ -449,6 +467,14 @@ Delayed, partial, possible and unsupported writes lose their values.
 Memory contents, physical aliases and callee behavior remain outside
 this analysis.
 
+`verify_value_paths_with_policy` also takes the explicit call and edge
+policy described above. An edge transfer can update only the caller's
+state. For example, a zero test on an external result can put distinct
+obligations on the two successors after its slot. The transfer cannot
+rewrite a register fact, mask a pending load or discard a successor.
+The caller must still justify any proposed indirect interface or address
+before the slot and all assumed effects at the call boundary.
+
 All register profiles can fold constants. For PSX and SH-2 integer
 registers, selected copies and additions can also preserve a signed byte
 offset from a named entry register, modulo 32 bits. Selected masks, shifts
@@ -501,12 +527,15 @@ stack, an explicit call alignment and normally completing instructions. The gene
 facts still classify JR as an indirect transfer. An unresolved call, tail
 jump, conditional call, recursive component, missing target, overlapping
 inventory or jump into a different function cannot certify a return.
-For each declared register-indirect site the value analysis must prove
-its exact destination at the owner. SH-2 can take aligned, immutable
-big-endian longwords separately from executable code. Only a PC-relative
-MOV.L referencing that exact word can import its value. Aliases and
-immutability are consumer obligations. The ordinary graph and liveness
-still stop at calls.
+For each concrete register-indirect site the value analysis must prove
+its exact destination at the owner. Open interfaces require the additional
+guards below. Both policies can take aligned immutable words separately
+from executable code. SH-2 reads a big-endian word only with a PC-relative
+MOV.L referencing its exact address. PSX reads a little-endian word
+only with LW at a proven absolute address, still subject to load delay.
+Reject a known store overlap with these words. The caller establishes
+the supplied bytes, immutability and disjointness through all aliases
+and external effects. The ordinary graph and liveness still stop at calls.
 
 The call slot must leave the architectural link pointing at the return
 site and establish every input bound. Verify each body with fresh entry
@@ -522,6 +551,27 @@ declared outputs survive a call. Substitute entry-relative outputs using
 the callee's actual inputs at the end of the slot, simultaneously. Numeric
 joins round outwards to a finite set of bounds from the contracts. Unequal
 symbolic values become unknown. No bound removes a branch.
+
+In the PSX function policy an immediate less-than test or an unsigned
+comparison with a proved constant register followed directly
+by a branch on a nonzero result can bound the tested unsigned value on
+the taken edge. A signed comparison additionally requires the entire
+incoming interval to be nonnegative. Distinct operands, an unchanged
+source through the branch slot and distinct destinations are required.
+The comparison limit supplies a finite join landmark. This uses existing
+PSX value and control facts. No other profile inherits this comparison
+rule. All profiles keep the same instruction and completeness gates.
+
+Both function conventions accept optional (cursor, index, stride)
+queries for word registers. This is a request to track an affine relation,
+never a bound supplied by the caller. Infer the intercept from simultaneous
+constants and track the difference between the cursor and the scaled index
+modulo the register width. Only known increments, unchanged registers and
+agreement at joins retain this relation. Drop it on unmodeled changes.
+An unsigned interval follows only when the corresponding products and
+sums fit. Keep index registers independent of all selected cursors to
+preserve finite widening. The consumer must still check the entire access
+width and any allocation boundaries.
 
 Track private saved words by signed offset from entry SP. Only recognized
 stack adjustments and aligned accesses inside the live frame or declared
@@ -560,6 +610,57 @@ stack rules. They retain their existing register and hook checks. Other
 profiles do not opt into either convention by sharing an opcode or word
 size. No profile instruction, semantic fact, encoding or completeness
 gate changes.
+
+### Writable words and guarded callbacks
+
+The optional word policy extends the two function conventions above.
+It operates on an explicit finite set of aligned, disjoint four-byte
+locations outside code and literal pools. A word starts as its own
+symbolic entry value. The policy imports no initial bytes from an image.
+It can distinguish a constant, an incoming register, an incoming word
+and a value captured at a named call. Unknown values establish no equality.
+At joins retain a source only on agreement. A whole-word exchange can
+return the old word and install an argument in its return slot. Substitute
+all outputs from a single pre-call state, taken **after** the calling
+slot. Unspecified word effects forget the value, including at external
+and callback boundaries. Verify the declared effects at every return of
+each definition. As with register contracts, an external effect is an
+assumption. A capture names the pre-call word returned by an exchange.
+Revisiting its site must invalidate old copies before creating a new
+identity. Stack copies follow the existing ownership and scratch rules.
+
+Only exact, unconditional PSX LW/SW or SH-2 register-indirect MOV.L
+accesses can transfer word identities. Reject overlapping partial,
+ambiguous or unsupported writes. When a numeric address interval crosses
+the end of the address space, conservatively include every word in the
+possible overlap check. An unresolved store needs an explicit
+disjointness assertion from the consumer. Physical aliases, memory
+placement, interference from other execution contexts and reentrancy
+remain consumer obligations. A lost source cannot certify a target.
+
+A guarded callback is a separate, open edge. Require a load from the
+declared word and a zero test on that very register on all incoming
+paths. PSX uses BEQ against zero. SH-2 uses TST of a register with itself
+immediately followed by BT or BT/S. Only the nonzero fallthrough can
+carry the guard, after any mandatory slot. No source overwrite, word
+replacement, call or bypass may intervene. Check the register before
+the indirect call slot and the interface after it. Both branch arms
+remain in the graph. A known nonzero address inside the current routine,
+inside a declared data word or at an invalid instruction alignment
+contradicts the assumed external interface. Separate checks of other
+routines do not identify them as implementations of the interface.
+Record the site, word and caller depth separately
+from calls with a known callee. Any such edge prevents a total stack
+bound. A concrete call through a writable word still requires proof of
+its **exact** value under the ordinary indirect call policy.
+
+This is a consumer of the existing memory, control and register facts.
+The optional external-call classification is profile-independent. Only
+the two word-stack policies implement these word and guard idioms.
+All other profiles retain their existing boundaries. No instruction
+classification, encoding denominator, semantic table or completeness
+gate changes. These checks do not enumerate possible writers outside
+the inventory or establish which callback, if any, will run.
 
 ## Semantic coverage gate
 

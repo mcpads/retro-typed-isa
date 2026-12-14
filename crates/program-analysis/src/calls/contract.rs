@@ -174,8 +174,15 @@ impl Default for Bounds {
 }
 
 impl Bounds {
+    pub(super) fn limit(&mut self, n: u32) {
+        self.0.extend([n - 1, n]);
+    }
+
     fn add(&mut self, range: &RangeInclusive<u32>) -> bool {
         self.0.extend([*range.start(), *range.end()]);
+        if range.start() == range.end() && *range.start() > 0 {
+            self.limit(*range.start());
+        }
         !range.is_empty()
     }
 

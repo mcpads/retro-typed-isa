@@ -2,7 +2,9 @@
 
 use crate::RegisterProfile;
 use std::hash::Hash;
-use typed_isa_core::{FlowGraph, LocatedPoint, PathAction, PathError, PathStep, StaticSemantics};
+use typed_isa_core::{
+    FlowGraph, LocatedPoint, PathAction, PathError, PathPolicy, PathStep, StaticSemantics,
+};
 
 /// A delayed register hazard or a failure of the routine's own invariant.
 #[derive(Debug, thiserror::Error)]
@@ -58,7 +60,15 @@ where
     S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
     S::CodeLocation: Hash,
 {
-    verify_pending::<S, _, _>(code, entry, initial, join, None, &[], visit)
+    verify_pending::<S, _, _>(
+        code,
+        entry,
+        initial,
+        join,
+        None,
+        PathPolicy::default(),
+        visit,
+    )
 }
 
 // Without an explicit register domain, require exact agreement. With a
@@ -70,14 +80,19 @@ pub(crate) fn verify_pending<S: RegisterProfile, T: Clone + Eq, E>(
     initial: T,
     join: impl Fn(&T, &T) -> Option<T>,
     domain: Option<&[S::Location]>,
-    resolved: &[(usize, S::AnalysisPoint)],
+    policy: PathPolicy<'_, S::AnalysisPoint, T>,
     visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
 ) -> Result<(), ReadyPathError<S, E>>
 where
     S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
     S::CodeLocation: Hash,
 {
-    FlowGraph::<S>::verify_paths_with_calls(
+    let refine = |src, dst, state: &mut (T, Vec<S::Location>)| {
+        if let Some(update) = policy.refine {
+            update(src, dst, &mut state.0);
+        }
+    };
+    FlowGraph::<S>::verify_paths_with_policy(
         code,
         entry,
         S::slot,
@@ -97,7 +112,10 @@ where
                 .collect();
             Some((join(a, b)?, union))
         },
-        resolved,
+        PathPolicy {
+            indirect: policy.indirect,
+            refine: policy.refine.map(|_| &refine as _),
+        },
         |step, (state, pending)| {
             for location in pending.drain(..) {
                 if step.semantics.may_read::<S>(&location)

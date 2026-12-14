@@ -13,7 +13,7 @@ use std::num::NonZeroUsize;
 
 mod assembly;
 mod flow;
-pub use flow::{FlowError, FlowGraph, PathAction, PathError, PathStep};
+pub use flow::{FlowError, FlowGraph, IndirectCall, PathAction, PathError, PathPolicy, PathStep};
 mod query;
 mod sequence;
 pub use assembly::{

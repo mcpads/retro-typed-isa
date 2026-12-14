@@ -4,6 +4,41 @@ use super::{Calls, FlowError, FlowGraph, Input};
 use crate::{ControlAction, ControlTarget, LocatedPoint, ProfileSemantics, StaticSemantics};
 use std::{collections::VecDeque, fmt, hash::Hash};
 
+/// Required evidence for a register-indirect linked owner. Neither case
+/// supplies an edge to normal graph or liveness queries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IndirectCall<P> {
+    /// Prove the sampled address is exactly this point outside the body.
+    Target(P),
+    /// Check an explicit external interface for all possible targets.
+    /// The policy must justify that the call returns from outside the body.
+    External,
+}
+
+type EdgeRefinement<'a, T> = dyn Fn(usize, usize, &mut T) + 'a;
+
+/// Optional call interfaces and edge-specific facts for
+/// [FlowGraph::verify_paths_with_policy].
+pub struct PathPolicy<'a, P, T> {
+    /// Each indirect linked owner can have one policy, by input index.
+    pub indirect: &'a [(usize, IndirectCall<P>)],
+    /// Refine an independent state for each (source, destination) pair
+    /// before its join. Both are original input indices. A branch with
+    /// a mandatory slot reaches its destinations from the slot. This
+    /// transfer must be monotone, deterministic and valid for every
+    /// represented path. It cannot suppress a successor.
+    pub refine: Option<&'a EdgeRefinement<'a, T>>,
+}
+
+impl<P, T> Default for PathPolicy<'_, P, T> {
+    fn default() -> Self {
+        Self {
+            indirect: &[],
+            refine: None,
+        }
+    }
+}
+
 /// Disposition *after* an instruction. For a delayed transfer the owner
 /// must continue to its slot. The slot acknowledges the resulting action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,6 +190,44 @@ where
         resolved: &[(usize, S::AnalysisPoint)],
         visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
     ) -> Result<(), PathError<S::SemanticError, E>> {
+        let calls: Vec<_> = resolved
+            .iter()
+            .map(|(i, p)| (*i, IndirectCall::Target(p.clone())))
+            .collect();
+        Self::verify_paths_with_policy(
+            code,
+            entry,
+            admits,
+            initial,
+            join,
+            PathPolicy {
+                indirect: &calls,
+                refine: None,
+            },
+            visit,
+        )
+    }
+
+    /// As [Self::verify_paths_with_calls], also permitting explicitly
+    /// assumed external callbacks with no concrete destination. Each
+    /// original input index may occur once. The policy must justify the
+    /// target or interface on every arrival before the call slot and
+    /// summarize the call after the slot. A return edge alone proves
+    /// neither the interface nor the identity of a callee.
+    ///
+    /// When an edge refinement is supplied, join only at entries and
+    /// multi-predecessor nodes. Elsewhere the latest transfer from the
+    /// sole predecessor covers its earlier transfers without widening.
+    pub fn verify_paths_with_policy<T: Clone + Eq, E>(
+        code: &[Input<S>],
+        entry: S::AnalysisPoint,
+        admits: impl Fn(&S::Instruction, &S::AnalysisPoint) -> bool,
+        initial: T,
+        join: impl Fn(&T, &T) -> Option<T>,
+        policy: PathPolicy<'_, S::AnalysisPoint, T>,
+        visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
+    ) -> Result<(), PathError<S::SemanticError, E>> {
+        let resolved = policy.indirect;
         let graph = Self::build(
             code,
             entry,
@@ -229,12 +302,23 @@ where
                 exits.push(node);
             }
             for &dst in &graph.successors[node] {
+                let mut edge = state.clone();
+                if let Some(refine) = policy.refine {
+                    refine(i, graph.input[dst], &mut edge);
+                }
                 let merged = match &incoming[dst] {
-                    None => state.clone(),
-                    Some(old) if *old == state => continue,
+                    None => edge,
+                    Some(old) if *old == edge => continue,
+                    Some(_)
+                        if policy.refine.is_some()
+                            && dst != 0
+                            && graph.predecessors[dst].len() == 1 =>
+                    {
+                        edge
+                    }
                     Some(old) => {
                         let merged =
-                            join(old, &state).ok_or(PathError::Conflict(graph.input[dst]))?;
+                            join(old, &edge).ok_or(PathError::Conflict(graph.input[dst]))?;
                         if merged == *old {
                             continue;
                         }

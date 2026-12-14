@@ -81,6 +81,17 @@ into the callee's writable argument area.
 cargo run -p program-analysis --example checked_calls
 ```
 
+For [writable words and guarded callbacks](SEMANTICS.md#writable-words-and-guarded-callbacks),
+declare the aligned words, their effects at each return and the interface
+at each indirect site. The [callback example](crates/program-analysis/examples/guarded_callback.rs)
+checks a pointer exchange and the argument passed on the nonzero branch.
+It rejects an overwrite in the branch slot. The callback remains an open
+dependency, so the proof gives no total stack bound.
+
+```sh
+cargo run -p program-analysis --example guarded_callback
+```
+
 ## Checking a patch before writing
 
 For a fixed-size image, use [`FixedImagePlan`](ISA.md#instruction-sources-and-fixed-images)
