@@ -1,11 +1,89 @@
 //! Register-only transfer rules. The ISA remains the owner of reads/writes.
 //! Sources: IDT R30xx Software Reference Manual, Hitachi SH-1/SH-2 Programming
 //! Manual, WDC W65C816S data sheet and NEC V-series User's Manual.
-use super::RegisterProfile;
+use super::{RegisterProfile, RegisterValue};
+use RegisterValue::{Constant, EntryOffset, Unknown, UnsignedRange};
 use psx_r3000a as p;
 use sh2 as h;
 use v30 as v;
 use w65c816 as w;
+
+// Word arithmetic is modular. For an interval we only keep a bound if
+// both endpoints stay in order and in range.
+impl<L> RegisterValue<L> {
+    fn add_signed(self, delta: i32) -> Self {
+        match self {
+            Constant(n) => Constant(n.wrapping_add_signed(delta)),
+            EntryOffset { base, offset } => offset
+                .checked_add(delta)
+                .map_or(Unknown, |offset| EntryOffset { base, offset }),
+            UnsignedRange { min, max } => {
+                match (min.checked_add_signed(delta), max.checked_add_signed(delta)) {
+                    (Some(min), Some(max)) => UnsignedRange { min, max },
+                    _ => Unknown,
+                }
+            }
+            Unknown => Unknown,
+        }
+    }
+
+    fn plus(self, other: Self) -> Self {
+        match (self, other) {
+            (UnsignedRange { min, max }, Constant(n))
+            | (Constant(n), UnsignedRange { min, max }) => {
+                // An unsigned base may be in the upper half of memory.
+                // Check the last address before adding it to either bound.
+                match max.checked_add(n) {
+                    Some(max) => UnsignedRange { min: min + n, max },
+                    None => Unknown,
+                }
+            }
+            (value, Constant(n)) | (Constant(n), value) => value.add_signed(n as i32),
+            _ => Unknown,
+        }
+    }
+
+    fn masked(self, mask: u32) -> Self {
+        match self {
+            Constant(n) => Constant(n & mask),
+            _ if mask == 0 => Constant(0),
+            _ => UnsignedRange { min: 0, max: mask },
+        }
+    }
+
+    fn left(self, shift: u8) -> Self {
+        if shift == 0 {
+            return self;
+        }
+        let Some(factor) = 1u32.checked_shl(u32::from(shift)) else {
+            return Unknown;
+        };
+        match self {
+            Constant(n) => Constant(n.wrapping_mul(factor)),
+            UnsignedRange { min, max } if max.checked_mul(factor).is_some() => UnsignedRange {
+                min: min * factor,
+                max: max * factor,
+            },
+            _ => Unknown,
+        }
+    }
+
+    fn right(self, shift: u8) -> Self {
+        match (self, shift) {
+            (value, 0) => value,
+            (_, 32..) => Unknown,
+            (Constant(n), _) => Constant(n >> shift),
+            (UnsignedRange { min, max }, _) => UnsignedRange {
+                min: min >> shift,
+                max: max >> shift,
+            },
+            _ => UnsignedRange {
+                min: 0,
+                max: u32::MAX >> shift,
+            },
+        }
+    }
+}
 
 /// Identify a pending integer GPR after a normally completing PSX load or
 /// coprocessor read. This excludes coprocessor-internal latency and GPR zero.
@@ -45,20 +123,62 @@ impl RegisterProfile for p::PsxR3000A {
     fn constant(
         i: &p::Instruction,
         pc: &u32,
-        _: &p::Location,
+        l: &p::Location,
         read: impl Fn(&p::Location) -> Option<u32>,
     ) -> Option<u32> {
-        use p::{Instruction::*, Location::Gpr, Register as R};
-        let reg = |r| if r == R::ZERO { Some(0) } else { read(&Gpr(r)) };
-        Some(match *i {
-            Lui { immediate, .. } => u32::from(immediate) << 16,
-            Ori { rs, immediate, .. } => reg(rs)? | u32::from(immediate),
-            Addiu { rs, immediate, .. } => reg(rs)?.wrapping_add_signed(i32::from(immediate)),
-            Addu { rs, rt, .. } => reg(rs)?.wrapping_add(reg(rt)?),
-            Sll { rt, shift, .. } => reg(rt)?.checked_shl(u32::from(shift))?,
-            Jal { .. } | Jalr { .. } => pc.wrapping_add(8),
-            _ => return None,
-        })
+        Self::value(i, pc, l, |l| read(l).into()).constant()
+    }
+    fn entry_base(l: &p::Location) -> bool {
+        matches!(l, p::Location::Gpr(r) if *r != p::Register::ZERO)
+    }
+    fn value(
+        i: &p::Instruction,
+        pc: &u32,
+        location: &p::Location,
+        read: impl Fn(&p::Location) -> RegisterValue<p::Location>,
+    ) -> RegisterValue<p::Location> {
+        use p::{
+            Instruction::*,
+            Location::{Gpr, Lo},
+            Register as R,
+        };
+        let reg = |r| {
+            if r == R::ZERO {
+                Constant(0)
+            } else {
+                read(&Gpr(r))
+            }
+        };
+        let binary = |rs, rt, f: fn(u32, u32) -> u32| {
+            reg(rs)
+                .constant()
+                .zip(reg(rt).constant())
+                .map(|(s, t)| f(s, t))
+                .into()
+        };
+        match *i {
+            Lui { immediate, .. } => Constant(u32::from(immediate) << 16),
+            Ori {
+                rs, immediate: 0, ..
+            } => reg(rs),
+            Ori { rs, immediate, .. } => {
+                reg(rs).constant().map(|n| n | u32::from(immediate)).into()
+            }
+            Andi { rs, immediate, .. } => reg(rs).masked(u32::from(immediate)),
+            Addiu { rs, immediate, .. } => reg(rs).add_signed(i32::from(immediate)),
+            Addu { rs, rt, .. } => reg(rs).plus(reg(rt)),
+            Subu { rs, rt, .. } => binary(rs, rt, u32::wrapping_sub),
+            Sltu { rs, rt, .. } => binary(rs, rt, |s, t| u32::from(s < t)),
+            // Signed and unsigned products have the same low word.
+            Mult { rs, rt } | Multu { rs, rt } if *location == Lo => {
+                binary(rs, rt, u32::wrapping_mul)
+            }
+            Mflo { .. } => read(&Lo),
+            Sll { rt, shift, .. } => reg(rt).left(shift),
+            Srl { rt, shift, .. } => reg(rt).right(shift),
+            Jal { .. } | Jalr { .. } => Constant(pc.wrapping_add(8)),
+            _ => Unknown,
+        }
     }
 }
 
@@ -73,18 +193,33 @@ impl RegisterProfile for h::Sh2 {
     fn constant(
         i: &h::Instruction,
         pc: &u32,
-        _: &h::Location,
+        l: &h::Location,
         read: impl Fn(&h::Location) -> Option<u32>,
     ) -> Option<u32> {
+        Self::value(i, pc, l, |l| read(l).into()).constant()
+    }
+    fn entry_base(l: &h::Location) -> bool {
+        matches!(l, h::Location::Register(_))
+    }
+    fn value(
+        i: &h::Instruction,
+        pc: &u32,
+        _: &h::Location,
+        read: impl Fn(&h::Location) -> RegisterValue<h::Location>,
+    ) -> RegisterValue<h::Location> {
         use h::{Instruction::*, Location::*};
         match *i {
-            MovImm { imm, .. } => Some(i32::from(imm) as u32),
+            MovImm { imm, .. } => Constant(i32::from(imm) as u32),
             MovReg { rm, .. } | LdsPr { rm } => read(&Register(rm)),
             StsPr { .. } => read(&Pr),
-            AddImm { rn, imm } => Some(read(&Register(rn))?.wrapping_add_signed(i32::from(imm))),
-            Mova { .. } => i.literal_pool_address(*pc),
-            Bsr { .. } | Bsrf { .. } | Jsr { .. } => Some(pc.wrapping_add(4)),
-            _ => None,
+            AddImm { rn, imm } => read(&Register(rn)).add_signed(i32::from(imm)),
+            Add { rn, rm } => read(&Register(rn)).plus(read(&Register(rm))),
+            ExtuB { rm, .. } => read(&Register(rm)).masked(0xff),
+            ExtuW { rm, .. } => read(&Register(rm)).masked(0xffff),
+            AndImm { imm } => read(&Register(h::Register::R0)).masked(u32::from(imm)),
+            Mova { .. } => i.literal_pool_address(*pc).into(),
+            Bsr { .. } | Bsrf { .. } | Jsr { .. } => Constant(pc.wrapping_add(4)),
+            _ => Unknown,
         }
     }
 }

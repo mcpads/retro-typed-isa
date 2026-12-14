@@ -57,6 +57,18 @@ checks a conditional call, then removes the restore on just one path.
 cargo run -p program-analysis --example checked_paths
 ```
 
+To check addresses and call arguments, use
+[`verify_value_paths`](SEMANTICS.md#values-and-byte-ranges-on-checked-paths).
+Read the register values before a store or after a call's delay slot.
+Track ordering and counts in your own path state. The
+[table example](crates/program-analysis/examples/checked_table.rs) checks a
+store for every possible input index. It then widens the mask and moves
+the field past the last record to show two rejected programs.
+
+```sh
+cargo run -p program-analysis --example checked_table
+```
+
 ## Checking a patch before writing
 
 For a fixed-size image, use [`FixedImagePlan`](ISA.md#instruction-sources-and-fixed-images)

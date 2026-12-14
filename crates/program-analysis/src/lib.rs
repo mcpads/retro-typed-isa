@@ -27,16 +27,21 @@
 #![deny(missing_docs)]
 mod paths;
 mod profiles;
+mod values;
 pub use paths::{ReadyError, ReadyPathError, verify_ready_paths};
 pub use profiles::pending_load;
+pub use values::{
+    ByteSpan, RegisterValue, RegisterValues, ValuePathError, verify_value_paths,
+    verify_value_paths_with_inputs,
+};
 
 use std::{
     collections::{BTreeSet, VecDeque},
     hash::Hash,
 };
 use typed_isa_core::{
-    AccessKind, AccessOccurrence, FlowError, FlowGraph, LocatedPoint, StaticSemantics,
-    StorageRelation,
+    AccessKind, AccessOccurrence, FlowError, FlowGraph, LocatedPoint, ProfileSemantics,
+    StaticSemantics, StorageRelation,
 };
 
 /// Consumer rules for a supported register domain. All other effects come
@@ -63,6 +68,50 @@ pub trait RegisterProfile: StaticSemantics {
         location: &Self::Location,
         read: impl Fn(&Self::Location) -> Option<u32>,
     ) -> Option<u32>;
+    /// Whether this location can name a 32-bit base at routine entry.
+    fn entry_base(_location: &Self::Location) -> bool {
+        false
+    }
+    /// Refine an exact, unconditional write for [verify_value_paths].
+    /// The default retains only constants in the profile's own width.
+    fn value(
+        ins: &Self::Instruction,
+        at: &Self::AnalysisPoint,
+        location: &Self::Location,
+        read: impl Fn(&Self::Location) -> RegisterValue<Self::Location>,
+    ) -> RegisterValue<Self::Location> {
+        Self::constant(ins, at, location, |l| read(l).constant()).into()
+    }
+}
+
+fn invalid_register<S: RegisterProfile>(locations: &[S::Location]) -> Option<usize> {
+    locations
+        .iter()
+        .enumerate()
+        .position(|(i, l)| !S::tracks(l) || locations[..i].contains(l))
+}
+
+#[derive(Default)]
+struct Writes {
+    exact: bool,
+    possible: bool,
+}
+
+fn writes<S: RegisterProfile>(facts: &ProfileSemantics<S>, l: &S::Location) -> Writes {
+    let mut result = Writes::default();
+    for access in &facts.location_accesses {
+        if access.kind != AccessKind::Write {
+            continue;
+        }
+        match S::storage_relation(&access.location, l) {
+            StorageRelation::Disjoint => (),
+            StorageRelation::Same if access.occurrence == AccessOccurrence::Always => {
+                result.exact = true;
+            }
+            _ => result.possible = true,
+        }
+    }
+    result
 }
 
 /// Possible origin of a register value, indexed in graph discovery order.
@@ -159,10 +208,8 @@ where
         entry: S::AnalysisPoint,
         locations: &[S::Location],
     ) -> Result<Self, AnalysisError<S::SemanticError>> {
-        for (i, l) in locations.iter().enumerate() {
-            if !S::tracks(l) || locations[..i].contains(l) {
-                return Err(AnalysisError::Register(i));
-            }
+        if let Some(i) = invalid_register::<S>(locations) {
+            return Err(AnalysisError::Register(i));
         }
         let graph = FlowGraph::<S>::propagate_with_slots(code, entry, S::slot)?;
         let items = graph.facts().instructions();
@@ -211,20 +258,7 @@ where
                 settled: state.settled.clone(),
             };
             for (j, l) in locations.iter().enumerate() {
-                let mut exact = false;
-                let mut possible = false;
-                for access in &item.semantics.location_accesses {
-                    if access.kind != AccessKind::Write {
-                        continue;
-                    }
-                    match S::storage_relation(&access.location, l) {
-                        StorageRelation::Disjoint => (),
-                        StorageRelation::Same if access.occurrence == AccessOccurrence::Always => {
-                            exact = true
-                        }
-                        _ => possible = true,
-                    }
-                }
+                let Writes { exact, possible } = writes::<S>(&item.semantics, l);
                 if !possible && !exact {
                     continue;
                 }

@@ -1,8 +1,8 @@
-//! Equal-state invariants on closed routines with explicit call summaries.
+//! Path invariants on closed routines with explicit call summaries.
 
 use super::{Calls, FlowError, FlowGraph, Input};
 use crate::{ControlAction, ControlTarget, LocatedPoint, ProfileSemantics, StaticSemantics};
-use std::{fmt, hash::Hash};
+use std::{collections::VecDeque, fmt, hash::Hash};
 
 /// Disposition *after* an instruction. For a delayed transfer the owner
 /// must continue to its slot. The slot acknowledges the resulting action.
@@ -114,6 +114,26 @@ where
         initial: T,
         visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
     ) -> Result<(), PathError<S::SemanticError, E>> {
+        Self::verify_paths_with_join(code, entry, admits, initial, |_, _| None, visit)
+    }
+
+    /// As [Self::verify_paths], with a conservative join for unequal states.
+    /// Return `None` to reject a conflict, or a state covering both inputs.
+    /// Equal inputs are reused without calling `join`.
+    ///
+    /// Accepted joins must be associative, commutative and idempotent, with
+    /// finite ascending chains. The verifier revisits a step whenever its
+    /// incoming state changes. Transfers must be monotone and deterministic.
+    /// Check every represented state and keep path history in `T`, not in
+    /// external counters. All control edges and exit requirements still apply.
+    pub fn verify_paths_with_join<T: Clone + Eq, E>(
+        code: &[Input<S>],
+        entry: S::AnalysisPoint,
+        admits: impl Fn(&S::Instruction, &S::AnalysisPoint) -> bool,
+        initial: T,
+        join: impl Fn(&T, &T) -> Option<T>,
+        visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
+    ) -> Result<(), PathError<S::SemanticError, E>> {
         let graph = Self::build(
             code,
             entry,
@@ -132,13 +152,16 @@ where
             ));
         }
 
-        // Discovery order guarantees an incoming edge from a previously
-        // visited node. Later arrivals only need to check the same invariant.
         let mut incoming = vec![None; code.len()];
         incoming[0] = Some(initial);
+        let mut work = VecDeque::from([0]);
+        let mut queued = vec![false; code.len()];
+        let mut reaches_exit = vec![false; code.len()];
         let mut exits = Vec::new();
         let mut next = Vec::new();
-        for (node, facts) in graph.facts.instructions().iter().enumerate() {
+        while let Some(node) = work.pop_front() {
+            queued[node] = false;
+            let facts = &graph.facts.instructions()[node];
             let i = graph.input[node];
             let instruction = &code[i].1;
             S::encode_one(instruction, &code[i].0).map_err(|_| PathError::Encoding(i))?;
@@ -161,25 +184,37 @@ where
             if action != expected {
                 return Err(PathError::Action(i, expected));
             }
-            if action == PathAction::Exit {
+            if action == PathAction::Exit && !reaches_exit[node] {
+                reaches_exit[node] = true;
                 exits.push(node);
             }
             for &dst in &graph.successors[node] {
-                if let Some(old) = &incoming[dst] {
-                    if *old != state {
-                        return Err(PathError::Conflict(graph.input[dst]));
+                let merged = match &incoming[dst] {
+                    None => state.clone(),
+                    Some(old) if *old == state => continue,
+                    Some(old) => {
+                        let merged =
+                            join(old, &state).ok_or(PathError::Conflict(graph.input[dst]))?;
+                        if merged == *old {
+                            continue;
+                        }
+                        merged
                     }
-                } else {
-                    incoming[dst] = Some(state.clone());
+                };
+                incoming[dst] = Some(merged);
+                if !queued[dst] {
+                    queued[dst] = true;
+                    work.push_back(dst);
                 }
             }
         }
 
         // A valid return on one arm cannot vouch for a closed loop on another.
-        let mut reaches_exit = vec![false; code.len()];
         while let Some(node) = exits.pop() {
-            if !std::mem::replace(&mut reaches_exit[node], true) {
-                exits.extend(&graph.predecessors[node]);
+            for &pred in &graph.predecessors[node] {
+                if !std::mem::replace(&mut reaches_exit[pred], true) {
+                    exits.push(pred);
+                }
             }
         }
         if let Some(node) = reaches_exit.iter().position(|v| !*v) {

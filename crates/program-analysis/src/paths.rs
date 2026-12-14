@@ -44,11 +44,31 @@ where
     S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
     S::CodeLocation: Hash,
 {
-    FlowGraph::<S>::verify_paths(
+    verify_with_join::<S, _, _>(code, entry, initial, |_, _| None, visit)
+}
+
+pub(crate) fn verify_with_join<S: RegisterProfile, T: Clone + Eq, E>(
+    code: &[(S::CodeLocation, S::Instruction)],
+    entry: S::AnalysisPoint,
+    initial: T,
+    join: impl Fn(&T, &T) -> Option<T>,
+    visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
+) -> Result<(), ReadyPathError<S, E>>
+where
+    S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
+    S::CodeLocation: Hash,
+{
+    FlowGraph::<S>::verify_paths_with_join(
         code,
         entry,
         S::slot,
         (initial, None::<S::Location>),
+        |(a, pending), (b, other)| {
+            if pending != other {
+                return None;
+            }
+            Some((join(a, b)?, pending.clone()))
+        },
         |step, (state, pending)| {
             if let Some(location) = pending.take()
                 && (step.semantics.may_read::<S>(&location)

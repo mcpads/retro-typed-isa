@@ -367,6 +367,16 @@ each block. It checks the verifier against transitive closure for every
 combination of the selected transfers and Boolean slot effects. That test
 checks the traversal and state agreement within this finite model.
 
+`FlowGraph::verify_paths_with_join` admits a second kind of proof over the
+same closed graph. On unequal arrivals a policy may reject the join or
+supply a conservative state covering both paths. The join must be
+associative, commutative and idempotent with finite ascending chains.
+Transfers must be monotone and checks must hold for every represented
+state. A changed input schedules another visit, including at the entry.
+Callbacks must tolerate repeated visits. The exact check rejects every
+unequal join. Both checks require the same actions, slots and exit paths
+on every profile with a located point.
+
 ## Register analysis
 
 The [program-analysis consumer](crates/program-analysis/src/lib.rs) computes
@@ -412,6 +422,55 @@ branch slot reaches each successor. A join with different pending locations,
 including an arrival without a pending result, fails conservatively.
 This uses the same register delay rules as `RegisterAnalysis`. It adds no
 timing model or hardware interlocks.
+
+### Values and byte ranges on checked paths
+
+`program_analysis::verify_value_paths` combines the readiness check with
+derived register values. The caller's proof state and pending register
+still have to agree exactly. Each tracked value survives a join only if
+all arrivals agree. A disagreement loses that value and propagates the
+loss through subsequent instructions, even around loops. No value can
+remove a control edge. A policy requiring a known value must reject an
+unknown result.
+
+The policy sees values before the instruction for address operands and
+after the instruction for results. At a delayed call, check arguments
+after the slot. On return only fixed architectural constants remain.
+Delayed, partial, possible and unsupported writes lose their values.
+Memory contents, physical aliases and callee behavior remain outside
+this analysis.
+
+All register profiles can fold constants. For PSX and SH-2 integer
+registers, selected copies and additions can also preserve a signed byte
+offset from a named entry register, modulo 32 bits. Selected masks, shifts
+and zero extensions can bound an unsigned index. A bound that could wrap
+is discarded. V30 subregisters and fixed-width W65C816 profiles retain
+their own constant and overlap rules without assuming flat word addresses.
+
+`verify_value_paths_with_inputs` can bind distinct tracked 32-bit entry
+bases to caller-supplied constants. Such a proof applies only to the
+specified inputs. An input cannot override an architectural constant,
+constrain a partial register or supply a callee result. Each re-entry
+merges with the original assumptions. A consumer checking a finite input
+domain must establish that domain independently and check each member.
+Selected PSX integer comparisons, subtractions and low product words can
+be folded for exact operands. This supplies no multiply timing guarantee.
+
+`RegisterValue::access_span` applies a signed displacement and a byte
+width to a known numeric base or a bounded interval of bases.
+`ByteSpan` checks the first and last byte of nonempty transfers and
+strided accesses with unsigned, nonwrapping arithmetic. A strided span
+includes gaps. The caller establishes the allocation, alignment and valid
+entry bases, identifies the instruction's access width and checks order
+and multiplicity in its path state. A relative offset alone says nothing
+about a physical address or the size of its allocation. These are consumer
+proofs over existing location accesses. They introduce no new ISA facts,
+encoding forms, semantic coverage obligations or execution observations.
+
+The [value closure test](crates/program-analysis/tests/value_closure.rs)
+compares two return-value claims against all reachable block and bit
+pairs in 1,728 small routines. It includes late arrivals, loops and
+overwrites in branch slots. Its guarantee is limited to this finite model.
 
 ## Semantic coverage gate
 
