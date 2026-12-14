@@ -61,7 +61,11 @@ dependencies = [
 name = "expected-write"
 version = "0.1.0"
 dependencies = [
+ "sh2",
  "thiserror",
+ "typed-isa-core",
+ "w65c816",
+ "z80",
 ]
 
 [[package]]

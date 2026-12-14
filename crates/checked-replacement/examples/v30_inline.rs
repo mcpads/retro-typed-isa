@@ -2,16 +2,12 @@
 //! followed by code. Run with `cargo run -p checked-replacement --example v30_inline`.
 
 use checked_replacement::InlineReplacement;
-use expected_write::{
-    ExpectedWrite, ImageRegion, MachineCodeProvenance, MachineCodeVerifierError, RegionKind,
-    WriteIntent, WritePlan,
-};
+use expected_write::{FixedImagePlan, TypedSource, WriteSite};
 use typed_isa_core::StaticSemantics;
 use v30::{
     AnalysisPoint, AssembledProgram, Assembler, CodeLocation, Condition, EffectiveAddress,
-    EffectiveAddressBase, EffectiveAddressDisplacement, ExpectedWriteVerifier, Instruction,
-    InterruptState, Location, Operand, OperandSize, Reference, Register8, Register16,
-    SegmentRegister, SegmentSelection, V30,
+    EffectiveAddressBase, EffectiveAddressDisplacement, Instruction, InterruptState, Location,
+    Operand, OperandSize, Reference, Register8, Register16, SegmentRegister, SegmentSelection, V30,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -139,30 +135,27 @@ fn patch(image: &[u8], original: &AssembledProgram, candidate: &Assembler) -> Re
         reference_bytes,
     )?;
 
-    let verifier = ExpectedWriteVerifier::new(|id: &str| match id {
-        "layout" => Ok(assembled.clone()),
-        _ => Err(MachineCodeVerifierError::new("unknown assembly source")),
-    });
-    let plan = WritePlan::new()
-        .region(ImageRegion {
-            id: "layout".into(),
-            range: file_offset..file_offset + checked.original().len(),
-            kind: RegionKind::MachineCode,
-            reason: "fixed-size inline layout routine".into(),
-        })
-        .write(ExpectedWrite {
-            id: "glyph-width".into(),
-            owner: "layout".into(),
-            purpose: "use narrower glyphs".into(),
+    let mut plan = FixedImagePlan::new();
+    plan.protect_bytes("columns", "retained column count", 0, &HEADER)?;
+    plan.code(
+        WriteSite {
+            id: "glyph-width",
+            owner: "layout",
+            purpose: "use narrower glyphs",
             offset: file_offset,
-            expected_original: checked.original().to_vec(),
-            replacement: checked.replacement().to_vec(),
-            intent: WriteIntent::MachineCode(MachineCodeProvenance {
-                assembly_source_id: "layout".into(),
-                isa_profile_id: v30::PROFILE_ID.into(),
-            }),
-        });
-    Ok(plan.apply(image, Some(&verifier))?)
+            expected_original: checked.original(),
+        },
+        "layout",
+        TypedSource::<V30>::from_spans(checked.replacement(), assembled.instruction_spans()),
+        |pc, byte| {
+            if pc.seg != CODE.seg {
+                return None;
+            }
+            let off = pc.off.checked_add(u16::try_from(byte).ok()?)?;
+            Some(HEADER.len() + usize::from(off.checked_sub(CODE.off)?))
+        },
+    )?;
+    Ok(plan.apply(image)?)
 }
 
 fn main() -> Result<()> {

@@ -1,6 +1,45 @@
 //! Write ownership and machine-code verification against immutable input.
+//!
+//! A [`FixedImagePlan`] binds the independent code source to its image
+//! position. In this example a one-byte header precedes a Z80 code window.
+//!
+//! ```
+//! use expected_write::{FixedImagePlan, TypedSource, WriteSite};
+//! use z80::{Instruction, Z80};
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let original = [0x40, 0, 0, 0];
+//! let mut plan = FixedImagePlan::new();
+//! plan.protect_bytes("header", "code window", 0, &[0x40])?;
+//! let code = TypedSource::<Z80>::encode([Instruction::Jp(0x8100)], |_| Some(0x8000))?;
+//! plan.code(
+//!     WriteSite {
+//!         id: "entry", owner: "layout", purpose: "redirect entry",
+//!         offset: 1, expected_original: &[0; 3],
+//!     },
+//!     "entry-jump",
+//!     code,
+//!     |pc, byte| {
+//!         let address = pc.checked_add(u16::try_from(byte).ok()?)?;
+//!         Some(1 + usize::from(address.checked_sub(0x8000)?))
+//!     },
+//! )?;
+//! assert_eq!(plan.apply(&original)?, [0x40, 0xc3, 0, 0x81]);
+//! plan.audit(&original, &[0x40, 0xc3, 0, 0x81])?;
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! Use [`TypedSources`] with [`WritePlan`] for explicit regions or a resize.
 
 #![deny(missing_docs)]
+
+mod fixed_image;
+mod sources;
+mod typed_source;
+
+pub use fixed_image::FixedImagePlan;
+pub use sources::{TypedSources, WriteSite};
+pub use typed_source::TypedSource;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -720,6 +759,14 @@ pub enum WritePlanError {
     ProtectedRegionOutsideOriginal {
         /// Identifier of the invalid protected region.
         id: String,
+    },
+    /// Retained bytes do not match the required original sequence.
+    #[error("protected region {id} original-byte precondition failed at {offset:#x}")]
+    ProtectedOriginalMismatch {
+        /// Identifier of the protected region.
+        id: String,
+        /// Start of the required sequence.
+        offset: usize,
     },
     /// Two declared semantic regions intersect.
     #[error("region {first_id} overlaps {second_id}")]

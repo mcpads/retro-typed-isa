@@ -48,6 +48,12 @@ cargo test -p program-analysis --doc
 
 ## Checking a patch before writing
 
+For a fixed-size image, use [`FixedImagePlan`](ISA.md#instruction-sources-and-fixed-images)
+to check code, data, metadata and retained bytes together. Supply an
+independent typed assembly and map each instruction byte to its file offset.
+The plan checks the original bytes before writing. Its `audit` method also
+accepts output built by another tool.
+
 The [V30 example](crates/checked-replacement/examples/v30_inline.rs) changes
 one glyph width in a synthetic image. It checks the input, a retained branch,
 a protected register and a segmented data reference before handing the
@@ -55,6 +61,15 @@ validated bytes and original typed assembly to `expected-write`.
 
 ```sh
 cargo run -p checked-replacement --example v30_inline
+```
+
+For an existing `WritePlan`, `TypedSources` can bind several code writes to
+one region. The [W65C816 example](crates/expected-write/examples/w65c816_runs.rs)
+grows an image and switches decode profiles at the accumulator width changes
+recorded by the assembler.
+
+```sh
+cargo run -p expected-write --example w65c816_runs
 ```
 
 The [inline replacement policy](ISA.md#inline-replacement) covers equal-size

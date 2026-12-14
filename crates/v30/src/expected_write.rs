@@ -1,6 +1,6 @@
 use expected_write::{
     DecodedInstruction as WritePlanInstruction, MachineCodeCheck, MachineCodeVerifier,
-    MachineCodeVerifierError, ResolvedMachineCode,
+    MachineCodeVerifierError, ResolvedMachineCode, TypedSource,
 };
 
 use crate::{AssembledProgram, PROFILE_ID, V30, format_instruction};
@@ -40,15 +40,7 @@ impl ResolvedMachineCode for AssembledProgram {
         &self,
         replacement: &[u8],
     ) -> Result<Vec<WritePlanInstruction>, MachineCodeVerifierError> {
-        let instructions = decode_source_program(replacement, self)?;
-        Ok(instructions
-            .into_iter()
-            .map(|placed| WritePlanInstruction {
-                offset: placed.offset,
-                len: placed.byte_len,
-                canonical: format_instruction(&placed.instruction),
-            })
-            .collect())
+        typed_source(self)?.decode(replacement)
     }
 
     fn reassemble(
@@ -56,60 +48,24 @@ impl ResolvedMachineCode for AssembledProgram {
         replacement: &[u8],
         instructions: &[WritePlanInstruction],
     ) -> Result<Vec<u8>, MachineCodeVerifierError> {
-        let decoded = decode_source_program(replacement, self)?;
-        if decoded.len() != instructions.len()
-            || decoded.iter().zip(instructions).any(|(placed, declared)| {
-                placed.offset != declared.offset
-                    || placed.byte_len != declared.len
-                    || format_instruction(&placed.instruction) != declared.canonical
-            })
-        {
-            return Err(MachineCodeVerifierError::new(
-                "Expected Write decode records changed before reassembly",
-            ));
-        }
-
-        decoded.iter().try_fold(Vec::new(), |mut bytes, placed| {
-            let encoded = <V30 as typed_isa_core::TypedIsa>::encode_one(
-                &placed.instruction,
-                &placed.location,
-            )
-            .map_err(|error| MachineCodeVerifierError::new(error.to_string()))?;
-            bytes.extend_from_slice(encoded.as_slice());
-            Ok(bytes)
-        })
+        typed_source(self)?.reassemble(replacement, instructions)
     }
 }
 
-fn decode_source_program(
-    bytes: &[u8],
+fn typed_source(
     program: &AssembledProgram,
-) -> Result<Vec<crate::PlacedInstruction>, MachineCodeVerifierError> {
-    if bytes != program.bytes() {
-        return Err(MachineCodeVerifierError::new(
-            "replacement differs from the resolved typed source",
-        ));
-    }
-    let decoded = crate::verify_placed_program(bytes, program.origin())
-        .map_err(|error| MachineCodeVerifierError::new(error.to_string()))?;
-    if decoded.len() != program.instruction_spans().len()
-        || decoded
-            .iter()
-            .zip(program.instruction_spans())
-            .any(|(actual, source)| {
-                actual.offset != source.offset
-                    || actual.byte_len != source.bytes.len().get()
-                    || actual.location != source.location
-                    || actual.instruction != source.instruction
-                    || &bytes[actual.offset..actual.offset + actual.byte_len]
-                        != source.bytes.as_slice()
-            })
-    {
-        return Err(MachineCodeVerifierError::new(
-            "resolved V30 source placement or instruction identity changed",
-        ));
-    }
-    Ok(decoded)
+) -> Result<TypedSource<'_, V30>, MachineCodeVerifierError> {
+    let source = TypedSource::<V30>::from_spans(program.bytes(), program.instruction_spans())
+        .with_formatter(format_instruction);
+    let origin = program.origin();
+    source.check_placement(0, |pc, byte| {
+        if pc.seg != origin.seg {
+            return None;
+        }
+        let address = pc.off.checked_add(u16::try_from(byte).ok()?)?;
+        Some(usize::from(address.checked_sub(origin.off)?))
+    })?;
+    Ok(source)
 }
 
 fn require_profile(check: &MachineCodeCheck<'_>) -> Result<(), MachineCodeVerifierError> {

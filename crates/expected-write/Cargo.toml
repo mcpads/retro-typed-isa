@@ -8,6 +8,12 @@ publish = false
 
 [dependencies]
 thiserror.workspace = true
+typed-isa-core = { path = "../typed-isa-core" }
+
+[dev-dependencies]
+sh2 = { path = "../sh2" }
+w65c816 = { path = "../w65c816" }
+z80 = { path = "../z80" }
 
 [lints]
 workspace = true

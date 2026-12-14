@@ -2,8 +2,8 @@
 use super::*;
 use expected_write::{
     DecodedInstruction, ExpectedWrite, MachineCodeCheck, MachineCodeProvenance,
-    MachineCodeVerifier, MachineCodeVerifierError as Failure, ResolvedMachineCode, WriteIntent,
-    WritePlan, WritePlanError,
+    MachineCodeVerifier, MachineCodeVerifierError as Failure, ResolvedMachineCode, TypedSource,
+    WriteIntent, WritePlan, WritePlanError,
 };
 
 /// A checked site and body pinned to two caller-mapped image ranges.
@@ -179,51 +179,20 @@ impl<S: CallProfile> MachineCodeVerifier for HookWrites<'_, S> {
 /// bytes and check its profile, write identity and image placement.
 pub struct ProgramSource<'a, S: CallProfile>(pub &'a S::Program);
 
+impl<S: CallProfile> ProgramSource<'_, S> {
+    fn source(&self) -> TypedSource<'_, S> {
+        TypedSource::from_spans(S::program_bytes(self.0), S::instructions(self.0))
+    }
+}
+
 impl<S: CallProfile> ResolvedMachineCode for ProgramSource<'_, S> {
     fn assembled_bytes(&self) -> &[u8] {
         S::program_bytes(self.0)
     }
     fn decode(&self, bytes: &[u8]) -> Result<Vec<DecodedInstruction>, Failure> {
-        let mismatch = || Failure::new("hook decode differs from checked instruction spans");
-        if bytes != self.assembled_bytes() {
-            return Err(mismatch());
-        }
-        let mut offset = 0;
-        let mut records = Vec::new();
-        for span in S::instructions(self.0) {
-            let decoded = S::decode_one(&bytes[offset..], &span.location)
-                .map_err(|e| Failure::new(e.to_string()))?;
-            if span.offset != offset
-                || decoded.source() != &span.bytes
-                || decoded.instruction() != &span.instruction
-            {
-                return Err(mismatch());
-            }
-            let len = decoded.source().len().get();
-            records.push(DecodedInstruction {
-                offset,
-                len,
-                canonical: format!("{:?}", decoded.instruction()),
-            });
-            offset += len;
-        }
-        if offset != bytes.len() {
-            return Err(mismatch());
-        }
-        Ok(records)
+        self.source().decode(bytes)
     }
     fn reassemble(&self, bytes: &[u8], records: &[DecodedInstruction]) -> Result<Vec<u8>, Failure> {
-        if self.decode(bytes)? != records {
-            return Err(Failure::new("changed hook decode records"));
-        }
-        let mut encoded = Vec::with_capacity(bytes.len());
-        for span in S::instructions(self.0) {
-            let d = S::decode_one(&bytes[span.offset..], &span.location)
-                .map_err(|e| Failure::new(e.to_string()))?;
-            let b = S::encode_one(d.instruction(), &span.location)
-                .map_err(|e| Failure::new(e.to_string()))?;
-            encoded.extend_from_slice(b.as_slice());
-        }
-        Ok(encoded)
+        self.source().reassemble(bytes, records)
     }
 }
