@@ -12,10 +12,12 @@ mod transfer;
 mod windows;
 mod writes;
 
-pub use call::{DelayedCall, check_delayed_call, check_sh2_literal_call};
+pub use call::{
+    DelayedCall, DelayedJump, check_delayed_call, check_sh2_literal_call, check_sh2_literal_jump,
+};
 pub use options::{DataAccess, LinkMode, Memory, Options};
 pub use relocate::{Relocatable, relocate};
-pub use writes::HookWrites;
+pub use writes::{HookWrites, ProgramSource};
 
 use program_analysis::RegisterProfile;
 use std::hash::Hash;

@@ -563,6 +563,85 @@ fn sh2_indirect_call_requires_the_matching_immutable_longword() {
 }
 
 #[test]
+fn sh2_latches_the_literal_before_the_slot_reuses_the_target_register() {
+    // Renesas SH-1/SH-2/SH-DSP Software Manual, sections 6.1.25–26.
+    // https://www.renesas.com/en/document/mas/sh-1sh-2sh-dsp-software-manual#page=190
+    use checked_trampoline::{check_sh2_literal_call, check_sh2_literal_jump};
+    let load = H::MovLPcRel { rn: G::R1, disp: 2 };
+    let call = [load, H::Jsr { rm: G::R1 }];
+    let jump = [load, H::Jmp { rm: G::R1 }];
+    let slot = H::MovWLoad {
+        rm: G::R6,
+        rn: G::R1,
+    };
+    let observed = [0x61, 0x61];
+    let pc = 0x1002;
+    let to = 0x2000_u32;
+    let pool = (0x100c, to.to_be_bytes());
+    let linked = |pair| check_sh2_literal_call(pc, pair, &slot, &observed, pool, to);
+    let unlinked = |pair| check_sh2_literal_jump(pc, pair, &slot, &observed, pool, to);
+    assert_eq!(linked(&call).unwrap().return_site, 0x1008);
+    let edge = unlinked(&jump).unwrap();
+    assert_eq!(
+        (edge.instruction, edge.slot, edge.target),
+        (0x1004, 0x1006, to)
+    );
+    assert!(linked(&jump).is_err());
+    assert!(unlinked(&call).is_err());
+    assert!(unlinked(&[load, H::Jmp { rm: G::R0 }]).is_err());
+}
+
+#[test]
+fn sh2_jump_requires_the_observed_slot_an_intact_pr_and_exact_pool_binding() {
+    use checked_trampoline::check_sh2_literal_jump;
+    let pair = [H::MovLPcRel { rn: G::R1, disp: 2 }, H::Jmp { rm: G::R1 }];
+    let check = |slot: H, observed: &[u8], at, value: u32| {
+        check_sh2_literal_jump(
+            0x1000,
+            &pair,
+            &slot,
+            observed,
+            (at, value.to_be_bytes()),
+            0x2000,
+        )
+    };
+    check(H::Nop, &[0, 9], 0x100c, 0x2000).unwrap();
+    assert!(check(H::Nop, &[0, 9], 0x1010, 0x2000).is_err());
+    assert!(check(H::Nop, &[0, 9], 0x100c, 0x0020_0000).is_err());
+    assert!(check(H::Nop, &[0, 8], 0x100c, 0x2000).is_err());
+    assert!(matches!(
+        check(H::LdsPr { rm: G::R2 }, &[0x42, 0x2a], 0x100c, 0x2000),
+        Err(Error::Link)
+    ));
+    assert!(check(H::Rts, &[0, 0xb], 0x100c, 0x2000).is_err());
+}
+
+#[test]
+fn a_standalone_checked_program_excludes_literal_bytes_and_binds_decode_records() {
+    use checked_trampoline::ProgramSource;
+    use expected_write::ResolvedMachineCode;
+    let program = sh2::Assembler::new()
+        .emit_all([
+            H::MovLPcRel { rn: G::R1, disp: 1 },
+            H::Jmp { rm: G::R1 },
+            H::Nop,
+        ])
+        .assemble(0x1002)
+        .unwrap();
+    let source = ProgramSource::<Sh2>(&program);
+    let code = [0xd1, 1, 0x41, 0x2b, 0, 9];
+    let mut records = source.decode(&code).unwrap();
+    assert_eq!(source.reassemble(&code, &records).unwrap(), code);
+    assert!(
+        source
+            .decode(&[code.as_slice(), &[0, 0, 0x20, 0]].concat())
+            .is_err()
+    );
+    records[1].offset = 4;
+    assert!(source.reassemble(&code, &records).is_err());
+}
+
+#[test]
 fn a_mapped_predecessor_must_survive_both_the_input_and_the_final_plan() {
     use expected_write::{ExpectedWrite, ImageRegion, RegionKind, WriteIntent, WritePlan};
     let h = sh();

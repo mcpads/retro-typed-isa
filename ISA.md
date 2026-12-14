@@ -386,14 +386,19 @@ any SH-2 literal pool bytes. Neither window may replace them. Omitting the
 predecessor asserts an independent entry. The caller still owns every
 incoming path and retained instruction extent.
 
-For an existing call whose slot lies outside the changed bytes, use
+For an existing call, including one with a retained delay slot, use
 `check_delayed_call` with the typed prefix ending in the call, the expected
 slot, its separately observed bytes and the expected target. It checks one
 straight-line edge including the link value. `check_sh2_literal_call`
 accepts MOV.L followed by JSR through the loaded register when the caller
 also provides the matching pool address and immutable four-byte value.
-These checks do not authorize the replacement, infer callee effects or
-prove equivalence to the original call.
+`check_sh2_literal_jump` checks the corresponding MOV.L and JMP pair and
+requires PR to remain unchanged through the slot. The reaching definition
+is taken at the transfer, so the slot may reuse the target register. A jump
+has no implied return site. Check any subsequent return edge separately.
+The caller owns physical aliases, pool lifetime, entry coverage and image
+writes. These checks do not infer callee effects or prove equivalence to
+the displaced instructions.
 
 ### Verifying both writes
 
@@ -410,6 +415,14 @@ When combining adapters, use `add_to` and route each source ID to its
 matching verifier. Keep the pair together and call `check_predecessor`
 on the final image. The [PSX example](crates/checked-trampoline/examples/psx_hook.rs)
 exercises address mapping, register preservation and both image checks.
+
+For custom layouts, a project's `MachineCodeVerifier::pin_source` can
+return a boxed `ProgramSource` for a contiguous checked program. The
+project first binds the profile, assembly source, write ID and file range
+to the independent program. The adapter verifies complete instruction
+spans, decodes at their actual locations and re-encodes the result.
+Declare alignment bytes and literal pools outside the program as separate
+regions and include them in the same write plan.
 
 ## Comparing recorded hook runs
 

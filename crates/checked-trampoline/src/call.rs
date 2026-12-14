@@ -1,4 +1,4 @@
-//! Validate a linked transfer including a possibly unchanged delay slot.
+//! Validate a delayed transfer including a possibly unchanged slot.
 use super::*;
 use program_analysis::{Definition, RegisterAnalysis, Value};
 use typed_isa_core::AccessOccurrence;
@@ -14,6 +14,31 @@ pub struct DelayedCall {
     pub target: u32,
     /// Value written to the architectural link register.
     pub return_site: u32,
+}
+
+/// Local proof of a jump preserving the link register through its slot.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DelayedJump {
+    /// Address of the jump, after any setup instructions.
+    pub instruction: u32,
+    /// Address of the instruction executed before reaching the destination.
+    pub slot: u32,
+    /// Destination captured by the jump before its slot executes.
+    pub target: u32,
+}
+
+enum Edge {
+    Call(DelayedCall),
+    Jump(DelayedJump),
+}
+
+impl Edge {
+    fn into_call(self) -> Result<DelayedCall, Error> {
+        match self {
+            Self::Call(call) => Ok(call),
+            Self::Jump(_) => Err(Error::Link),
+        }
+    }
 }
 
 /// Check one straight-line prefix ending in a linked SH-2 or PSX transfer.
@@ -34,7 +59,8 @@ where
 {
     validate::<S>(origin, prefix_and_call, slot, observed_slot, target, |v| {
         v.constant
-    })
+    })?
+    .into_call()
 }
 
 /// Check an SH-2 MOV.L from the literal pool immediately followed by JSR
@@ -50,8 +76,37 @@ pub fn check_sh2_literal_call(
     literal: (u32, [u8; 4]),
     target: u32,
 ) -> Result<DelayedCall, Error> {
-    use sh2::Instruction::{Jsr, MovLPcRel};
-    let [MovLPcRel { rn, .. }, Jsr { rm }] = *pair else {
+    sh2_literal_edge(origin, pair, slot, observed_slot, literal, target)?.into_call()
+}
+
+/// Check an SH-2 MOV.L and JMP through the loaded register. PR must survive
+/// both the jump and the observed slot. The slot can reuse the register
+/// holding the destination. Pool and entry obligations match
+/// [check_sh2_literal_call]. Validate a return jump as a separate edge.
+pub fn check_sh2_literal_jump(
+    origin: u32,
+    pair: &[sh2::Instruction; 2],
+    slot: &sh2::Instruction,
+    observed_slot: &[u8],
+    literal: (u32, [u8; 4]),
+    target: u32,
+) -> Result<DelayedJump, Error> {
+    match sh2_literal_edge(origin, pair, slot, observed_slot, literal, target)? {
+        Edge::Jump(jump) => Ok(jump),
+        Edge::Call(_) => Err(Error::Link),
+    }
+}
+
+fn sh2_literal_edge(
+    origin: u32,
+    pair: &[sh2::Instruction; 2],
+    slot: &sh2::Instruction,
+    observed_slot: &[u8],
+    literal: (u32, [u8; 4]),
+    target: u32,
+) -> Result<Edge, Error> {
+    use sh2::Instruction::{Jmp, Jsr, MovLPcRel};
+    let [MovLPcRel { rn, .. }, Jsr { rm } | Jmp { rm }] = *pair else {
         return Err(Error::Link);
     };
     let (address, bytes) = literal;
@@ -72,18 +127,21 @@ pub fn check_sh2_literal_call(
 
 fn validate<S>(
     origin: u32,
-    prefix_and_call: &[S::Instruction],
+    prefix_and_transfer: &[S::Instruction],
     slot: &S::Instruction,
     observed_slot: &[u8],
     target: u32,
     resolve: impl FnOnce(&Value) -> Option<u32>,
-) -> Result<DelayedCall, Error>
+) -> Result<Edge, Error>
 where
     S: CallProfile<AnalysisPoint = u32, CodeLocation = u32>,
 {
     let link = S::link_register().ok_or(Error::Link)?;
-    let index = prefix_and_call.len().checked_sub(1).ok_or(Error::Link)?;
-    let mut block = prefix_and_call.to_vec();
+    let index = prefix_and_transfer
+        .len()
+        .checked_sub(1)
+        .ok_or(Error::Link)?;
+    let mut block = prefix_and_transfer.to_vec();
     block.push(slot.clone());
     let program = S::assemble(&origin, &block).ok_or(Error::Placement)?;
     let spans = S::instructions(&program);
@@ -118,23 +176,43 @@ where
         return Err(Error::Boundary);
     }
     let items = graph.facts().instructions();
-    let call = &items[index].semantics;
+    let transfer = &items[index].semantics;
     if items[index + 1].semantics.may_write::<S>(&link)
-        || !call.location_accesses.iter().any(|a| {
-            a.kind == AccessKind::Write
-                && a.occurrence == AccessOccurrence::Always
-                && a.location == link
-        })
-        || call.control_flow.fallthrough.is_some()
+        || transfer.control_flow.fallthrough.is_some()
     {
         return Err(Error::Link);
     }
-    let ControlAction::LinkedTransfer {
-        target: ref to,
-        return_site,
-    } = call.control_flow.action
-    else {
-        return Err(Error::Link);
+    let instruction = spans[index].location;
+    let (to, edge) = match &transfer.control_flow.action {
+        ControlAction::LinkedTransfer {
+            target: to,
+            return_site,
+        } if *return_site == end
+            && transfer.location_accesses.iter().any(|a| {
+                a.kind == AccessKind::Write
+                    && a.occurrence == AccessOccurrence::Always
+                    && a.location == link
+            }) =>
+        {
+            (
+                to,
+                Edge::Call(DelayedCall {
+                    instruction,
+                    slot: slot_pc,
+                    target,
+                    return_site: *return_site,
+                }),
+            )
+        }
+        ControlAction::Transfer { target: to } if !transfer.may_write::<S>(&link) => (
+            to,
+            Edge::Jump(DelayedJump {
+                instruction,
+                slot: slot_pc,
+                target,
+            }),
+        ),
+        _ => return Err(Error::Link),
     };
     let resolved = match to {
         ControlTarget::Direct(t) => *t,
@@ -148,13 +226,8 @@ where
                 .ok_or(Error::Link)?
         }
     };
-    if resolved != target || return_site != end {
+    if resolved != target {
         return Err(Error::Link);
     }
-    Ok(DelayedCall {
-        instruction: spans[index].location,
-        slot: slot_pc,
-        target,
-        return_site,
-    })
+    Ok(edge)
 }

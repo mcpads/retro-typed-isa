@@ -167,12 +167,19 @@ impl<S: CallProfile> MachineCodeVerifier for HookWrites<'_, S> {
                     && matches!(&w.intent, WriteIntent::MachineCode(p) if p == check.provenance)
             })
             .ok_or_else(|| Failure::new("write differs from pinned hook source or placement"))?;
-        Ok(Some(Box::new(Source::<S>(program))))
+        Ok(Some(Box::new(ProgramSource::<S>(program))))
     }
 }
 
-struct Source<'a, S: CallProfile>(&'a S::Program);
-impl<S: CallProfile> ResolvedMachineCode for Source<'_, S> {
+/// Borrow a checked program for the decode and reassembly steps of
+/// [MachineCodeVerifier::pin_source]. Every byte must belong to an
+/// instruction span. Keep padding and literal data in separate writes.
+///
+/// The caller must first identify the program independently of the output
+/// bytes and check its profile, write identity and image placement.
+pub struct ProgramSource<'a, S: CallProfile>(pub &'a S::Program);
+
+impl<S: CallProfile> ResolvedMachineCode for ProgramSource<'_, S> {
     fn assembled_bytes(&self) -> &[u8] {
         S::program_bytes(self.0)
     }
