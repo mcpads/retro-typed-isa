@@ -58,28 +58,58 @@ where
     S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
     S::CodeLocation: Hash,
 {
-    FlowGraph::<S>::verify_paths_with_join(
+    verify_pending::<S, _, _>(code, entry, initial, join, None, &[], visit)
+}
+
+// Without an explicit register domain, require exact agreement. With a
+// domain, use its order for a canonical union and never drop an unknown
+// pending location. Every member must be safe at the very next step.
+pub(crate) fn verify_pending<S: RegisterProfile, T: Clone + Eq, E>(
+    code: &[(S::CodeLocation, S::Instruction)],
+    entry: S::AnalysisPoint,
+    initial: T,
+    join: impl Fn(&T, &T) -> Option<T>,
+    domain: Option<&[S::Location]>,
+    resolved: &[(usize, S::AnalysisPoint)],
+    visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
+) -> Result<(), ReadyPathError<S, E>>
+where
+    S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
+    S::CodeLocation: Hash,
+{
+    FlowGraph::<S>::verify_paths_with_calls(
         code,
         entry,
         S::slot,
-        (initial, None::<S::Location>),
+        (initial, Vec::<S::Location>::new()),
         |(a, pending), (b, other)| {
-            if pending != other {
+            if pending == other {
+                return Some((join(a, b)?, pending.clone()));
+            }
+            let domain = domain?;
+            if pending.iter().chain(other).any(|r| !domain.contains(r)) {
                 return None;
             }
-            Some((join(a, b)?, pending.clone()))
+            let union = domain
+                .iter()
+                .filter(|r| pending.contains(r) || other.contains(r))
+                .cloned()
+                .collect();
+            Some((join(a, b)?, union))
         },
+        resolved,
         |step, (state, pending)| {
-            if let Some(location) = pending.take()
-                && (step.semantics.may_read::<S>(&location)
-                    || step.semantics.may_write::<S>(&location))
-            {
-                return Err(ReadyError::PendingAccess(location));
+            for location in pending.drain(..) {
+                if step.semantics.may_read::<S>(&location)
+                    || step.semantics.may_write::<S>(&location)
+                {
+                    return Err(ReadyError::PendingAccess(location));
+                }
             }
-            *pending = S::delayed(step.instruction);
+            pending.extend(S::delayed(step.instruction));
             let action = visit(step, state).map_err(ReadyError::Policy)?;
             if action != PathAction::Continue
-                && let Some(location) = pending.take()
+                && let Some(location) = pending.pop()
             {
                 return Err(ReadyError::PendingBoundary(location));
             }

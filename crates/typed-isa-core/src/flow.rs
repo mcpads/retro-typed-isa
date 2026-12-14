@@ -12,9 +12,9 @@ pub use paths::{PathAction, PathError, PathStep};
 // A graph with assumed returns is private to the invariant check. It cannot
 // be used for liveness or reaching definitions across unmodeled callees.
 #[derive(Clone, Copy)]
-enum Calls {
+enum Calls<'a, P> {
     Opaque,
-    CheckReturns,
+    CheckReturns(&'a [(usize, P)]),
 }
 
 /// A reachable graph in discovery order. Each instruction starts at one
@@ -110,7 +110,7 @@ where
         entry: S::AnalysisPoint,
         semantics: impl Fn(&S::Instruction, &S::AnalysisPoint) -> crate::ProfileSemanticsResult<S>,
         admits: Option<&SlotPolicy<'_, S>>,
-        calls: Calls,
+        calls: Calls<'_, S::AnalysisPoint>,
     ) -> Result<Self, FlowError<S::SemanticError>> {
         let mut indices = HashMap::new();
         for (i, (address, _)) in code.iter().enumerate() {
@@ -164,13 +164,19 @@ where
                 .chain(flow.action.direct_transfer().map(|(p, _)| p))
                 .cloned()
                 .collect();
-            if matches!(calls, Calls::CheckReturns)
+            if let Calls::CheckReturns(resolved) = calls
                 && !lost
                 && flow.fallthrough.is_none()
                 && let ControlAction::LinkedTransfer {
-                    target: ControlTarget::Direct(callee),
+                    target,
                     return_site,
                 } = &flow.action
+                && let Some(callee) = (match target {
+                    ControlTarget::Direct(p) => Some(p),
+                    ControlTarget::Indirect(_) => {
+                        resolved.iter().find(|(site, _)| *site == i).map(|(_, p)| p)
+                    }
+                })
                 && !indices.contains_key(&callee.code_location())
             {
                 // Admission still requires an explicit summary at the call

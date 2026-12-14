@@ -10,7 +10,7 @@ use std::{collections::VecDeque, fmt, hash::Hash};
 pub enum PathAction {
     /// All ordinary successors, including both arms of a conditional branch.
     Continue,
-    /// The policy has checked an unconditional external direct call and
+    /// The policy has checked an unconditional external call and
     /// applied the callee's assumed effects to the state at the return site.
     ResumeCall,
     /// The policy has verified an unconditional return or indirect exit.
@@ -134,12 +134,33 @@ where
         join: impl Fn(&T, &T) -> Option<T>,
         visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
     ) -> Result<(), PathError<S::SemanticError, E>> {
+        Self::verify_paths_with_calls(code, entry, admits, initial, join, &[], visit)
+    }
+
+    /// As [Self::verify_paths_with_join], admitting additional, explicitly
+    /// resolved indirect calls. Supply one proposed destination per indirect
+    /// linked owner, indexed in the original inventory. Each must be outside
+    /// this routine. Direct calls need no entry. Missing targets stay opaque.
+    ///
+    /// **The map alone proves no target.** The policy must verify each
+    /// destination using the incoming state at the owner on every visit,
+    /// before a slot can overwrite the source. Confirm the call summary
+    /// after any slot. Standalone semantics remain indirect throughout.
+    pub fn verify_paths_with_calls<T: Clone + Eq, E>(
+        code: &[Input<S>],
+        entry: S::AnalysisPoint,
+        admits: impl Fn(&S::Instruction, &S::AnalysisPoint) -> bool,
+        initial: T,
+        join: impl Fn(&T, &T) -> Option<T>,
+        resolved: &[(usize, S::AnalysisPoint)],
+        visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
+    ) -> Result<(), PathError<S::SemanticError, E>> {
         let graph = Self::build(
             code,
             entry,
             S::semantics,
             Some(&admits),
-            Calls::CheckReturns,
+            Calls::CheckReturns(resolved),
         )
         .map_err(PathError::Flow)?;
         if graph.input.len() != code.len() {
@@ -150,6 +171,25 @@ where
             return Err(PathError::Unreachable(
                 seen.iter().position(|v| !*v).unwrap(),
             ));
+        }
+
+        for (index, &(site, _)) in resolved.iter().enumerate() {
+            let Some(node) = graph.input.iter().position(|&i| i == site) else {
+                return Err(PathError::Unsupported(site));
+            };
+            let flow = &graph.facts.instructions()[node].semantics.control_flow;
+            if resolved[..index].iter().any(|(prior, _)| *prior == site)
+                || flow.fallthrough.is_some()
+                || !matches!(
+                    flow.action,
+                    ControlAction::LinkedTransfer {
+                        target: ControlTarget::Indirect(_),
+                        ..
+                    }
+                )
+            {
+                return Err(PathError::Unsupported(site));
+            }
         }
 
         let mut incoming = vec![None; code.len()];

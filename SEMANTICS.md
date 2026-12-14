@@ -351,7 +351,7 @@ calls to external callees back to their architectural return sites inside
 the inventory. The policy must explicitly summarize each such call after
 its slot, identifying the allowed target and modeling all relevant clobbers
 and preservation assumptions. An absent summary fails. Local, indirect and
-conditional calls are excluded. The resulting edges are never exposed to
+conditional calls are excluded by default. The resulting edges are never exposed to
 ordinary graph, liveness or register queries. Those still stop at calls.
 
 This is a structural check over existing static facts for any profile with
@@ -376,6 +376,15 @@ state. A changed input schedules another visit, including at the entry.
 Callbacks must tolerate repeated visits. The exact check rejects every
 unequal join. Both checks require the same actions, slots and exit paths
 on every profile with a located point.
+
+`FlowGraph::verify_paths_with_calls` additionally accepts a partial map
+from original input indices to proposed indirect linked destinations.
+Every listed owner must be an unconditional indirect call, with one
+destination outside the inventory. The map only admits a return edge.
+The profile still reports the indirect target. The policy must establish
+the proposed target on **every** arrival at the owner, before any slot
+can reuse the source register, and check the summary after the slot.
+Unlisted indirect calls stay opaque. No ordinary indirect jump qualifies.
 
 ## Register analysis
 
@@ -471,6 +480,86 @@ The [value closure test](crates/program-analysis/tests/value_closure.rs)
 compares two return-value claims against all reachable block and bit
 pairs in 1,728 small routines. It includes late arrivals, loops and
 overwrites in branch slots. Its guarantee is limited to this finite model.
+
+### Function contracts across calls
+
+The optional `program_analysis::calls` checks are consumers of the closed
+path and register analyses. They check a supplied collection of functions
+as one unit. A declaration gives an entry, parameter bounds, preserved
+registers, return facts and writable incoming stack bytes. A definition
+also supplies its entire typed body. No summary is certified until **all**
+definitions, call sites and dependencies pass. External declarations are
+assumptions, identified separately even if they have identical contracts.
+For a chosen definition, reachability includes the entry, its transitive
+callees and the assumptions they use. It stops at each external entry.
+Other supplied definitions and unused assumptions cannot inflate this scope.
+
+This layer has two explicit calling conventions. The PSX convention uses
+R29 as SP, JAL or JALR linking R31 and JR through R31. The SH-2 convention
+uses R15 as SP, BSR or JSR and RTS through PR. Both require a word-aligned
+stack, an explicit call alignment and normally completing instructions. The generic profile
+facts still classify JR as an indirect transfer. An unresolved call, tail
+jump, conditional call, recursive component, missing target, overlapping
+inventory or jump into a different function cannot certify a return.
+For each declared register-indirect site the value analysis must prove
+its exact destination at the owner. SH-2 can take aligned, immutable
+big-endian longwords separately from executable code. Only a PC-relative
+MOV.L referencing that exact word can import its value. Aliases and
+immutability are consumer obligations. The ordinary graph and liveness
+still stop at calls.
+
+The call slot must leave the architectural link pointing at the return
+site and establish every input bound. Verify each body with fresh entry
+identities and its declared input ranges. A return must use the incoming
+link **before** its slot, with SP balanced, registers restored and output
+claims established **after** it. Pending results cannot cross either
+boundary. At an internal join keep the union of possibly pending loads
+and require the next instruction to leave every such register untouched.
+This relaxation is local to function contracts. The single-routine
+readiness and value checks still require identical pending locations.
+Only architectural constants, SP, declared preservation and
+declared outputs survive a call. Substitute entry-relative outputs using
+the callee's actual inputs at the end of the slot, simultaneously. Numeric
+joins round outwards to a finite set of bounds from the contracts. Unequal
+symbolic values become unknown. No bound removes a branch.
+
+Track private saved words by signed offset from entry SP. Only recognized
+stack adjustments and aligned accesses inside the live frame or declared
+incoming area are admissible. A copied SH-2 frame pointer can address
+a proven local longword or restore SP within the live frame, provided
+its entry-relative offset still holds. Partial writes invalidate an entire
+saved word. Dropping a frame, lending an outgoing argument area or exposing
+scratch to a callee discards the affected facts. Incoming argument bytes
+are never evidence of a private save. A separate, explicitly declared
+output word can hold a register saved on behalf of the caller. It is
+outside the incoming argument area and starts unknown. Every return must
+leave the exact entry value there. The caller must own that entire word
+in its live frame and substitutes the register value at callee entry.
+No intervening bytes are implicitly lent. Stack depths must agree at joins.
+The checked peak includes each caller's live frame at that call plus its
+callee's peak. A reachable external assumption precludes a total bound.
+
+The consumer establishes valid, disjoint code and stack placement, entry
+alignment, stable data and all aliases, including pointers passed into
+callees. It must explicitly admit other stores as disjoint from protected
+words and account for any exposed scratch. The checks do not infer
+arbitrary memory contents, certify an external implementation, establish
+termination or model asynchronous interference.
+
+Selected PSX comparisons yield at most one, and unsigned byte and
+halfword loads provide width bounds once ready. The
+[call composition test](crates/program-analysis/tests/call_closure.rs)
+enumerates 2,916 combinations of leaf results, interface limits, saved
+link positions and writable argument areas. It independently checks
+inclusion of every declared output in the next function's input domain
+and disjointness of the link from all writable bytes.
+
+These policies use the existing word register models and mandatory slot
+checks. V30 and W65C816 call frames use different segmented, width and
+stack rules. They retain their existing register and hook checks. Other
+profiles do not opt into either convention by sharing an opcode or word
+size. No profile instruction, semantic fact, encoding or completeness
+gate changes.
 
 ## Semantic coverage gate
 

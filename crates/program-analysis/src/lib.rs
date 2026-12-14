@@ -1,6 +1,7 @@
 //! Forward register analysis over a caller-declared typed inventory.
 //! Only synchronous, normally completing execution is covered. Supply an
-//! independent entry with no pending results. No memory contents are inferred.
+//! independent entry with no pending results. Only the optional [calls]
+//! policy can recover values from declared private stack saves.
 //!
 //! A PSX load in a branch slot leaves the old value visible to the first
 //! instruction at the destination. The subsequent read sees the new definition.
@@ -25,6 +26,7 @@
 //! assert_eq!(analysis.uses(Definition::Write(2), &t0), Some(vec![4]));
 //! ```
 #![deny(missing_docs)]
+pub mod calls;
 mod paths;
 mod profiles;
 mod values;

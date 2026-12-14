@@ -138,7 +138,7 @@ impl ByteSpan {
 
 /// Snapshot of the requested registers at one step.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RegisterValues<L>(Vec<(L, RegisterValue<L>)>);
+pub struct RegisterValues<L>(pub(crate) Vec<(L, RegisterValue<L>)>);
 
 impl<L: Clone + Eq> RegisterValues<L> {
     /// Untracked locations return [RegisterValue::Unknown].
@@ -159,7 +159,7 @@ impl<L: Clone + Eq> RegisterValues<L> {
         result
     }
 
-    fn after<S: RegisterProfile<Location = L>>(&self, step: &PathStep<'_, S>) -> Self {
+    pub(crate) fn after<S: RegisterProfile<Location = L>>(&self, step: &PathStep<'_, S>) -> Self {
         let mut result = self.clone();
         let delayed = S::delayed(step.instruction);
         for (location, value) in &mut result.0 {

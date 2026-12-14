@@ -69,6 +69,18 @@ the field past the last record to show two rejected programs.
 cargo run -p program-analysis --example checked_table
 ```
 
+To [check a set of functions](SEMANTICS.md#function-contracts-across-calls),
+declare the inputs, preserved registers, results and writable argument
+area for each body. The PSX and SH-2 policies check the link, stack and
+registers across nested calls, including declared indirect targets. The
+[call example](crates/program-analysis/examples/checked_calls.rs) proves a
+bounded result and the peak nested depth, then moves a saved return address
+into the callee's writable argument area.
+
+```sh
+cargo run -p program-analysis --example checked_calls
+```
+
 ## Checking a patch before writing
 
 For a fixed-size image, use [`FixedImagePlan`](ISA.md#instruction-sources-and-fixed-images)

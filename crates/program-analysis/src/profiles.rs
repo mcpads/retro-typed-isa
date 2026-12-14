@@ -11,7 +11,7 @@ use w65c816 as w;
 // Word arithmetic is modular. For an interval we only keep a bound if
 // both endpoints stay in order and in range.
 impl<L> RegisterValue<L> {
-    fn add_signed(self, delta: i32) -> Self {
+    pub(crate) fn add_signed(self, delta: i32) -> Self {
         match self {
             Constant(n) => Constant(n.wrapping_add_signed(delta)),
             EntryOffset { base, offset } => offset
@@ -168,7 +168,24 @@ impl RegisterProfile for p::PsxR3000A {
             Addiu { rs, immediate, .. } => reg(rs).add_signed(i32::from(immediate)),
             Addu { rs, rt, .. } => reg(rs).plus(reg(rt)),
             Subu { rs, rt, .. } => binary(rs, rt, u32::wrapping_sub),
-            Sltu { rs, rt, .. } => binary(rs, rt, |s, t| u32::from(s < t)),
+            Sltu { rs, rt, .. } | Slt { rs, rt, .. } => {
+                let compare = if matches!(i, Sltu { .. }) {
+                    |s, t| u32::from(s < t)
+                } else {
+                    |s, t| u32::from((s as i32) < (t as i32))
+                };
+                match binary(rs, rt, compare) {
+                    Unknown => UnsignedRange { min: 0, max: 1 },
+                    exact => exact,
+                }
+            }
+            Slti { rs, immediate, .. } | Sltiu { rs, immediate, .. } => match reg(rs).constant() {
+                Some(n) if matches!(i, Sltiu { .. }) => {
+                    Constant(u32::from(n < i32::from(immediate) as u32))
+                }
+                Some(n) => Constant(u32::from((n as i32) < i32::from(immediate))),
+                None => UnsignedRange { min: 0, max: 1 },
+            },
             // Signed and unsigned products have the same low word.
             Mult { rs, rt } | Multu { rs, rt } if *location == Lo => {
                 binary(rs, rt, u32::wrapping_mul)
