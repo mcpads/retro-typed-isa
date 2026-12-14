@@ -114,9 +114,12 @@ dependencies = [
 name = "program-analysis"
 version = "0.1.0"
 dependencies = [
+ "arm7tdmi",
+ "arm946e-s",
  "psx-r3000a",
  "sh2",
  "sh4",
+ "sm83",
  "thiserror",
  "typed-isa-core",
  "v30",

@@ -433,7 +433,8 @@ ensure convergence. The original exact and joined APIs keep their joins.
 
 The [program-analysis consumer](crates/program-analysis/src/lib.rs) computes
 constants and reaching definitions from one independent entry on SH-2,
-the four SH-4 PR/SZ profiles, PSX R3000A, V30 and the four fixed W65C816 width profiles.
+the four SH-4 PR/SZ profiles, PSX R3000A, SM83, the Thumb profiles of
+ARM7TDMI and ARM946E-S, V30 and the four fixed W65C816 width profiles.
 Supply exact instruction starts, matching decode context, a list of distinct tracked
 registers or flags, and no pending input. Include every source register
 needed for folding. All reachable instructions must encode. The consumer
@@ -455,10 +456,25 @@ reads. An untracked register or nonexistent definition returns `None`.
 A tracked definition with no local reader returns an empty list. External
 consumers can still observe that value.
 
+On SM83, track the physical high and low bytes returned by
+`Register16::byte_registers`, or SP itself. `pair_before` requires both bytes
+to be known. An unknown byte, a conflicting definition at a join or a
+missing input loses the pair. `AssembledProgram::instruction_label` checks
+a label against instruction starts, including programs with embedded data.
+A consumer must bind the bank, mapping and restart handlers separately.
+
+On Thumb, track physical registers selected by the analysis point. R0–R7
+are available even with an unknown mode. Unresolved bank selectors and
+the program counter are excluded. ARM946E-S extensions retain their own
+access and flow facts. Only shared ARMv4T forms receive Thumb value rules.
+An exchange address retains bit zero. A consumer following it must check
+the required destination state and address.
+
 `RegisterAnalysis::analyze_with_literals` accepts an additional list of
 aligned, immutable four-byte words in image order. It checks the full
 inventory for encodability, address wrap and code/pool collisions, and
-rejects repeated words. SH-2 reads big-endian MOV.L. SH-4 reads little-endian
+rejects repeated words. Thumb literal LDR uses the profile's resolved
+memory reference. SH-2 reads big-endian MOV.L. SH-4 reads little-endian
 MOV.L and sign-extends either MOV.W half. A missing word or an unsupported
 load supplies no constant. The caller establishes mapping, immutability
 and non-aliasing, including through external effects.
@@ -512,7 +528,7 @@ rewrite a register fact, mask a pending load or discard a successor.
 The caller must still justify any proposed indirect interface or address
 before the slot and all assumed effects at the call boundary.
 
-All register profiles can fold constants. For PSX, SH-2 and SH-4
+All register profiles can fold constants. For PSX, SH-2, SH-4 and Thumb
 integer registers, selected copies and additions can also preserve a signed byte
 offset from a named entry register, modulo 32 bits. Selected masks, shifts
 and zero extensions can bound an unsigned index. A bound that could wrap

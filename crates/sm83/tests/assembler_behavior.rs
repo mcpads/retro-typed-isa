@@ -52,6 +52,27 @@ fn code_and_declared_data_remain_separate() {
 }
 
 #[test]
+fn only_instruction_starts_qualify_as_callable_labels() {
+    let mut asm = Assembler::new();
+    asm.label("data")
+        .data(vec![0xc9])
+        .label("entry")
+        .label("alias")
+        .emit(Instruction::Return)
+        .label("word")
+        .label_word("entry")
+        .label("end");
+    let p = asm.assemble(0x4000).unwrap();
+    for name in ["entry", "alias"] {
+        assert_eq!(p.instruction_label(name), Some(0x4001));
+    }
+    for name in ["data", "word", "end", "missing"] {
+        assert_eq!(p.instruction_label(name), None);
+    }
+    assert_eq!(p.label_location("data"), Some(0x4000));
+}
+
+#[test]
 fn jr_labels_resolve_in_both_directions_across_pc_zero() {
     let mut asm = Assembler::new();
     asm.label("first")

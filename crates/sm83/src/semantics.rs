@@ -448,20 +448,43 @@ fn access_indirect(
     }
 }
 
+impl ByteOperand {
+    /// Byte register selected by this field, or None for the memory operand `[HL]`.
+    pub const fn register(self) -> Option<ByteRegister> {
+        Some(match self {
+            Self::A => ByteRegister::A,
+            Self::B => ByteRegister::B,
+            Self::C => ByteRegister::C,
+            Self::D => ByteRegister::D,
+            Self::E => ByteRegister::E,
+            Self::H => ByteRegister::H,
+            Self::L => ByteRegister::L,
+            Self::IndirectHl => return None,
+        })
+    }
+}
+
+impl Register16 {
+    /// Physical high and low byte registers. SP has its own 16-bit storage.
+    pub const fn byte_registers(self) -> Option<(ByteRegister, ByteRegister)> {
+        use ByteRegister::*;
+        match self {
+            Self::Bc => Some((B, C)),
+            Self::De => Some((D, E)),
+            Self::Hl => Some((H, L)),
+            Self::Sp => None,
+        }
+    }
+}
+
 fn access_byte_operand(
     operand: ByteOperand,
     kind: AccessKind,
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
-    let location = match operand {
-        ByteOperand::A => Location::Register(ByteRegister::A),
-        ByteOperand::B => Location::Register(ByteRegister::B),
-        ByteOperand::C => Location::Register(ByteRegister::C),
-        ByteOperand::D => Location::Register(ByteRegister::D),
-        ByteOperand::E => Location::Register(ByteRegister::E),
-        ByteOperand::H => Location::Register(ByteRegister::H),
-        ByteOperand::L => Location::Register(ByteRegister::L),
-        ByteOperand::IndirectHl => {
+    let location = match operand.register() {
+        Some(register) => Location::Register(register),
+        None => {
             read_pair(accesses, Register16::Hl);
             Location::Memory(MemoryAddress::RegisterIndirect(Register16::Hl))
         }
@@ -480,20 +503,16 @@ fn read_condition(accesses: &mut Vec<LocationAccess<Location>>, condition: Condi
 }
 
 fn read_pair(accesses: &mut Vec<LocationAccess<Location>>, register: Register16) {
-    match register {
-        Register16::Bc => read_register_pair(accesses, ByteRegister::B, ByteRegister::C),
-        Register16::De => read_register_pair(accesses, ByteRegister::D, ByteRegister::E),
-        Register16::Hl => read_register_pair(accesses, ByteRegister::H, ByteRegister::L),
-        Register16::Sp => read_stack_pointer(accesses),
+    match register.byte_registers() {
+        Some((high, low)) => read_register_pair(accesses, high, low),
+        None => read_stack_pointer(accesses),
     }
 }
 
 fn write_pair(accesses: &mut Vec<LocationAccess<Location>>, register: Register16) {
-    match register {
-        Register16::Bc => write_register_pair(accesses, ByteRegister::B, ByteRegister::C),
-        Register16::De => write_register_pair(accesses, ByteRegister::D, ByteRegister::E),
-        Register16::Hl => write_register_pair(accesses, ByteRegister::H, ByteRegister::L),
-        Register16::Sp => write_stack_pointer(accesses),
+    match register.byte_registers() {
+        Some((high, low)) => write_register_pair(accesses, high, low),
+        None => write_stack_pointer(accesses),
     }
 }
 

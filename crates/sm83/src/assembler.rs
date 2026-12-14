@@ -381,6 +381,17 @@ impl AssembledProgram {
             .map(|index| self.resolved_labels[index].location)
     }
 
+    /// Resolve a local entry label only when it names an emitted instruction.
+    /// Labels on data, pointer words or the end of the program are excluded,
+    /// even if the bytes at that address would also decode as executable code.
+    pub fn instruction_label(&self, name: &str) -> Option<crate::CodeLocation> {
+        let address = self.label_location(name)?;
+        self.instruction_spans
+            .binary_search_by_key(&address, |span| span.location)
+            .ok()?;
+        Some(address)
+    }
+
     /// Borrow the locations and identities of executable instructions only.
     pub fn instruction_spans(&self) -> &[InstructionSpan] {
         &self.instruction_spans

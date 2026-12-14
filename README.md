@@ -41,7 +41,10 @@ reachable points from a known entry and query live registers on branches
 and loops. The [register analysis](SEMANTICS.md#register-analysis) tracks
 which writes reach each read. Inspect both sides of an instruction before
 merging different branch values. The [PSX example](crates/program-analysis/src/lib.rs)
-shows a load in a branch slot.
+shows a load in a branch slot. Tests illustrate
+[SM83 register pairs](crates/program-analysis/tests/sm83.rs) and
+[Thumb literal loads](crates/program-analysis/tests/thumb.rs) on ARM7TDMI
+and ARM946E-S.
 
 ```sh
 cargo test -p program-analysis --doc

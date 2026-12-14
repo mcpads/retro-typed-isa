@@ -1,7 +1,9 @@
 //! Register-only transfer rules. The ISA remains the owner of reads/writes.
 //! Sources: IDT R30xx Software Reference Manual, Hitachi SH-1/SH-2 Programming
 //! Manual, WDC W65C816S data sheet and NEC V-series User's Manual.
+mod arm;
 mod sh4;
+mod sm83;
 use super::{RegisterProfile, RegisterValue};
 use RegisterValue::{Constant, EntryOffset, Unknown, UnsignedRange};
 use psx_r3000a as p;

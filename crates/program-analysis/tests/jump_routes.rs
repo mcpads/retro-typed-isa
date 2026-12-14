@@ -4,6 +4,77 @@ use program_analysis::{
 };
 use psx_r3000a::{Instruction as P, Register as M};
 use sh2::{Instruction as H, Register as R, Sh2};
+use sm83::{Instruction as G, Register16::Hl, Sm83};
+use typed_isa_core::{FlowGraph, PathAction, PathError, PathPolicy, PathRoutes};
+
+#[test]
+fn local_routes_use_input_indices_and_cannot_replace_a_return_or_an_exit_check() {
+    let code = [
+        (9, G::Return),
+        (3, G::JumpHl),
+        (0, G::Load16Immediate(Hl, 9)),
+    ];
+    let ordinary = FlowGraph::<Sm83>::propagate(&code, 0).unwrap();
+    assert_eq!(ordinary.opaque_exits().collect::<Vec<_>>(), [1]);
+    assert_eq!(ordinary.input_index(2), None);
+    let check = |local: &[(usize, u16)], fail: bool| {
+        FlowGraph::<Sm83>::verify_paths_with_routes(
+            &code,
+            0,
+            |_, _| false,
+            None::<u16>,
+            |left, right| (left == right).then_some(*left),
+            PathRoutes {
+                policy: PathPolicy::default(),
+                local_jumps: local,
+            },
+            |step, value| {
+                match *step.instruction {
+                    G::Load16Immediate(Hl, n) => *value = Some(n),
+                    G::JumpHl if fail || *value != Some(9) || step.successors != [0] => {
+                        return Err(());
+                    }
+                    G::Return => return Ok(PathAction::Exit),
+                    _ => {}
+                }
+                Ok(PathAction::Continue)
+            },
+        )
+    };
+    check(&[(1, 9)], false).unwrap();
+    assert!(matches!(
+        check(&[(1, 9)], true),
+        Err(PathError::Rejected(1, ()))
+    ));
+    for routes in [
+        vec![],
+        vec![(1, 9), (1, 9)],
+        vec![(1, 10)],
+        vec![(1, 9), (0, 0)],
+        vec![(1, 9), (2, 3)],
+        vec![(1, 9), (3, 0)],
+    ] {
+        assert!(check(&routes, false).is_err(), "{routes:?}");
+    }
+}
+
+#[test]
+fn a_declared_loop_without_any_exit_is_still_rejected() {
+    let code = [(0, G::Load16Immediate(Hl, 0)), (3, G::JumpHl)];
+    let proof = FlowGraph::<Sm83>::verify_paths_with_routes(
+        &code,
+        0,
+        |_, _| false,
+        (),
+        |_, _| Some(()),
+        PathRoutes {
+            policy: PathPolicy::default(),
+            local_jumps: &[(1, 0)],
+        },
+        |_, _| Ok::<_, ()>(PathAction::Continue),
+    );
+    assert!(matches!(proof, Err(PathError::NoExit(_))));
+}
 
 #[test]
 fn sh2_literal_is_big_endian_and_target_is_sampled_before_the_slot() {

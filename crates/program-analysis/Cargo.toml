@@ -9,6 +9,9 @@ description = "Register definitions, uses and constant propagation over typed co
 
 [dependencies]
 typed-isa-core = { path = "../typed-isa-core" }
+arm7tdmi = { path = "../arm7tdmi" }
+arm946e-s = { path = "../arm946e-s" }
+sm83 = { path = "../sm83" }
 psx-r3000a = { path = "../psx-r3000a" }
 sh2 = { path = "../sh2" }
 sh4 = { path = "../sh4" }
