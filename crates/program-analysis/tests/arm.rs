@@ -2,13 +2,13 @@
 //! A5 (addressing modes 1 and 2). Decode fixed ARM words independently
 //! of the register transfer rules under test.
 use arm7tdmi::{
-    AnalysisPoint, Arm7TdmiArm, ArmInstruction, Condition, Location, ProcessorMode, Register,
-    decode_arm_bytes,
+    AnalysisPoint, Arm7TdmiArm, ArmInstruction, Condition, ExecutionState, Flag, Location,
+    ProcessorMode, Register, decode_arm_bytes,
 };
 use arm946e_s::{Arm946EsArm, ArmInstruction as V5};
-use program_analysis::{Definition, RegisterAnalysis, verify_value_paths};
+use program_analysis::{AnalysisError, Definition, RegisterAnalysis, verify_value_paths};
 use std::collections::BTreeSet;
-use typed_isa_core::PathAction;
+use typed_isa_core::{FlowError, PathAction};
 
 type Arm = RegisterAnalysis<Arm7TdmiArm>;
 
@@ -164,6 +164,52 @@ fn resolved_and_unknown_banks_have_distinct_reaching_definitions() {
             );
         }
     }
+}
+
+#[test]
+fn equal_immediates_can_have_different_flag_effects() {
+    let entry = point(ProcessorMode::System);
+    let zero = Location::Flag(Flag::Zero);
+    // The S bit changes the status effects, even when r4 is identical.
+    for (word, writes_flags) in [(0xe3a0_40a5, false), (0xe3b0_40a5, true)] {
+        let p = code(&[word]); // MOV or MOVS r4, #0xa5
+        let base = Arm::analyze(&p, entry, &[r(4)]).unwrap();
+        let extended = RegisterAnalysis::<Arm946EsArm>::analyze(
+            &[(p[0].0, V5::Armv4T(p[0].1))],
+            entry,
+            &[r(4)],
+        )
+        .unwrap();
+        assert_eq!(base.after(0, &r(4)).unwrap().constant, Some(0xa5));
+        assert_eq!(extended.after(0, &r(4)), base.after(0, &r(4)));
+        let v4 = &base.graph().facts().instructions()[0].semantics;
+        let v5 = &extended.graph().facts().instructions()[0].semantics;
+        assert_eq!(v4.may_write::<Arm7TdmiArm>(&zero), writes_flags);
+        assert_eq!(v5.may_write::<Arm946EsArm>(&zero), writes_flags);
+    }
+}
+
+#[test]
+fn known_status_operand_does_not_prove_the_next_mode_or_state() {
+    // MOV r2, #0xd3 / MSR CPSR_c, r2 / MOV sp, r2
+    let p = code(&[0xe3a0_20d3, 0xe121_f002, 0xe1a0_d002]);
+    let v5: Vec<_> = p.iter().map(|&(pc, i)| (pc, V5::Armv4T(i))).collect();
+    let entry = point(ProcessorMode::System);
+    let next = AnalysisPoint::new(0x108, ExecutionState::Unknown, ProcessorMode::Unknown);
+    let a = Arm::analyze(&p[..2], entry, &[r(2)]).unwrap();
+    let b = RegisterAnalysis::<Arm946EsArm>::analyze(&v5[..2], entry, &[r(2)]).unwrap();
+    assert_eq!(a.before(1, &r(2)).unwrap().constant, Some(0xd3));
+    assert_eq!(b.before(1, &r(2)), a.before(1, &r(2)));
+    assert_eq!(a.graph().external_successors(1).unwrap(), [next]);
+    assert_eq!(b.graph().external_successors(1).unwrap(), [next]);
+    assert!(matches!(
+        Arm::analyze(&p, entry, &[r(2)]),
+        Err(AnalysisError::Flow(FlowError::Semantics(_)))
+    ));
+    assert!(matches!(
+        RegisterAnalysis::<Arm946EsArm>::analyze(&v5, entry, &[r(2)]),
+        Err(AnalysisError::Flow(FlowError::Semantics(_)))
+    ));
 }
 
 #[test]

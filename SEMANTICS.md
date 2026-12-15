@@ -473,6 +473,12 @@ definitions and lose the constant. Carry-dependent and register-specified
 shifts supply no value. An exchange address retains bit zero. A consumer
 following it must check the required destination state and address.
 
+Equal register values can coexist with different status writes. For example,
+MOV and MOVS can produce the same word in R4. Inspect the instruction's
+flag accesses when flags matter. Even a known source for MSR to the CPSR
+control field leaves the next state and mode unknown in these profiles.
+[ARM tests](crates/program-analysis/tests/arm.rs) cover both boundaries.
+
 `RegisterAnalysis::analyze_with_literals` accepts an additional list of
 aligned, immutable four-byte words in image order. It checks the full
 inventory for encodability, address wrap and code/pool collisions, and
