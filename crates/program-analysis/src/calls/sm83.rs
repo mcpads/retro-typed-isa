@@ -1,0 +1,220 @@
+//! Byte origins on the SM83 stack, across direct calls and restarts.
+//!
+//! Supply exact instruction starts in one mapped address space. A banked
+//! caller checks the selected bank, the restart vector and the callee's
+//! interface separately. This policy assumes normal return, a disjoint,
+//! nonwrapping stack, and no asynchronous changes.
+
+mod frame;
+
+use ::sm83::{Instruction, MemoryAddress, Sm83, decode_bytes, encode_bytes};
+pub use frame::{Frame, Origin};
+use std::{
+    cell::{Cell, RefCell},
+    collections::BTreeMap,
+    convert::Infallible,
+};
+use typed_isa_core::{ControlAction, ControlTarget, FlowGraph, PathAction, PathError};
+
+/// Assumptions for a single external CALL or RST, including its return.
+#[derive(Debug, Clone, Copy)]
+pub struct Call {
+    /// Instruction address, distinct from the target and return site.
+    pub site: u16,
+    /// Direct destination of the instruction, e.g. 0 for RST $00.
+    pub target: u16,
+    /// Bytes the callee can replace starting at the caller's pre-call SP.
+    /// The rest of the frame must survive. Every register is a fresh result.
+    pub stack_results: u16,
+}
+
+/// Independent declarations for a placed body. Offsets count bytes from
+/// entry SP, with the least significant byte of each pushed word first.
+#[derive(Debug, Default)]
+pub struct Contract<'a> {
+    /// Number of visible incoming bytes, including any saved return address.
+    pub stack_bytes: u16,
+    /// Offset of the return word that RET must consume. Omit for inline code.
+    pub return_offset: Option<u16>,
+    /// Entry bytes that may be overwritten. Neither return byte is eligible.
+    pub writable: &'a [u16],
+    /// Exact inventory of reachable external calls.
+    pub calls: &'a [Call],
+    /// Required direct exits, including any fallthrough into original code.
+    pub continuations: &'a [u16],
+}
+
+/// The facts shared by all arrivals at a program point.
+#[derive(Debug)]
+pub struct Proof {
+    before: BTreeMap<u16, Frame>,
+    peak: u16,
+}
+
+impl Proof {
+    /// State just before an instruction or at a declared continuation.
+    /// At RET the return word is still present.
+    pub fn before(&self, pc: u16) -> Option<&Frame> {
+        self.before.get(&pc)
+    }
+
+    /// Maximum additional bytes below entry SP, including the link pushed
+    /// by CALL or RST. Private space inside the callee is excluded.
+    pub fn peak_bytes(&self) -> u16 {
+        self.peak
+    }
+}
+
+/// Invalid inventory, interface or path.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// A declaration is inconsistent with this body.
+    #[error("invalid SM83 frame declaration: {0}")]
+    Declaration(&'static str),
+    /// The graph or one of its reachable instructions failed validation.
+    #[error("{0}")]
+    Path(#[from] PathError<Infallible, Violation>),
+}
+
+/// A frame requirement failed at an instruction.
+#[derive(Debug, thiserror::Error)]
+#[error("SM83 at {0:#06x}: {1}")]
+pub struct Violation(u16, &'static str);
+
+/// Check a routine and return its byte origins. Require every listed
+/// instruction, call and continuation to be reachable. Check preservation
+/// and the required outputs with [Proof::before] at each relevant point.
+///
+/// Only declared unconditional calls resume. A store outside the tracked
+/// frame needs independent confirmation from `disjoint` that it cannot touch
+/// any live stack byte. A lost pointer is never itself such evidence.
+/// A conditional RET checks the taken arm here. Its fallthrough must
+/// independently reach an exit. Indirect exits, conditional calls and
+/// arbitrary SP writes fail closed.
+pub fn verify(
+    code: &[(u16, Instruction)],
+    entry: u16,
+    contract: &Contract<'_>,
+    disjoint: impl Fn(u16, MemoryAddress) -> bool,
+) -> Result<Proof, Error> {
+    use Error::Declaration;
+    if contract.return_offset.is_some_and(|n| {
+        n.checked_add(2)
+            .is_none_or(|end| end > contract.stack_bytes)
+    }) || contract.writable.iter().any(|&n| {
+        n >= contract.stack_bytes || contract.return_offset.is_some_and(|r| n == r || n == r + 1)
+    }) {
+        return Err(Declaration("invalid entry frame or protected return"));
+    }
+    let mut spans = BTreeMap::new();
+    for &(pc, op) in code {
+        if !decode_bytes(&encode_bytes(&op)).is_ok_and(|d| d.instruction() == &op) {
+            return Err(Declaration("instruction changes on encoding"));
+        }
+        let end = pc
+            .checked_add(op.encoded_len() as u16)
+            .ok_or(Declaration("wrapping instruction"))?;
+        if spans.insert(pc, end).is_some() {
+            return Err(Declaration("duplicate instruction"));
+        }
+    }
+    if !spans.contains_key(&entry) {
+        return Err(Declaration("missing body entry"));
+    }
+    // RET cc has an unchanged one-byte fallthrough. Project that arm into
+    // the closed graph and check the taken arm on the original op below.
+    let mut inventory = code.to_vec();
+    for (_, op) in &mut inventory {
+        if matches!(op, Instruction::ReturnIf(_)) {
+            *op = Instruction::Nop;
+        }
+    }
+    // Zero-length stops close the graph. These terminal markers are
+    // never decoded from the image or applied as a RET.
+    for &pc in contract.continuations {
+        if spans.insert(pc, pc).is_some() {
+            return Err(Declaration("duplicate or internal continuation"));
+        }
+        inventory.push((pc, Instruction::Return));
+    }
+    if spans
+        .keys()
+        .skip(1)
+        .zip(spans.values())
+        .any(|(start, end)| start < end)
+    {
+        return Err(Declaration("overlapping instructions or continuation"));
+    }
+    let mut calls = BTreeMap::new();
+    for call in contract.calls {
+        if spans.get(&call.site).is_none_or(|&end| end <= call.site) {
+            return Err(Declaration("call outside body"));
+        }
+        if calls.insert(call.site, call).is_some()
+            || spans
+                .range(..=call.target)
+                .next_back()
+                .is_some_and(|(&start, &end)| start == call.target || call.target < end)
+        {
+            return Err(Declaration("duplicate call or internal target"));
+        }
+    }
+    // A weaker incoming state at a join replaces the previous observation.
+    // Observations never feed back into the path transfer.
+    let before = RefCell::new(BTreeMap::new());
+    let peak = Cell::new(contract.stack_bytes);
+    FlowGraph::<Sm83>::verify_paths_with_join(
+        &inventory,
+        entry,
+        |_, _| false,
+        Frame::new(contract.stack_bytes),
+        Frame::join,
+        |step, frame| {
+            let pc = *step.point;
+            before.borrow_mut().insert(pc, frame.clone());
+            if step.index >= code.len() {
+                return Ok(PathAction::Exit);
+            }
+            let op = code[step.index].1;
+            if matches!(op, Instruction::CallIf(..)) {
+                return Err(Violation(pc, "conditional call"));
+            }
+            let call = calls.get(&pc);
+            if let ControlAction::LinkedTransfer {
+                target: ControlTarget::Direct(target),
+                ..
+            } = step.semantics.control_flow.action
+            {
+                let call = call
+                    .filter(|c| c.target == target)
+                    .ok_or(Violation(pc, "undeclared call or wrong target"))?;
+                peak.set(peak.get().max(frame.link_depth(pc)?));
+                frame.resume(call, contract)?;
+                return Ok(PathAction::ResumeCall);
+            }
+            if call.is_some() {
+                return Err(Violation(pc, "missing declared call"));
+            }
+            match op {
+                Instruction::Return => {
+                    frame.check_return(pc, contract)?;
+                    Ok(PathAction::Exit)
+                }
+                Instruction::ReturnIf(_) => {
+                    frame.check_return(pc, contract)?;
+                    Ok(PathAction::Continue)
+                }
+                Instruction::JumpHl => Err(Violation(pc, "indirect exit")),
+                _ => {
+                    frame.step(pc, op, step.semantics, contract, &disjoint)?;
+                    peak.set(peak.get().max(frame.depth()));
+                    Ok(PathAction::Continue)
+                }
+            }
+        },
+    )?;
+    Ok(Proof {
+        before: before.into_inner(),
+        peak: peak.get() - contract.stack_bytes,
+    })
+}

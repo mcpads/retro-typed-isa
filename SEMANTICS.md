@@ -670,6 +670,48 @@ profile and operation. These consumers can use the explicit layout check
 once they have independently established the addresses and requirements.
 Only the SuperH adapters select a rule from an instruction here.
 
+### SM83 call frames
+
+The optional `program_analysis::calls::sm83` policy checks one placed
+SM83 routine or inline hook at a time. It consumes the profile's existing
+control and storage facts. The consumer supplies the bank mapping, stack
+interface, external calls and continuations. These declarations do not
+change the ISA protocol or its coverage gates.
+
+Declare the visible bytes starting at entry SP. A returning routine
+identifies its two-byte return address within those bytes. An inline
+hook can instead hand its frame to declared continuations. Every path to
+RET must expose the original return word at the top, in order. A
+conditional RET must satisfy the same check on its taken arm. Its
+fallthrough must independently lead to an exit, so a cycle with only
+conditional returns is conservatively rejected. Every
+continuation is a checked boundary before any instruction there. Check
+the remaining depth, saved bytes and live registers there independently.
+For example, leaving BC on the stack for an epilogue does not establish
+that C already holds its input when the next instruction consumes it.
+
+PUSH and POP track both bytes, including the distinction between a packed
+flag byte and an unrestricted register byte. LD HL,SP+e8 can select
+individual saved bytes. The caller grants each writable entry byte
+explicitly. POP can consume an argument. A subsequent PUSH back into
+a read-only argument slot must restore the same byte. Stack offsets
+are relative to the current SP at an access,
+and to entry SP in the grant. Joins require the same depth and retain
+only common origins. An ambiguous SP-relative HL at a join cannot
+authorize a memory access. A lost origin cannot prove preservation. The
+[RGBDS stack instructions](https://rgbds.gbdev.io/assets/files/gbz80.7-299012a18f4179fc7cfe1d8a0fffb216.pdf#page=14)
+describe the pair order and the behavior of AF.
+
+Only declared unconditional CALL and RST sites can resume. Each assumes
+a balanced return, fresh register results, and preservation of the live
+caller stack except for an explicit prefix of output bytes. Local peak
+usage includes the two-byte link at a call. A consumer that needs a
+nested bound must also account for the selected bodies. Reject missing
+or overlapping instruction starts, incomplete paths, undeclared exits,
+unrecognized SP changes and unapproved stores. Valid nonwrapping stack
+placement, disjoint non-stack writes, actual callee behavior, interrupts
+and cartridge state remain consumer obligations.
+
 ### Function contracts across calls
 
 The optional `program_analysis::calls` checks are consumers of the closed

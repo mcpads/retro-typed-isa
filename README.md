@@ -118,6 +118,16 @@ into the callee's writable argument area.
 cargo run -p program-analysis --example checked_calls
 ```
 
+For an [SM83 call frame](SEMANTICS.md#sm83-call-frames), name the saved
+bytes that a callee can replace and check the live registers on return.
+The [restart example](crates/program-analysis/examples/checked_sm83_frame.rs)
+shows two hooks that leave the same word on the stack. Only one restores
+the register that the continuation reads immediately.
+
+```sh
+cargo run -p program-analysis --example checked_sm83_frame
+```
+
 For [writable words and guarded callbacks](SEMANTICS.md#writable-words-and-guarded-callbacks),
 declare the aligned words, their effects at each return and the interface
 at each indirect site. The [callback example](crates/program-analysis/examples/guarded_callback.rs)

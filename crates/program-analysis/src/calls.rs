@@ -1,4 +1,5 @@
-//! Verify conventions over a closed set of typed functions and explicit
+//! See [sm83] for byte-addressed stacks and inline hooks. The word-oriented
+//! checks below verify conventions over a closed set of typed functions and explicit
 //! external assumptions. This policy is separate from ordinary flow and
 //! liveness. No callee behavior is inferred from an address or a name.
 //!
@@ -17,6 +18,7 @@ mod cursor;
 mod graph;
 mod guard;
 mod memory;
+pub mod sm83;
 mod stack;
 mod superh4;
 mod transfer;
