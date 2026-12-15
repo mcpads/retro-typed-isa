@@ -51,6 +51,18 @@ and ARM946E-S.
 cargo test -p program-analysis --doc
 ```
 
+Two small examples show how to check placed code without a ROM. The
+[SM83 example](crates/program-analysis/examples/checked_sm83.rs) follows
+two paths to a call and catches a change to L on just one path. The
+[Thumb example](crates/program-analysis/examples/checked_thumb.rs) reads
+a literal from the image and checks the exact BX destination, including
+the instruction state.
+
+```sh
+cargo run -p program-analysis --example checked_sm83
+cargo run -p program-analysis --example checked_thumb
+```
+
 For a whole routine, [check every path](SEMANTICS.md#checking-every-path-through-a-routine)
 with `FlowGraph::verify_paths`. Specify the state that must agree at joins,
 the effects of allowed external calls and the exact exit conditions.
