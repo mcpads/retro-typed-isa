@@ -174,6 +174,9 @@ pub enum AnalysisError<E: std::error::Error + 'static> {
     /// Duplicate or unsupported register query.
     #[error("invalid register at query index {0}")]
     Register(usize),
+    /// The input is repeated, untracked, or not a bindable entry register.
+    #[error("invalid entry constant at input index {0}")]
+    Input(usize),
     /// The next instruction writes a still-pending register. Merge loads
     /// and write cancellation need a more specialized forwarding policy.
     #[error("write to pending register at input {0}")]
@@ -244,7 +247,7 @@ where
                 return Err(AnalysisError::Literal(at));
             }
         }
-        Self::analyze_with_pool(code, entry, locations, &pool)
+        Self::analyze_with_pool(code, entry, locations, &[], &pool)
     }
 }
 
@@ -261,18 +264,33 @@ where
         entry: S::AnalysisPoint,
         locations: &[S::Location],
     ) -> Result<Self, AnalysisError<S::SemanticError>> {
-        Self::analyze_with_pool(code, entry, locations, &BTreeMap::new())
+        Self::analyze_with_inputs(code, entry, locations, &[])
+    }
+
+    /// As [Self::analyze], with known values at the independent entry.
+    /// Each input must be a distinct tracked [RegisterProfile::entry_base].
+    /// Values have [Definition::Entry] origins and join with incoming
+    /// backedges. The caller establishes the inputs for this analysis only.
+    pub fn analyze_with_inputs(
+        code: &[(S::CodeLocation, S::Instruction)],
+        entry: S::AnalysisPoint,
+        locations: &[S::Location],
+        inputs: &[(S::Location, u32)],
+    ) -> Result<Self, AnalysisError<S::SemanticError>> {
+        Self::analyze_with_pool(code, entry, locations, inputs, &BTreeMap::new())
     }
 
     fn analyze_with_pool(
         code: &[(S::CodeLocation, S::Instruction)],
         entry: S::AnalysisPoint,
         locations: &[S::Location],
+        inputs: &[(S::Location, u32)],
         pool: &BTreeMap<u32, [u8; 4]>,
     ) -> Result<Self, AnalysisError<S::SemanticError>> {
         if let Some(i) = invalid_register::<S>(locations) {
             return Err(AnalysisError::Register(i));
         }
+        let initial = values::entry_values::<S>(locations, inputs).map_err(AnalysisError::Input)?;
         let graph = FlowGraph::<S>::propagate_with_slots(code, entry, S::slot)?;
         let items = graph.facts().instructions();
         let ins = |i| &code[graph.input_index(i).unwrap()].1;
@@ -291,11 +309,12 @@ where
                 }
             }
         }
-        let seed: Vec<_> = locations
-            .iter()
-            .map(|l| Value {
+        let seed: Vec<_> = initial
+            .0
+            .into_iter()
+            .map(|(_, value)| Value {
                 definitions: BTreeSet::from([Definition::Entry]),
-                constant: S::initial(l),
+                constant: value.constant(),
             })
             .collect();
         let mut incoming = vec![None; items.len()];

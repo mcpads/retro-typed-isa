@@ -1,0 +1,148 @@
+//! Register arithmetic from the Sony ALLEGREX Instruction Manual, integer
+//! instructions and branch delay slots. The consumer supplies entry facts.
+//! No memory or coprocessor contents are inferred.
+use crate::{RegisterProfile, RegisterValue};
+use ::allegrex::{
+    Allegrex, AnalysisPoint, GeneralRegister as R, ImmediateArithmeticOperation as Imm,
+    Instruction as I, Location as L,
+    Location::{GeneralRegister as G, SpecialRegister as S},
+    LogicalImmediateOperation as Logic, MultiplyDivideOperation as Product, ShiftOperation,
+    SpecialRegister::{Hi, Lo},
+    ThreeRegisterOperation as Op,
+};
+use RegisterValue::{Constant, Unknown};
+
+impl RegisterProfile for Allegrex {
+    fn tracks(l: &L) -> bool {
+        matches!(l, G(_) | S(_))
+    }
+
+    fn initial(l: &L) -> Option<u32> {
+        (*l == G(R::ZERO)).then_some(0)
+    }
+
+    fn entry_base(l: &L) -> bool {
+        matches!(*l, G(r) if r != R::ZERO)
+    }
+
+    fn slot(i: &I, _: &AnalysisPoint) -> bool {
+        // The graph also requires ordinary fallthrough and an always-executed
+        // slot. Keep this policy within the scalar integer subset.
+        matches!(
+            i,
+            I::Nop
+                | I::ThreeRegister { .. }
+                | I::ImmediateArithmetic { .. }
+                | I::LogicalImmediate { .. }
+                | I::LoadUpperImmediate { .. }
+                | I::ShiftImmediate { .. }
+                | I::ShiftVariable { .. }
+                | I::MultiplyDivide { .. }
+                | I::MoveFromSpecial { .. }
+                | I::MoveToSpecial { .. }
+                | I::ConditionalMove { .. }
+                | I::Memory { .. }
+        )
+    }
+
+    fn constant(
+        i: &I,
+        at: &AnalysisPoint,
+        dest: &L,
+        read: impl Fn(&L) -> Option<u32>,
+    ) -> Option<u32> {
+        Self::value(i, at, dest, |l| read(l).into()).constant()
+    }
+
+    fn value(
+        i: &I,
+        at: &AnalysisPoint,
+        dest: &L,
+        read: impl Fn(&L) -> RegisterValue<L>,
+    ) -> RegisterValue<L> {
+        let reg = |r| {
+            if r == R::ZERO {
+                Constant(0)
+            } else {
+                read(&G(r))
+            }
+        };
+        match *i {
+            I::ThreeRegister {
+                operation,
+                left,
+                right,
+                ..
+            } => {
+                let (a, b) = (reg(left), reg(right));
+                match (operation, a, b) {
+                    (Op::AddUnsigned, _, _) => a.plus(b),
+                    (Op::SubtractUnsigned, _, Constant(n)) => a.add_signed(n.wrapping_neg() as i32),
+                    (Op::And, x, Constant(n)) | (Op::And, Constant(n), x) => x.masked(n),
+                    (Op::Or, x, Constant(0)) | (Op::Or, Constant(0), x) => x,
+                    (Op::Or, Constant(x), Constant(y)) => Constant(x | y),
+                    (Op::SetLessThanUnsigned, Constant(x), Constant(y)) => {
+                        Constant(u32::from(x < y))
+                    }
+                    _ => Unknown,
+                }
+            }
+            I::ImmediateArithmetic {
+                operation: Imm::AddUnsigned,
+                source,
+                immediate,
+                ..
+            } => reg(source).add_signed(i32::from(immediate)),
+            I::LogicalImmediate {
+                operation,
+                source,
+                immediate,
+                ..
+            } => {
+                let n = u32::from(immediate);
+                match operation {
+                    Logic::And => reg(source).masked(n),
+                    Logic::Or | Logic::ExclusiveOr if n == 0 => reg(source),
+                    Logic::Or => reg(source).constant().map(|x| x | n).into(),
+                    Logic::ExclusiveOr => reg(source).constant().map(|x| x ^ n).into(),
+                }
+            }
+            I::LoadUpperImmediate { immediate, .. } => Constant(u32::from(immediate) << 16),
+            I::ShiftImmediate {
+                operation,
+                source,
+                amount,
+                ..
+            } => match operation {
+                ShiftOperation::LeftLogical => reg(source).left(amount),
+                ShiftOperation::RightLogical => reg(source).right(amount),
+                _ => Unknown,
+            },
+            I::MultiplyDivide {
+                operation,
+                left,
+                right,
+            } => {
+                let (Constant(x), Constant(y)) = (reg(left), reg(right)) else {
+                    return Unknown;
+                };
+                let bits = match operation {
+                    Product::Multiply => (i64::from(x as i32) * i64::from(y as i32)) as u64,
+                    Product::MultiplyUnsigned => u64::from(x) * u64::from(y),
+                    _ => return Unknown,
+                };
+                match *dest {
+                    S(Lo) => Constant(bits as u32),
+                    S(Hi) => Constant((bits >> 32) as u32),
+                    _ => Unknown,
+                }
+            }
+            I::MoveFromSpecial { source, .. } => read(&S(source)),
+            I::MoveToSpecial { source, .. } => reg(source),
+            I::Jump { link: true, .. } | I::JumpRegister { link: Some(_), .. } => {
+                Constant(at.location.wrapping_add(8))
+            }
+            _ => Unknown,
+        }
+    }
+}

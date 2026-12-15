@@ -433,8 +433,9 @@ ensure convergence. The original exact and joined APIs keep their joins.
 
 The [program-analysis consumer](crates/program-analysis/src/lib.rs) computes
 constants and reaching definitions from one independent entry on SH-2,
-the four SH-4 PR/SZ profiles, PSX R3000A, SM83, the ARM and Thumb profiles of
-ARM7TDMI and ARM946E-S, V30 and the four fixed W65C816 width profiles.
+the four SH-4 PR/SZ profiles, PSX R3000A, Allegrex, SM83, the ARM and Thumb
+profiles of ARM7TDMI and ARM946E-S, V30 and the four fixed W65C816 width
+profiles.
 Supply exact instruction starts, matching decode context, a list of distinct tracked
 registers or flags, and no pending input. Include every source register
 needed for folding. All reachable instructions must encode. The consumer
@@ -455,6 +456,17 @@ lose their known value. The worklist follows all branches to a fixed point.
 reads. An untracked register or nonexistent definition returns `None`.
 A tracked definition with no local reader returns an empty list. External
 consumers can still observe that value.
+
+On Allegrex, track general registers, HI and LO. The zero register stays
+zero. Selected word operations include ADDU, SUBU, ADDIU, AND, OR, SLTU,
+logical immediates, LUI and immediate logical shifts. MULT and MULTU
+produce both halves of an exact product. MFHI, MFLO, MTHI and MTLO
+transfer each half independently. Loads and unmodeled results such as
+division invalidate affected values. JAL and JALR write the link before
+the mandatory slot. Inspect arguments after the slot. The
+[tests](crates/program-analysis/tests/allegrex.rs) also exercise a
+conditional write, a rejected likely slot and a call boundary. The
+analysis supplies no memory values, preserved registers or VFPU results.
 
 On SM83, track the physical high and low bytes returned by
 `Register16::byte_registers`, or SP itself. `pair_before` requires both bytes
@@ -538,16 +550,18 @@ rewrite a register fact, mask a pending load or discard a successor.
 The caller must still justify any proposed indirect interface or address
 before the slot and all assumed effects at the call boundary.
 
-All register profiles can fold constants. For PSX, SH-2, SH-4, ARM and Thumb
+All register profiles can fold constants. For PSX, Allegrex, SH-2, SH-4, ARM and Thumb
 integer registers, selected copies and additions can also preserve a signed byte
 offset from a named entry register, modulo 32 bits. Selected masks, shifts
 and zero extensions can bound an unsigned index. A bound that could wrap
 is discarded. V30 subregisters and fixed-width W65C816 profiles retain
 their own constant and overlap rules without assuming flat word addresses.
 
-`verify_value_paths_with_inputs` can bind distinct tracked 32-bit entry
-bases to caller-supplied constants. Such a proof applies only to the
-specified inputs. An input cannot override an architectural constant,
+`RegisterAnalysis::analyze_with_inputs` and `verify_value_paths_with_inputs`
+can bind distinct tracked 32-bit entry bases to caller-supplied constants.
+The former keeps the [entry origin](crates/program-analysis/tests/entry_values.rs)
+in the reaching definitions until a write supersedes it. Such a proof
+applies only to the specified inputs. An input cannot override an architectural constant,
 constrain a partial register or supply a callee result. Each re-entry
 merges with the original assumptions. A consumer checking a finite input
 domain must establish that domain independently and check each member.

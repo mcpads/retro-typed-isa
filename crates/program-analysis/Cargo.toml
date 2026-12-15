@@ -8,6 +8,7 @@ publish = false
 description = "Register definitions, uses and constant propagation over typed control flow"
 
 [dependencies]
+allegrex = { path = "../allegrex" }
 typed-isa-core = { path = "../typed-isa-core" }
 arm7tdmi = { path = "../arm7tdmi" }
 arm946e-s = { path = "../arm946e-s" }

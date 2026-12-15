@@ -1,6 +1,8 @@
 //! Register-only transfer rules. The ISA remains the owner of reads/writes.
 //! Sources: IDT R30xx Software Reference Manual, Hitachi SH-1/SH-2 Programming
 //! Manual, WDC W65C816S data sheet and NEC V-series User's Manual.
+//! Additional sources are listed in the corresponding profile modules.
+mod allegrex;
 mod arm;
 mod sh4;
 mod sm83;

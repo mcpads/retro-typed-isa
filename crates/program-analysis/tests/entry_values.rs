@@ -191,3 +191,66 @@ fn fixed_width_indices_wrap_in_their_own_profile() {
     )
     .unwrap();
 }
+
+// Seed the fixed point once. An edge back to the entry must join with it.
+#[test]
+fn seeded_reaching_definitions_widen_at_entry_and_reject_invalid_seeds() {
+    use program_analysis::{AnalysisError, Definition, RegisterAnalysis};
+    let code = [
+        (
+            0,
+            P::Addiu {
+                rs: R::A0,
+                rt: R::A0,
+                immediate: 1,
+            },
+        ),
+        (4, P::J { target: 0 }),
+        (8, P::nop()),
+    ];
+    let arg = Gpr(R::A0);
+    let zero = Gpr(R::ZERO);
+    let regs = [arg, zero, Hi];
+    let check = |args: &[_]| RegisterAnalysis::<Psx>::analyze_with_inputs(&code, 0, &regs, args);
+    let facts = check(&[(arg, 5)]).unwrap();
+    let head = facts.before(0, &arg).unwrap();
+    assert_eq!(head.constant, None);
+    assert_eq!(
+        head.definitions,
+        [Definition::Entry, Definition::Write(0)].into()
+    );
+    assert_eq!(facts.after(0, &arg).unwrap().constant, None);
+    assert_eq!(facts.after(0, &zero).unwrap().constant, Some(0));
+    assert!(matches!(
+        check(&[(arg, 5), (arg, 5)]),
+        Err(AnalysisError::Input(1))
+    ));
+    for bad in [zero, Gpr(R::A1), Hi] {
+        assert!(matches!(check(&[(bad, 1)]), Err(AnalysisError::Input(0))));
+    }
+}
+
+#[test]
+fn a_seed_has_an_entry_origin_and_expires_after_a_delayed_write() {
+    use program_analysis::{Definition, RegisterAnalysis};
+    let reg = Gpr(R::T0);
+    let code = [
+        (
+            0,
+            P::Lw {
+                rt: R::T0,
+                base: R::SP,
+                offset: 8,
+            },
+        ),
+        (4, P::nop()),
+        (8, P::nop()),
+    ];
+    let a = RegisterAnalysis::<Psx>::analyze_with_inputs(&code, 0, &[reg], &[(reg, 9)]).unwrap();
+    let input = a.before(1, &reg).unwrap();
+    assert_eq!(input.constant, Some(9));
+    assert_eq!(input.definitions, [Definition::Entry].into());
+    let loaded = a.before(2, &reg).unwrap();
+    assert_eq!(loaded.constant, None);
+    assert_eq!(loaded.definitions, [Definition::Write(0)].into());
+}

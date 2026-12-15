@@ -114,6 +114,7 @@ dependencies = [
 name = "program-analysis"
 version = "0.1.0"
 dependencies = [
+ "allegrex",
  "arm7tdmi",
  "arm946e-s",
  "psx-r3000a",

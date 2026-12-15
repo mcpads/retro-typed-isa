@@ -51,16 +51,19 @@ and ARM946E-S.
 cargo test -p program-analysis --doc
 ```
 
-Two small examples show how to check placed code without a ROM. The
+These examples show how to check placed code without a ROM. The
 [SM83 example](crates/program-analysis/examples/checked_sm83.rs) follows
 two paths to a call and catches a change to L on just one path. The
 [Thumb example](crates/program-analysis/examples/checked_thumb.rs) reads
 a literal from the image and checks the exact BX destination, including
-the instruction state.
+the instruction state. The [Allegrex example](crates/program-analysis/examples/checked_allegrex.rs)
+binds two entry registers, follows a product through LO and checks a table's
+end offset after the call's delay slot.
 
 ```sh
 cargo run -p program-analysis --example checked_sm83
 cargo run -p program-analysis --example checked_thumb
+cargo run -p program-analysis --example checked_allegrex
 ```
 
 For a whole routine, [check every path](SEMANTICS.md#checking-every-path-through-a-routine)

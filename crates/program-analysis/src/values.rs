@@ -197,6 +197,37 @@ pub enum ValuePathError<F, L, E> {
     Path(#[from] PathError<F, ReadyError<L, E>>),
 }
 
+pub(crate) fn entry_values<S: RegisterProfile>(
+    locations: &[S::Location],
+    inputs: &[(S::Location, u32)],
+) -> Result<RegisterValues<S::Location>, usize> {
+    let mut entry_values = RegisterValues(
+        locations
+            .iter()
+            .map(|l| {
+                let value = match S::initial(l) {
+                    Some(n) => RegisterValue::Constant(n),
+                    None if S::entry_base(l) => RegisterValue::EntryOffset {
+                        base: l.clone(),
+                        offset: 0,
+                    },
+                    None => RegisterValue::Unknown,
+                };
+                (l.clone(), value)
+            })
+            .collect(),
+    );
+    for (i, (arg, n)) in inputs.iter().enumerate() {
+        let Some((_, value @ RegisterValue::EntryOffset { .. })) =
+            entry_values.0.iter_mut().find(|(l, _)| l == arg)
+        else {
+            return Err(i);
+        };
+        *value = RegisterValue::Constant(*n);
+    }
+    Ok(entry_values)
+}
+
 /// Check [crate::verify_ready_paths] with additional register facts.
 /// Track every source needed for folding. The callback receives the values
 /// before and after the instruction, in that order. Use the former for
@@ -288,30 +319,7 @@ where
     if let Some(i) = invalid_register::<S>(locations) {
         return Err(ValuePathError::Register(i));
     }
-    let mut entry_values = RegisterValues(
-        locations
-            .iter()
-            .map(|l| {
-                let value = match S::initial(l) {
-                    Some(n) => RegisterValue::Constant(n),
-                    None if S::entry_base(l) => RegisterValue::EntryOffset {
-                        base: l.clone(),
-                        offset: 0,
-                    },
-                    None => RegisterValue::Unknown,
-                };
-                (l.clone(), value)
-            })
-            .collect(),
-    );
-    for (i, (arg, n)) in inputs.iter().enumerate() {
-        let Some((_, value @ RegisterValue::EntryOffset { .. })) =
-            entry_values.0.iter_mut().find(|(l, _)| l == arg)
-        else {
-            return Err(ValuePathError::Input(i));
-        };
-        *value = RegisterValue::Constant(*n);
-    }
+    let entry_values = entry_values::<S>(locations, inputs).map_err(ValuePathError::Input)?;
     let refine = |src, dst, state: &mut (T, RegisterValues<S::Location>)| {
         if let Some(update) = policy.refine {
             update(src, dst, &mut state.0);
