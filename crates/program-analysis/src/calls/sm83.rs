@@ -7,6 +7,7 @@
 
 mod frame;
 
+use crate::writes::{self, RequiredWrites};
 use ::sm83::{Instruction, MemoryAddress, Sm83, decode_bytes, encode_bytes};
 pub use frame::{Frame, Origin};
 use std::{
@@ -72,14 +73,23 @@ pub enum Error {
     #[error("invalid SM83 frame declaration: {0}")]
     Declaration(&'static str),
     /// The graph or one of its reachable instructions failed validation.
-    #[error("{0}")]
+    #[error(transparent)]
     Path(#[from] PathError<Infallible, Violation>),
 }
 
 /// A frame requirement failed at an instruction.
 #[derive(Debug, thiserror::Error)]
-#[error("SM83 at {0:#06x}: {1}")]
-pub struct Violation(u16, &'static str);
+pub enum Violation {
+    /// A frame, call or control requirement failed.
+    #[error("SM83 at {0:#06x}: {1}")]
+    Frame(u16, &'static str),
+    /// A required byte was missing, repeated or had the wrong origin.
+    #[error("SM83 at {0:#06x}: {1}")]
+    Write(u16, writes::Error<u16, Origin>),
+    /// The instruction cannot establish the origin of a required byte.
+    #[error("SM83 at {0:#06x}: unsupported or unresolved write to {1:#06X}")]
+    Unresolved(u16, u16),
+}
 
 /// Check a routine and return its byte origins. Require every listed
 /// instruction, call and continuation to be reachable. Check preservation
@@ -97,7 +107,29 @@ pub fn verify(
     contract: &Contract<'_>,
     disjoint: impl Fn(u16, MemoryAddress) -> bool,
 ) -> Result<Proof, Error> {
+    verify_with_writes(code, entry, contract, &[], disjoint)
+}
+
+/// Check [verify]'s frame rules and require exactly one direct store
+/// from A to each declared byte on every path to a return or continuation.
+///
+/// Each pair names an address and its expected origin at the store.
+/// Both absolute and immediate high-page stores use the full address.
+/// Outputs must be disjoint from the stack. For every other store,
+/// `disjoint` must justify separation from both the stack and all outputs.
+/// Calls after an output are rejected because they can change that byte.
+/// A loop that initializes its outputs anew on each iteration should
+/// declare the next iteration as a continuation of the checked interval.
+pub fn verify_with_writes(
+    code: &[(u16, Instruction)],
+    entry: u16,
+    contract: &Contract<'_>,
+    outputs: &[(u16, Origin)],
+    disjoint: impl Fn(u16, MemoryAddress) -> bool,
+) -> Result<Proof, Error> {
     use Error::Declaration;
+    let writes =
+        RequiredWrites::new(outputs).map_err(|_| Declaration("duplicate required output byte"))?;
     if contract.return_offset.is_some_and(|n| {
         n.checked_add(2)
             .is_none_or(|end| end > contract.stack_bytes)
@@ -167,17 +199,18 @@ pub fn verify(
         &inventory,
         entry,
         |_, _| false,
-        Frame::new(contract.stack_bytes),
-        Frame::join,
-        |step, frame| {
+        (Frame::new(contract.stack_bytes), writes),
+        |(a, x), (b, y)| Some((a.join(b)?, x.join(y)?)),
+        |step, (frame, writes)| {
             let pc = *step.point;
             before.borrow_mut().insert(pc, frame.clone());
             if step.index >= code.len() {
+                writes.complete().map_err(|e| Violation::Write(pc, e))?;
                 return Ok(PathAction::Exit);
             }
             let op = code[step.index].1;
             if matches!(op, Instruction::CallIf(..)) {
-                return Err(Violation(pc, "conditional call"));
+                return Err(Violation::Frame(pc, "conditional call"));
             }
             let call = calls.get(&pc);
             if let ControlAction::LinkedTransfer {
@@ -187,26 +220,30 @@ pub fn verify(
             {
                 let call = call
                     .filter(|c| c.target == target)
-                    .ok_or(Violation(pc, "undeclared call or wrong target"))?;
+                    .ok_or(Violation::Frame(pc, "undeclared call or wrong target"))?;
+                if !writes.is_untouched() {
+                    return Err(Violation::Frame(pc, "call after required write"));
+                }
                 peak.set(peak.get().max(frame.link_depth(pc)?));
                 frame.resume(call, contract)?;
                 return Ok(PathAction::ResumeCall);
             }
             if call.is_some() {
-                return Err(Violation(pc, "missing declared call"));
+                return Err(Violation::Frame(pc, "missing declared call"));
             }
             match op {
-                Instruction::Return => {
+                Instruction::Return | Instruction::ReturnIf(_) => {
                     frame.check_return(pc, contract)?;
-                    Ok(PathAction::Exit)
+                    writes.complete().map_err(|e| Violation::Write(pc, e))?;
+                    Ok(if op == Instruction::Return {
+                        PathAction::Exit
+                    } else {
+                        PathAction::Continue
+                    })
                 }
-                Instruction::ReturnIf(_) => {
-                    frame.check_return(pc, contract)?;
-                    Ok(PathAction::Continue)
-                }
-                Instruction::JumpHl => Err(Violation(pc, "indirect exit")),
+                Instruction::JumpHl => Err(Violation::Frame(pc, "indirect exit")),
                 _ => {
-                    frame.step(pc, op, step.semantics, contract, &disjoint)?;
+                    frame.step(pc, op, step.semantics, contract, writes, &disjoint)?;
                     peak.set(peak.get().max(frame.depth()));
                     Ok(PathAction::Continue)
                 }

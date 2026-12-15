@@ -128,6 +128,15 @@ the register that the continuation reads immediately.
 cargo run -p program-analysis --example checked_sm83_frame
 ```
 
+When a handoff also requires [specific writes on every path](SEMANTICS.md#required-writes-on-checked-paths),
+track the destination and value with
+[`RequiredWrites`](crates/program-analysis/src/writes.rs).
+For SM83, `calls::sm83::verify_with_writes` checks direct byte stores
+against the same origins used by the frame proof. The
+[path tests](crates/program-analysis/tests/required_writes.rs)
+show how two branches can each initialize a byte once and why a store to
+the wrong permitted address fails.
+
 For [writable words and guarded callbacks](SEMANTICS.md#writable-words-and-guarded-callbacks),
 declare the aligned words, their effects at each return and the interface
 at each indirect site. The [callback example](crates/program-analysis/examples/guarded_callback.rs)

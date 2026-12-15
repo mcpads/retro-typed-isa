@@ -670,6 +670,28 @@ profile and operation. These consumers can use the explicit layout check
 once they have independently established the addresses and requirements.
 Only the SuperH adapters select a rule from an instruction here.
 
+### Required writes on checked paths
+
+Some routines must initialize a fixed set of outputs once before a
+particular handoff. The optional `program_analysis::writes::RequiredWrites`
+state pairs each distinct destination with an independently specified
+value. The consumer selects the interval, resolves the destination,
+access width and source from the placed instructions, and accounts for
+every possible alias. A path must write each destination exactly once
+with its declared value. Order between independent destinations is free.
+An omitted write, a second write (even of the same value), a mismatched
+source or an unexpected destination fails the contract.
+
+At a join, a write is guaranteed only if every incoming path performed
+it. A possible prior write on any incoming path precludes another write.
+The same rules apply to a back edge. Distinct sites on mutually exclusive
+branches can satisfy the same requirement. Check completion on every
+exit, including a conditional return's taken arm. Start a fresh interval
+for each invocation or loop iteration that owns its own outputs. An
+external call, ambiguous store or intervening code cannot implicitly
+preserve a checked value. The consumer must reject it or justify its
+effects. These are policies over existing storage and control facts.
+
 ### SM83 call frames
 
 The optional `program_analysis::calls::sm83` policy checks one placed
@@ -711,6 +733,18 @@ or overlapping instruction starts, incomplete paths, undeclared exits,
 unrecognized SP changes and unapproved stores. Valid nonwrapping stack
 placement, disjoint non-stack writes, actual callee behavior, interrupts
 and cartridge state remain consumer obligations.
+
+`calls::sm83::verify_with_writes` combines the frame check with required
+direct byte stores from A. Declare the address and the expected byte
+origin, such as a constant or a register from a specific returning call.
+Both absolute and immediate high-page stores use the resolved address.
+The outputs must be disjoint from the stack. Other writes require
+independent evidence of disjointness from both the outputs and the stack.
+Neither an overlapping two-byte store nor a write of unknown origin
+satisfies a byte requirement. A call after any required write fails
+because the call interface makes no non-stack preservation guarantee.
+Origins identify reaching definitions. Repeated executions of a site
+need not produce identical data.
 
 ### Function contracts across calls
 

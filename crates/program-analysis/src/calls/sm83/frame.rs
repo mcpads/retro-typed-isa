@@ -1,5 +1,5 @@
 use super::{Call, Contract, Violation};
-use crate::RegisterProfile;
+use crate::{RegisterProfile, writes::RequiredWrites};
 use ::sm83::{
     ByteOperand, ByteRegister as R, IndirectAddress, Instruction as I, InstructionSemantics,
     Location, MemoryAddress, Register16, Sm83, StackRegister,
@@ -132,16 +132,21 @@ impl Frame {
     pub(super) fn link_depth(&self, pc: u16) -> Result<u16, Violation> {
         self.depth()
             .checked_add(2)
-            .ok_or(Violation(pc, "stack depth overflow"))
+            .ok_or(Violation::Frame(pc, "stack depth overflow"))
     }
 
     pub(super) fn check_return(&self, pc: u16, c: &Contract<'_>) -> Result<(), Violation> {
-        let n = c.return_offset.ok_or(Violation(pc, "unexpected RET"))?;
+        let n = c
+            .return_offset
+            .ok_or(Violation::Frame(pc, "unexpected RET"))?;
         if self.depth() != c.stack_bytes - n
             || self.stack(0) != Some(Origin::Stack(n))
             || self.stack(1) != Some(Origin::Stack(n + 1))
         {
-            return Err(Violation(pc, "unbalanced or overwritten return word"));
+            return Err(Violation::Frame(
+                pc,
+                "unbalanced or overwritten return word",
+            ));
         }
         Ok(())
     }
@@ -158,7 +163,7 @@ impl Frame {
         if index < usize::from(c.stack_bytes) {
             let n = c.stack_bytes - 1 - index as u16;
             if !c.writable.contains(&n) {
-                return Err(Violation(pc, "write to protected entry byte"));
+                return Err(Violation::Frame(pc, "write to protected entry byte"));
             }
         }
         self.bytes[index] = byte;
@@ -167,7 +172,7 @@ impl Frame {
 
     pub(super) fn resume(&mut self, call: &Call, c: &Contract<'_>) -> Result<(), Violation> {
         if call.stack_results > self.depth() {
-            return Err(Violation(call.site, "missing call output area"));
+            return Err(Violation::Frame(call.site, "missing call output area"));
         }
         self.registers = origins(|r| Origin::Result(call.site, r));
         self.flags = Some(Origin::ResultFlags(call.site));
@@ -189,7 +194,7 @@ impl Frame {
             if self.depth() < c.stack_bytes {
                 let n = c.stack_bytes - self.depth() - 1;
                 if byte != Some(Origin::Stack(n)) && !c.writable.contains(&n) {
-                    return Err(Violation(pc, "PUSH replaces protected entry byte"));
+                    return Err(Violation::Frame(pc, "PUSH replaces protected entry byte"));
                 }
             }
             self.bytes.push(byte);
@@ -200,7 +205,7 @@ impl Frame {
     fn pop(&mut self, pc: u16, reg: StackRegister, c: &Contract<'_>) -> Result<(), Violation> {
         let protected = c.return_offset.map_or(0, |r| c.stack_bytes - r);
         if self.depth().saturating_sub(protected) < 2 {
-            return Err(Violation(pc, "POP crosses frame or return address"));
+            return Err(Violation::Frame(pc, "POP crosses frame or return address"));
         }
         let (high, low) = pair(reg);
         let value = self.bytes.pop().unwrap();
@@ -226,6 +231,7 @@ impl Frame {
         op: I,
         facts: &InstructionSemantics,
         c: &Contract<'_>,
+        writes: &mut RequiredWrites<'_, u16, Origin>,
         disjoint: &impl Fn(u16, MemoryAddress) -> bool,
     ) -> Result<(), Violation> {
         match op {
@@ -242,13 +248,13 @@ impl Frame {
             };
             let through_hl = address == MemoryAddress::RegisterIndirect(Register16::Hl);
             if through_hl && self.hl == Hl::Ambiguous {
-                return Err(Violation(pc, "ambiguous stack address"));
+                return Err(Violation::Frame(pc, "ambiguous stack address"));
             }
             if let (true, Hl::Stack(index)) = (through_hl, self.hl) {
                 let index = usize::try_from(index)
                     .ok()
                     .filter(|&i| i < self.bytes.len())
-                    .ok_or(Violation(pc, "access outside live frame"))?;
+                    .ok_or(Violation::Frame(pc, "access outside live frame"))?;
                 if access.kind == AccessKind::Read {
                     load = self.bytes[index];
                 } else {
@@ -260,8 +266,23 @@ impl Frame {
                     };
                     self.write(pc, index, value, c)?;
                 }
-            } else if access.kind == AccessKind::Write && !disjoint(pc, address) {
-                return Err(Violation(pc, "unapproved non-stack store"));
+            } else if access.kind == AccessKind::Write {
+                if let MemoryAddress::Direct(addr) = address
+                    && writes.contains(addr)
+                {
+                    // A two-byte SP store has two direct access facts. Neither
+                    // part is a byte store from A, even on a partial overlap.
+                    let value = match op {
+                        I::LoadAddressFromA(_) | I::LoadHighAddressFromA(_) => self.register(R::A),
+                        _ => None,
+                    }
+                    .ok_or(Violation::Unresolved(pc, addr))?;
+                    writes
+                        .record(addr, value)
+                        .map_err(|e| Violation::Write(pc, e))?;
+                } else if !disjoint(pc, address) {
+                    return Err(Violation::Frame(pc, "unapproved non-stack store"));
+                }
             }
         }
         for access in &facts.location_accesses {
@@ -269,7 +290,9 @@ impl Frame {
                 continue;
             }
             match access.location {
-                Location::StackPointer => return Err(Violation(pc, "unsupported SP change")),
+                Location::StackPointer => {
+                    return Err(Violation::Frame(pc, "unsupported SP change"));
+                }
                 Location::Status(_) => self.flags = Some(Origin::FlagWrite(pc)),
                 Location::Register(r) => {
                     if matches!(r, R::H | R::L) {

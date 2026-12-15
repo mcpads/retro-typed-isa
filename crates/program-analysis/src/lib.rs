@@ -34,6 +34,7 @@ mod paths;
 mod profiles;
 mod superh;
 mod values;
+pub mod writes;
 pub use paths::{ReadyError, ReadyPathError, verify_ready_paths};
 pub use profiles::pending_load;
 pub use values::{
