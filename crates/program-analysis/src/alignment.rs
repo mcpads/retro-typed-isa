@@ -1,7 +1,8 @@
 //! Check the alignment of known data accesses. Code placement, reachability,
 //! read permissions and the address space mapping are independent obligations.
 //!
-//! The layout checks accept explicit byte widths and alignment requirements.
+//! Layout checks accept explicit byte widths and alignment requirements.
+//! The ARM adapter checks a scalar operand against caller-specified alignment.
 //! The SuperH adapters derive those requirements for ordinary memory operands
 //! from the exact placed instruction. They do not predict exceptions.
 
@@ -11,6 +12,9 @@ use crate::{
 };
 use std::ops::RangeInclusive;
 use typed_isa_core::{AccessKind, StaticSemantics, TypedIsa};
+
+mod arm;
+pub use arm::verify_arm_offset;
 
 /// Failure to prove a requested data access.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

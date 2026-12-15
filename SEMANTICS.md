@@ -627,6 +627,20 @@ including gaps. Empty sets, zero widths or strides, invalid requirements,
 arithmetic wrap and misalignment are errors. The caller proves the
 alignment requirement and the mapping, ownership and bounds of the bytes.
 
+`verify_arm_offset` uses the same `location_accesses` in the ARM and Thumb
+states of ARM7TDMI and ARM946E-S. It accepts one unconditional scalar
+transfer (1, 2 or 4 bytes) with a register base and no write-back. The
+offset may be immediate, a register, or a register scaled by LSL. Supply
+the selected register bank, exact address inputs and the alignment
+required by the consumer. For example, a frame-relative check can use
+zero as the SP origin if the caller establishes the real frame's alignment
+and nonwrapping extent. The result gives the direction and full byte span
+in that coordinate system. It can be checked against an individual record.
+An unknown bank, a missing value, a lost high bit in the scale, an address
+wrap or an unsupported form fails the check. PC-relative literals still use
+the profile's static references. This check makes no assumptions about
+device handling of unaligned transfers.
+
 `verify_sh2` and `verify_sh4` derive **ordinary data** operands from
 the placed instruction's `location_accesses`. Supply exact pre-instruction
 values for the named address registers, including the correct bank and

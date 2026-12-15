@@ -91,7 +91,8 @@ cargo run -p program-analysis --example checked_table
 
 For [data alignment](SEMANTICS.md#data-alignment-at-a-known-instruction),
 check the effective addresses of SH-2 and SH-4 reads and writes, or
-provide an explicit alignment for a strided layout. To check
+provide an explicit alignment for a strided layout or a register-relative
+[ARM or Thumb scalar transfer](crates/program-analysis/tests/arm_offsets.rs). To check
 [object bounds](SEMANTICS.md#bounds-of-declared-data-objects), declare the
 expected tables independently and verify pointers, counts, individual
 record accesses and disjoint allocations. The
