@@ -89,6 +89,17 @@ the field past the last record to show two rejected programs.
 cargo run -p program-analysis --example checked_table
 ```
 
+For [data alignment](SEMANTICS.md#data-alignment-at-a-known-instruction),
+check the effective addresses of SH-2 and SH-4 reads and writes, or
+provide an explicit alignment for a strided layout. The
+[SH-4 example](crates/program-analysis/examples/checked_alignment.rs)
+follows a pointer through a correctly placed literal and rejects a
+misaligned field in the referenced record.
+
+```sh
+cargo run -p program-analysis --example checked_alignment
+```
+
 To [check a set of functions](SEMANTICS.md#function-contracts-across-calls),
 declare the inputs, preserved registers, results and writable argument
 area for each body. The PSX, SH-2 and SH-4 policies check the link, stack and

@@ -283,21 +283,10 @@ impl Machine for h::Sh2 {
         l == h::Location::Sr
     }
     fn span(l: &h::Location, values: &RegisterValues<h::Location>) -> Option<ByteSpan> {
-        use h::{Addressing::*, Location as L, Register as R};
-        let L::Memory(m) = l else { return None };
-        let gpr = |r| values.get(&L::Register(r));
-        let gbr = values.get(&L::Gbr);
-        let (base, offset) = match m.addressing {
-            Register(r) | PostIncrement(r) => (gpr(r), 0),
-            PreDecrement(r) => (gpr(r), -i32::from(m.byte_len)),
-            Displacement { base, displacement } => (gpr(base), i32::from(displacement)),
-            GbrDisplacement(d) => (gbr, i32::from(d)),
-            IndexedR0(r) => return indexed_span(gpr(r), gpr(R::R0), m.byte_len),
-            GbrIndexedR0 => return indexed_span(gbr, gpr(R::R0), m.byte_len),
-            PcRelative(a) => (RegisterValue::Constant(a), 0),
-            ExceptionFrame => return None,
+        let h::Location::Memory(m) = l else {
+            return None;
         };
-        span(base, offset, m.byte_len)
+        superh_span(crate::superh::sh2(*m)?, values, m.byte_len)
     }
 
     fn word_operand(i: &h::Instruction) -> Option<h::Location> {
@@ -345,17 +334,26 @@ impl Machine for h::Sh2 {
     }
 }
 
-pub(super) fn span<L>(base: RegisterValue<L>, offset: i32, width: u8) -> Option<ByteSpan> {
+pub(super) fn superh_span<L: Clone + Eq>(
+    address: crate::superh::Address<L>,
+    values: &RegisterValues<L>,
+    width: u8,
+) -> Option<ByteSpan> {
+    use crate::superh::Address::*;
+    match address {
+        Base(l, d) => span(values.get(&l), d, width),
+        Sum(a, b) => indexed_span(values.get(&a), values.get(&b), width),
+        Literal(a) => span(RegisterValue::<L>::Constant(a), 0, width),
+    }
+}
+
+fn span<L>(base: RegisterValue<L>, offset: i32, width: u8) -> Option<ByteSpan> {
     indexed_span(base, RegisterValue::Constant(offset as u32), width)
 }
 
 // None means an unresolved pointer. Never turn a known wraparound
 // interval into permission to ignore a possible word overlap.
-pub(super) fn indexed_span<L>(
-    base: RegisterValue<L>,
-    index: RegisterValue<L>,
-    width: u8,
-) -> Option<ByteSpan> {
+fn indexed_span<L>(base: RegisterValue<L>, index: RegisterValue<L>, width: u8) -> Option<ByteSpan> {
     let a = base.unsigned_range()?;
     let b = index.unsigned_range()?;
     let first = a.start().wrapping_add(*b.start());

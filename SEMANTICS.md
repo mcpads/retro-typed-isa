@@ -584,6 +584,53 @@ compares two return-value claims against all reachable block and bit
 pairs in 1,728 small routines. It includes late arrivals, loops and
 overwrites in branch slots. Its guarantee is limited to this finite model.
 
+### Data alignment at a known instruction
+
+An aligned instruction can address misaligned data. The optional
+`program_analysis::alignment` checks are consumer obligations for a
+declared 32-bit address space. They do not change decoding, static
+accesses, storage overlap, control flow, or either completeness gate.
+In particular, no exception edge or guarantee of successful execution
+follows from an alignment check.
+
+For a resolved address use `check`. For a table use `check_indexed`
+with inclusive indices, byte stride, access width and required
+power-of-two alignment. The first selected address must be aligned.
+For two or more consecutive indices the stride must also preserve the
+alignment. The result is the inclusive [byte extent](#values-and-byte-ranges-on-checked-paths),
+including gaps. Empty sets, zero widths or strides, invalid requirements,
+arithmetic wrap and misalignment are errors. The caller proves the
+alignment requirement and the mapping, ownership and bounds of the bytes.
+
+`verify_sh2` and `verify_sh4` derive **ordinary data** operands from
+the placed instruction's `location_accesses`. Supply exact pre-instruction
+values for the named address registers, including the correct bank and
+implicit R0. The checks require an encodable instruction in the supplied
+profile and at least one memory access. They return the direction and
+checked byte extent of each access. A missing input, unresolved bank,
+unsupported access, or failing operand rejects the instruction. Use the
+actual points, slot rules and register values at each site. A standalone
+PC-relative load requires its ordinary PC base. These checks neither
+propagate state nor read through pointers for the caller.
+
+The SuperH rules use natural alignment for 1, 2 and 4 bytes, and for
+SH-4's 8-byte register-pair transfers. Check pre-decrement at the
+decremented address and post-increment at the old address. Two MAC
+reads through the same register cover successive operands. Results are
+an inventory, without an execution-order guarantee. Cache and store
+queue operations and exception frames are outside this policy. See the
+[SH-2 address error sources](https://www.renesas.com/en/document/mah/sh-2-sh7047-group-hardware-manual?r=1054726#page=105)
+and [SH-4 Software Manual, Data Address Error](https://www.renesas.com/en/document/mas/sh-4-software-manual?language=en#page=126).
+
+There is no default alignment inferred from the size of an arbitrary
+profile location. This applies to the byte-addressed and banked 8/16-bit
+profiles, segmented x86 profiles, MC68000, TLCS-900/H and V810 as well
+as ARM/Thumb, the MIPS family and PowerPC. Address spaces, update and
+merge rules, aggregate transfers, and the required alignment vary by
+profile and operation. These consumers can use the explicit layout check
+once they have independently established the addresses and requirements.
+Only the SuperH adapters select a rule from an instruction here.
+
 ### Function contracts across calls
 
 The optional `program_analysis::calls` checks are consumers of the closed

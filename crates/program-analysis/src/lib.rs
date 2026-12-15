@@ -26,10 +26,12 @@
 //! assert_eq!(analysis.uses(Definition::Write(2), &t0), Some(vec![4]));
 //! ```
 #![deny(missing_docs)]
+pub mod alignment;
 pub mod calls;
 pub mod dispatch;
 mod paths;
 mod profiles;
+mod superh;
 mod values;
 pub use paths::{ReadyError, ReadyPathError, verify_ready_paths};
 pub use profiles::pending_load;

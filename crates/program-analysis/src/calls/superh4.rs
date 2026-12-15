@@ -2,10 +2,10 @@
 //! widths are derived from the profile, including FMOV's SZ selection.
 use super::{
     Error, Function, Machine, Proof, Store,
-    architecture::{Action, Address, indexed_span, span},
+    architecture::{Action, Address, superh_span},
     ordinary, verify,
 };
-use crate::{ByteSpan, RegisterValue, RegisterValues};
+use crate::{ByteSpan, RegisterValues};
 use sh4::{
     AnalysisPoint, FloatBank, FloatLaneBank, FloatRegister, FpscrState, FpuPrecision,
     FpuTransferSize, GeneralRegisterBank, GeneralRegisterLocation as G, Instruction as I,
@@ -106,25 +106,6 @@ fn memory(l: &L, values: &RegisterValues<L>) -> Option<Address> {
     })
 }
 
-fn access_span(l: &L, values: &RegisterValues<L>) -> Option<ByteSpan> {
-    use sh4::Addressing::*;
-    let L::Memory(m) = l else { return None };
-    let gpr = |r| values.get(&L::General(r));
-    let gbr = values.get(&L::Gbr);
-    let r0 = values.get(&reg(R::R0));
-    let (base, offset) = match m.addressing {
-        Register(r) | PostIncrement(r) => (gpr(r), 0),
-        PreDecrement(r) => (gpr(r), -i32::from(m.byte_len)),
-        Displacement { base, displacement } => (gpr(base), i32::from(displacement)),
-        GbrDisplacement(d) => (gbr, i32::from(d)),
-        IndexedR0(r) => return indexed_span(gpr(r), r0, m.byte_len),
-        GbrIndexedR0 => return indexed_span(gbr, r0, m.byte_len),
-        PcRelative(a) => (RegisterValue::Constant(a), 0),
-        ExceptionFrame => return None,
-    };
-    span(base, offset, m.byte_len)
-}
-
 macro_rules! primary {
     ($cpu:ty) => {
         impl Machine for $cpu {
@@ -173,7 +154,12 @@ macro_rules! primary {
                 memory(l, values)
             }
             fn span(l: &L, values: &RegisterValues<L>) -> Option<ByteSpan> {
-                access_span(l, values)
+                let L::Memory(m) = l else { return None };
+                superh_span(
+                    crate::superh::sh4(*m, G::Primary(R::R0))?,
+                    values,
+                    m.byte_len,
+                )
             }
             fn word_operand(_: &I) -> Option<L> {
                 None
