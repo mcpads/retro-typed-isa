@@ -1,9 +1,10 @@
-//! An aligned literal can hold a misaligned pointer. Resolve the load from
-//! the final image, then check the next instruction's effective address.
+//! Resolve a pointer from an aligned literal, check the load's effective
+//! address, and require the result to belong to the intended record.
 
 use program_analysis::{
     RegisterAnalysis,
     alignment::{Access, Error, verify_sh4},
+    bounds::{Table, check_disjoint},
 };
 use sh4::{
     AnalysisPoint, FloatBank, GeneralRegisterBank, Instruction as I, Location, Register,
@@ -47,11 +48,24 @@ fn read_field(base: u32) -> Result<Vec<Access>, Error> {
 }
 
 fn main() {
+    // The linker reserved two adjacent arrays. Neither address comes
+    // from the literal we are about to inspect.
+    let records = Table::new(0x6000, 2, 8).unwrap();
+    let other = Table::new(0x6010, 2, 8).unwrap();
+    check_disjoint(&[records.bytes(), other.bytes()]).unwrap();
+    records.check_target(0x6000, 2).unwrap();
     let accesses = read_field(0x6000).unwrap();
     assert_eq!(accesses.len(), 1);
     assert_eq!(accesses[0].kind, AccessKind::Read);
-    assert_eq!(accesses[0].bytes.first(), 0x6004);
-    assert_eq!(accesses[0].bytes.last(), 0x6007);
+    assert_eq!(accesses[0].bytes, records.field(0..=0, 4, 4, 4).unwrap());
+
+    // Both moved loads meet the CPU's alignment requirement. The first
+    // reads record 1, and the second reads a different object altogether.
+    for moved in [0x6004, 0x6010] {
+        let load = read_field(moved).unwrap()[0];
+        assert!(records.check_access(0, load.bytes).is_err());
+        assert!(records.check_target(moved, 2).is_err());
+    }
     let error = read_field(0x6002).unwrap_err();
     assert_eq!(
         error,
@@ -60,5 +74,5 @@ fn main() {
             alignment: 4
         }
     );
-    println!("Checked the aligned field and rejected the moved field ({error}).");
+    println!("Rejected the wrong record, the wrong table and a misaligned load ({error}).");
 }

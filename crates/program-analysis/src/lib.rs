@@ -27,6 +27,7 @@
 //! ```
 #![deny(missing_docs)]
 pub mod alignment;
+pub mod bounds;
 pub mod calls;
 pub mod dispatch;
 mod paths;

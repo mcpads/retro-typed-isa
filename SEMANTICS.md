@@ -584,6 +584,31 @@ compares two return-value claims against all reachable block and bit
 pairs in 1,728 small routines. It includes late arrivals, loops and
 overwrites in branch slots. Its guarantee is limited to this finite model.
 
+### Bounds of declared data objects
+
+The optional `program_analysis::bounds` policy applies to any profile once
+the caller maps addresses into one nonwrapping 32-bit byte space. Use
+separate checks for distinct banks or allocations unless their mapping and
+aliases are established. As with `ByteSpan`, these are consumer checks.
+They leave the ISA protocol, storage relations and both coverage gates
+unchanged.
+
+Declare a `Table` from an independent layout using its start, nonzero
+record count and record size in bytes. A single record can describe a
+whole object. Select the declaration by the intended role of a reference.
+Checking the pointer and count against that declaration requires an exact
+match, even if another object of the same size would fit. A declaration
+derived from the suspect pointer and count cannot establish this property.
+
+Check a resolved access against its selected record, including the last
+byte. A field over an inclusive index range must fit within each record
+and meet the supplied alignment at every start. Its returned span includes
+gaps. Both checks reject crossing a record boundary inside a larger table.
+Use `check_disjoint` for allocations that must share no bytes. Declare
+intentionally shared storage once and check each use against that storage.
+The consumer establishes the mapping, allowed aliases, field widths,
+index domain and any association between a reference and its declaration.
+
 ### Data alignment at a known instruction
 
 An aligned instruction can address misaligned data. The optional

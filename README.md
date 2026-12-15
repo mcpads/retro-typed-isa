@@ -91,10 +91,13 @@ cargo run -p program-analysis --example checked_table
 
 For [data alignment](SEMANTICS.md#data-alignment-at-a-known-instruction),
 check the effective addresses of SH-2 and SH-4 reads and writes, or
-provide an explicit alignment for a strided layout. The
+provide an explicit alignment for a strided layout. To check
+[object bounds](SEMANTICS.md#bounds-of-declared-data-objects), declare the
+expected tables independently and verify pointers, counts, individual
+record accesses and disjoint allocations. The
 [SH-4 example](crates/program-analysis/examples/checked_alignment.rs)
 follows a pointer through a correctly placed literal and rejects a
-misaligned field in the referenced record.
+misaligned load and two aligned loads that read the wrong record.
 
 ```sh
 cargo run -p program-analysis --example checked_alignment
