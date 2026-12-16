@@ -29,7 +29,7 @@ mod words;
 pub use contract::Contract;
 pub use fields::{FieldRead, FieldUpdate};
 pub use graph::{Call, CallbackCall, Proof, StackUsage};
-pub use routes::{FieldInput, FieldRoutes, RouteError};
+pub use routes::{ComparisonLoad, ComparisonRoutes, FieldInput, FieldRoutes, RouteError};
 pub use superh4::verify_sh4_with_literals;
 pub use words::{Callback, Inputs, Origin, Permit, WordContract, WordProof, WordStore};
 
@@ -59,6 +59,7 @@ pub struct Function<'a, I, L> {
     reads: &'a [FieldRead<'a, L>],
     updates: &'a [FieldUpdate],
     routes: &'a [FieldRoutes<'a>],
+    comparisons: &'a [ComparisonRoutes],
 }
 
 impl<'a, I, L> Function<'a, I, L> {
@@ -88,6 +89,7 @@ impl<'a, I, L> Function<'a, I, L> {
             reads: &[],
             updates: &[],
             routes: &[],
+            comparisons: &[],
         }
     }
 
@@ -141,6 +143,22 @@ impl<'a, I, L> Function<'a, I, L> {
     #[must_use]
     pub fn with_field_routes(mut self, routes: &'a [FieldRoutes<'a>]) -> Self {
         self.routes = routes;
+        self
+    }
+
+    /// Check the first destination for every ordering of two independently
+    /// loaded SuperH values. The caller verifies both effective addresses.
+    /// See [ComparisonRoutes] for the admitted operations and assumptions.
+    ///
+    /// # Example
+    ///
+    /// Check a strict comparison. The failure shows how to identify an
+    /// equality case that takes the wrong branch for a proposed contract.
+    ///
+    #[doc = concat!("```rust\n", include_str!("../examples/checked_comparison.rs"), "\n```")]
+    #[must_use]
+    pub fn with_comparison_routes(mut self, routes: &'a [ComparisonRoutes]) -> Self {
+        self.comparisons = routes;
         self
     }
 
@@ -500,6 +518,7 @@ fn verify<S: Machine>(
                 || !f.reads.is_empty()
                 || !f.updates.is_empty()
                 || !f.routes.is_empty()
+                || !f.comparisons.is_empty()
                 || f.scratch != 0
             {
                 return Err(Error::Contract(entry));

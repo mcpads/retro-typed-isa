@@ -1,4 +1,8 @@
-//! First destinations of a word dispatch on an already checked SuperH graph.
+//! First destinations of value decisions on an already checked SuperH graph.
+
+mod pair;
+use pair::Pair;
+pub use pair::{ComparisonLoad, ComparisonRoutes};
 
 use super::{FieldUpdate, Frame, Function, Machine, fields};
 use std::{
@@ -36,11 +40,29 @@ pub struct FieldRoutes<'a> {
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum RouteError {
     /// Invalid declaration, operation or edge.
-    #[error("field route at {0:#010x}: {1}")]
+    #[error("SuperH route at {0:#010x}: {1}")]
     Invalid(u32, &'static str),
     /// Load PC, tested word, expected first PC, actual first PC.
     #[error("field route at {0:#010x}: input {1:#010x} expected {2:#010x}, reached {3:#010x}")]
     Mismatch(u32, u32, u32, u32),
+    /// Load PCs, a counterexample in left/right order and both destinations.
+    #[error(
+        "comparison at {left_load:#010x} and {right_load:#010x}: inputs {left:#010x} and {right:#010x} expected {expected:#010x}, reached {actual:#010x}"
+    )]
+    PairMismatch {
+        /// Load instruction for the left operand.
+        left_load: u32,
+        /// Load instruction for the right operand.
+        right_load: u32,
+        /// Left register value after extension.
+        left: u32,
+        /// Right register value after extension.
+        right: u32,
+        /// First destination required by the ordering.
+        expected: u32,
+        /// First destination selected by the instructions.
+        actual: u32,
+    },
 }
 
 use RouteError::Invalid;
@@ -55,6 +77,7 @@ pub(super) enum Relation {
 }
 
 pub(super) enum Op<L> {
+    Load(u8, L),
     Immediate(Relation, L, u32),
     Pair(Relation, L, L),
     Branch(bool),
@@ -69,6 +92,11 @@ macro_rules! superh {
             use super::routes::{Op, Relation::*};
             use $isa::Instruction::*;
             match *i {
+                MovWLoad { rn, .. } | MovWR0LoadIndexed { rn, .. } => Op::Load(2, $reg(rn)),
+                MovWDispLoad { .. } => Op::Load(2, $reg($isa::Register::R0)),
+                MovLLoad { rn, .. } | MovLR0LoadIndexed { rn, .. } | MovLDispLoad { rn, .. } => {
+                    Op::Load(4, $reg(rn))
+                }
                 CmpEqImm { imm } => {
                     Op::Immediate(Eq, $reg($isa::Register::R0), i32::from(imm) as u32)
                 }
@@ -93,16 +121,18 @@ pub(super) use superh;
 #[derive(Clone, Copy)]
 struct Test {
     relation: Relation,
-    limit: u32,
+    // None means the other loaded word in a two-input decision.
+    limit: Option<u32>,
     reversed: bool,
 }
 
 impl Test {
-    fn holds(self, word: u32) -> bool {
+    fn holds(self, word: u32, other: u32) -> bool {
+        let limit = self.limit.unwrap_or(other);
         let (a, b) = if self.reversed {
-            (self.limit, word)
+            (limit, word)
         } else {
-            (word, self.limit)
+            (word, limit)
         };
         match self.relation {
             Relation::Eq => a == b,
@@ -128,11 +158,19 @@ struct Node {
     next: Vec<u32>,
 }
 
+#[derive(Clone, Copy)]
+enum Decision<'a, L> {
+    Field {
+        claim: FieldRoutes<'a>,
+        source: L,
+        update: Option<FieldUpdate>,
+    },
+    Pair(Pair<L>),
+}
+
 pub(super) struct Check<'a, L> {
-    claim: FieldRoutes<'a>,
+    decision: Decision<'a, L>,
     load: u32,
-    source: L,
-    update: Option<FieldUpdate>,
     nodes: BTreeMap<u32, Node>,
 }
 
@@ -177,10 +215,20 @@ pub(super) fn checks<'a, S: Machine>(
             return Err(Invalid(load, "need both cases and a remainder"));
         }
         checks.push(Check {
-            claim,
+            decision: Decision::Field {
+                claim,
+                source: read.destination,
+                update,
+            },
             load,
-            source: read.destination,
-            update,
+            nodes: BTreeMap::new(),
+        });
+    }
+    for &claim in f.comparisons {
+        let pair = Pair::new::<S>(claim, f.code.unwrap_or_default())?;
+        checks.push(Check {
+            load: pair.first(),
+            decision: Decision::Pair(pair),
             nodes: BTreeMap::new(),
         });
     }
@@ -226,6 +274,18 @@ impl<L: Copy + Eq> Check<'_, L> {
         let op = S::route_op(step.instruction);
         let sem = step.semantics;
         let flow = &sem.control_flow;
+        let writes_memory = || {
+            sem.location_accesses.iter().any(|a| {
+                a.kind == AccessKind::Write && S::memory(&a.location, &frame.values).is_some()
+            })
+        };
+        if let Decision::Pair(pair) = self.decision
+            && pc <= pair.last()
+            && (step.slot_owner.is_some() || !matches!(flow.action, ControlAction::Continue))
+        {
+            // Neither a branch nor its slot may bypass either input.
+            return None;
+        }
         if step.slot_owner.is_some() {
             return (matches!(op, Op::Nop) && next.len() == 1).then_some(Action::Next);
         }
@@ -260,59 +320,67 @@ impl<L: Copy + Eq> Check<'_, L> {
         if !matches!(flow.action, ControlAction::Continue) {
             return None;
         }
+        let (source, update) = match self.decision {
+            Decision::Pair(pair) => return pair.action(pc, step, op, writes_memory()),
+            Decision::Field { source, update, .. } => (source, update),
+        };
         // The existing read and update checks establish these operations.
-        if pc == self.load || self.update.is_some_and(|u| pc == u.store) {
+        if pc == self.load || update.is_some_and(|u| pc == u.store) {
             return Some(Action::Next);
         }
-        if sem.may_write::<S>(&self.source) {
-            return self
-                .update
+        if sem.may_write::<S>(&source) {
+            return update
                 .filter(|u| pc > u.load && pc < u.store)
-                .and_then(|_| S::field_delta(step.instruction, self.source))
+                .and_then(|_| S::field_delta(step.instruction, source))
                 .map(|_| Action::Next);
         }
         if !sem.may_write::<S>(&flag) {
-            return (!sem.location_accesses.iter().any(|a| {
-                a.kind == AccessKind::Write && S::memory(&a.location, &frame.values).is_some()
-            }))
-            .then_some(Action::Next);
+            return (!writes_memory()).then_some(Action::Next);
         }
-        if !fields::test_only(step, self.source)
-            || self
-                .update
+        if !fields::test_only(step, source)
+            || update
                 .is_some_and(|u| pc < u.store && frame.pending_update != Some((u.load, u.delta)))
         {
             return None;
         }
         let (relation, limit, reversed) = match op {
-            Op::Immediate(rel, r, k) if r == self.source => (rel, k, false),
-            Op::Pair(rel, a, b) if a != b && (a == self.source || b == self.source) => {
-                let other = if a == self.source { b } else { a };
-                (rel, frame.values.get(&other).constant()?, b == self.source)
+            Op::Immediate(rel, r, k) if r == source => (rel, k, false),
+            Op::Pair(rel, a, b) if a != b && (a == source || b == source) => {
+                let other = if a == source { b } else { a };
+                (rel, frame.values.get(&other).constant()?, b == source)
             }
             _ => return None,
         };
         Some(Action::Compare(Test {
             relation,
-            limit,
+            limit: Some(limit),
             reversed,
         }))
     }
 
     pub(super) fn verify(self, entry: u32) -> Result<(), RouteError> {
-        let mut stops = BTreeSet::from([self.claim.otherwise]);
+        let mut stops = BTreeSet::new();
         let mut cuts = BTreeSet::from([0, 1 << 31]);
-        for (range, pc) in self.claim.cases {
-            stops.insert(*pc);
-            cuts.insert(*range.start());
-            cuts.extend(range.end().checked_add(1));
-        }
+        let last_input = match self.decision {
+            Decision::Field { claim, update, .. } => {
+                stops.insert(claim.otherwise);
+                for (range, pc) in claim.cases {
+                    stops.insert(*pc);
+                    cuts.insert(*range.start());
+                    cuts.extend(range.end().checked_add(1));
+                }
+                update.map_or(self.load, |u| u.store)
+            }
+            Decision::Pair(pair) => {
+                stops.extend([pair.claim.less, pair.claim.equal, pair.claim.greater]);
+                pair.last()
+            }
+        };
         if self.nodes.get(&self.load).is_none_or(|n| n.slot) {
             return Err(Invalid(self.load, "expected a non-slot load"));
         }
         for &pc in &stops {
-            if self.nodes.get(&pc).is_none_or(|n| n.slot)
-                || (self.load..=self.update.map_or(self.load, |u| u.store)).contains(&pc)
+            if self.nodes.get(&pc).is_none_or(|n| n.slot) || (self.load..=last_input).contains(&pc)
             {
                 return Err(Invalid(pc, "invalid destination"));
             }
@@ -328,8 +396,10 @@ impl<L: Copy + Eq> Check<'_, L> {
             match node.action {
                 Action::Compare(test) => {
                     flag = Some(pc);
-                    cuts.insert(test.limit);
-                    cuts.extend(test.limit.checked_add(1));
+                    if let Some(limit) = test.limit {
+                        cuts.insert(limit);
+                        cuts.extend(limit.checked_add(1));
+                    }
                 }
                 Action::Branch { .. } if flag.is_none() => {
                     return Err(Invalid(pc, "no unique reaching comparison"));
@@ -361,27 +431,19 @@ impl<L: Copy + Eq> Check<'_, L> {
                     .iter()
                     .any(|&t| t != self.load && inside.contains(&t))
             {
-                return Err(Invalid(pc, "side entry into field decision"));
+                return Err(Invalid(pc, "side entry into decision"));
             }
         }
         if entry != self.load && inside.contains(&entry) {
-            return Err(Invalid(entry, "entry bypasses field load"));
+            return Err(Invalid(entry, "entry bypasses initial load"));
         }
-        // Every predicate and the expected PC are constant up to the next
-        // cut. The sign bit separates the two signed monotone segments.
-        for word in cuts {
-            let expected = self
-                .claim
-                .cases
-                .iter()
-                .find(|(range, _)| range.contains(&word))
-                .map_or(self.claim.otherwise, |(_, pc)| *pc);
+        let destination = |word, other| {
             let mut flag = false;
             let mut pc = self.load;
             while !stops.contains(&pc) {
                 let node = &self.nodes[&pc];
                 match node.action {
-                    Action::Compare(test) => flag = test.holds(word),
+                    Action::Compare(test) => flag = test.holds(word, other),
                     Action::Branch {
                         on_set,
                         taken,
@@ -394,6 +456,21 @@ impl<L: Copy + Eq> Check<'_, L> {
                 }
                 pc = node.next[0];
             }
+            pc
+        };
+        let claim = match self.decision {
+            Decision::Pair(pair) => return pair.verify(destination),
+            Decision::Field { claim, .. } => claim,
+        };
+        // Every predicate and the expected PC are constant up to the next
+        // cut. The sign bit separates the two signed monotone segments.
+        for word in cuts {
+            let expected = claim
+                .cases
+                .iter()
+                .find(|(range, _)| range.contains(&word))
+                .map_or(claim.otherwise, |(_, pc)| *pc);
+            let pc = destination(word, 0);
             if pc != expected {
                 return Err(RouteError::Mismatch(self.load, word, expected, pc));
             }

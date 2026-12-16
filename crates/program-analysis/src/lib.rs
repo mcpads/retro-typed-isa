@@ -7,7 +7,8 @@
 //! enforce a condition along paths, [alignment] for effective addresses
 //! and [bounds] to check the intended object. For complete routines, see
 //! the examples for [SM83 buffers](calls::sm83::Proof::verify_word_packing)
-//! and [SuperH decisions](calls::Function::with_field_routes).
+//! and [SuperH decisions](calls::Function::with_field_routes). For two
+//! independent inputs see [calls::Function::with_comparison_routes].
 //!
 //! # Register definitions across a delay slot
 //!

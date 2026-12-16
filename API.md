@@ -442,9 +442,33 @@ under the declared contract. Whether it occurs during a run and what
 happens after the stop are separate questions.
 
 `RouteError::Invalid` means the verifier could not establish the route.
-For example, a comparison against a second register needs a proven
-constant in that register. If the threshold comes from another varying
-input, this check cannot establish the relationship between the two.
+For example, `FieldRoutes` needs a proved constant when the threshold is
+in a second register.
+
+### Compare two SuperH loads
+
+When **both** operands vary, use
+[`Function::with_comparison_routes`](SEMANTICS.md#superh-comparisons-between-loads).
+The [SH-4 example](crates/program-analysis/examples/checked_comparison.rs)
+compares a 32-bit value against a sign-extended 16-bit limit.
+
+```sh
+cargo run --locked -p program-analysis --example checked_comparison
+```
+
+For `value > limit`, put the value's MOV.L PC in
+`ComparisonLoad::Word32` on the left and the limit's MOV.W PC in
+`ComparisonLoad::Signed16` on the right. Either may load first. Set
+`signed` for the intended 32-bit ordering after extension. Assign the same
+destination to `less` and `equal`, and a different one to `greater`.
+
+The example then changes the equality requirement. A
+`RouteError::PairMismatch` gives both load PCs, a pair of words, and the
+expected and actual first destinations. The [comparison tests](crates/program-analysis/tests/comparison_routes.rs)
+also cover reversed operands, unsigned order and a branch bypassing a
+load. Verify the [effective addresses](#addresses-and-bounds) and the
+contents of any immutable table separately. The comparison holds for
+arbitrary loaded values under the declared memory assumptions.
 
 ## Callbacks and jump tables
 

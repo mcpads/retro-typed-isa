@@ -1059,6 +1059,27 @@ Check one representative of every interval, retaining both edges in the
 ordinary call verification. No reachable state set, eventual execution,
 or effect after the first destination follows from this check.
 
+### SuperH comparisons between loads
+
+`Function::with_comparison_routes` applies the same first-destination
+rules to two independently varying loads on SH-2 and SH-4. Name each
+load by its PC and result width (sign-extended MOV.W or full MOV.L).
+The earlier load starts the decision. Require straight-line control
+through the later load, two distinct destination registers and a live
+definition for each operand. The caller proves the addresses, alignment
+and table layout separately. These checks do not assume a memory value.
+
+Compare the two loaded words in either operand order with EQ, GE, GT,
+HS or HI. Each branch must receive T from a unique such comparison.
+The claim supplies a signed or unsigned ordering and a first destination
+for less, equal and greater. For equal sign bits the two orderings agree.
+For differing sign bits the orderings are opposite and determined by
+which operand has the sign bit. These five cases exhaust every joint
+outcome of the supported predicates. Zero, one and minus one suffice
+to witness them even for sign-extended halfwords. A counterexample
+identifies both loads, both words and both destinations. This does not
+establish that a particular pair occurs during execution.
+
 ### Writable words and guarded callbacks
 
 The optional word policy extends the two function conventions above.
