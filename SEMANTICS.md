@@ -782,6 +782,28 @@ produce. It leaves the frame graph intact. A route back to a reader ends
 at that reader. Progress, the next byte, the selected bank and the effects
 after each exit require their own evidence.
 
+### SM83 counted byte copies
+
+`Proof::verify_byte_copies` takes a single-entry interval, one source
+extent and an ordered list of loop heads and destination extents. Each
+setup supplies an immediate DE and a nonzero byte count in B. Only the
+first setup initializes HL. Each loop reads through HL with postincrement,
+stores the same byte from A through DE, increments DE and decrements B.
+The NZ back edge must test that decrement and target the declared head.
+NOPs and independent reorderings are allowed.
+
+At iteration `i`, the source and destination cursors have advanced by
+`i` and the counter holds `count - i` on entry. Exactly one byte crosses
+from source to destination before the next test. The loop falls through
+after exactly `count` iterations. The next loop inherits the advanced HL.
+The resulting extents must cover the source exactly and match each
+destination, without overlap or 16-bit cursor wrap.
+
+The caller establishes the memory mapping, permissions, stack separation
+and absence of aliases or asynchronous changes. The check covers this
+interval only. It does not discover loops, infer buffer sizes, inspect
+the data or establish that the interval is reached.
+
 ### Function contracts across calls
 
 The optional `program_analysis::calls` checks are consumers of the closed

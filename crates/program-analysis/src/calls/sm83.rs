@@ -6,12 +6,14 @@
 //! nonwrapping stack, and no asynchronous changes.
 
 mod arms;
+mod copies;
 mod frame;
 mod guard;
 
 use crate::writes::{self, RequiredWrites};
 use ::sm83::{Instruction, MemoryAddress, Sm83, decode_bytes, encode_bytes};
 pub use arms::WriteArm;
+pub use copies::CopyLoop;
 pub use frame::{Frame, Origin};
 pub use guard::GuardError;
 use std::{

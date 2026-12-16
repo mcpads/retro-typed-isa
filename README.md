@@ -147,6 +147,11 @@ exit PC for each possible input. The [SM83 route tests](crates/program-analysis/
 cover unsigned bounds and inverted branches. The [route policy](SEMANTICS.md#sm83-byte-routes)
 stops at the first exit, including a jump back to a reader.
 
+For [counted SM83 byte copies](SEMANTICS.md#sm83-counted-byte-copies),
+give `Proof::verify_byte_copies` the interval, loop heads and expected
+source and destination spans. The [copy tests](crates/program-analysis/tests/sm83_copies.rs)
+cover two consecutive buffers, an interior entry and cursor wrap.
+
 To check which [object field](SEMANTICS.md#object-field-reads) supplies a register,
 use `Function::with_field_reads` with the entry pointer, byte offset, load
 and consuming sites. The [field tests](crates/program-analysis/tests/field_reads.rs)

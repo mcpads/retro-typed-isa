@@ -5,7 +5,7 @@ use ::sm83::{AluOperation, ByteRegister, Condition, Instruction as I, Sm83};
 use std::{collections::BTreeMap, ops::Range};
 use typed_isa_core::{ControlAction, ControlTarget, StaticSemantics};
 
-/// An invalid byte test or a counterexample to the declared routing.
+/// An invalid instruction interval or a counterexample to the declared routing.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum GuardError {
     /// The interval, operand origin or instruction cannot support this proof.
@@ -16,7 +16,7 @@ pub enum GuardError {
     Route(u16, u8, u16, u16),
 }
 
-fn target(pc: u16, op: &I) -> Option<u16> {
+pub(super) fn target(pc: u16, op: &I) -> Option<u16> {
     match Sm83::semantics(op, &pc).unwrap().control_flow.action {
         ControlAction::Transfer {
             target: ControlTarget::Direct(t),
