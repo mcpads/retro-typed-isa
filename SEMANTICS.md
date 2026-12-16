@@ -1154,6 +1154,24 @@ The caller proves the load addresses, alignment, mapping, valid objects,
 physical disjointness and ordinary completion. The pointed-to data and
 the callee's behavior after entry are separate obligations.
 
+### SH-4 constant field initialization
+
+`verify_sh4_initialized_calls` extends the same interval through the call
+slot with required 32-bit field values. Each store must satisfy exactly
+one declaration, either a constant bit pattern or a conversion from a
+named integer. Keys are disjoint across both sets. A constant store
+requires an unconditional MOV.L or single-lane FMOV, a proved address
+relative to an entry register and a known source at the store PC.
+The ordinary caller-supplied store policy still applies.
+
+The constants come from incoming register facts after joins and call
+effects. A value set before an earlier call needs a preservation guarantee
+or another proof of its value on return. FLDI0 and FLDI1 supply exact
+single-lane bits. No floating-point arithmetic or equivalence between
+different bit patterns is inferred. Proving an interval after a call
+requires the caller to anchor its start to the return site and account
+for writes outside the interval.
+
 ### Writable words and guarded callbacks
 
 The optional word policy extends the two function conventions above.

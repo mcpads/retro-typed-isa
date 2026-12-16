@@ -552,6 +552,31 @@ cargo run --locked -p program-analysis --example checked_sh4_setup
    The [tests](crates/program-analysis/tests/sh4_setups.rs) also exercise
    lost origins, side entries and a field store in the slot.
 
+### SH-4 constant fields
+
+Use [`calls::verify_sh4_initialized_calls`](SEMANTICS.md#sh-4-constant-field-initialization)
+to check constant words alongside the arguments and converted fields.
+The [example](crates/program-analysis/examples/checked_sh4_initializers.rs)
+stores an integer at entry R4 and a single-precision value at R4 + 4
+in the call slot.
+
+```sh
+cargo run --locked -p program-analysis --example checked_sh4_initializers
+```
+
+1. Wrap a [`Sh4CallSetup`](#sh-4-call-setup) in `Sh4InitializedCall`.
+   Include every required store from `first` through the call slot.
+   Keep the ordinary store policy and prove object alignment and disjointness.
+2. In `constant_fields` pair each entry register and aligned byte offset
+   with the expected `u32` bits. Each key belongs to one list and must
+   be written exactly once. For a floating-point constant use
+   `1.0_f32.to_bits()`. Passing integer `1` in the example produces
+   `SetupError::Constant` with expected `0x00000001` and actual `0x3f800000`.
+3. If a source was set before an earlier call, the callee contract must
+   establish its value on return. An unknown source gives
+   `SetupError::Invalid`. The [tests](crates/program-analysis/tests/sh4_initializers.rs)
+   cover call preservation, conflicting incoming values and signed zero.
+
 ## Callbacks and jump tables
 
 For [writable words and guarded callbacks](SEMANTICS.md#writable-words-and-guarded-callbacks),

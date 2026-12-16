@@ -31,7 +31,10 @@ pub use contract::Contract;
 pub use fields::{FieldRead, FieldUpdate};
 pub use graph::{Call, CallbackCall, Proof, StackUsage};
 pub use routes::{ComparisonLoad, ComparisonRoutes, FieldInput, FieldRoutes, RouteError};
-pub use setup::{SetupError, Sh4CallSetup, Sh4Input, Sh4Integer, verify_sh4_call_setups};
+pub use setup::{
+    SetupError, Sh4CallSetup, Sh4InitializedCall, Sh4Input, Sh4Integer, verify_sh4_call_setups,
+    verify_sh4_initialized_calls,
+};
 pub use superh4::verify_sh4_with_literals;
 pub use words::{Callback, Inputs, Origin, Permit, WordContract, WordProof, WordStore};
 
@@ -307,7 +310,7 @@ pub enum Error<F, L> {
     /// A SuperH first destination could not be proved.
     #[error(transparent)]
     Route(#[from] RouteError),
-    /// A required call argument or converted field could not be proved.
+    /// A required call argument or field could not be proved.
     #[error(transparent)]
     Setup(#[from] SetupError),
     /// A structural, readiness or function-specific check failed.

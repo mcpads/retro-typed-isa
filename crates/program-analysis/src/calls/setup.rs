@@ -72,10 +72,22 @@ pub struct Sh4CallSetup<'a> {
     pub call: u32,
     /// Distinct general registers and their required values at handoff.
     pub arguments: &'a [(R, Sh4Integer)],
-    /// Every store in the interval. Each key is an entry register and an
+    /// Every converted store in the interval. Each key is an entry register and an
     /// aligned byte offset. Each value must pass through LDS to FPUL and
     /// FLOAT to a single lane before being written by FMOV exactly once.
     pub float_fields: &'a [((R, i32), Sh4Integer)],
+}
+
+/// A call setup with additional constant field writes in the same interval.
+/// At least one argument or field must be specified for each call.
+#[derive(Debug, Clone, Copy)]
+pub struct Sh4InitializedCall<'a> {
+    /// Includes the first instruction, linked call PC and any conversions.
+    pub setup: Sh4CallSetup<'a>,
+    /// Each key is an entry register and a four-byte aligned offset.
+    /// Require one MOV.L or single-lane FMOV of the exact bits at that key.
+    /// A key cannot also appear in the converted fields.
+    pub constant_fields: &'a [((R, i32), u32)],
 }
 
 /// Failure of a claimed setup on the verified call graph.
@@ -92,13 +104,19 @@ pub enum SetupError {
         reg = .1.index(), actual = .3.map_or_else(|| "unknown".to_owned(), |value| value.to_string()))]
     Argument(u32, R, Sh4Integer, Option<Sh4Integer>),
     /// Missing, duplicate, unexpected or incorrect field store.
-    #[error("SH-4 setup at {0:#010x}: {reason}", reason = field_failure(.1))]
+    #[error("SH-4 setup at {0:#010x}: {reason}", reason = field_failure(.1, |v| format!("FLOAT({v})")))]
     Field(u32, writes::Error<(R, i32), Sh4Integer>),
+    /// Missing, duplicate or incorrect constant field store.
+    #[error("SH-4 setup at {0:#010x}: {reason}", reason = field_failure(.1, |v| format!("{v:#010x}")))]
+    Constant(u32, writes::Error<(R, i32), u32>),
 }
 
 use SetupError::Invalid;
 
-fn field_failure(error: &writes::Error<(R, i32), Sh4Integer>) -> String {
+fn field_failure<V: Copy>(
+    error: &writes::Error<(R, i32), V>,
+    display: impl Fn(V) -> String,
+) -> String {
     use writes::Error::*;
     let field = |(base, offset): (R, i32)| {
         let sign = if offset < 0 { '-' } else { '+' };
@@ -110,7 +128,12 @@ fn field_failure(error: &writes::Error<(R, i32), Sh4Integer>) -> String {
         Repeated(key) => format!("repeated write to {}", field(key)),
         Missing(key) => format!("missing write to {}", field(key)),
         Value(key, want, got) => {
-            format!("{} expected FLOAT({want}), found FLOAT({got})", field(key))
+            format!(
+                "{} expected {}, found {}",
+                field(key),
+                display(want),
+                display(got)
+            )
         }
     }
 }
@@ -133,12 +156,39 @@ pub fn verify_sh4_call_setups(
     setups: &[Sh4CallSetup<'_>],
     allow: impl Fn(Store<'_, L>) -> bool,
 ) -> Result<Proof, Error<sh4::SemanticError, L>> {
+    let claims: Vec<_> = setups
+        .iter()
+        .map(|&setup| Sh4InitializedCall {
+            setup,
+            constant_fields: &[],
+        })
+        .collect();
+    verify_sh4_initialized_calls(functions, fpscr, alignment, literals, &claims, allow)
+}
+
+/// Check [verify_sh4_call_setups] plus exact constant words written before
+/// handoff. Start the interval before all required stores. The same store
+/// policy and primary-bank PR=SZ=0 assumptions apply. Values established
+/// before this interval must survive all calls and incoming paths.
+///
+/// Constants are raw bits, including the single-precision values from FLDI0
+/// and FLDI1. The caller establishes object alignment and physical disjointness.
+///
+#[doc = concat!("```rust\n", include_str!("../../examples/checked_sh4_initializers.rs"), "\n```")]
+pub fn verify_sh4_initialized_calls(
+    functions: &[Function<'_, I, L>],
+    fpscr: FpscrState,
+    alignment: u32,
+    literals: &[(u32, [u8; 4])],
+    setups: &[Sh4InitializedCall<'_>],
+    allow: impl Fn(Store<'_, L>) -> bool,
+) -> Result<Proof, Error<sh4::SemanticError, L>> {
     if fpscr != FpscrState::new(FpuPrecision::Single, FpuTransferSize::Single) || setups.is_empty()
     {
         return Err(SetupError::Configuration.into());
     }
     for (i, claim) in setups.iter().enumerate() {
-        claim.validate(&setups[..i])?;
+        claim.setup.validate(&setups[..i], claim.constant_fields)?;
     }
     let observations = RefCell::new(Observations::default());
     let proof = verify_observed::<Cpu>(
@@ -155,7 +205,9 @@ pub fn verify_sh4_call_setups(
     )?;
     let facts = observations.into_inner();
     for claim in setups {
-        claim.check(&facts, &proof.graph)?;
+        claim
+            .setup
+            .check(&facts, &proof.graph, claim.constant_fields)?;
     }
     Ok(proof.graph)
 }
@@ -178,7 +230,7 @@ struct Node {
 impl Observations {
     fn record(
         &mut self,
-        setups: &[Sh4CallSetup<'_>],
+        setups: &[Sh4InitializedCall<'_>],
         entry: u32,
         code: &[(u32, I)],
         step: &PathStep<'_, Cpu>,
@@ -192,7 +244,10 @@ impl Observations {
                 self.entries.insert(next);
             }
         }
-        if setups.iter().any(|s| (s.first..=s.call + 2).contains(&pc)) {
+        if setups
+            .iter()
+            .any(|s| (s.setup.first..=s.setup.call + 2).contains(&pc))
+        {
             // The last visit includes any weakening at joins. No observation
             // is fed into the fixed point or used to prune successors.
             self.nodes.insert(
@@ -210,15 +265,19 @@ impl Observations {
 }
 
 impl Sh4CallSetup<'_> {
-    fn validate(&self, prior: &[Sh4CallSetup<'_>]) -> Result<(), SetupError> {
+    fn validate(
+        &self,
+        prior: &[Sh4InitializedCall<'_>],
+        constants: &[((R, i32), u32)],
+    ) -> Result<(), SetupError> {
         if self.first > self.call
             || !self.first.is_multiple_of(2)
             || !self.call.is_multiple_of(2)
             || self.call.checked_add(2).is_none()
             || prior
                 .iter()
-                .any(|p| self.first <= p.call + 2 && p.first <= self.call + 2)
-            || (self.arguments.is_empty() && self.float_fields.is_empty())
+                .any(|p| self.first <= p.setup.call + 2 && p.setup.first <= self.call + 2)
+            || (self.arguments.is_empty() && self.float_fields.is_empty() && constants.is_empty())
             || self.arguments.iter().enumerate().any(|(i, (r, _))| {
                 *r == R::R15 || self.arguments[..i].iter().any(|(prev, _)| prev == r)
             })
@@ -226,16 +285,28 @@ impl Sh4CallSetup<'_> {
                 .float_fields
                 .iter()
                 .any(|((base, d), _)| *base == R::R15 || d % 4 != 0)
+            || constants.iter().any(|(key, _)| {
+                key.0 == R::R15
+                    || key.1 % 4 != 0
+                    || self.float_fields.iter().any(|(dest, _)| dest == key)
+            })
         {
             return Err(Invalid(self.call, "invalid call setup declaration"));
         }
         Ok(())
     }
 
-    fn check(&self, facts: &Observations, proof: &Proof) -> Result<(), SetupError> {
+    fn check(
+        &self,
+        facts: &Observations,
+        proof: &Proof,
+        required: &[((R, i32), u32)],
+    ) -> Result<(), SetupError> {
         let slot = self.call + 2;
         let mut outputs =
             RequiredWrites::new(self.float_fields).map_err(|e| SetupError::Field(self.first, e))?;
+        let mut constants =
+            RequiredWrites::new(required).map_err(|e| SetupError::Constant(self.first, e))?;
         let mut tags = Tags::default();
         for pc in (self.first..=slot).step_by(2) {
             let node = facts
@@ -260,8 +331,11 @@ impl Sh4CallSetup<'_> {
             } else if !matches!(node.facts.control_flow.action, ControlAction::Continue) {
                 return Err(Invalid(pc, "control transfer in call setup"));
             }
-            tags.apply(pc, node, &mut outputs)?;
+            tags.apply(pc, node, &mut outputs, &mut constants)?;
         }
+        constants
+            .complete()
+            .map_err(|e| SetupError::Constant(self.call, e))?;
         outputs
             .complete()
             .map_err(|e| SetupError::Field(self.call, e))?;
@@ -339,6 +413,7 @@ impl Tags {
         pc: u32,
         node: &Node,
         outputs: &mut RequiredWrites<'_, (R, i32), Sh4Integer>,
+        constants: &mut RequiredWrites<'_, (R, i32), u32>,
     ) -> Result<(), SetupError> {
         for access in &node.facts.location_accesses {
             let (AccessKind::Write, L::Memory(m)) = (access.kind, access.location) else {
@@ -346,11 +421,8 @@ impl Tags {
             };
             let err = Invalid(
                 pc,
-                "expected a single-lane store to an entry-relative field",
+                "expected an unconditional word store to an entry-relative field",
             );
-            let (I::FmovStore { frm, .. } | I::FmovStoreIndexed { frm, .. }) = node.op else {
-                return Err(err);
-            };
             if m.byte_len != 4 || access.occurrence != AccessOccurrence::Always {
                 return Err(err);
             }
@@ -362,11 +434,33 @@ impl Tags {
             else {
                 return Err(err);
             };
+            let key = (base, offset);
+            if constants.contains(key) {
+                let source = match node.op {
+                    I::MovLStore { rm, .. }
+                    | I::MovLDispStore { rm, .. }
+                    | I::MovLR0StoreIndexed { rm, .. } => reg(rm),
+                    I::FmovStore { frm, .. } | I::FmovStoreIndexed { frm, .. } => fr(frm),
+                    _ => return Err(err),
+                };
+                let value = node
+                    .before
+                    .get(&source)
+                    .constant()
+                    .ok_or(Invalid(pc, "unproved constant field source"))?;
+                constants
+                    .record(key, value)
+                    .map_err(|e| SetupError::Constant(pc, e))?;
+                continue;
+            }
+            let (I::FmovStore { frm, .. } | I::FmovStoreIndexed { frm, .. }) = node.op else {
+                return Err(err);
+            };
             let value = self
                 .get(fr(frm))
                 .ok_or(Invalid(pc, "unproved floating-point source"))?;
             outputs
-                .record((base, offset), value)
+                .record(key, value)
                 .map_err(|e| SetupError::Field(pc, e))?;
         }
         // Read operands before invalidating any overlapping writes.
