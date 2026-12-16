@@ -84,7 +84,7 @@ impl Proof {
         }
         // After k iterations: A = value, HL = destination.first() + k,
         // B = n - k. Exactly one store and one decrement precede the test.
-        let next = self.counted_iteration(head..interval.end, Byte::Fill)?;
+        let next = self.counted_iteration(head, head..interval.end, Byte::Fill)?;
         if next != interval.end {
             return Err(Invalid(next, "unexpected instruction after byte fill"));
         }
@@ -106,6 +106,16 @@ impl Proof {
         source: ByteSpan,
         loops: &[CopyLoop],
     ) -> Result<(), GuardError> {
+        self.copies(interval, source, loops, None)
+    }
+
+    pub(super) fn copies(
+        &self,
+        interval: Range<u16>,
+        source: ByteSpan,
+        loops: &[CopyLoop],
+        mapping: Option<&dyn Fn(u8) -> u8>,
+    ) -> Result<(), GuardError> {
         self.verify_single_entry(interval.clone())?;
         let mut next = interval.start;
         if loops.is_empty() || source.last() >= u32::from(u16::MAX) {
@@ -125,7 +135,15 @@ impl Proof {
             let count = self.copy_setup(next..head, (i == 0).then_some(cursor), destination)?;
             // Invariant at the head for 0 <= k < count:
             // B = count - k, HL = cursor + k, DE = destination.first() + k.
-            next = self.counted_iteration(head..interval.end, Byte::Copy)?;
+            let (start, byte) = if let Some(expected) = mapping {
+                (
+                    self.mapped_store(head..interval.end, expected)?,
+                    Byte::Loaded,
+                )
+            } else {
+                (head, Byte::Copy)
+            };
+            next = self.counted_iteration(head, start..interval.end, byte)?;
             cursor += u32::from(count);
             if cursor > source.last() + 1 {
                 return Err(Invalid(head, "copy exceeds source"));
@@ -195,7 +213,12 @@ impl Proof {
         Ok(n)
     }
 
-    fn counted_iteration(&self, body: Range<u16>, mut byte: Byte) -> Result<u16, GuardError> {
+    fn counted_iteration(
+        &self,
+        head: u16,
+        body: Range<u16>,
+        mut byte: Byte,
+    ) -> Result<u16, GuardError> {
         // DEC B is independent of the data path. Only the copy path
         // loads A, and no other operation can change the zero flag.
         let unsupported = if byte == Byte::Fill {
@@ -223,7 +246,7 @@ impl Proof {
                     if byte != Byte::Advanced
                         || decrement.is_none()
                         || frame.flags() != decrement.map(Origin::FlagWrite)
-                        || target(pc, &op) != Some(body.start)
+                        || target(pc, &op) != Some(head)
                     {
                         return Err(Invalid(pc, "invalid counted loop back edge"));
                     }

@@ -11,12 +11,17 @@
 //! intervals. The [buffer example](Proof::verify_word_packing) also checks
 //! a counted fill and the initial output cursor. To check all stores
 //! in a sequence of loops, see [Proof::verify_counted_stores].
+//! For consecutive tags and padding, use [Proof::verify_padded_prefix].
+//! The [mapping example](Proof::verify_mapped_copy) checks both the
+//! accepted inputs and the bytes written by a second loop.
 
 mod arms;
 mod counted;
 mod frame;
 mod guard;
+mod mapping;
 mod packing;
+mod prefix;
 mod stores;
 
 use crate::writes::{self, RequiredWrites};

@@ -57,6 +57,7 @@ cargo run --locked -p sm83 --example placed_instruction
 | What does a call preserve or overwrite? | [Calls and stack frames](API.md#calls-and-stack-frames) |
 | Are the required bytes written on each path? | [Write obligations and conditional outputs](API.md#required-writes-and-byte-routes) |
 | Does an SM83 loop fill, copy or pack the expected bytes? | [Buffer checks](API.md#sm83-buffer-checks) |
+| Can a tag follow a gap, and which bytes does the copy replace? | [Padded prefixes and byte mappings](API.md#padded-prefixes-and-byte-mappings) |
 | Do several loops fill exactly the allocated regions and preserve gaps? | [Counted stores through DE](API.md#counted-stores-through-de) |
 | Which branch consumes a loaded or updated word? | [Field checks and SuperH routes](API.md#object-fields-and-superh-routes) |
 | Does a branch include equality or compare two loaded values with the wrong sign? | [Comparisons between loads](API.md#compare-two-superh-loads) |

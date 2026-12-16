@@ -804,6 +804,32 @@ and absence of aliases or asynchronous changes. The check covers this
 interval only. It does not discover loops, infer buffer sizes, inspect
 the data or establish that the interval is reached.
 
+### SM83 mapped copies and padded prefixes
+
+`Proof::verify_mapped_copy` extends a single counted copy with a forward
+decision between the HL postincrement read and the DE store. The caller
+supplies an independent byte mapping. For every one of the 256 possible
+inputs, follow the edges selected by comparisons of A, checking the value
+of A at the store. No path can skip the store, touch a second byte or
+change either cursor inside the decision. The usual copy bounds and
+counter rule then lift this result to every position. A mismatch reports
+the input byte and both output bytes.
+
+`Proof::verify_padded_prefix` checks a read-only validation idiom. HL
+walks a declared source, B counts remaining bytes and C counts accepted
+bytes. The first loop consumes successive values starting at a declared
+byte. The first mismatch starts a second loop at the **same** byte.
+Only the declared padding byte may occur from then on. The two classes
+must be disjoint. Success requires a nonempty prefix and a full scan,
+and leaves its length in C. All failures must reach the declared reject
+PC. The proof checks the two loops, their exits and their setup against
+the typed instructions. It requires a stable, ordinary source, including
+the repeated read at the boundary.
+
+These claims can be composed for the same input bytes. The caller must
+establish that both routines see the same data and mapping when using
+one routine's result as a precondition for the other.
+
 ### SM83 counted byte fills
 
 `Proof::verify_byte_fill` checks a routine prefix, a declared loop head,

@@ -14,6 +14,9 @@ pub enum GuardError {
     /// A particular accumulator byte reached a different first exit.
     #[error("SM83 at {0:#06X}: input {1:#04X} expected {2:#06X}, reached {3:#06X}")]
     Route(u16, u8, u16, u16),
+    /// An input byte produced the wrong value at the named store.
+    #[error("SM83 at {0:#06X}: input {1:#04X} expected {2:#04X}, stored {3:#04X}")]
+    MappedByte(u16, u8, u8, u8),
 }
 
 pub(super) fn target(pc: u16, op: &I) -> Option<u16> {
@@ -25,7 +28,7 @@ pub(super) fn target(pc: u16, op: &I) -> Option<u16> {
     }
 }
 
-fn taken(condition: Condition, a: u8, operand: u8) -> bool {
+pub(super) fn taken(condition: Condition, a: u8, operand: u8) -> bool {
     match condition {
         Condition::Nz => a != operand,
         Condition::Z => a == operand,

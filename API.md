@@ -369,6 +369,31 @@ changes to the count, stride, flags and setup. The
 two live saves, follow individual bits through masks, swaps and ORs, and
 check each store via DE.
 
+### Padded prefixes and byte mappings
+
+The [format example](crates/program-analysis/examples/checked_sm83_mapping.rs)
+accepts one to three consecutive tags starting at `0x30`. Any remaining
+positions must contain `0xFF`. An input of `30 FF 32` must fail even
+though the first tag is correct. On success the copy writes the tags
+unchanged and replaces padding with zero.
+
+```sh
+cargo run --locked -p program-analysis --example checked_sm83_mapping
+```
+
+1. After `calls::sm83::verify`, give `Proof::verify_padded_prefix` the
+   scan interval, source span, first tag, padding and reject PC. The end
+   of the interval is the success PC. Check the code at both exits.
+2. Give `Proof::verify_mapped_copy` the copy interval, the same source,
+   one `CopyLoop` and an independent `u8 -> u8` mapping. The copy proof
+   tests **all** input bytes, including those rejected by the scan.
+   If your format omits the last tag, `GuardError::MappedByte` reports
+   the store PC, input `0x32`, expected zero and actual `0x32`.
+3. Check that the source remains unchanged between the intervals.
+   [The accepted loops](SEMANTICS.md#sm83-mapped-copies-and-padded-prefixes)
+   require ordinary memory. The [tests](crates/program-analysis/tests/sm83_mapping.rs)
+   cover a skipped padding read, a stale flag and a bypassed store.
+
 ### Counted stores through DE
 
 Use [`Proof::verify_counted_stores`](SEMANTICS.md#sm83-counted-stores)
