@@ -26,6 +26,13 @@ pub const PROFILE_ID: &str = env!("CARGO_PKG_NAME");
 pub type CodeLocation = u16;
 
 /// SM83 implementation of the workspace-wide static ISA protocol.
+///
+/// # Decode a prefix and resolve both branch destinations
+///
+/// Supply the CPU address that corresponds to the start of the slice.
+/// The branch condition determines which destination a run would select.
+///
+#[doc = concat!("```rust\n", include_str!("../examples/placed_instruction.rs"), "\n```")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sm83;
 

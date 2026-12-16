@@ -151,6 +151,14 @@ impl Proof {
     /// SWAP, immediate AND, register OR and NOP. The result is conditional
     /// on entering the interval. It does not verify the initial DE, selection
     /// of input values before the pushes, later stores or loop trip count.
+    ///
+    /// # Example
+    ///
+    /// Check a [fill](Proof::verify_byte_fill), the destination in DE and
+    /// two four-bit fields. The two failing cases distinguish a bad
+    /// length from a bit leaking into a neighboring field.
+    ///
+    #[doc = concat!("```rust\n", include_str!("../../../examples/checked_sm83_buffer.rs"), "\n```")]
     pub fn verify_word_packing(
         &self,
         interval: Range<u16>,

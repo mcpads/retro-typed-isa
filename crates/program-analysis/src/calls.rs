@@ -125,6 +125,19 @@ impl<'a, I, L> Function<'a, I, L> {
     }
 
     /// Check SuperH first destinations for every word of each [FieldInput].
+    ///
+    /// Pair each input with a [FieldRead]. An [updated word](FieldInput::Updated)
+    /// also requires a [FieldUpdate]. Pass the completed function to
+    /// [verify_sh2] or [verify_sh4_with_literals]. [RouteError::Mismatch]
+    /// identifies a tested word and the two destinations.
+    ///
+    /// # Example
+    ///
+    /// The first decision uses the loaded mode. The second uses a counter
+    /// after adding one. Check both decisions against independent ranges,
+    /// then invert a branch and change the comparison.
+    ///
+    #[doc = concat!("```rust\n", include_str!("../examples/checked_field_routes.rs"), "\n```")]
     #[must_use]
     pub fn with_field_routes(mut self, routes: &'a [FieldRoutes<'a>]) -> Self {
         self.routes = routes;

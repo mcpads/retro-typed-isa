@@ -4,6 +4,12 @@
 //! caller checks the selected bank, the restart vector and the callee's
 //! interface separately. This policy assumes normal return, a disjoint,
 //! nonwrapping stack, and no asynchronous changes.
+//!
+//! Start with [verify] for stack and register origins, [verify_with_writes]
+//! for mandatory direct stores or [verify_with_write_arms] for different
+//! obligations at each exit. Use the returned [Proof] to check individual
+//! intervals. The [buffer example](Proof::verify_word_packing) also checks
+//! a counted fill and the initial output cursor.
 
 mod arms;
 mod counted;

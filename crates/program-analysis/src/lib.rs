@@ -3,6 +3,14 @@
 //! independent entry with no pending results. Only the optional [calls]
 //! policy can recover values from declared private stack saves.
 //!
+//! Use [RegisterAnalysis] for reaching writes, [verify_value_paths] to
+//! enforce a condition along paths, [alignment] for effective addresses
+//! and [bounds] to check the intended object. For complete routines, see
+//! the examples for [SM83 buffers](calls::sm83::Proof::verify_word_packing)
+//! and [SuperH decisions](calls::Function::with_field_routes).
+//!
+//! # Register definitions across a delay slot
+//!
 //! A PSX load in a branch slot leaves the old value visible to the first
 //! instruction at the destination. The subsequent read sees the new definition.
 //!

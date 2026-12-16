@@ -40,6 +40,7 @@ impl Proof {
     /// A through HL with postincrement and decrements B, in either order.
     /// The final increment must fit in 16 bits. The caller establishes
     /// the mapping, ordinary memory behavior and stack separation.
+    /// See [the complete buffer example](Proof::verify_word_packing).
     pub fn verify_byte_fill(
         &self,
         interval: Range<u16>,
