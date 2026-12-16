@@ -164,6 +164,13 @@ on just one branch fails. For a [field update](SEMANTICS.md#object-field-updates
 add `Function::with_field_updates` to require the same address, register
 and signed change through the [word store](crates/program-analysis/tests/field_updates.rs).
 
+For [SuperH field routes](SEMANTICS.md#superh-field-routes), use
+`Function::with_field_routes` to specify which PC each range of loaded
+or updated words must reach first. The
+[route tests](crates/program-analysis/tests/field_routes.rs) cover the
+remaining values, signed and unsigned boundaries and a store between
+comparison and branch. A mismatch reports a word and both destinations.
+
 For [writable words and guarded callbacks](SEMANTICS.md#writable-words-and-guarded-callbacks),
 declare the aligned words, their effects at each return and the interface
 at each indirect site. The [callback example](crates/program-analysis/examples/guarded_callback.rs)

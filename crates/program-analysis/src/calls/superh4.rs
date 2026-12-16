@@ -112,6 +112,7 @@ macro_rules! primary {
             const SP: L = SP;
             const LINK: L = L::Pr;
             const TEST_FLAG: Option<L> = Some(L::SrField(sh4::SrField::T));
+            super::routes::superh!(sh4, reg);
             const WIDTH: u32 = 2;
             const LOAD_ABSOLUTE_LITERAL: bool = false;
             fn point(pc: u32) -> AnalysisPoint {

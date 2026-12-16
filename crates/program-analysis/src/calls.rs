@@ -19,6 +19,7 @@ mod fields;
 mod graph;
 mod guard;
 mod memory;
+mod routes;
 pub mod sm83;
 mod stack;
 mod superh4;
@@ -28,6 +29,7 @@ mod words;
 pub use contract::Contract;
 pub use fields::{FieldRead, FieldUpdate};
 pub use graph::{Call, CallbackCall, Proof, StackUsage};
+pub use routes::{FieldInput, FieldRoutes, RouteError};
 pub use superh4::verify_sh4_with_literals;
 pub use words::{Callback, Inputs, Origin, Permit, WordContract, WordProof, WordStore};
 
@@ -56,6 +58,7 @@ pub struct Function<'a, I, L> {
     cursors: &'a [(L, L, u32)],
     reads: &'a [FieldRead<'a, L>],
     updates: &'a [FieldUpdate],
+    routes: &'a [FieldRoutes<'a>],
 }
 
 impl<'a, I, L> Function<'a, I, L> {
@@ -84,6 +87,7 @@ impl<'a, I, L> Function<'a, I, L> {
             cursors: &[],
             reads: &[],
             updates: &[],
+            routes: &[],
         }
     }
 
@@ -117,6 +121,13 @@ impl<'a, I, L> Function<'a, I, L> {
     #[must_use]
     pub fn with_field_updates(mut self, updates: &'a [FieldUpdate]) -> Self {
         self.updates = updates;
+        self
+    }
+
+    /// Check SuperH first destinations for every word of each [FieldInput].
+    #[must_use]
+    pub fn with_field_routes(mut self, routes: &'a [FieldRoutes<'a>]) -> Self {
+        self.routes = routes;
         self
     }
 
@@ -260,6 +271,9 @@ pub enum Error<F, L> {
     /// Invalid, duplicate, conflicting or unsupported contract location or bound.
     #[error("invalid function contract at {0:#010x}")]
     Contract(u32),
+    /// A SuperH first destination could not be proved.
+    #[error(transparent)]
+    Route(#[from] RouteError),
     /// A structural, readiness or function-specific check failed.
     #[error("function {entry:#010x}: {source:#}")]
     Path {
@@ -472,6 +486,7 @@ fn verify<S: Machine>(
                 || !f.cursors.is_empty()
                 || !f.reads.is_empty()
                 || !f.updates.is_empty()
+                || !f.routes.is_empty()
                 || f.scratch != 0
             {
                 return Err(Error::Contract(entry));
@@ -541,6 +556,7 @@ fn verify<S: Machine>(
         // The observation is idempotent. It never influences a path
         // decision. Revisited slots record the same edge and depth.
         let usage = RefCell::new(graph::Local::default());
+        let routes = RefCell::new(routes::checks::<S>(f)?);
         paths::verify_pending::<S, _, _>(
             code,
             S::point(entry),
@@ -555,12 +571,18 @@ fn verify<S: Machine>(
                 },
             },
             |step, frame| {
+                for route in routes.borrow_mut().iter_mut() {
+                    route.observe::<S>(code, &step, frame);
+                }
                 let action = frame.step::<S>(&step, f, &policy, &usage)?;
                 usage.borrow_mut().observe(frame.depth());
                 Ok(action)
             },
         )
         .map_err(|source| Error::Path { entry, source })?;
+        for route in routes.into_inner() {
+            route.verify(entry)?;
+        }
         graph.add(entry, usage.into_inner());
     }
     Ok(WordProof {

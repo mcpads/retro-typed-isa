@@ -25,7 +25,7 @@ pub(super) struct Frame<L> {
     cursors: Vec<Cursor<L>>,
     live_reads: BTreeSet<u32>,
     // Load site and accumulated word delta, only within a declared interval.
-    pending_update: Option<(u32, i32)>,
+    pub(super) pending_update: Option<(u32, i32)>,
     pub(super) transfer: Option<Transfer>,
     sp: i32,
     words: BTreeMap<i32, Saved<L>>,

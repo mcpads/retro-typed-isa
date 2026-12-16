@@ -35,6 +35,9 @@ pub(super) trait Machine:
     const SP: Self::Location;
     const LINK: Self::Location;
     const TEST_FLAG: Option<Self::Location> = None;
+    fn route_op(_: &Self::Instruction) -> super::routes::Op<Self::Location> {
+        super::routes::Op::Other
+    }
     const WIDTH: u32;
     const LOAD_ABSOLUTE_LITERAL: bool;
     fn registers() -> Vec<Self::Location>;
@@ -282,6 +285,7 @@ impl Machine for h::Sh2 {
     const SP: h::Location = h::Location::Register(h::Register::R15);
     const LINK: h::Location = h::Location::Pr;
     const TEST_FLAG: Option<h::Location> = Some(h::Location::SrField(h::SrField::T));
+    super::routes::superh!(sh2, h::Location::Register);
     const WIDTH: u32 = 2;
     const LOAD_ABSOLUTE_LITERAL: bool = false;
 

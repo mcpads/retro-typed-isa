@@ -81,7 +81,11 @@ pub(super) fn address<L: Eq + Copy>(
     }
 }
 
-fn required<S: Machine>(step: &PathStep<'_, S>, reg: S::Location, kind: AccessKind) -> bool {
+pub(super) fn required<S: Machine>(
+    step: &PathStep<'_, S>,
+    reg: S::Location,
+    kind: AccessKind,
+) -> bool {
     step.semantics
         .location_accesses
         .iter()
@@ -142,7 +146,7 @@ pub(super) fn check<S: Machine>(
     Ok(())
 }
 
-fn test_only<S: Machine>(step: &PathStep<'_, S>, reg: S::Location) -> bool {
+pub(super) fn test_only<S: Machine>(step: &PathStep<'_, S>, reg: S::Location) -> bool {
     let Some(flag) = S::TEST_FLAG else {
         return false;
     };

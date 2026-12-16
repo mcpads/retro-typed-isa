@@ -987,6 +987,30 @@ This is a local read, compute and store relation. It does not promise
 atomicity, an initial value, persistence after the store, or visibility
 to other code.
 
+### SuperH field routes
+
+`Function::with_field_routes` checks the first declared destination
+reached from a particular field load, conditional on reaching that load.
+Each query specifies either the loaded word or the result of a declared
+update of that word. In the latter case the comparison must see the same
+value as the store, even if the store intervenes between test and branch.
+Adding a fixed word modulo 2 to the power of 32 is a bijection, so the
+updated value also ranges over all words. The caller supplies disjoint
+inclusive ranges of raw 32-bit values and a destination for the remainder.
+
+Use the checked body's edges. Interior edges must go forward, with no
+side entry. Stops may be earlier in the body but never in a delay slot.
+Allow BT and BF using one reaching T definition, BRA with a NOP slot,
+and straight-line work preserving the tested register and T. Exclude
+calls, other stores and transfers. Compare against a sign-extended EQ
+immediate, zero (PL or PZ) or a proved register constant (EQ, GE, GT,
+HS or HI). Split the domain at the sign bit, at each comparison constant
+and its successor, and at every requested range boundary. All comparisons
+and the expected destination are constant on each resulting interval.
+Check one representative of every interval, retaining both edges in the
+ordinary call verification. No reachable state set, eventual execution,
+or effect after the first destination follows from this check.
+
 ### Writable words and guarded callbacks
 
 The optional word policy extends the two function conventions above.
