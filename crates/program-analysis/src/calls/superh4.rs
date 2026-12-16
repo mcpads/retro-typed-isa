@@ -164,6 +164,24 @@ macro_rules! primary {
             fn word_operand(_: &I) -> Option<L> {
                 None
             }
+            fn field_address(
+                i: &I,
+                destination: L,
+                memory: &L,
+                values: &RegisterValues<L>,
+            ) -> Option<crate::RegisterValue<L>> {
+                let (I::MovLLoad { rn, .. }
+                | I::MovLDispLoad { rn, .. }
+                | I::MovLR0LoadIndexed { rn, .. }) = *i
+                else {
+                    return None;
+                };
+                let L::Memory(m) = memory else { return None };
+                if destination != reg(rn) {
+                    return None;
+                }
+                super::fields::address(crate::superh::sh4(*m, G::Primary(R::R0))?, values)
+            }
             fn tests_zero(_: &I, _: L) -> bool {
                 false
             }

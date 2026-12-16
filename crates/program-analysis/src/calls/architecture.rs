@@ -44,6 +44,12 @@ pub(super) trait Machine:
     fn memory(l: &Self::Location, values: &RegisterValues<Self::Location>) -> Option<Address>;
     fn span(l: &Self::Location, values: &RegisterValues<Self::Location>) -> Option<ByteSpan>;
     fn word_operand(i: &Self::Instruction) -> Option<Self::Location>;
+    fn field_address(
+        i: &Self::Instruction,
+        destination: Self::Location,
+        memory: &Self::Location,
+        values: &RegisterValues<Self::Location>,
+    ) -> Option<RegisterValue<Self::Location>>;
     fn tests_zero(i: &Self::Instruction, r: Self::Location) -> bool;
     fn branches_on_zero(i: &Self::Instruction, r: Self::Location, tested: bool) -> bool;
     fn comparison(
@@ -164,6 +170,25 @@ impl Machine for p::PsxR3000A {
         // A merge touches only the aligned word containing its effective
         // address. The overlap check already rounds down to word indices.
         span(base, offset, if m.merge { 1 } else { m.byte_len })
+    }
+
+    fn field_address(
+        i: &p::Instruction,
+        destination: p::Location,
+        memory: &p::Location,
+        values: &RegisterValues<p::Location>,
+    ) -> Option<RegisterValue<p::Location>> {
+        let p::Instruction::Lw { rt, .. } = *i else {
+            return None;
+        };
+        let p::Location::Memory(m) = memory else {
+            return None;
+        };
+        (destination == p::Location::Gpr(rt)).then(|| {
+            values
+                .get(&p::Location::Gpr(m.base))
+                .add_signed(i32::from(m.displacement))
+        })
     }
 
     fn word_operand(i: &p::Instruction) -> Option<p::Location> {
@@ -287,6 +312,26 @@ impl Machine for h::Sh2 {
             return None;
         };
         superh_span(crate::superh::sh2(*m)?, values, m.byte_len)
+    }
+
+    fn field_address(
+        i: &h::Instruction,
+        destination: h::Location,
+        memory: &h::Location,
+        values: &RegisterValues<h::Location>,
+    ) -> Option<RegisterValue<h::Location>> {
+        use h::Instruction::*;
+        let (MovLLoad { rn, .. } | MovLDispLoad { rn, .. } | MovLR0LoadIndexed { rn, .. }) = *i
+        else {
+            return None;
+        };
+        let h::Location::Memory(m) = memory else {
+            return None;
+        };
+        if destination != h::Location::Register(rn) {
+            return None;
+        }
+        super::fields::address(crate::superh::sh2(*m)?, values)
     }
 
     fn word_operand(i: &h::Instruction) -> Option<h::Location> {

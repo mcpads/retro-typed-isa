@@ -23,6 +23,7 @@ pub(super) struct Frame<L> {
     pub(super) memory: Memory<L>,
     predicate: Option<Predicate<L>>,
     cursors: Vec<Cursor<L>>,
+    live_reads: BTreeSet<u32>,
     pub(super) transfer: Option<Transfer>,
     sp: i32,
     words: BTreeMap<i32, Saved<L>>,
@@ -45,6 +46,7 @@ impl<L: Copy + Eq> Frame<L> {
             memory: Memory::new(tracked),
             predicate: None,
             cursors: cursors.iter().map(Cursor::new).collect(),
+            live_reads: BTreeSet::new(),
             values: RegisterValues(
                 domain
                     .iter()
@@ -67,6 +69,7 @@ impl<L: Copy + Eq> Frame<L> {
         }
         let mut result = self.clone();
         result.memory.join(&other.memory);
+        result.live_reads.retain(|pc| other.live_reads.contains(pc));
         if result.predicate != other.predicate {
             result.predicate = None;
         }
@@ -112,6 +115,7 @@ impl<L: Copy + Eq> Frame<L> {
     ) -> Result<(), Violation<L>> {
         let callee = &summary.contract;
         self.predicate = None;
+        self.live_reads.clear();
         let mut outputs = callee
             .apply::<S>(target.unwrap_or(site), &self.values)
             .map_err(|e| match (target, e) {
@@ -197,6 +201,7 @@ impl<L: Copy + Eq> Frame<L> {
         function: &Function<'_, S::Instruction, L>,
         policy: &Policy<'_, L, impl Fn(Store<'_, L>) -> Permit>,
     ) -> Result<(), Violation<L>> {
+        super::fields::check::<S>(function.reads, &mut self.live_reads, step, &self.values)?;
         let op = S::frame(step.instruction);
         self.predicate = Predicate::after(self.predicate, step, &self.values);
         let mut after = self.values.after::<S>(step);

@@ -15,6 +15,7 @@ mod architecture;
 mod comparison;
 mod contract;
 mod cursor;
+mod fields;
 mod graph;
 mod guard;
 mod memory;
@@ -25,6 +26,7 @@ mod transfer;
 mod words;
 
 pub use contract::Contract;
+pub use fields::FieldRead;
 pub use graph::{Call, CallbackCall, Proof, StackUsage};
 pub use superh4::verify_sh4_with_literals;
 pub use words::{Callback, Inputs, Origin, Permit, WordContract, WordProof, WordStore};
@@ -52,6 +54,7 @@ pub struct Function<'a, I, L> {
     callbacks: &'a [Callback<'a, L>],
     captures: &'a [(u32, u32)],
     cursors: &'a [(L, L, u32)],
+    reads: &'a [FieldRead<'a, L>],
 }
 
 impl<'a, I, L> Function<'a, I, L> {
@@ -78,6 +81,7 @@ impl<'a, I, L> Function<'a, I, L> {
             callbacks: &[],
             captures: &[],
             cursors: &[],
+            reads: &[],
         }
     }
 
@@ -97,6 +101,13 @@ impl<'a, I, L> Function<'a, I, L> {
     /// also serve as an index. Strides must be nonzero.
     pub fn with_cursors(mut self, cursors: &'a [(L, L, u32)]) -> Self {
         self.cursors = cursors;
+        self
+    }
+
+    /// Check the address and reaching definition of each [FieldRead].
+    /// This requires a checked body and does not assume any field value.
+    pub fn with_field_reads(mut self, reads: &'a [FieldRead<'a, L>]) -> Self {
+        self.reads = reads;
         self
     }
 
@@ -168,6 +179,12 @@ pub struct Store<'a, L> {
 /// A failed call, frame or return obligation.
 #[derive(Debug, thiserror::Error)]
 pub enum Violation<L> {
+    /// A word load did not read the declared field into the named register.
+    #[error("word load at {0:#010x} into {1:?} expected entry {2:?} {3:+#x}, found {4:?}")]
+    Field(u32, L, L, i32, Option<RegisterValue<L>>),
+    /// A required consumer did not read this load's unchanged result.
+    #[error("at {0:#010x} expected {1:?} from field load at {2:#010x}")]
+    FieldUse(u32, L, u32),
     /// SP changed in an unsupported way, an access is out of bounds,
     /// the stack is unbalanced, or the call alignment is wrong.
     #[error("invalid stack adjustment, access or boundary at depth {0}")]
@@ -438,6 +455,7 @@ fn verify<S: Machine>(
                 || !f.callbacks.is_empty()
                 || !f.captures.is_empty()
                 || !f.cursors.is_empty()
+                || !f.reads.is_empty()
                 || f.scratch != 0
             {
                 return Err(Error::Contract(entry));
@@ -445,6 +463,9 @@ fn verify<S: Machine>(
             graph.assume(entry);
             continue;
         };
+        if !fields::valid::<S>(f.reads, &registers, |pc| owners.get(&pc) == Some(&entry)) {
+            return Err(Error::Contract(entry));
+        }
         let mut local_jumps = Vec::with_capacity(f.local_jumps.len());
         let mut seen = BTreeSet::new();
         for &(site, target) in f.local_jumps.iter().chain(f.exit_jumps) {

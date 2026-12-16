@@ -886,6 +886,29 @@ profiles do not opt into either convention by sharing an opcode or word
 size. No profile instruction, semantic fact, encoding or completeness
 gate changes.
 
+### Object field reads
+
+`Function::with_field_reads` binds a word load to a register at function
+entry plus a signed byte offset and names the destination and its consuming
+instructions. The address must resolve exactly before the load. Every path
+reaching each named use must carry that definition in the same register.
+A use must read the register unconditionally. A read followed by a write
+in one instruction consumes the old value. Replacing the register or
+returning from a call ends this evidence. A join retains only definitions
+that agree on all incoming paths. Mandatory slot and load delay rules still
+apply.
+
+The supported loads are PSX LW and SuperH MOV.L with a register, a
+displacement or an R0 index. The declared base and destination must be
+general registers other than SP, the link and architectural constants.
+The displacement is a multiple of four. Load sites are unique within
+a body, with a nonempty list of distinct uses in that same body.
+
+The caller supplies a valid aligned object and the intended field layout.
+Reading a particular address proves neither its contents nor the identity
+of the last writer. A site requirement does not prove that the site runs
+on every invocation or what a later computation does with the value.
+
 ### Writable words and guarded callbacks
 
 The optional word policy extends the two function conventions above.

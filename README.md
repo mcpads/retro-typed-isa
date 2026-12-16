@@ -142,6 +142,12 @@ exit PC for each possible input. The [SM83 route tests](crates/program-analysis/
 cover unsigned bounds and inverted branches. The [route policy](SEMANTICS.md#sm83-byte-routes)
 stops at the first exit, including a jump back to a reader.
 
+To check which [object field](SEMANTICS.md#object-field-reads) supplies a register,
+use `Function::with_field_reads` with the entry pointer, byte offset, load
+and consuming sites. The [field tests](crates/program-analysis/tests/field_reads.rs)
+show why an aligned load from a neighboring field or a register overwrite
+on just one branch fails.
+
 For [writable words and guarded callbacks](SEMANTICS.md#writable-words-and-guarded-callbacks),
 declare the aligned words, their effects at each return and the interface
 at each indirect site. The [callback example](crates/program-analysis/examples/guarded_callback.rs)

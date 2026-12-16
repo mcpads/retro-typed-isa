@@ -32,7 +32,7 @@ impl<L> RegisterValue<L> {
         }
     }
 
-    fn plus(self, other: Self) -> Self {
+    pub(crate) fn plus(self, other: Self) -> Self {
         match (self, other) {
             (UnsignedRange { min, max }, Constant(n))
             | (Constant(n), UnsignedRange { min, max }) => {
