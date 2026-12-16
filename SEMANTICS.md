@@ -830,6 +830,31 @@ These claims can be composed for the same input bytes. The caller must
 establish that both routines see the same data and mapping when using
 one routine's result as a precondition for the other.
 
+### SM83 word routes and padded word scans
+
+`Proof::verify_word_routes` checks a forward decision whose input is a
+16-bit word. A holds the high byte and a named register holds the low
+byte. The caller supplies the expected first exit PC for each word.
+Immediate comparisons, switching A to the low byte and direct branches
+partition all 65,536 inputs. Loading the low byte leaves the previous
+comparison flags intact. A mismatch identifies a word and both exits.
+The result is conditional on those input registers at the interval entry.
+
+`Proof::verify_padded_words` establishes these inputs in a counted scan.
+On entry C holds the length of the used prefix. At iteration k, D is k,
+B is the number of remaining words, and HL points at the low byte of
+word k. After reading both bytes, saving AF and comparing D against C,
+both arms restore the high byte. For k < C the word must satisfy the
+caller's predicate. For k >= C it must equal the declared padding word.
+Only accepted words advance HL to the next pair. Failure exits at the
+declared reject PC and success falls through after the final word.
+
+The source must be stable, little-endian and disjoint from the stack.
+The caller binds C to a length within the word count, for example with
+an adjacent padded prefix proof of the same count. Check both exit
+handlers separately. This reasoning does not enumerate combinations of
+whole buffers or assume which combinations arise at runtime.
+
 ### SM83 counted byte fills
 
 `Proof::verify_byte_fill` checks a routine prefix, a declared loop head,

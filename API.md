@@ -394,6 +394,33 @@ cargo run --locked -p program-analysis --example checked_sm83_mapping
    require ordinary memory. The [tests](crates/program-analysis/tests/sm83_mapping.rs)
    cover a skipped padding read, a stale flag and a bypassed store.
 
+### SM83 word checks
+
+In the [word example](crates/program-analysis/examples/checked_sm83_words.rs)
+the first two little-endian words must be in `0x1200..=0x1234`. The third
+must be `0xFEED`. All six bytes must remain stable and disjoint from the stack.
+
+```sh
+cargo run --locked -p program-analysis --example checked_sm83_words
+```
+
+1. Run `calls::sm83::verify`. Establish the number of used slots in C,
+   from a constant as in the example or from a preceding
+   [prefix scan](#padded-prefixes-and-byte-mappings) with the same capacity.
+2. Give `Proof::verify_padded_words` the scan interval, a `PaddedWords`
+   declaration and an independent predicate for a used word. The source
+   span counts **bytes**. The capacity is 1 to 255 **words**. Set
+   `advance` to the increment of HL after the high byte. Check the success
+   handler at the exclusive end and the failure handler at `reject`.
+3. For a single decision use `Proof::verify_word_routes` with A holding
+   the high byte, a distinct low register and a function giving the first
+   exit PC for each word. Narrowing the range by one in the example yields
+   `GuardError::WordRoute` with word `0x1234` and both exit PCs.
+
+See the [accepted instructions](SEMANTICS.md#sm83-word-routes-and-padded-word-scans)
+and the [tests](crates/program-analysis/tests/sm83_words.rs) for branch
+joins, skipped slots and padding errors.
+
 ### Counted stores through DE
 
 Use [`Proof::verify_counted_stores`](SEMANTICS.md#sm83-counted-stores)

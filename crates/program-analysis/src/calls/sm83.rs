@@ -23,6 +23,7 @@ mod mapping;
 mod packing;
 mod prefix;
 mod stores;
+mod word;
 
 use crate::writes::{self, RequiredWrites};
 use ::sm83::{Instruction, MemoryAddress, Sm83, decode_bytes, encode_bytes};
@@ -31,6 +32,7 @@ pub use counted::CopyLoop;
 pub use frame::{Frame, Origin};
 pub use guard::GuardError;
 pub use packing::{PackedWord, PackingError};
+pub use prefix::PaddedWords;
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,

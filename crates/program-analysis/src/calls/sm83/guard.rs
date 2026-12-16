@@ -14,6 +14,9 @@ pub enum GuardError {
     /// A particular accumulator byte reached a different first exit.
     #[error("SM83 at {0:#06X}: input {1:#04X} expected {2:#06X}, reached {3:#06X}")]
     Route(u16, u8, u16, u16),
+    /// A high/low byte decision sent the given word to a different first exit.
+    #[error("SM83 at {0:#06X}: word {1:#06X} expected {2:#06X}, reached {3:#06X}")]
+    WordRoute(u16, u16, u16, u16),
     /// An input byte produced the wrong value at the named store.
     #[error("SM83 at {0:#06X}: input {1:#04X} expected {2:#04X}, stored {3:#04X}")]
     MappedByte(u16, u8, u8, u8),

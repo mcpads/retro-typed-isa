@@ -1,4 +1,4 @@
-//! Induction for a nonempty consecutive prefix and its padding.
+//! Induction for a byte prefix and a length-delimited word array.
 
 use super::{GuardError, Proof, guard::target};
 use crate::ByteSpan;
@@ -81,6 +81,101 @@ impl Proof {
         code.expect(I::Load8(A, C))?;
         code.expect(I::Alu8(Or, A))?;
         code.edge(Some(Z), reject)?;
+        code.join(interval.end)
+    }
+}
+
+/// Layout and exits for a counted little-endian word validator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PaddedWords {
+    /// Exact extent of the source in bytes, two bytes per slot.
+    pub source: ByteSpan,
+    /// The only value allowed at or beyond the used length.
+    pub padding: u16,
+    /// First instruction of the common cursor and counter advance.
+    pub advance: u16,
+    /// First instruction reached on any invalid word.
+    pub reject: u16,
+}
+
+impl Proof {
+    /// Verify a scan of 1..=255 words with the used count in C at entry.
+    /// The caller proves C is within the word count, for instance with
+    /// [Self::verify_padded_prefix] immediately before this interval.
+    /// The source must be stable and disjoint from the stack.
+    ///
+    /// HL walks little-endian words, B counts remaining slots and D
+    /// indexes the current slot. The low byte is copied to E, the high
+    /// byte is saved across the index test. Use [Self::verify_word_routes]
+    /// for both the used and padding arms. A valid array falls through to
+    /// the exclusive end, an invalid word transfers to `scan.reject`.
+    ///
+    #[doc = concat!("```rust\n", include_str!("../../../examples/checked_sm83_words.rs"), "\n```")]
+    pub fn verify_padded_words(
+        &self,
+        interval: Range<u16>,
+        scan: PaddedWords,
+        valid: impl Fn(u16) -> bool,
+    ) -> Result<(), GuardError> {
+        use ::sm83::{
+            ByteOperand::{D, E},
+            ByteRegister,
+            Condition::C as Carry,
+            StackRegister::Af,
+        };
+        self.verify_single_entry(interval.clone())?;
+        let PaddedWords {
+            source,
+            padding,
+            advance,
+            reject,
+        } = scan;
+        let start = interval.start;
+        if source.last() >= u32::from(u16::MAX)
+            || !interval.contains(&advance)
+            || (start..=interval.end).contains(&reject)
+        {
+            return Err(Invalid(start, "invalid word scan cursor or exits"));
+        }
+        let bytes = source.last() - source.first() + 1;
+        if !bytes.is_multiple_of(2) || bytes / 2 > u32::from(u8::MAX) {
+            return Err(Invalid(start, "expected 1..=255 complete words"));
+        }
+        let mut code = Scan {
+            proof: self,
+            pc: start,
+            end: interval.end,
+        };
+        code.expect(I::Load16Immediate(Hl, source.first() as u16))?;
+        code.expect(I::Load8Immediate(B, (bytes / 2) as u8))?;
+        code.expect(I::Load8Immediate(D, 0))?;
+
+        // At slot k, HL = base + 2*k, D = k, B = count - k.
+        let head = code.pc;
+        code.expect(I::LoadAFromIndirect(IndirectAddress::HlIncrement))?;
+        code.expect(I::Load8(E, A))?;
+        code.expect(I::Load8(A, IndirectHl))?;
+        code.expect(I::Push(Af))?;
+        code.expect(I::Load8(A, D))?;
+        code.expect(I::Alu8(Cp, C))?;
+        let used = code.branch(Some(Carry))?;
+        code.expect(I::Pop(Af))?;
+        if !(code.pc < used && used < advance) {
+            return Err(Invalid(code.pc, "invalid word scan arms"));
+        }
+        let exit = |ok| if ok { advance } else { reject };
+        self.verify_word_routes(code.pc..used, ByteRegister::E, |word| exit(word == padding))?;
+        code.pc = used;
+        code.expect(I::Pop(Af))?;
+        self.verify_word_routes(code.pc..advance, ByteRegister::E, |word| exit(valid(word)))?;
+
+        // Both arms already consumed the low byte. Only success advances
+        // past the high byte and increments the slot index.
+        code.pc = advance;
+        code.expect(I::Increment16(Hl))?;
+        code.expect(I::Increment8(D))?;
+        code.expect(I::Decrement8(B))?;
+        code.edge(Some(Nz), head)?;
         code.join(interval.end)
     }
 }
