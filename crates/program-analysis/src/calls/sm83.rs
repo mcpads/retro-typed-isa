@@ -6,10 +6,12 @@
 //! nonwrapping stack, and no asynchronous changes.
 
 mod frame;
+mod guard;
 
 use crate::writes::{self, RequiredWrites};
 use ::sm83::{Instruction, MemoryAddress, Sm83, decode_bytes, encode_bytes};
 pub use frame::{Frame, Origin};
+pub use guard::GuardError;
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
@@ -48,7 +50,8 @@ pub struct Contract<'a> {
 /// The facts shared by all arrivals at a program point.
 #[derive(Debug)]
 pub struct Proof {
-    before: BTreeMap<u16, Frame>,
+    entry: u16,
+    before: BTreeMap<u16, (Frame, Option<Instruction>)>,
     peak: u16,
 }
 
@@ -56,7 +59,7 @@ impl Proof {
     /// State just before an instruction or at a declared continuation.
     /// At RET the return word is still present.
     pub fn before(&self, pc: u16) -> Option<&Frame> {
-        self.before.get(&pc)
+        self.before.get(&pc).map(|(frame, _)| frame)
     }
 
     /// Maximum additional bytes below entry SP, including the link pushed
@@ -203,7 +206,8 @@ pub fn verify_with_writes(
         |(a, x), (b, y)| Some((a.join(b)?, x.join(y)?)),
         |step, (frame, writes)| {
             let pc = *step.point;
-            before.borrow_mut().insert(pc, frame.clone());
+            let instruction = code.get(step.index).map(|&(_, op)| op);
+            before.borrow_mut().insert(pc, (frame.clone(), instruction));
             if step.index >= code.len() {
                 writes.complete().map_err(|e| Violation::Write(pc, e))?;
                 return Ok(PathAction::Exit);
@@ -251,6 +255,7 @@ pub fn verify_with_writes(
         },
     )?;
     Ok(Proof {
+        entry,
         before: before.into_inner(),
         peak: peak.get() - contract.stack_bytes,
     })

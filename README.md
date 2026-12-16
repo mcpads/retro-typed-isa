@@ -137,6 +137,11 @@ against the same origins used by the frame proof. The
 show how two branches can each initialize a byte once and why a store to
 the wrong permitted address fails.
 
+To check which path a byte selects, give the frame proof an independent
+exit PC for each possible input. The [SM83 route tests](crates/program-analysis/tests/sm83_guards.rs)
+cover unsigned bounds and inverted branches. The [route policy](SEMANTICS.md#sm83-byte-routes)
+stops at the first exit, including a jump back to a reader.
+
 For [writable words and guarded callbacks](SEMANTICS.md#writable-words-and-guarded-callbacks),
 declare the aligned words, their effects at each return and the interface
 at each indirect site. The [callback example](crates/program-analysis/examples/guarded_callback.rs)

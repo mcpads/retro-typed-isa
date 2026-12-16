@@ -746,6 +746,24 @@ because the call interface makes no non-stack preservation guarantee.
 Origins identify reaching definitions. Repeated executions of a site
 need not produce identical data.
 
+### SM83 byte routes
+
+On a checked frame, `Proof::verify_byte_routes` checks a half-open
+instruction interval against an independent mapping from each possible
+entry A byte to the first PC outside it. The interval must be contiguous,
+have one entry and use only forward internal jumps. Immediate CP supplies
+the unsigned Z and C tests for conditional JR and JP. Each branch needs
+a unique reaching comparison inside the interval. Register copies that
+leave A unchanged, 16-bit increments and decrements, and NOP are allowed.
+The frame proof must identify the requested origin of A.
+`Proof::verify_single_entry` also checks an enclosing interval for
+outside branches that skip a test entirely.
+
+This partitions all 256 inputs, including values the caller might never
+produce. It leaves the frame graph intact. A route back to a reader ends
+at that reader. Progress, the next byte, the selected bank and the effects
+after each exit require their own evidence.
+
 ### Function contracts across calls
 
 The optional `program_analysis::calls` checks are consumers of the closed
