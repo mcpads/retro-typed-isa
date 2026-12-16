@@ -5,11 +5,13 @@
 //! interface separately. This policy assumes normal return, a disjoint,
 //! nonwrapping stack, and no asynchronous changes.
 
+mod arms;
 mod frame;
 mod guard;
 
 use crate::writes::{self, RequiredWrites};
 use ::sm83::{Instruction, MemoryAddress, Sm83, decode_bytes, encode_bytes};
+pub use arms::WriteArm;
 pub use frame::{Frame, Origin};
 pub use guard::GuardError;
 use std::{
@@ -92,6 +94,12 @@ pub enum Violation {
     /// The instruction cannot establish the origin of a required byte.
     #[error("SM83 at {0:#06x}: unsupported or unresolved write to {1:#06X}")]
     Unresolved(u16, u16),
+    /// The selected arm did not supply the declared register origin.
+    #[error("SM83 at {0:#06X}: arm {1:#06X} expected {2:?} from {3:?}")]
+    Register(u16, u16, ::sm83::ByteRegister, Origin),
+    /// HL changed by a different amount or its relationship was lost.
+    #[error("SM83 at {0:#06X}: arm {1:#06X} expected HL change {2}, found {3:?}")]
+    Cursor(u16, u16, i16, Option<i16>),
 }
 
 /// Check a routine and return its byte origins. Require every listed
@@ -130,7 +138,46 @@ pub fn verify_with_writes(
     outputs: &[(u16, Origin)],
     disjoint: impl Fn(u16, MemoryAddress) -> bool,
 ) -> Result<Proof, Error> {
+    check(code, entry, contract, outputs, &[], disjoint)
+}
+
+/// Require exactly one [WriteArm] on every path to an exit. The selected
+/// obligations start before the arm's first instruction and survive joins.
+/// A second selection or any call after selection fails. Before selection
+/// all declared outputs are protected against stores. The caller must
+/// establish the effects of earlier calls and the disjointness of every
+/// other store from the frame and all outputs, as in [verify_with_writes].
+/// Check which inputs choose each arm separately with [Proof::verify_byte_routes].
+pub fn verify_with_write_arms(
+    code: &[(u16, Instruction)],
+    entry: u16,
+    contract: &Contract<'_>,
+    arms: &[WriteArm<'_>],
+    disjoint: impl Fn(u16, MemoryAddress) -> bool,
+) -> Result<Proof, Error> {
+    if arms.is_empty() {
+        return Err(Error::Declaration("missing output arms"));
+    }
+    arms::validate(arms, code)?;
+    check(code, entry, contract, &[], arms, disjoint)
+}
+
+fn check(
+    code: &[(u16, Instruction)],
+    entry: u16,
+    contract: &Contract<'_>,
+    outputs: &[(u16, Origin)],
+    arms: &[WriteArm<'_>],
+    disjoint: impl Fn(u16, MemoryAddress) -> bool,
+) -> Result<Proof, Error> {
     use Error::Declaration;
+    let disjoint = |pc, addr| {
+        !arms.iter().any(|a| {
+            a.outputs
+                .iter()
+                .any(|&(k, _)| addr == MemoryAddress::Direct(k))
+        }) && disjoint(pc, addr)
+    };
     let writes =
         RequiredWrites::new(outputs).map_err(|_| Declaration("duplicate required output byte"))?;
     if contract.return_offset.is_some_and(|n| {
@@ -202,14 +249,20 @@ pub fn verify_with_writes(
         &inventory,
         entry,
         |_, _| false,
-        (Frame::new(contract.stack_bytes), writes),
-        |(a, x), (b, y)| Some((a.join(b)?, x.join(y)?)),
-        |step, (frame, writes)| {
+        arms::Paths::new(Frame::new(contract.stack_bytes), writes),
+        arms::Paths::join,
+        |step, paths| {
             let pc = *step.point;
+            if let Some(arm) = arms.iter().find(|arm| arm.entry == pc) {
+                paths.select(arm)?;
+            }
             let instruction = code.get(step.index).map(|&(_, op)| op);
-            before.borrow_mut().insert(pc, (frame.clone(), instruction));
+            let common = paths
+                .common()
+                .ok_or(Violation::Frame(pc, "incompatible arm frames"))?;
+            before.borrow_mut().insert(pc, (common, instruction));
             if step.index >= code.len() {
-                writes.complete().map_err(|e| Violation::Write(pc, e))?;
+                paths.complete(pc, arms)?;
                 return Ok(PathAction::Exit);
             }
             let op = code[step.index].1;
@@ -225,11 +278,12 @@ pub fn verify_with_writes(
                 let call = call
                     .filter(|c| c.target == target)
                     .ok_or(Violation::Frame(pc, "undeclared call or wrong target"))?;
-                if !writes.is_untouched() {
+                let state = paths.before_call(pc)?;
+                if !state.writes.is_untouched() {
                     return Err(Violation::Frame(pc, "call after required write"));
                 }
-                peak.set(peak.get().max(frame.link_depth(pc)?));
-                frame.resume(call, contract)?;
+                peak.set(peak.get().max(state.frame.link_depth(pc)?));
+                state.frame.resume(call, contract)?;
                 return Ok(PathAction::ResumeCall);
             }
             if call.is_some() {
@@ -237,8 +291,10 @@ pub fn verify_with_writes(
             }
             match op {
                 Instruction::Return | Instruction::ReturnIf(_) => {
-                    frame.check_return(pc, contract)?;
-                    writes.complete().map_err(|e| Violation::Write(pc, e))?;
+                    for state in paths.states() {
+                        state.frame.check_return(pc, contract)?;
+                    }
+                    paths.complete(pc, arms)?;
                     Ok(if op == Instruction::Return {
                         PathAction::Exit
                     } else {
@@ -247,8 +303,18 @@ pub fn verify_with_writes(
                 }
                 Instruction::JumpHl => Err(Violation::Frame(pc, "indirect exit")),
                 _ => {
-                    frame.step(pc, op, step.semantics, contract, writes, &disjoint)?;
-                    peak.set(peak.get().max(frame.depth()));
+                    for state in paths.states() {
+                        state.track_hl(op, step.semantics);
+                        state.frame.step(
+                            pc,
+                            op,
+                            step.semantics,
+                            contract,
+                            &mut state.writes,
+                            &disjoint,
+                        )?;
+                        peak.set(peak.get().max(state.frame.depth()));
+                    }
                     Ok(PathAction::Continue)
                 }
             }

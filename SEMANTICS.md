@@ -746,6 +746,24 @@ because the call interface makes no non-stack preservation guarantee.
 Origins identify reaching definitions. Repeated executions of a site
 need not produce identical data.
 
+### SM83 conditional outputs
+
+`verify_with_write_arms` partitions a checked frame by declared instruction
+entries. A returning path or continuation must cross exactly one entry.
+Each arm declares required byte writes, register origins at the handoff
+and an optional signed change to HL since selection. Only definite
+increments and decrements of HL, including auto-indexing, contribute to
+that change. Other writes to H or L lose the relation. The relation is
+modulo 65536 and grants no permission to access memory.
+
+Before selection the union of the outputs is protected. After selection
+only the chosen requirements apply, and a call or another selection fails.
+At a join, arrivals for the same arm must agree as in an ordinary frame.
+Different arms retain separate write coverage and origins, even for a
+shared store. Public frame observations still contain only common facts.
+The [byte routes](#sm83-byte-routes) establish which input selects an arm.
+A write contract by itself says nothing about that choice or termination.
+
 ### SM83 byte routes
 
 On a checked frame, `Proof::verify_byte_routes` checks a half-open

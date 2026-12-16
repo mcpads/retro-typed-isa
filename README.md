@@ -137,6 +137,11 @@ against the same origins used by the frame proof. The
 show how two branches can each initialize a byte once and why a store to
 the wrong permitted address fails.
 
+For [conditional SM83 outputs](SEMANTICS.md#sm83-conditional-outputs), declare
+one `WriteArm` per outcome. The [arm tests](crates/program-analysis/tests/sm83_write_arms.rs)
+show two branches sharing a store while requiring different byte origins,
+registers and cursor changes at the handoff.
+
 To check which path a byte selects, give the frame proof an independent
 exit PC for each possible input. The [SM83 route tests](crates/program-analysis/tests/sm83_guards.rs)
 cover unsigned bounds and inverted branches. The [route policy](SEMANTICS.md#sm83-byte-routes)

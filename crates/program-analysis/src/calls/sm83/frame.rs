@@ -320,16 +320,22 @@ impl Frame {
         }
         self.hl = match op {
             I::LoadHlFromSpPlus(n) => Hl::Stack(i32::from(self.depth()) - 1 - i32::from(n)),
-            I::Increment16(Register16::Hl)
-            | I::LoadAFromIndirect(IndirectAddress::HlIncrement)
-            | I::LoadIndirectFromA(IndirectAddress::HlIncrement) => self.hl.offset(1),
-            I::Decrement16(Register16::Hl)
-            | I::LoadAFromIndirect(IndirectAddress::HlDecrement)
-            | I::LoadIndirectFromA(IndirectAddress::HlDecrement) => self.hl.offset(-1),
-            _ => hl,
+            _ => hl_step(op).map_or(hl, |delta| self.hl.offset(i32::from(delta))),
         };
         self.registers = registers;
         Ok(())
+    }
+}
+
+pub(super) fn hl_step(op: I) -> Option<i16> {
+    match op {
+        I::Increment16(Register16::Hl)
+        | I::LoadAFromIndirect(IndirectAddress::HlIncrement)
+        | I::LoadIndirectFromA(IndirectAddress::HlIncrement) => Some(1),
+        I::Decrement16(Register16::Hl)
+        | I::LoadAFromIndirect(IndirectAddress::HlDecrement)
+        | I::LoadIndirectFromA(IndirectAddress::HlDecrement) => Some(-1),
+        _ => None,
     }
 }
 
