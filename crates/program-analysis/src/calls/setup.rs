@@ -16,6 +16,7 @@ use sh4::{
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
+    fmt,
 };
 use typed_isa_core::{AccessKind, AccessOccurrence, ControlAction, PathStep};
 
@@ -47,6 +48,21 @@ impl From<Sh4Input> for Sh4Integer {
     }
 }
 
+impl fmt::Display for Sh4Integer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.input {
+            Sh4Input::Entry(r) => write!(f, "entry R{}", r.index()),
+            Sh4Input::Signed8(pc) => write!(f, "MOV.B at {pc:#010x}"),
+            Sh4Input::Signed16(pc) => write!(f, "MOV.W at {pc:#010x}"),
+            Sh4Input::Word32(pc) => write!(f, "MOV.L at {pc:#010x}"),
+        }?;
+        if self.addend != 0 {
+            write!(f, " {:+}", self.addend)?;
+        }
+        Ok(())
+    }
+}
+
 /// Data that a single SH-4 call must receive after its delay slot.
 #[derive(Debug, Clone, Copy)]
 pub struct Sh4CallSetup<'a> {
@@ -72,14 +88,32 @@ pub enum SetupError {
     #[error("SH-4 setup at {0:#010x}: {1}")]
     Invalid(u32, &'static str),
     /// An argument has a different origin, or none is proved.
-    #[error("SH-4 call at {0:#010x}: {1:?} expected {2:?}, found {3:?}")]
+    #[error("SH-4 call at {0:#010x}: R{reg} expected {2}, found {actual}",
+        reg = .1.index(), actual = .3.map_or_else(|| "unknown".to_owned(), |value| value.to_string()))]
     Argument(u32, R, Sh4Integer, Option<Sh4Integer>),
     /// Missing, duplicate, unexpected or incorrect field store.
-    #[error("SH-4 setup at {0:#010x}: {1}")]
+    #[error("SH-4 setup at {0:#010x}: {reason}", reason = field_failure(.1))]
     Field(u32, writes::Error<(R, i32), Sh4Integer>),
 }
 
 use SetupError::Invalid;
+
+fn field_failure(error: &writes::Error<(R, i32), Sh4Integer>) -> String {
+    use writes::Error::*;
+    let field = |(base, offset): (R, i32)| {
+        let sign = if offset < 0 { '-' } else { '+' };
+        format!("entry R{}{sign}{:#x}", base.index(), offset.unsigned_abs())
+    };
+    match *error {
+        Duplicate(key) => format!("duplicate field {}", field(key)),
+        Unexpected(key) => format!("unexpected write to {}", field(key)),
+        Repeated(key) => format!("repeated write to {}", field(key)),
+        Missing(key) => format!("missing write to {}", field(key)),
+        Value(key, want, got) => {
+            format!("{} expected FLOAT({want}), found FLOAT({got})", field(key))
+        }
+    }
+}
 
 /// Check [super::verify_sh4_with_literals] and the declared call setups
 /// in the same proof. Require PR=SZ=0. Each interval is straight-line

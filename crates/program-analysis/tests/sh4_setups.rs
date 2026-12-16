@@ -170,6 +170,38 @@ fn links_the_call_after_its_slot_to_signed_loads_and_a_converted_word() {
 }
 
 #[test]
+fn diagnostics_identify_load_pcs_registers_and_offsets_on_one_line() {
+    let arg = rejected(
+        14,
+        MovReg {
+            rm: R::R5,
+            rn: R::R7,
+        },
+    );
+    assert_eq!(
+        arg.to_string(),
+        "SH-4 call at 0x0000001a: R7 expected MOV.W at 0x00000006, found MOV.B at 0x00000004"
+    );
+    let field = rejected(5, AddImm { rn: R::R2, imm: -8 });
+    assert_eq!(
+        field.to_string(),
+        "SH-4 setup at 0x00000016: entry R4+0x8 expected FLOAT(MOV.L at 0x00000008 -7), found FLOAT(MOV.L at 0x00000008 -8)"
+    );
+    assert!(rejected(14, Nop).to_string().ends_with("found entry R7"));
+    assert!(
+        rejected(
+            12,
+            ExtuB {
+                rm: R::R5,
+                rn: R::R5
+            }
+        )
+        .to_string()
+        .ends_with("found unknown")
+    );
+}
+
+#[test]
 fn a_correct_address_alone_cannot_satisfy_a_conversion_obligation() {
     for (index, op) in [
         (

@@ -517,7 +517,10 @@ cargo run --locked -p program-analysis --example checked_sh4_setup
    for an unadjusted byte. Check [load addresses](#addresses-and-bounds)
    and supply a separate store policy.
 3. Match `calls::Error::Setup`. `SetupError::Argument` identifies the
-   register, expected source and observed source if known.
+   register, expected source and observed source if known. In the example
+   the diagnostic reads `R5 expected MOV.W at 0x00000004 -2, found MOV.B at 0x00000002`.
+   The addresses point to the load instructions. The signed adjustment
+   applies to the loaded value.
    `SetupError::Field` reports missing, repeated or incorrect writes.
    The [tests](crates/program-analysis/tests/sh4_setups.rs) also exercise
    lost origins, side entries and a field store in the slot.
