@@ -495,6 +495,33 @@ load. Verify the [effective addresses](#addresses-and-bounds) and the
 contents of any immutable table separately. The comparison holds for
 arbitrary loaded values under the declared memory assumptions.
 
+### SH-4 call setup
+
+Use [`calls::verify_sh4_call_setups`](SEMANTICS.md#sh-4-call-arguments-and-converted-fields)
+to check the normal SH-4 call graph and one or more straight-line setup
+intervals in PR=SZ=0. In the [example](crates/program-analysis/examples/checked_sh4_setup.rs)
+the delay slot moves a signed byte into R5. The memory field at entry
+R4 + 8 receives a converted halfword with a bias of -2.
+
+```sh
+cargo run --locked -p program-analysis --example checked_sh4_setup
+```
+
+1. In each `Sh4CallSetup`, set `first` to the first instruction needed
+   to explain the values, including the loads. Set `call` to the owner
+   PC. The verifier includes its slot automatically.
+2. Name required registers in `arguments` and every store in
+   `float_fields`. Field keys use an entry register and a byte offset.
+   A `Sh4Integer` combines an entry register or load PC with a signed
+   addend applied before conversion. Use `Sh4Input::Signed8(pc).into()`
+   for an unadjusted byte. Check [load addresses](#addresses-and-bounds)
+   and supply a separate store policy.
+3. Match `calls::Error::Setup`. `SetupError::Argument` identifies the
+   register, expected source and observed source if known.
+   `SetupError::Field` reports missing, repeated or incorrect writes.
+   The [tests](crates/program-analysis/tests/sh4_setups.rs) also exercise
+   lost origins, side entries and a field store in the slot.
+
 ## Callbacks and jump tables
 
 For [writable words and guarded callbacks](SEMANTICS.md#writable-words-and-guarded-callbacks),

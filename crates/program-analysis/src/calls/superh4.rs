@@ -44,10 +44,10 @@ pub fn verify_sh4_with_literals(
     .map(|p| p.graph)
 }
 
-const fn reg(r: R) -> L {
+pub(super) const fn reg(r: R) -> L {
     L::General(G::Primary(r))
 }
-fn fr(r: FloatRegister) -> L {
+pub(super) fn fr(r: FloatRegister) -> L {
     L::FloatLane {
         bank: FloatLaneBank::Primary,
         index: r.index(),

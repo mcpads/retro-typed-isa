@@ -20,6 +20,7 @@ mod graph;
 mod guard;
 mod memory;
 mod routes;
+mod setup;
 pub mod sm83;
 mod stack;
 mod superh4;
@@ -30,6 +31,7 @@ pub use contract::Contract;
 pub use fields::{FieldRead, FieldUpdate};
 pub use graph::{Call, CallbackCall, Proof, StackUsage};
 pub use routes::{ComparisonLoad, ComparisonRoutes, FieldInput, FieldRoutes, RouteError};
+pub use setup::{SetupError, Sh4CallSetup, Sh4Input, Sh4Integer, verify_sh4_call_setups};
 pub use superh4::verify_sh4_with_literals;
 pub use words::{Callback, Inputs, Origin, Permit, WordContract, WordProof, WordStore};
 
@@ -305,6 +307,9 @@ pub enum Error<F, L> {
     /// A SuperH first destination could not be proved.
     #[error(transparent)]
     Route(#[from] RouteError),
+    /// A required call argument or converted field could not be proved.
+    #[error(transparent)]
+    Setup(#[from] SetupError),
     /// A structural, readiness or function-specific check failed.
     #[error("function {entry:#010x}: {source:#}")]
     Path {
@@ -423,6 +428,29 @@ fn verify<S: Machine>(
     literals: &[(u32, [u8; 4])],
     words: Option<&[u32]>,
     allow: impl Fn(Store<'_, S::Location>) -> Permit,
+) -> Verified<S::SemanticError, S::Location> {
+    verify_observed::<S>(
+        functions,
+        alignment,
+        literals,
+        words,
+        allow,
+        |_, _, _, _| {},
+    )
+}
+
+fn verify_observed<S: Machine>(
+    functions: &[Function<'_, S::Instruction, S::Location>],
+    alignment: u32,
+    literals: &[(u32, [u8; 4])],
+    words: Option<&[u32]>,
+    allow: impl Fn(Store<'_, S::Location>) -> Permit,
+    observe: impl Fn(
+        u32,
+        &[(u32, S::Instruction)],
+        &typed_isa_core::PathStep<'_, S>,
+        &RegisterValues<S::Location>,
+    ),
 ) -> Verified<S::SemanticError, S::Location> {
     if alignment < 4 || !alignment.is_power_of_two() || functions.iter().all(|f| f.code.is_none()) {
         return Err(Error::Configuration);
@@ -603,6 +631,7 @@ fn verify<S: Machine>(
                 },
             },
             |step, frame| {
+                observe(entry, code, &step, &frame.values);
                 for route in routes.borrow_mut().iter_mut() {
                     route.observe::<S>(code, &step, frame);
                 }

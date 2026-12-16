@@ -1106,6 +1106,29 @@ to witness them even for sign-extended halfwords. A counterexample
 identifies both loads, both words and both destinations. This does not
 establish that a particular pair occurs during execution.
 
+### SH-4 call arguments and converted fields
+
+`verify_sh4_call_setups` adds obligations to the SH-4 call proof in
+primary-bank single precision and single transfer mode. A setup is a
+straight-line interval through a call and its delay slot. Control may
+enter only at the first instruction. The target is sampled at the call,
+the argument registers after the slot. The check uses the final incoming
+register facts at each instruction and never refines the call graph.
+
+Name integer inputs by entry register or by load PC and width. Byte
+and halfword loads sign-extend. Full words keep their bits. Copies
+preserve origin, and additions of proved constants accumulate modulo
+2^32. For a converted field, prove that this integer reached FPUL, that
+FLOAT produced the stored single lane and that a four-byte FMOV wrote
+the declared entry-relative offset exactly once. All stores in the
+interval must be accounted for. Other writes discard affected facts,
+including aliases. A match establishes the conversion and its source,
+without predicting a floating-point result or exception behavior.
+
+The caller proves the load addresses, alignment, mapping, valid objects,
+physical disjointness and ordinary completion. The pointed-to data and
+the callee's behavior after entry are separate obligations.
+
 ### Writable words and guarded callbacks
 
 The optional word policy extends the two function conventions above.

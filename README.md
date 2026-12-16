@@ -61,6 +61,7 @@ cargo run --locked -p sm83 --example placed_instruction
 | Do several loops fill exactly the allocated regions and preserve gaps? | [Counted stores through DE](API.md#counted-stores-through-de) |
 | Which branch consumes a loaded or updated word? | [Field checks and SuperH routes](API.md#object-fields-and-superh-routes) |
 | Does a branch include equality or compare two loaded values with the wrong sign? | [Comparisons between loads](API.md#compare-two-superh-loads) |
+| Which loads supply SH-4 call arguments and converted fields? | [SH-4 call setup](API.md#sh-4-call-setup) |
 | How do I verify an indirect call or a jump table? | [Callbacks and jump tables](API.md#callbacks-and-jump-tables) |
 
 ## Checking a patch before writing
