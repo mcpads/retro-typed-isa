@@ -156,6 +156,12 @@ For a [constant fill](SEMANTICS.md#sm83-counted-byte-fills), give
 [fill tests](crates/program-analysis/tests/sm83_fills.rs) change the
 count, stride, flags and setup independently.
 
+To check [SM83 bit packing](SEMANTICS.md#sm83-packed-words), list the
+PUSH sites, pairs and low bit widths in output order. The
+[packing tests](crates/program-analysis/tests/sm83_packing.rs) show how
+`Proof::verify_word_packing` distinguishes two live saves, follows
+each bit through masks, swaps and ORs, and checks each store via DE.
+
 To check which [object field](SEMANTICS.md#object-field-reads) supplies a register,
 use `Function::with_field_reads` with the entry pointer, byte offset, load
 and consuming sites. The [field tests](crates/program-analysis/tests/field_reads.rs)

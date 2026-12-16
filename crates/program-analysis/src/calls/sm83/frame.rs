@@ -31,6 +31,14 @@ pub enum Origin {
 }
 
 type Byte = Option<Origin>;
+
+// A unique PUSH may save different values on different paths.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct StackByte {
+    value: Byte,
+    push: Option<u16>,
+}
+
 fn origins(origin: impl Fn(R) -> Origin) -> [Byte; 7] {
     let mut bytes = [None; 7];
     for r in [R::A, R::B, R::C, R::D, R::E, R::H, R::L] {
@@ -62,7 +70,7 @@ pub struct Frame {
     flags: Byte,
     // The last byte is at current SP. Indices from the bottom remain
     // stable across pushes, even when HL still points into the old frame.
-    bytes: Vec<Byte>,
+    bytes: Vec<StackByte>,
     hl: Hl,
 }
 
@@ -71,7 +79,13 @@ impl Frame {
         Self {
             registers: origins(Origin::Input),
             flags: Some(Origin::Flags),
-            bytes: (0..len).rev().map(|n| Some(Origin::Stack(n))).collect(),
+            bytes: (0..len)
+                .rev()
+                .map(|n| StackByte {
+                    value: Some(Origin::Stack(n)),
+                    push: None,
+                })
+                .collect(),
             hl: Hl::Untracked,
         }
     }
@@ -97,8 +111,24 @@ impl Frame {
             .iter()
             .rev()
             .nth(usize::from(offset))
-            .copied()
-            .flatten()
+            .and_then(|b| b.value)
+    }
+
+    pub(super) fn pushed_word(&self, pc: u16, prior_depth: u16) -> Option<u16> {
+        let index = usize::from(prior_depth);
+        self.bytes
+            .get(index..index + 2)?
+            .iter()
+            .all(|b| b.push == Some(pc))
+            .then(|| self.depth() - prior_depth - 2)
+    }
+
+    pub(super) fn hl_stack_offset(&self) -> Option<u16> {
+        let Hl::Stack(index) = self.hl else {
+            return None;
+        };
+        let offset = i32::from(self.depth()) - 1 - index;
+        u16::try_from(offset).ok().filter(|&n| n < self.depth())
     }
 
     pub(super) fn join(&self, other: &Self) -> Option<Self> {
@@ -109,18 +139,19 @@ impl Frame {
         if self.hl != other.hl {
             result.hl = Hl::Ambiguous;
         }
+        for (a, b) in result.bytes.iter_mut().zip(&other.bytes) {
+            if a.value != b.value {
+                a.value = None;
+            }
+            if a.push != b.push {
+                a.push = None;
+            }
+        }
         for (a, b) in result
             .registers
             .iter_mut()
-            .chain(&mut result.bytes)
             .chain([&mut result.flags])
-            .zip(
-                other
-                    .registers
-                    .iter()
-                    .chain(&other.bytes)
-                    .chain([&other.flags]),
-            )
+            .zip(other.registers.iter().chain([&other.flags]))
         {
             if a != b {
                 *a = None;
@@ -166,7 +197,10 @@ impl Frame {
                 return Err(Violation::Frame(pc, "write to protected entry byte"));
             }
         }
-        self.bytes[index] = byte;
+        self.bytes[index] = StackByte {
+            value: byte,
+            push: None,
+        };
         Ok(())
     }
 
@@ -197,7 +231,10 @@ impl Frame {
                     return Err(Violation::Frame(pc, "PUSH replaces protected entry byte"));
                 }
             }
-            self.bytes.push(byte);
+            self.bytes.push(StackByte {
+                value: byte,
+                push: Some(pc),
+            });
         }
         Ok(())
     }
@@ -208,7 +245,7 @@ impl Frame {
             return Err(Violation::Frame(pc, "POP crosses frame or return address"));
         }
         let (high, low) = pair(reg);
-        let value = self.bytes.pop().unwrap();
+        let value = self.bytes.pop().unwrap().value;
         if let Some(r) = low {
             self.registers[r as usize] = value;
         } else {
@@ -218,7 +255,7 @@ impl Frame {
                 _ => None,
             };
         }
-        self.registers[high as usize] = self.bytes.pop().unwrap();
+        self.registers[high as usize] = self.bytes.pop().unwrap().value;
         if high == R::H {
             self.hl = Hl::Untracked;
         }
@@ -256,7 +293,7 @@ impl Frame {
                     .filter(|&i| i < self.bytes.len())
                     .ok_or(Violation::Frame(pc, "access outside live frame"))?;
                 if access.kind == AccessKind::Read {
-                    load = self.bytes[index];
+                    load = self.bytes[index].value;
                 } else {
                     let value = match op {
                         I::LoadIndirectFromA(_) => self.register(R::A),

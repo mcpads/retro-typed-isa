@@ -825,6 +825,27 @@ The same mapping, permissions, stack separation and alias assumptions
 as for byte copies apply. The result describes the prefix at fallthrough.
 Later writes and asynchronous changes require separate evidence.
 
+### SM83 packed words
+
+`Proof::verify_word_packing` checks a single-entry straight-line interval
+against a list of pushed words and their low bit widths. Each push PC
+and register pair must match. Both bytes must still come from that push
+on every arrival. Keep this fact separately from the byte value, so two
+different values saved by the same instruction can still be packed.
+Pop, replacement, declared callee output and disagreeing joins invalidate
+the affected evidence.
+
+Read stack bytes through proved SP-relative HL addresses. Treat their bits
+as independent variables, including bits above each requested width.
+Register copies, nibble swaps, immediate AND and register OR preserve the
+description of each bit as zero or a disjunction of inputs. A disjunction
+of distinct bits cannot equal a single bit for all inputs. Require the
+exact low-first, little-endian concatenation in stores via DE, one store
+per byte in order, with DE advanced by the byte count. The caller supplies
+a disjoint writable destination with room for the final cursor. This
+per-visit proof leaves the values prepared before each push, iteration
+count, initial DE and later writes to separate contracts.
+
 ### Function contracts across calls
 
 The optional `program_analysis::calls` checks are consumers of the closed

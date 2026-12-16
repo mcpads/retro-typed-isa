@@ -9,6 +9,7 @@ mod arms;
 mod counted;
 mod frame;
 mod guard;
+mod packing;
 
 use crate::writes::{self, RequiredWrites};
 use ::sm83::{Instruction, MemoryAddress, Sm83, decode_bytes, encode_bytes};
@@ -16,6 +17,7 @@ pub use arms::WriteArm;
 pub use counted::CopyLoop;
 pub use frame::{Frame, Origin};
 pub use guard::GuardError;
+pub use packing::{PackedWord, PackingError};
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
