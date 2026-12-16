@@ -804,6 +804,27 @@ and absence of aliases or asynchronous changes. The check covers this
 interval only. It does not discover loops, infer buffer sizes, inspect
 the data or establish that the interval is reached.
 
+### SM83 counted byte fills
+
+`Proof::verify_byte_fill` checks a routine prefix, a declared loop head,
+an exact destination extent and a byte value. The prefix starts at the
+frame entry, with no incoming edges, and ends immediately after the NZ
+back edge. Setup initializes HL to the destination, B to the nonzero
+byte count and A to the requested constant. The only branch in the
+prefix must test the unique DEC B and return to the declared head.
+No branch from outside may enter the prefix.
+
+After `i` iterations HL points `i` bytes past the start, B holds
+`count - i` and A still holds the supplied byte. Each iteration stores
+A once through HL with postincrement and decrements B once, in either
+order. NOPs are permitted. Fallthrough therefore follows exactly
+`count` stores. The final increment must fit in 16 bits and the
+destination must be disjoint from the checked code.
+
+The same mapping, permissions, stack separation and alias assumptions
+as for byte copies apply. The result describes the prefix at fallthrough.
+Later writes and asynchronous changes require separate evidence.
+
 ### Function contracts across calls
 
 The optional `program_analysis::calls` checks are consumers of the closed

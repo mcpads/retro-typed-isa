@@ -35,6 +35,29 @@ fn taken(condition: Condition, a: u8, operand: u8) -> bool {
 }
 
 impl Proof {
+    /// A prefix begins at routine entry, with no predecessors even for
+    /// its first instruction. Internal loops are still permitted.
+    pub(super) fn verify_entry_prefix(&self, interval: Range<u16>) -> Result<(), GuardError> {
+        use GuardError::Invalid;
+        if interval.start != self.entry {
+            return Err(Invalid(interval.start, "expected the routine entry"));
+        }
+        self.verify_single_entry(interval)?;
+        for (&pc, (_, op)) in &self.before {
+            let Some(op) = op else { continue };
+            let flow = Sm83::semantics(op, &pc).unwrap().control_flow;
+            // Calls in a checked frame always resume at their return site.
+            if flow.fallthrough == Some(self.entry)
+                || matches!(flow.action,
+                    ControlAction::Transfer { target: ControlTarget::Direct(t) }
+                    | ControlAction::LinkedTransfer { return_site: t, .. } if t == self.entry)
+            {
+                return Err(Invalid(pc, "re-entry into routine prefix"));
+            }
+        }
+        Ok(())
+    }
+
     /// Require a contiguous instruction interval whose only entry from
     /// outside is its first instruction. This also checks a group of
     /// consecutive tests and their success path for bypasses.
