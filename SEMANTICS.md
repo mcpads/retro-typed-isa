@@ -846,6 +846,33 @@ a disjoint writable destination with room for the final cursor. This
 per-visit proof leaves the values prepared before each push, iteration
 count, initial DE and later writes to separate contracts.
 
+### SM83 counted stores
+
+`Proof::verify_counted_stores` checks successive loops sharing DE. The
+caller declares each head, the ordered store PCs for one pass and the
+exact destination span for all passes. The setup loads DE once and a
+nonzero immediate B for each loop. Between loops, explicit increments
+can leave holes. Check each span against the incoming cursor and the
+product of the count and the number of store sites. Reject code overlap
+and wrap, including after the final byte.
+
+Cut the NZ back edge and check the entire body as one pass. At the head
+of pass `k`, B is `count - k` and DE is `base + k * width`. Both arms of
+every internal branch must agree on store progress at joins. A store
+must use DE at the next byte. At the back edge DE must have advanced
+by exactly the width and B and Z must still reflect a decrement of the
+incoming B. Local pushes can save the count and cursor. Restore only
+from the matching live word of the checked frame. Calls discard both
+register facts and may replace only their declared stack results.
+
+These invariants bound each store even on a path that stays in an
+internal cycle. On fallthrough the destination spans have each been
+written once per byte. Termination of inner work, the contents of the
+bytes and the initial contents of holes are separate obligations.
+Combine with a fill, a packing check or both on the same proof. The
+caller establishes the mapping, disjoint stack, ordinary writable
+memory and the absence of aliases or external writes to the output.
+
 ### Function contracts across calls
 
 The optional `program_analysis::calls` checks are consumers of the closed

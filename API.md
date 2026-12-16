@@ -369,6 +369,34 @@ changes to the count, stride, flags and setup. The
 two live saves, follow individual bits through masks, swaps and ORs, and
 check each store via DE.
 
+### Counted stores through DE
+
+Use [`Proof::verify_counted_stores`](SEMANTICS.md#sm83-counted-stores)
+to connect per-visit checks to the destination of an entire loop.
+The [store example](crates/program-analysis/examples/checked_sm83_stores.rs)
+checks two tags, skips one reserved byte and writes two pairs.
+
+```sh
+cargo run --locked -p program-analysis --example checked_sm83_stores
+```
+
+1. Give each `StoreLoop` the head PC, the ordered store PCs for **one**
+   pass and a `ByteSpan` covering **all** passes. In the example the
+   second loop has two store sites and a four-byte destination.
+2. Pass all loops sharing DE in one interval. Start at the setup of the
+   first loop and end just after the last NZ branch. The example rejects
+   a three-byte destination even though the individual stores are valid.
+3. To check a reserved zero, first verify a zero fill on the same
+   `Proof`. Check that the second interval begins where the fill ends and
+   that later code and callees preserve the byte. Skipping a byte alone
+   establishes no value for it.
+
+The [store tests](crates/program-analysis/tests/sm83_stores.rs) include
+a helper call inside a loop. A callee that replaces even one byte of
+the saved DE can invalidate the next store. Inner loops must preserve
+the store count at joins. Full coverage assumes that control reaches
+the end of the interval.
+
 ## Object fields and SuperH routes
 
 To check which [object field](SEMANTICS.md#object-field-reads) supplies a register,

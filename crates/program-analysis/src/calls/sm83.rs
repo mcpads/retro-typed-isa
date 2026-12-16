@@ -9,13 +9,15 @@
 //! for mandatory direct stores or [verify_with_write_arms] for different
 //! obligations at each exit. Use the returned [Proof] to check individual
 //! intervals. The [buffer example](Proof::verify_word_packing) also checks
-//! a counted fill and the initial output cursor.
+//! a counted fill and the initial output cursor. To check all stores
+//! in a sequence of loops, see [Proof::verify_counted_stores].
 
 mod arms;
 mod counted;
 mod frame;
 mod guard;
 mod packing;
+mod stores;
 
 use crate::writes::{self, RequiredWrites};
 use ::sm83::{Instruction, MemoryAddress, Sm83, decode_bytes, encode_bytes};
@@ -29,6 +31,7 @@ use std::{
     collections::BTreeMap,
     convert::Infallible,
 };
+pub use stores::StoreLoop;
 use typed_isa_core::{ControlAction, ControlTarget, FlowGraph, PathAction, PathError};
 
 /// Assumptions for a single external CALL or RST, including its return.

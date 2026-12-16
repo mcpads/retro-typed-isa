@@ -137,7 +137,7 @@ impl Proof {
         Ok(())
     }
 
-    fn check_loop(
+    pub(super) fn check_loop(
         &self,
         interval: &Range<u16>,
         head: u16,
