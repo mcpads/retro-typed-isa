@@ -1,6 +1,29 @@
 //! Shared interpretation of SuperH address operands. Call alias analysis
 //! and exact alignment checks use different arithmetic on the same terms.
 
+/// One ordered fragment with no wrap, gaps or PC-relative wraparound.
+pub(crate) fn sh2_text(code: &[(u32, sh2::Instruction)]) -> Option<crate::ByteSpan> {
+    let start = code.first()?.0;
+    let span = crate::ByteSpan::new(start, u32::try_from(code.len()).ok()?.checked_mul(2)?)?;
+    if !start.is_multiple_of(2)
+        || code
+            .windows(2)
+            .any(|w| w[0].0.checked_add(2) != Some(w[1].0))
+    {
+        return None;
+    }
+    for (pc, op) in code {
+        sh2::encode_word(op).ok()?;
+        if op
+            .literal_pool_address(*pc)
+            .is_some_and(|address| address < *pc)
+        {
+            return None;
+        }
+    }
+    Some(span)
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Address<L> {
     Base(L, i32),

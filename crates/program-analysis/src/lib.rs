@@ -9,6 +9,8 @@
 //! the examples for [SM83 buffers](calls::sm83::Proof::verify_word_packing)
 //! and [SuperH decisions](calls::Function::with_field_routes). For two
 //! independent inputs see [calls::Function::with_comparison_routes].
+//! For local SH-2 fragments see [dispatch::Sh2LongwordChoice] and
+//! [writes::Sh2WordStore].
 //!
 //! # Register definitions across a delay slot
 //!

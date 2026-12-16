@@ -1223,6 +1223,33 @@ classification, encoding denominator, semantic table or completeness
 gate changes. These checks do not enumerate possible writers outside
 the inventory or establish which callback, if any, will run.
 
+### SH-2 longword selection and word stores
+
+Two local checks consume placed SH-2 instructions. Each starts at a
+declared independent entry outside a delay slot, assumes normal completion
+and uses immutable, big-endian literals supplied separately from text.
+The caller establishes the mapping including aliases, checks incoming
+edges and is responsible for live registers and the destination code.
+
+* A selector reads one aligned longword through a known address. PC-relative
+  loads supply constants. CMP/EQ feeds an adjacent BT or BF that skips one
+  replacement of the jump register. Check its value on each edge before
+  the join, then the common JMP and NOP slot. Equality with one exact key
+  and its complement partition all 32-bit inputs. A matching word says
+  nothing about the rest of the object or which destination is available.
+* A single MOV.W load starts a chain of operations on the low 16 bits.
+  Track copies, unsigned multiplication through MACL, addition and masks
+  from exact PC-relative word literals. Each operand comes from the required
+  step or the named entry register. The final MOV.W must store the last
+  result at the declared register or sum of registers, optionally in the
+  slot of a BRA to a declared exit. Word sign extension and overflow above
+  bit 15 cannot affect the low bits for these operations. No other write
+  to memory is allowed. The caller checks the data addresses, alignment,
+  disjointness and the origin of the entry values.
+
+These checks reject unsupported fragments. They add no dynamic targets
+to the ordinary graph and make no claim about invocation or coverage.
+
 ### Bounded PSX jump tables
 
 The local dispatch check starts at a positive immediate SLTIU and an

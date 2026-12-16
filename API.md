@@ -577,6 +577,37 @@ cargo run --locked -p program-analysis --example checked_sh4_initializers
    `SetupError::Invalid`. The [tests](crates/program-analysis/tests/sh4_initializers.rs)
    cover call preservation, conflicting incoming values and signed zero.
 
+## SH-2 longword choices and word stores
+
+Use these [local checks](SEMANTICS.md#sh-2-longword-selection-and-word-stores)
+when the code and its immutable literal pool have separate ranges. Decode the
+installed instructions with `sh2::verify_placed_program`, pair each with its
+PC and supply the literal bytes at their image addresses. Describe the
+expected result independently of those bytes.
+
+```sh
+cargo run --locked -p program-analysis --example checked_sh2_choice
+cargo run --locked -p program-analysis --example checked_sh2_store
+```
+
+* The [choice example](crates/program-analysis/examples/checked_sh2_choice.rs)
+  calls [`Sh2LongwordChoice::verify`](crates/program-analysis/src/dispatch/choice.rs).
+  Set `probe` to the address read by MOV.L, `key` to the expected word and
+  `equal` and `different` to the two JMP destinations. Reversing BT to BF
+  produces a `Mapping` error with both destinations exchanged. Check the
+  actual code at each destination separately.
+* The [store example](crates/program-analysis/examples/checked_sh2_store.rs)
+  calls [`Sh2WordStore::verify`](crates/program-analysis/src/writes/word.rs).
+  Name the entry pointer, ordered operations on the low 16 bits and
+  destination. For `Indexed`, specify the entry register copied into R0
+  as `index`. Set `branch` to `Some(exit_pc)` when the store is in a BRA
+  slot. A wrong operand fails at its operation, and using an earlier
+  intermediate at the correct destination fails at the store.
+
+The fragment starts outside any slot. Check alternate entries, register
+liveness, data placement and aliasing in the surrounding program. A local
+proof cannot establish whether a particular arm is taken at run time.
+
 ## Callbacks and jump tables
 
 For [writable words and guarded callbacks](SEMANTICS.md#writable-words-and-guarded-callbacks),

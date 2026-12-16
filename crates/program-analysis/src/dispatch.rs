@@ -1,5 +1,8 @@
-//! Check an isolated, bounded PSX jump table without adding edges to
-//! ordinary control flow. Code and immutable bytes are separate inputs.
+//! Check an isolated PSX jump table or SH-2 longword choice without adding
+//! edges to ordinary control flow. Code and immutable bytes are separate inputs.
+
+mod choice;
+pub use choice::{Sh2ChoiceError, Sh2LongwordChoice};
 
 use crate::{ByteSpan, RegisterProfile, verify_value_paths_with_inputs};
 use psx_r3000a::{Instruction as I, Location::Gpr, PsxR3000A as Cpu, Register as R};
