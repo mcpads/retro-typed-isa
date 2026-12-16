@@ -151,7 +151,9 @@ To check which [object field](SEMANTICS.md#object-field-reads) supplies a regist
 use `Function::with_field_reads` with the entry pointer, byte offset, load
 and consuming sites. The [field tests](crates/program-analysis/tests/field_reads.rs)
 show why an aligned load from a neighboring field or a register overwrite
-on just one branch fails.
+on just one branch fails. For a [field update](SEMANTICS.md#object-field-updates),
+add `Function::with_field_updates` to require the same address, register
+and signed change through the [word store](crates/program-analysis/tests/field_updates.rs).
 
 For [writable words and guarded callbacks](SEMANTICS.md#writable-words-and-guarded-callbacks),
 declare the aligned words, their effects at each return and the interface

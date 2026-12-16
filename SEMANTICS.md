@@ -927,6 +927,23 @@ Reading a particular address proves neither its contents nor the identity
 of the last writer. A site requirement does not prove that the site runs
 on every invocation or what a later computation does with the value.
 
+### Object field updates
+
+`Function::with_field_updates` links a declared field read to a particular
+store. Between the two, the loaded register may undergo explicit constant
+additions. A SuperH test may read this register and other general registers
+and write only T. Its result is outside the update contract. The verifier
+adds the deltas modulo 2 to the power of 32 and
+requires the resulting register to supply one full word to the original
+entry-relative address. The interval is straight-line and excludes branch
+slots, side entries, intervening memory accesses and calls. Unresolved
+addresses and unsupported operations fail. The existing store policy still
+has to authorize the destination and account for other aliases.
+
+This is a local read, compute and store relation. It does not promise
+atomicity, an initial value, persistence after the store, or visibility
+to other code.
+
 ### Writable words and guarded callbacks
 
 The optional word policy extends the two function conventions above.

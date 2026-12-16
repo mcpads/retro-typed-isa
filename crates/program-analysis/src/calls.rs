@@ -26,7 +26,7 @@ mod transfer;
 mod words;
 
 pub use contract::Contract;
-pub use fields::FieldRead;
+pub use fields::{FieldRead, FieldUpdate};
 pub use graph::{Call, CallbackCall, Proof, StackUsage};
 pub use superh4::verify_sh4_with_literals;
 pub use words::{Callback, Inputs, Origin, Permit, WordContract, WordProof, WordStore};
@@ -55,6 +55,7 @@ pub struct Function<'a, I, L> {
     captures: &'a [(u32, u32)],
     cursors: &'a [(L, L, u32)],
     reads: &'a [FieldRead<'a, L>],
+    updates: &'a [FieldUpdate],
 }
 
 impl<'a, I, L> Function<'a, I, L> {
@@ -82,6 +83,7 @@ impl<'a, I, L> Function<'a, I, L> {
             captures: &[],
             cursors: &[],
             reads: &[],
+            updates: &[],
         }
     }
 
@@ -108,6 +110,13 @@ impl<'a, I, L> Function<'a, I, L> {
     /// This requires a checked body and does not assume any field value.
     pub fn with_field_reads(mut self, reads: &'a [FieldRead<'a, L>]) -> Self {
         self.reads = reads;
+        self
+    }
+
+    /// Require straight-line [FieldUpdate]s of words named by [FieldRead]s.
+    #[must_use]
+    pub fn with_field_updates(mut self, updates: &'a [FieldUpdate]) -> Self {
+        self.updates = updates;
         self
     }
 
@@ -185,6 +194,12 @@ pub enum Violation<L> {
     /// A required consumer did not read this load's unchanged result.
     #[error("at {0:#010x} expected {1:?} from field load at {2:#010x}")]
     FieldUse(u32, L, u32),
+    /// A field update has an unsupported operation, entry or store.
+    #[error("invalid field update at {0:#010x}: {1}")]
+    FieldUpdate(u32, &'static str),
+    /// The accumulated signed change does not match the declared change.
+    #[error("field update at {0:#010x} expected delta {1:+}, found {2:+}")]
+    FieldDelta(u32, i32, i32),
     /// SP changed in an unsupported way, an access is out of bounds,
     /// the stack is unbalanced, or the call alignment is wrong.
     #[error("invalid stack adjustment, access or boundary at depth {0}")]
@@ -456,6 +471,7 @@ fn verify<S: Machine>(
                 || !f.captures.is_empty()
                 || !f.cursors.is_empty()
                 || !f.reads.is_empty()
+                || !f.updates.is_empty()
                 || f.scratch != 0
             {
                 return Err(Error::Contract(entry));
@@ -463,7 +479,9 @@ fn verify<S: Machine>(
             graph.assume(entry);
             continue;
         };
-        if !fields::valid::<S>(f.reads, &registers, |pc| owners.get(&pc) == Some(&entry)) {
+        if !fields::valid::<S>(f.reads, f.updates, &registers, |pc| {
+            owners.get(&pc) == Some(&entry)
+        }) {
             return Err(Error::Contract(entry));
         }
         let mut local_jumps = Vec::with_capacity(f.local_jumps.len());

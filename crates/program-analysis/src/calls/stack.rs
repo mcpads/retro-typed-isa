@@ -24,6 +24,8 @@ pub(super) struct Frame<L> {
     predicate: Option<Predicate<L>>,
     cursors: Vec<Cursor<L>>,
     live_reads: BTreeSet<u32>,
+    // Load site and accumulated word delta, only within a declared interval.
+    pending_update: Option<(u32, i32)>,
     pub(super) transfer: Option<Transfer>,
     sp: i32,
     words: BTreeMap<i32, Saved<L>>,
@@ -47,6 +49,7 @@ impl<L: Copy + Eq> Frame<L> {
             predicate: None,
             cursors: cursors.iter().map(Cursor::new).collect(),
             live_reads: BTreeSet::new(),
+            pending_update: None,
             values: RegisterValues(
                 domain
                     .iter()
@@ -64,7 +67,10 @@ impl<L: Copy + Eq> Frame<L> {
     }
 
     pub(super) fn join(&self, other: &Self, bounds: &Bounds) -> Option<Self> {
-        if self.sp != other.sp || self.transfer != other.transfer {
+        if self.sp != other.sp
+            || self.transfer != other.transfer
+            || self.pending_update != other.pending_update
+        {
             return None;
         }
         let mut result = self.clone();
@@ -202,6 +208,7 @@ impl<L: Copy + Eq> Frame<L> {
         policy: &Policy<'_, L, impl Fn(Store<'_, L>) -> Permit>,
     ) -> Result<(), Violation<L>> {
         super::fields::check::<S>(function.reads, &mut self.live_reads, step, &self.values)?;
+        super::fields::update::<S>(function, &mut self.pending_update, step, &self.values)?;
         let op = S::frame(step.instruction);
         self.predicate = Predicate::after(self.predicate, step, &self.values);
         let mut after = self.values.after::<S>(step);

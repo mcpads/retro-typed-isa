@@ -111,6 +111,7 @@ macro_rules! primary {
         impl Machine for $cpu {
             const SP: L = SP;
             const LINK: L = L::Pr;
+            const TEST_FLAG: Option<L> = Some(L::SrField(sh4::SrField::T));
             const WIDTH: u32 = 2;
             const LOAD_ABSOLUTE_LITERAL: bool = false;
             fn point(pc: u32) -> AnalysisPoint {
@@ -166,21 +167,31 @@ macro_rules! primary {
             }
             fn field_address(
                 i: &I,
-                destination: L,
+                operand: L,
                 memory: &L,
                 values: &RegisterValues<L>,
             ) -> Option<crate::RegisterValue<L>> {
                 let (I::MovLLoad { rn, .. }
                 | I::MovLDispLoad { rn, .. }
-                | I::MovLR0LoadIndexed { rn, .. }) = *i
+                | I::MovLR0LoadIndexed { rn, .. }
+                | I::MovLStore { rm: rn, .. }
+                | I::MovLDispStore { rm: rn, .. }
+                | I::MovLR0StoreIndexed { rm: rn, .. }) = *i
                 else {
                     return None;
                 };
                 let L::Memory(m) = memory else { return None };
-                if destination != reg(rn) {
+                if operand != reg(rn) {
                     return None;
                 }
                 super::fields::address(crate::superh::sh4(*m, G::Primary(R::R0))?, values)
+            }
+            fn field_delta(i: &I, operand: L) -> Option<i32> {
+                match *i {
+                    I::AddImm { rn, imm } if operand == reg(rn) => Some(i32::from(imm)),
+                    I::Nop => Some(0),
+                    _ => None,
+                }
             }
             fn tests_zero(_: &I, _: L) -> bool {
                 false

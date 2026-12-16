@@ -34,6 +34,7 @@ pub(super) trait Machine:
     fn jump_register(i: &Self::Instruction) -> Option<Self::Location>;
     const SP: Self::Location;
     const LINK: Self::Location;
+    const TEST_FLAG: Option<Self::Location> = None;
     const WIDTH: u32;
     const LOAD_ABSOLUTE_LITERAL: bool;
     fn registers() -> Vec<Self::Location>;
@@ -46,10 +47,12 @@ pub(super) trait Machine:
     fn word_operand(i: &Self::Instruction) -> Option<Self::Location>;
     fn field_address(
         i: &Self::Instruction,
-        destination: Self::Location,
+        operand: Self::Location,
         memory: &Self::Location,
         values: &RegisterValues<Self::Location>,
     ) -> Option<RegisterValue<Self::Location>>;
+    /// Only an in-place, non-trapping word add or an inert instruction.
+    fn field_delta(i: &Self::Instruction, operand: Self::Location) -> Option<i32>;
     fn tests_zero(i: &Self::Instruction, r: Self::Location) -> bool;
     fn branches_on_zero(i: &Self::Instruction, r: Self::Location, tested: bool) -> bool;
     fn comparison(
@@ -174,21 +177,33 @@ impl Machine for p::PsxR3000A {
 
     fn field_address(
         i: &p::Instruction,
-        destination: p::Location,
+        operand: p::Location,
         memory: &p::Location,
         values: &RegisterValues<p::Location>,
     ) -> Option<RegisterValue<p::Location>> {
-        let p::Instruction::Lw { rt, .. } = *i else {
+        if Some(operand) != Self::word_operand(i) {
             return None;
-        };
+        }
         let p::Location::Memory(m) = memory else {
             return None;
         };
-        (destination == p::Location::Gpr(rt)).then(|| {
+        Some(
             values
                 .get(&p::Location::Gpr(m.base))
-                .add_signed(i32::from(m.displacement))
-        })
+                .add_signed(i32::from(m.displacement)),
+        )
+    }
+
+    fn field_delta(i: &p::Instruction, operand: p::Location) -> Option<i32> {
+        match *i {
+            p::Instruction::Addiu { rt, rs, immediate }
+                if rt == rs && operand == p::Location::Gpr(rt) =>
+            {
+                Some(i32::from(immediate))
+            }
+            _ if *i == p::Instruction::nop() => Some(0),
+            _ => None,
+        }
     }
 
     fn word_operand(i: &p::Instruction) -> Option<p::Location> {
@@ -266,6 +281,7 @@ impl Machine for h::Sh2 {
     }
     const SP: h::Location = h::Location::Register(h::Register::R15);
     const LINK: h::Location = h::Location::Pr;
+    const TEST_FLAG: Option<h::Location> = Some(h::Location::SrField(h::SrField::T));
     const WIDTH: u32 = 2;
     const LOAD_ABSOLUTE_LITERAL: bool = false;
 
@@ -316,22 +332,37 @@ impl Machine for h::Sh2 {
 
     fn field_address(
         i: &h::Instruction,
-        destination: h::Location,
+        operand: h::Location,
         memory: &h::Location,
         values: &RegisterValues<h::Location>,
     ) -> Option<RegisterValue<h::Location>> {
         use h::Instruction::*;
-        let (MovLLoad { rn, .. } | MovLDispLoad { rn, .. } | MovLR0LoadIndexed { rn, .. }) = *i
+        let (MovLLoad { rn, .. }
+        | MovLDispLoad { rn, .. }
+        | MovLR0LoadIndexed { rn, .. }
+        | MovLStore { rm: rn, .. }
+        | MovLDispStore { rm: rn, .. }
+        | MovLR0StoreIndexed { rm: rn, .. }) = *i
         else {
             return None;
         };
         let h::Location::Memory(m) = memory else {
             return None;
         };
-        if destination != h::Location::Register(rn) {
+        if operand != h::Location::Register(rn) {
             return None;
         }
         super::fields::address(crate::superh::sh2(*m)?, values)
+    }
+
+    fn field_delta(i: &h::Instruction, operand: h::Location) -> Option<i32> {
+        match *i {
+            h::Instruction::AddImm { rn, imm } if operand == h::Location::Register(rn) => {
+                Some(i32::from(imm))
+            }
+            h::Instruction::Nop => Some(0),
+            _ => None,
+        }
     }
 
     fn word_operand(i: &h::Instruction) -> Option<h::Location> {
