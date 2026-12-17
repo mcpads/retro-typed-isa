@@ -433,7 +433,7 @@ ensure convergence. The original exact and joined APIs keep their joins.
 
 The [program-analysis consumer](crates/program-analysis/src/lib.rs) computes
 constants and reaching definitions from one independent entry on SH-2,
-the four SH-4 PR/SZ profiles, PSX R3000A, Allegrex, SM83, the ARM and Thumb
+the four SH-4 PR/SZ profiles, PSX R3000A, Allegrex, SM83, MC68000, the ARM and Thumb
 profiles of ARM7TDMI and ARM946E-S, V30 and the four fixed W65C816 width
 profiles.
 Supply exact instruction starts, matching decode context, a list of distinct tracked
@@ -467,6 +467,17 @@ the mandatory slot. Inspect arguments after the slot. The
 [tests](crates/program-analysis/tests/allegrex.rs) also exercise a
 conditional write, a rejected likely slot and a call boundary. The
 analysis supplies no memory values, preserved registers or VFPU results.
+
+On MC68000, track the low byte, word or longword of Dn, physical address
+registers and individual CCR bits. A7 uses the bank at the instruction.
+Unresolved A7 writes invalidate both possible stack pointers. MOVE,
+MOVEQ, immediate arithmetic, comparisons and immediate logical shifts
+use the operation width for the result and flags. MOVEA.W sign-extends.
+Address updates include the two-byte stack step on byte transfers.
+`condition_before` queries the incoming flag facts without pruning paths.
+The [profile rules](crates/program-analysis/src/profiles/m68000.rs) follow
+the [Motorola programming manual](https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf),
+sections 1, 2 and 4. Unsupported results and undeclared loads lose values.
 
 On SM83, track the physical high and low bytes returned by
 `Register16::byte_registers`, or SP itself. `pair_before` requires both bytes
@@ -538,7 +549,12 @@ unknown result.
 The policy sees values before the instruction for address operands and
 after the instruction for results. At a delayed call, check arguments
 after the slot. On return only fixed architectural constants remain.
-Delayed, partial, possible and unsupported writes lose their values.
+Delayed, conditional, unresolved and unsupported writes lose their values.
+A single unconditional write with a known storage overlap can supply a
+constant only if the profile accounts for every bit in the requested view.
+This refinement retains possible earlier definitions. It applies to MC68000
+data registers. All other views and profiles retain conservative invalidation,
+including V30 subregisters, status aliases and unknown register banks.
 Memory contents, physical aliases and callee behavior remain outside
 this analysis.
 
@@ -1249,6 +1265,20 @@ edges and is responsible for live registers and the destination code.
 
 These checks reject unsupported fragments. They add no dynamic targets
 to the ordinary graph and make no claim about invocation or coverage.
+
+### MC68000 indexed longwords
+
+`alignment::verify_m68000` derives the logical address and direction of a
+scalar access including a signed brief index. Byte transfers allow odd
+addresses. Words and longwords require even addresses. A span crossing
+the 24-bit bus boundary is rejected. The consumer maps logical aliases.
+
+`dispatch::M68000WordTable::verify` checks a three-instruction lookup.
+It requires one immediate LSL.W and one immediate MOVEA.L, followed by
+a word-indexed MOVEA.L. It binds each admitted ID independently and checks
+that the decoded access covers exactly its four-byte slot. Keys come from a
+contiguous zero-based domain of 1 to 8192 entries. The consumer must verify
+the ID source and range, actual table contents and uses of the loaded value.
 
 ### Bounded PSX jump tables
 

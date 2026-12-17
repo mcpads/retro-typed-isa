@@ -41,6 +41,11 @@ impl AnalysisPoint {
             privilege,
         }
     }
+
+    /// Resolve A0–A6 or select the physical A7 bank at this point.
+    pub fn address_register(self, register: AddressRegister) -> AddressRegisterLocation {
+        address_location(self, register)
+    }
 }
 
 /// Runtime-derived MC68000 control destination.
@@ -1738,7 +1743,8 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
             Location::AddressRegister(AddressRegisterLocation::ActiveStackPointerUnknown),
         ) => Unknown,
         (Location::Memory(left), Location::Memory(right)) => memory_relation(*left, *right),
-        (Location::Memory(_), _) | (_, Location::Memory(_)) => Unknown,
+        // Processor registers are distinct from the external memory bus.
+        (Location::Memory(_), _) | (_, Location::Memory(_)) => Disjoint,
         _ => Disjoint,
     }
 }

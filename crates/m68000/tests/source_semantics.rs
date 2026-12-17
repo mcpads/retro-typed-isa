@@ -18,6 +18,45 @@ fn point(privilege: PrivilegeMode) -> AnalysisPoint {
     AnalysisPoint::new(CodeLocation::new(0x1000), privilege)
 }
 
+#[test]
+fn external_memory_is_not_internal_register_storage() {
+    let at = point(PrivilegeMode::Supervisor);
+    let facts = Mc68000::semantics(
+        &Instruction::MoveFromStatus {
+            destination: EffectiveAddress::AddressPredecrement(AddressRegister::A7),
+        },
+        &at,
+    )
+    .unwrap();
+    let m = facts
+        .location_accesses
+        .iter()
+        .find(|a| matches!(a.location, Location::Memory(_)))
+        .unwrap()
+        .location;
+    let stack = at.address_register(AddressRegister::A7);
+    assert_eq!(stack, AddressRegisterLocation::SupervisorStackPointer);
+    for register in [
+        Location::AddressRegister(stack),
+        Location::DataRegister {
+            register: DataRegister::D0,
+            byte_len: 2,
+        },
+        Location::StatusRegister,
+    ] {
+        assert_eq!(
+            Mc68000::storage_relation(&register, &m),
+            StorageRelation::Disjoint
+        );
+        assert_eq!(
+            Mc68000::storage_relation(&m, &register),
+            StorageRelation::Disjoint
+        );
+    }
+    assert!(facts.may_write::<Mc68000>(&Location::AddressRegister(stack)));
+    assert!(!facts.may_write::<Mc68000>(&Location::StatusRegister));
+}
+
 fn has_access(
     accesses: &[LocationAccess<Location>],
     location: Location,

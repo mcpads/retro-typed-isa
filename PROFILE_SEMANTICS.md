@@ -167,6 +167,11 @@ conservative. Device behavior and physical aliases require separate evidence.
 
 **Semantic gate.** The source-derived first-word space remains the encoding denominator, while semantic coverage uses the complete manual instruction and effective-address matrices. Logical-PC arithmetic, the 24-bit bus projection, and upper-byte aliases are checked explicitly. Zero-filled extension words are not semantic evidence.
 
+MC68000 integer register storage is internal to the processor. A symbolic
+memory operand cannot alias those registers or the SR, even with an unknown
+address. Two memory operands still require a separate overlap check. A7
+with an unresolved selector can affect either physical stack pointer.
+
 **Destination-access review (2026-10-18).** The MC68000 entries in Motorola's
 [Programmer's Reference Manual](https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf)
 (CLR pp. 4-73–74, MOVE from SR p. 4-125, Scc pp. 4-172–173) require a memory

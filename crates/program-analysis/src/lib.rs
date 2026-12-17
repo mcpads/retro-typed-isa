@@ -86,6 +86,19 @@ pub trait RegisterProfile: StaticSemantics {
         location: &Self::Location,
         read: impl Fn(&Self::Location) -> Option<u32>,
     ) -> Option<u32>;
+    /// Fold a single unconditional write to a known overlapping view.
+    /// Return a value only when every bit of `location` is established,
+    /// including any bits retained from before the write. Earlier
+    /// definitions remain possible. Unknown aliases never reach this hook.
+    fn overlapping_constant(
+        _ins: &Self::Instruction,
+        _at: &Self::AnalysisPoint,
+        _location: &Self::Location,
+        _written: &Self::Location,
+        _read: impl Fn(&Self::Location) -> Option<u32>,
+    ) -> Option<u32> {
+        None
+    }
     /// A direct load from an explicitly supplied immutable literal pool.
     /// The byte order and any extension are specific to the profile. Return
     /// None for an unsupported load or an absent word.
@@ -124,11 +137,13 @@ fn invalid_register<S: RegisterProfile>(locations: &[S::Location]) -> Option<usi
 struct Writes {
     exact: bool,
     possible: bool,
+    // Access index only when exactly one write affects this view.
+    overlap: Option<usize>,
 }
 
 fn writes<S: RegisterProfile>(facts: &ProfileSemantics<S>, l: &S::Location) -> Writes {
     let mut result = Writes::default();
-    for access in &facts.location_accesses {
+    for (i, access) in facts.location_accesses.iter().enumerate() {
         if access.kind != AccessKind::Write {
             continue;
         }
@@ -136,8 +151,16 @@ fn writes<S: RegisterProfile>(facts: &ProfileSemantics<S>, l: &S::Location) -> W
             StorageRelation::Disjoint => (),
             StorageRelation::Same if access.occurrence == AccessOccurrence::Always => {
                 result.exact = true;
+                result.overlap = None;
             }
-            _ => result.possible = true,
+            StorageRelation::Overlapping if access.occurrence == AccessOccurrence::Always => {
+                result.overlap = (!result.possible && !result.exact).then_some(i);
+                result.possible = true;
+            }
+            _ => {
+                result.possible = true;
+                result.overlap = None;
+            }
         }
     }
     result
@@ -356,7 +379,11 @@ where
             };
             let literal = S::literal(ins(i), &item.point, &item.semantics, pool);
             for (j, l) in locations.iter().enumerate() {
-                let Writes { exact, possible } = writes::<S>(&item.semantics, l);
+                let Writes {
+                    exact,
+                    possible,
+                    overlap,
+                } = writes::<S>(&item.semantics, l);
                 if !possible && !exact {
                     continue;
                 }
@@ -369,7 +396,15 @@ where
                         .definitions
                         .extend(state.settled[j].definitions.iter().copied());
                 }
-                if exact && !possible {
+                if let Some(k) = overlap {
+                    value.constant = S::overlapping_constant(
+                        ins(i),
+                        &item.point,
+                        l,
+                        &item.semantics.location_accesses[k].location,
+                        read,
+                    );
+                } else if exact && !possible {
                     value.constant = literal
                         .as_ref()
                         .filter(|(dest, _)| dest == l)

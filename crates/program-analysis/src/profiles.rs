@@ -4,6 +4,7 @@
 //! Additional sources are listed in the corresponding profile modules.
 mod allegrex;
 mod arm;
+pub(crate) mod m68000;
 mod sh4;
 mod sm83;
 use super::{RegisterProfile, RegisterValue};

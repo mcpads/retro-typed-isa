@@ -14,7 +14,9 @@ use std::ops::RangeInclusive;
 use typed_isa_core::{AccessKind, StaticSemantics, TypedIsa};
 
 mod arm;
+mod mc68000;
 pub use arm::verify_arm_offset;
+pub use mc68000::verify_m68000;
 
 /// Failure to prove a requested data access.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

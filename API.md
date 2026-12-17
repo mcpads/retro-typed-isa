@@ -125,7 +125,7 @@ profile selects PR and SZ, while its analysis point supplies bank state.
 | `arm946e-s` | `arm946e_s::{Arm946EsArm, Arm946EsThumb}` | Yes |
 | `huc6280` | `huc6280::HuC6280` | No |
 | `i386` | `i386::{I386Code16, I386Code32}` | No |
-| `m68000` | `m68000::Mc68000` | No |
+| `m68000` | `m68000::Mc68000` | Yes |
 | `powerpc-gekko-750cl` | `powerpc_gekko_750cl::{PowerPcGekko, PowerPc750Cl}` | No |
 | `psx-r3000a` | `psx_r3000a::PsxR3000A` | Yes |
 | `r5900` | `r5900::R5900` | No |
@@ -198,6 +198,7 @@ for immutable, aligned words from the image on supported profiles.
 
 The [PSX example](crates/program-analysis/src/lib.rs) shows a load in
 a branch slot. Tests illustrate
+[MC68000 partial registers and condition codes](crates/program-analysis/tests/m68000.rs),
 [SM83 register pairs](crates/program-analysis/tests/sm83.rs),
 [ARM immediates and predication](crates/program-analysis/tests/arm.rs) and
 [Thumb literal loads](crates/program-analysis/tests/thumb.rs) on ARM7TDMI
@@ -205,6 +206,17 @@ and ARM946E-S.
 
 ```sh
 cargo test --locked -p program-analysis --doc
+```
+
+For MC68000 use `AnalysisPoint::address_register` to select physical A7
+storage. Supply the *incoming* register values to `alignment::verify_m68000`.
+An even longword address can still refer to the wrong slot. Pass the
+independently declared layout to
+[`dispatch::M68000WordTable`](crates/program-analysis/examples/checked_m68000_table.rs)
+to check each ID in a word-indexed table.
+
+```sh
+cargo run --locked -p program-analysis --example checked_m68000_table
 ```
 
 These examples show how to check placed code without a ROM. The

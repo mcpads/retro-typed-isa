@@ -169,11 +169,21 @@ impl<L: Clone + Eq> RegisterValues<L> {
         let delayed = S::delayed(step.instruction);
         for (location, value) in &mut result.0 {
             let effects = writes::<S>(step.semantics, location);
-            if effects.possible
-                || delayed
-                    .as_ref()
-                    .is_some_and(|l| S::storage_relation(l, location) != StorageRelation::Disjoint)
+            if delayed
+                .as_ref()
+                .is_some_and(|l| S::storage_relation(l, location) != StorageRelation::Disjoint)
             {
+                *value = RegisterValue::Unknown;
+            } else if let Some(k) = effects.overlap {
+                *value = S::overlapping_constant(
+                    step.instruction,
+                    step.point,
+                    location,
+                    &step.semantics.location_accesses[k].location,
+                    |l| self.get(l).constant(),
+                )
+                .into();
+            } else if effects.possible {
                 *value = RegisterValue::Unknown;
             } else if effects.exact {
                 *value = S::value(step.instruction, step.point, location, |l| self.get(l));
