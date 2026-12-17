@@ -433,7 +433,7 @@ ensure convergence. The original exact and joined APIs keep their joins.
 
 The [program-analysis consumer](crates/program-analysis/src/lib.rs) computes
 constants and reaching definitions from one independent entry on SH-2,
-the four SH-4 PR/SZ profiles, PSX R3000A, Allegrex, SM83, MC68000, the ARM and Thumb
+the four SH-4 PR/SZ profiles, PSX R3000A, Allegrex, SM83, Z80, MC68000, the ARM and Thumb
 profiles of ARM7TDMI and ARM946E-S, V30 and the four fixed W65C816 width
 profiles.
 Supply exact instruction starts, matching decode context, a list of distinct tracked
@@ -478,6 +478,15 @@ Address updates include the two-byte stack step on byte transfers.
 The [profile rules](crates/program-analysis/src/profiles/m68000.rs) follow
 the [Motorola programming manual](https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf),
 sections 1, 2 and 4. Unsupported results and undeclared loads lose values.
+
+On Z80, track individual byte registers, SP and documented flags. Use
+`Register16::byte_registers` for BC, DE and HL. Register pairs require
+both halves. The flags byte and an individual flag cannot both act as
+independent sources of truth. A pop or a write to F loses flag constants.
+Conditional control still follows every edge. A separate, forward-only
+byte-route check can partition declared inputs at known conditions. It
+requires an exact flag value for every decision and excludes calls, stack
+effects, memory reads, indirect transfers, loops and device behavior.
 
 On SM83, track the physical high and low bytes returned by
 `Register16::byte_registers`, or SP itself. `pair_before` requires both bytes
@@ -1265,6 +1274,25 @@ edges and is responsible for live registers and the destination code.
 
 These checks reject unsupported fragments. They add no dynamic targets
 to the ordinary graph and make no claim about invocation or coverage.
+
+### Z80 byte routes
+
+`dispatch::Z80ByteRoutes::from_bytes` accepts canonical contiguous code at
+a logical 16-bit address, with a representable exclusive end. All instructions
+must be reachable in the ordinary graph. Internal targets must be later
+instruction starts. The accepted transfers are direct JP, JR, conditional
+forms of both and sequential fallthrough.
+
+The [register rules](crates/program-analysis/src/profiles/z80.rs) use the
+[Zilog CPU manual](https://www.zilog.com/docs/z80/um0080.pdf), in particular
+the flag register and 8-bit arithmetic groups. `prove` binds distinct
+primary bytes or documented flags and follows only decisions established
+by their incoming values. Unknown storage contents supply no facts.
+One byte store through unmodified entry HL is allowed per case. The result
+keeps the value at that store separately from later register changes.
+The caller checks the intended exit, live values, preserved registers,
+case coverage, isolation of the store from the code and the actual bank
+or device selected by the write. No mapper state is inferred.
 
 ### MC68000 indexed longwords
 

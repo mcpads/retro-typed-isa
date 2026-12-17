@@ -961,7 +961,9 @@ fn exchange_stack_pair(accesses: &mut Vec<LocationAccess<Location>>, pair: PairV
 }
 
 fn read_byte_operand(accesses: &mut Vec<LocationAccess<Location>>, operand: ByteOperand) {
-    if operand == ByteOperand::IndirectHl {
+    if let Some(r) = operand.register() {
+        read_byte(accesses, r);
+    } else {
         read_pair(accesses, Register16::Hl);
         read(
             accesses,
@@ -971,12 +973,12 @@ fn read_byte_operand(accesses: &mut Vec<LocationAccess<Location>>, operand: Byte
             },
             AccessOccurrence::Always,
         );
-    } else {
-        read_byte(accesses, byte_operand_register(operand));
     }
 }
 fn write_byte_operand(accesses: &mut Vec<LocationAccess<Location>>, operand: ByteOperand) {
-    if operand == ByteOperand::IndirectHl {
+    if let Some(r) = operand.register() {
+        write_byte(accesses, r);
+    } else {
         read_pair(accesses, Register16::Hl);
         write(
             accesses,
@@ -986,21 +988,31 @@ fn write_byte_operand(accesses: &mut Vec<LocationAccess<Location>>, operand: Byt
             },
             AccessOccurrence::Always,
         );
-    } else {
-        write_byte(accesses, byte_operand_register(operand));
     }
 }
 
-fn byte_operand_register(operand: ByteOperand) -> ByteRegister {
-    match operand {
-        ByteOperand::A => ByteRegister::A,
-        ByteOperand::B => ByteRegister::B,
-        ByteOperand::C => ByteRegister::C,
-        ByteOperand::D => ByteRegister::D,
-        ByteOperand::E => ByteRegister::E,
-        ByteOperand::H => ByteRegister::H,
-        ByteOperand::L => ByteRegister::L,
-        ByteOperand::IndirectHl => unreachable!(),
+impl ByteOperand {
+    /// Physical register, or None for the memory operand (HL).
+    pub const fn register(self) -> Option<ByteRegister> {
+        Some(match self {
+            ByteOperand::A => ByteRegister::A,
+            ByteOperand::B => ByteRegister::B,
+            ByteOperand::C => ByteRegister::C,
+            ByteOperand::D => ByteRegister::D,
+            ByteOperand::E => ByteRegister::E,
+            ByteOperand::H => ByteRegister::H,
+            ByteOperand::L => ByteRegister::L,
+            ByteOperand::IndirectHl => return None,
+        })
+    }
+}
+impl Register16 {
+    /// Physical high and low bytes, or None for the unsplit SP.
+    pub fn byte_registers(self) -> Option<(ByteRegister, ByteRegister)> {
+        match pair_bytes(self) {
+            [hi, lo] => Some((*hi, *lo)),
+            _ => None,
+        }
     }
 }
 fn pair_bytes(pair: Register16) -> &'static [ByteRegister] {
@@ -1122,15 +1134,22 @@ fn write_byte(accesses: &mut Vec<LocationAccess<Location>>, byte: ByteRegister) 
     );
 }
 fn read_condition(accesses: &mut Vec<LocationAccess<Location>>, condition: Condition) {
-    read_flag(
-        accesses,
-        match condition {
-            Condition::Nz | Condition::Z => Flag::Zero,
-            Condition::Nc | Condition::C => Flag::Carry,
-            Condition::Po | Condition::Pe => Flag::ParityOverflow,
-            Condition::P | Condition::M => Flag::Sign,
-        },
-    );
+    read_flag(accesses, condition.flag_test().0);
+}
+impl Condition {
+    /// Flag read by the condition and the value for a taken transfer.
+    pub const fn flag_test(self) -> (Flag, bool) {
+        match self {
+            Self::Nz => (Flag::Zero, false),
+            Self::Z => (Flag::Zero, true),
+            Self::Nc => (Flag::Carry, false),
+            Self::C => (Flag::Carry, true),
+            Self::Po => (Flag::ParityOverflow, false),
+            Self::Pe => (Flag::ParityOverflow, true),
+            Self::P => (Flag::Sign, false),
+            Self::M => (Flag::Sign, true),
+        }
+    }
 }
 fn read_flag(accesses: &mut Vec<LocationAccess<Location>>, flag: Flag) {
     read(accesses, Location::Flag(flag), AccessOccurrence::Always);

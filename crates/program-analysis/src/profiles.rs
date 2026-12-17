@@ -7,6 +7,7 @@ mod arm;
 pub(crate) mod m68000;
 mod sh4;
 mod sm83;
+pub(crate) mod z80;
 use super::{RegisterProfile, RegisterValue};
 use RegisterValue::{Constant, EntryOffset, Unknown, UnsignedRange};
 use psx_r3000a as p;

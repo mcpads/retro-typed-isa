@@ -139,7 +139,7 @@ profile selects PR and SZ, while its analysis point supplies bank state.
 | `v810` | `v810::V810` | No |
 | `vr4300` | `vr4300::{Vr4300Fr0, Vr4300Fr1}` | No |
 | `w65c816` | `w65c816::{W65C816M8X8, W65C816M8X16, W65C816M16X8, W65C816M16X16}` | Yes |
-| `z80` | `z80::Z80` | No |
+| `z80` | `z80::Z80` | Yes |
 
 `RegisterProfile` enables `RegisterAnalysis` for selected locations on
 that CPU. Call, frame and memory policies each have their own scope.
@@ -217,6 +217,17 @@ to check each ID in a word-indexed table.
 
 ```sh
 cargo run --locked -p program-analysis --example checked_m68000_table
+```
+
+For short, forward-only Z80 fragments use
+[`dispatch::Z80ByteRoutes`](crates/program-analysis/examples/checked_z80_routes.rs).
+Construct it once from the installed bytes and logical PC. Call `prove` for
+each declared byte or flag assignment and compare the exit, register facts
+and optional byte store with an independent layout. An unknown condition
+is an error. An unknown output does not establish a required value.
+
+```sh
+cargo run --locked -p program-analysis --example checked_z80_routes
 ```
 
 These examples show how to check placed code without a ROM. The

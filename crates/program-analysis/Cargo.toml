@@ -19,6 +19,7 @@ sh2 = { path = "../sh2" }
 sh4 = { path = "../sh4" }
 v30 = { path = "../v30" }
 w65c816 = { path = "../w65c816" }
+z80 = { path = "../z80" }
 thiserror.workspace = true
 
 [lints]

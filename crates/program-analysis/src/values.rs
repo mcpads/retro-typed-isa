@@ -165,10 +165,19 @@ impl<L: Clone + Eq> RegisterValues<L> {
     }
 
     pub(crate) fn after<S: RegisterProfile<Location = L>>(&self, step: &PathStep<'_, S>) -> Self {
+        self.transfer::<S>(step.instruction, step.point, step.semantics)
+    }
+
+    pub(crate) fn transfer<S: RegisterProfile<Location = L>>(
+        &self,
+        instruction: &S::Instruction,
+        point: &S::AnalysisPoint,
+        semantics: &typed_isa_core::ProfileSemantics<S>,
+    ) -> Self {
         let mut result = self.clone();
-        let delayed = S::delayed(step.instruction);
+        let delayed = S::delayed(instruction);
         for (location, value) in &mut result.0 {
-            let effects = writes::<S>(step.semantics, location);
+            let effects = writes::<S>(semantics, location);
             if delayed
                 .as_ref()
                 .is_some_and(|l| S::storage_relation(l, location) != StorageRelation::Disjoint)
@@ -176,17 +185,17 @@ impl<L: Clone + Eq> RegisterValues<L> {
                 *value = RegisterValue::Unknown;
             } else if let Some(k) = effects.overlap {
                 *value = S::overlapping_constant(
-                    step.instruction,
-                    step.point,
+                    instruction,
+                    point,
                     location,
-                    &step.semantics.location_accesses[k].location,
+                    &semantics.location_accesses[k].location,
                     |l| self.get(l).constant(),
                 )
                 .into();
             } else if effects.possible {
                 *value = RegisterValue::Unknown;
             } else if effects.exact {
-                *value = S::value(step.instruction, step.point, location, |l| self.get(l));
+                *value = S::value(instruction, point, location, |l| self.get(l));
             }
         }
         result

@@ -1,10 +1,12 @@
-//! Check a PSX jump table, SH-2 choice or MC68000 indexed lookup without adding
+//! Check PSX jump tables, SH-2 choices, Z80 routes and MC68000 lookups without adding
 //! edges to ordinary control flow. Code and immutable bytes are separate inputs.
 
 mod choice;
 mod mc68000;
+mod z80;
 pub use choice::{Sh2ChoiceError, Sh2LongwordChoice};
 pub use mc68000::{M68000TableError, M68000WordTable};
+pub use z80::{Z80ByteRoutes, Z80RouteError, Z80RouteExit};
 
 use crate::{ByteSpan, RegisterProfile, verify_value_paths_with_inputs};
 use psx_r3000a::{Instruction as I, Location::Gpr, PsxR3000A as Cpu, Register as R};

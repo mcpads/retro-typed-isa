@@ -18,6 +18,30 @@ fn has(semantics: &z80::InstructionSemantics, location: Location, kind: AccessKi
 }
 
 #[test]
+fn conditions_use_the_documented_flag_and_polarity() {
+    use Condition::*;
+    for (when_clear, when_set, flag) in [
+        (Nz, Z, Flag::Zero),
+        (Nc, C, Flag::Carry),
+        (Po, Pe, Flag::ParityOverflow),
+        (P, M, Flag::Sign),
+    ] {
+        assert_eq!(when_clear.flag_test(), (flag, false));
+        assert_eq!(when_set.flag_test(), (flag, true));
+        for c in [when_clear, when_set] {
+            let facts = Z80::semantics(&Instruction::JpCond(c, 0x1234), &0).unwrap();
+            assert!(has(&facts, Location::Flag(flag), AccessKind::Read));
+        }
+    }
+    assert_eq!(
+        Register16::Hl.byte_registers(),
+        Some((ByteRegister::H, ByteRegister::L))
+    );
+    assert_eq!(Register16::Sp.byte_registers(), None);
+    assert_eq!(z80::ByteOperand::IndirectHl.register(), None);
+}
+
+#[test]
 fn register_pairs_expand_to_physical_bytes_and_flags_overlap_f() {
     let semantics = Z80::semantics(&Instruction::AddHLRR(Register16::Bc), &0).unwrap();
     for byte in [

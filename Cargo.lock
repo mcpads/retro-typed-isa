@@ -126,6 +126,7 @@ dependencies = [
  "typed-isa-core",
  "v30",
  "w65c816",
+ "z80",
 ]
 
 [[package]]
