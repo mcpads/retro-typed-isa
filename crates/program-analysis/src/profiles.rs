@@ -387,11 +387,55 @@ fn w65_transfer(
     }
 }
 
+fn w65_input(at: &w::AnalysisPoint, l: &w::Location, n: u32) -> bool {
+    use w::{Location::Register, RegisterLocation::*, Width::Eight};
+    let Some(mode) = at.mode() else { return false };
+    match l {
+        Register(DataBank) => n <= 0xff,
+        Register(DirectPage) => n <= 0xffff,
+        Register(StackPointer) if mode == w::CpuMode::Emulation => (0x100..=0x1ff).contains(&n),
+        Register(StackPointer) => n <= 0xffff,
+        Register(X(width) | Y(width)) if *width == mode.widths().index => {
+            n <= if *width == Eight { 0xff } else { 0xffff }
+        }
+        _ => false,
+    }
+}
+
+// Use the frame width already established by the profile. Emulation
+// constrains the final S even on instructions whose transfer can cross
+// the stack page midway through the operation (WDC §7.1).
+fn w65_stack_after(i: &w::Instruction, at: &w::AnalysisPoint, s: u32) -> Option<u32> {
+    let mode = at.mode()?;
+    let facts = w::semantics_at(i, at.location(), mode).ok()?;
+    facts.location_accesses.iter().find_map(|access| {
+        let w::Location::Memory(memory) = &access.location else {
+            return None;
+        };
+        if memory.address() != &w::MemoryAddress::Stack {
+            return None;
+        }
+        let width = u32::from(memory.byte_len());
+        let after = match access.kind {
+            typed_isa_core::AccessKind::Read => s.wrapping_add(width),
+            typed_isa_core::AccessKind::Write => s.wrapping_sub(width),
+        };
+        Some(if mode == w::CpuMode::Emulation {
+            0x100 | (after & 0xff)
+        } else {
+            after & 0xffff
+        })
+    })
+}
+
 macro_rules! native {
     ($cpu:ty) => {
         impl RegisterProfile for $cpu {
             fn tracks(l: &w::Location) -> bool {
                 !matches!(l, w::Location::Memory(_))
+            }
+            fn accepts_input(at: &w::AnalysisPoint, l: &w::Location, n: u32) -> bool {
+                w65_input(at, l, n)
             }
             fn constant(
                 i: &w::Instruction,
@@ -419,6 +463,15 @@ macro_rules! native {
                             -1
                         };
                         Some(read(l)?.wrapping_add_signed(step) & mask)
+                    }
+                    (Mvn | Mvp, _, Register(DataBank)) => match i.operand {
+                        Operand::BlockMove {
+                            destination_bank, ..
+                        } => Some(u32::from(destination_bank)),
+                        _ => None,
+                    },
+                    (op, _, Register(StackPointer)) if !matches!(op, Tcs | Txs) => {
+                        w65_stack_after(i, at, read(l)?)
                     }
                     _ => w65_transfer(i.mnemonic, at.mode()?, l, read),
                 }

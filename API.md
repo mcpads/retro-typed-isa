@@ -199,7 +199,11 @@ for immutable, aligned words from the image on supported profiles.
 | `facts.uses(Definition::Write(i), &reg)` | The discovery indices of reads that this write may supply. |
 
 The [PSX example](crates/program-analysis/src/lib.rs) shows a load in
-a branch slot. Tests illustrate
+a branch slot. An adjacent LWL and LWR to the same register can forward
+the merge input in either order. A read of that register as the second
+address base still fails. Use `verify_ready_paths` to reject early reads
+after the second instruction. The [merge tests](crates/program-analysis/tests/psx_merges.rs)
+include producers on different incoming edges. Other tests illustrate
 [MC68000 partial registers and condition codes](crates/program-analysis/tests/m68000.rs),
 [RP2A03 reset and stack values](crates/program-analysis/tests/rp2a03.rs),
 [W65C816 mixed-width transfers](crates/program-analysis/tests/w65c816.rs),
@@ -323,7 +327,8 @@ For example, `ByteSpan::new(0xC000, 4)` has an inclusive last address of
 byte counts separate from encoded displacements that a CPU scales.
 
 For [data alignment](SEMANTICS.md#data-alignment-at-a-known-instruction),
-check the effective addresses of SH-2 and SH-4 reads and writes, or
+check the effective addresses of SH-2, SH-4, MC68000 and PSX data
+operands with the corresponding profile adapter, or
 provide an explicit alignment for a strided layout or a register-relative
 [ARM or Thumb scalar transfer](crates/program-analysis/tests/arm_offsets.rs). To check
 [object bounds](SEMANTICS.md#bounds-of-declared-data-objects), declare the
@@ -338,6 +343,51 @@ with the required operation and `Table::field` for the expected index.
 
 ```sh
 cargo run --locked -p program-analysis --example checked_alignment
+```
+
+### Check memory permissions
+
+Use [`memory::Policy`](crates/program-analysis/src/memory/policy.rs) to
+check a reachable graph of SM83, RP2A03, W65C816 or PSX instructions.
+Declare the ranges independently of the code. All addresses in a check
+must belong to the same logical CPU space.
+
+1. Build a `RegisterAnalysis` with the registers that supply each address.
+   Use `analyze_with_inputs` if the calling context guarantees entry values.
+   The inputs must be distinct and tracked. Values outside the selected
+   width fail with `AnalysisError::Input`.
+2. Inspect `facts.memory_operands(i)` at a graph index. Each element
+   retains its source access and a `bytes` result. A wrap can split one
+   access into two spans. An unresolved operand remains an error even if
+   the pointer bytes are known. An empty vector means no data accesses.
+   `None` means no such graph index.
+3. Call `facts.verify_memory(&policy)` to check every reachable access.
+   `readable` and `writable` are separate lists. Empty lists deny access.
+   Any byte in `protected` blocks a write. Both conditional effects and
+   both directions of a read-modify-write are checked. Errors identify
+   the original input index, the operand and the reason.
+4. Check opaque exits and external effects separately. The library does
+   not select cartridge banks, resolve physical mirrors or model devices.
+   Use `Table::check_access` when an instruction must use a specific record.
+
+| Profile | Useful entry inputs | Address rules |
+| --- | --- | --- |
+| [SM83](crates/program-analysis/tests/memory_policy.rs) | Individual byte registers and SP | Track both halves of a pair. The common query resolves stack bytes from SP. The existing `memory_accesses` query preserves symbolic stack locations. |
+| [RP2A03](crates/program-analysis/tests/rp2a03_memory.rs) | X, Y and the eight-bit S | Zero-page indexing wraps in eight bits. Stack addresses stay on page one. An indirect data address needs memory contents. |
+| [W65C816](crates/program-analysis/tests/w65c816_memory.rs) | DBR, D, S and X/Y at the selected index width | PBR comes from the placed point. In emulation supply S in `$0100..=$01FF`. [Bank and page rules](SEMANTICS.md#resolved-memory-operands) depend on the form. |
+| [PSX R3000A](crates/program-analysis/tests/psx_memory.rs) | Nonzero GPRs | `alignment::verify_psx` checks one placed operand. Ordinary halfwords and words need natural alignment. Merge operations report the transferred lanes. |
+
+For another profile, pass each independently resolved
+`alignment::Access` to `policy.check(access)`. You own the inventory in
+that case. `ByteSpan::ALL` covers all concrete 32-bit addresses. It cannot
+authorize an unresolved operand.
+
+The [memory example](crates/program-analysis/examples/checked_memory.rs)
+checks a load pair against a specific four-byte field. It catches an
+early use, a one-byte overlap with protected data and a misaligned LW.
+
+```sh
+cargo run --locked -p program-analysis --example checked_memory
 ```
 
 ## Calls and stack frames

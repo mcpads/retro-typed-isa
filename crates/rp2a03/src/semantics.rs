@@ -582,22 +582,29 @@ fn add_pointer_read(
     }
 }
 
-// NESdev Errata, page wrapping. The index of ($nn),Y is added after
-// dereferencing. In ($nn,X) it selects the pointer itself.
-fn fixed_pointer(pointer: MemoryAddress) -> Option<[u16; 2]> {
-    let low = match pointer {
-        MemoryAddress::InterruptVector => 0xfffe,
-        MemoryAddress::Pointer {
-            mode: AddressingMode::ZeroPageIndirectIndexedY,
-            operand: Operand::Byte(address),
-        } => u16::from(address),
-        MemoryAddress::Pointer {
-            mode: AddressingMode::AbsoluteIndirect,
-            operand: Operand::Word(address),
-        } => address,
-        _ => return None,
-    };
-    Some([low, (low & 0xff00) | (low.wrapping_add(1) & 0xff)])
+impl MemoryAddress {
+    /// CPU addresses of the low and high pointer bytes, including NMOS
+    /// page wrap. Supply the incoming X for ($nn,X). In ($nn),Y the index
+    /// is applied only after dereferencing. Data operands return None.
+    pub fn pointer_bytes(self, x: Option<u8>) -> Option<[u16; 2]> {
+        let low = match self {
+            MemoryAddress::InterruptVector => 0xfffe,
+            MemoryAddress::Pointer {
+                mode: AddressingMode::ZeroPageIndexedIndirectX,
+                operand: Operand::Byte(address),
+            } => u16::from(address.wrapping_add(x?)),
+            MemoryAddress::Pointer {
+                mode: AddressingMode::ZeroPageIndirectIndexedY,
+                operand: Operand::Byte(address),
+            } => u16::from(address),
+            MemoryAddress::Pointer {
+                mode: AddressingMode::AbsoluteIndirect,
+                operand: Operand::Word(address),
+            } => address,
+            _ => return None,
+        };
+        Some([low, (low & 0xff00) | (low.wrapping_add(1) & 0xff)])
+    }
 }
 
 fn read_pointer(
@@ -606,7 +613,7 @@ fn read_pointer(
     references: &mut Vec<StaticReference<Reference>>,
 ) {
     read_memory(accesses, pointer);
-    let Some([low, high]) = fixed_pointer(pointer) else {
+    let Some([low, high]) = pointer.pointer_bytes(None) else {
         return;
     };
     let mut read = |address, byte_len| {
@@ -738,7 +745,7 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
 fn memory_relation(left: MemoryAddress, right: MemoryAddress) -> StorageRelation {
     let bytes = |m| match m {
         MemoryAddress::Direct(n) => Some([n, n]),
-        _ => fixed_pointer(m),
+        _ => m.pointer_bytes(None),
     };
     match (bytes(left), bytes(right)) {
         (Some(a), Some(b)) if a == b => StorageRelation::Same,

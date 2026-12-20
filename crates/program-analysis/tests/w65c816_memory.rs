@@ -1,0 +1,266 @@
+//! WDC W65C816S §§3.5, 7.1–7.3 and Table 5-7. Test CPU addresses
+//! before any cartridge mapping. Adjacent banks are intentionally distinct.
+use program_analysis::{
+    AnalysisError, RegisterAnalysis,
+    alignment::Error::{self, Unresolved, Unsupported},
+    memory::MemoryProfile,
+};
+use typed_isa_core::{
+    AccessKind::{self, Read, Write},
+    StaticSemantics,
+};
+use w65c816::{
+    AnalysisPoint, CodeLocation, CpuMode,
+    CpuMode::Emulation,
+    Location::{self, Register},
+    RegisterLocation::{self as Reg, DataBank as DB, DirectPage as DP, StackPointer as SP, X, Y},
+    W65C816M8X8, W65C816M8X16, W65C816M16X8, W65C816M16X16,
+    Width::{Eight, Sixteen},
+    decode_bytes,
+};
+
+const NATIVE: CpuMode = CpuMode::NATIVE_M8_X8;
+const WIDE: CpuMode = CpuMode::NATIVE_M16_X16;
+
+type Transfer = (AccessKind, Result<(u32, u32), Error>);
+
+fn transfers(mode: CpuMode, bytes: &[u8], given: &[(Reg, u32)]) -> Vec<Transfer> {
+    fn run<S>(mode: CpuMode, bytes: &[u8], given: &[(Reg, u32)]) -> Vec<Transfer>
+    where
+        S: MemoryProfile
+            + StaticSemantics<
+                Location = Location,
+                CodeLocation = CodeLocation,
+                AnalysisPoint = AnalysisPoint,
+                Instruction = w65c816::Instruction,
+            >,
+    {
+        let mut ops = Vec::new();
+        let mut pc = 0;
+        while pc < bytes.len() {
+            let decoded = decode_bytes(&bytes[pc..], mode.widths()).unwrap();
+            ops.push((
+                CodeLocation::new(0x91, 0x8100 + pc as u16),
+                decoded.instruction,
+            ));
+            pc += decoded.len;
+        }
+        let mut locations: Vec<_> = [DP, DB, SP, X(mode.widths().index), Y(mode.widths().index)]
+            .into_iter()
+            .map(Register)
+            .collect();
+        locations.push(Register(Reg::Accumulator(w65c816::AccumulatorView::Full)));
+        let inputs: Vec<_> = given.iter().map(|&(r, n)| (Register(r), n)).collect();
+        let a = RegisterAnalysis::<S>::analyze_with_inputs(
+            &ops,
+            AnalysisPoint::new(ops[0].0, mode),
+            &locations,
+            &inputs,
+        )
+        .unwrap();
+        (0..ops.len())
+            .flat_map(|i| a.memory_operands(i).unwrap())
+            .map(|op| (op.source.kind, op.bytes.map(|s| (s.first(), s.last()))))
+            .collect()
+    }
+    match (mode.widths().accumulator, mode.widths().index) {
+        (Eight, Eight) => run::<W65C816M8X8>(mode, bytes, given),
+        (Eight, Sixteen) => run::<W65C816M8X16>(mode, bytes, given),
+        (Sixteen, Eight) => run::<W65C816M16X8>(mode, bytes, given),
+        (Sixteen, Sixteen) => run::<W65C816M16X16>(mode, bytes, given),
+    }
+}
+
+#[test]
+fn data_bank_carry_differs_from_indexed_control_within_the_program_bank() {
+    let inputs = [(DB, 0x34), (X(Sixteen), 2)];
+    assert_eq!(
+        transfers(WIDE, &[0xbd, 0xfe, 0xff], &inputs),
+        [(Read, Ok((0x350000, 0x350001)))]
+    );
+    assert_eq!(
+        transfers(WIDE, &[0x8d, 0xff, 0xff], &inputs),
+        [(Write, Ok((0x34ffff, 0x350000)))]
+    );
+    assert_eq!(
+        transfers(WIDE, &[0x7c, 0xfe, 0xff], &inputs),
+        [(Read, Ok((0x910000, 0x910001)))]
+    );
+    assert_eq!(
+        transfers(WIDE, &[0x7c, 0xfd, 0xff], &inputs),
+        [
+            (Read, Ok((0x91ffff, 0x91ffff))),
+            (Read, Ok((0x910000, 0x910000)))
+        ]
+    );
+    assert_eq!(
+        transfers(WIDE, &[0x6c, 0x34, 0x12], &inputs),
+        [(Read, Ok((0x1234, 0x1235)))]
+    );
+    assert_eq!(
+        transfers(WIDE, &[0x6c, 0xff, 0xff], &inputs),
+        [(Read, Err(Unresolved))]
+    );
+    assert_eq!(
+        transfers(WIDE, &[0xad, 0, 0], &[]),
+        [(Read, Err(Unresolved))]
+    );
+}
+
+#[test]
+fn the_address_and_data_widths_are_independent() {
+    let narrow = CpuMode::NATIVE_M8_X16;
+    let wide = CpuMode::NATIVE_M16_X8;
+    assert_eq!(
+        transfers(narrow, &[0xa2, 1, 1, 0x9f, 0xff, 0xfe, 0xff], &[]),
+        [(Write, Ok((0, 0)))]
+    );
+    assert_eq!(
+        transfers(wide, &[0xa2, 1, 0x9f, 0xfe, 0xff, 0xff], &[]),
+        [(Write, Ok((0xffffff, 0xffffff))), (Write, Ok((0, 0)))]
+    );
+    assert_eq!(
+        transfers(narrow, &[0xbe, 0, 1], &[(DB, 2), (Y(Sixteen), 0x100)]),
+        [(Read, Ok((0x20200, 0x20201)))]
+    );
+    assert_eq!(
+        transfers(wide, &[0xa9, 0xff, 0xff, 0x5b, 0xa5, 0], &[]),
+        [(Read, Ok((0xffff, 0xffff))), (Read, Ok((0, 0)))]
+    );
+}
+
+#[test]
+fn direct_page_wrap_depends_on_e_and_dl() {
+    let code = [0xa2, 1, 0xb5, 0xff];
+    for (mode, d, addr) in [
+        (NATIVE, 0x2100, 0x2200),
+        (Emulation, 0x2100, 0x2100),
+        (Emulation, 0x2101, 0x2201),
+        (NATIVE, 0xffff, 0xff),
+    ] {
+        assert_eq!(
+            transfers(mode, &code, &[(DP, d)]),
+            [(Read, Ok((addr, addr)))]
+        );
+    }
+    let d = [(DP, 0x2100)];
+    assert_eq!(
+        transfers(Emulation, &[0xb2, 0xff], &d),
+        [
+            (Read, Ok((0x21ff, 0x21ff))),
+            (Read, Ok((0x2100, 0x2100))),
+            (Read, Err(Unresolved))
+        ]
+    );
+    assert_eq!(
+        transfers(Emulation, &[0xb7, 0xff], &d),
+        [(Read, Ok((0x21ff, 0x2201))), (Read, Err(Unresolved))]
+    );
+    assert_eq!(
+        transfers(Emulation, &[0xd4, 0xff], &[(DP, 0x2100), (SP, 0x100)]),
+        [(Read, Ok((0x21ff, 0x2200))), (Write, Ok((0xff, 0x100)))]
+    );
+}
+
+#[test]
+fn stack_addressing_and_post_instruction_s_have_separate_wrapping_rules() {
+    // Plain emulation pushes stay on page one. PEA can leave it during
+    // the transfer, but the final stack pointer stays on page one.
+    let s = [(SP, 0x100)];
+    assert_eq!(
+        transfers(Emulation, &[0x48, 0x48, 0x68], &s),
+        [
+            (Write, Ok((0x100, 0x100))),
+            (Write, Ok((0x1ff, 0x1ff))),
+            (Read, Ok((0x1ff, 0x1ff)))
+        ]
+    );
+    assert_eq!(
+        transfers(Emulation, &[0xf4, 0x34, 0x12, 0x83, 1], &s),
+        [(Write, Ok((0xff, 0x100))), (Write, Ok((0x1ff, 0x1ff)))]
+    );
+    assert_eq!(
+        transfers(Emulation, &[0x2b], &[(SP, 0x1ff)]),
+        [(Read, Ok((0x200, 0x201)))]
+    );
+    assert_eq!(
+        transfers(Emulation, &[0xb3, 1], &[(SP, 0x1ff)]),
+        [(Read, Ok((0x200, 0x201))), (Read, Err(Unresolved))]
+    );
+    assert_eq!(
+        transfers(WIDE, &[0x48, 0xa3, 1], &[(SP, 0)]),
+        [
+            (Write, Ok((0xffff, 0xffff))),
+            (Write, Ok((0, 0))),
+            (Read, Ok((0xffff, 0xffff))),
+            (Read, Ok((0, 0)))
+        ]
+    );
+}
+
+#[test]
+fn emulation_interrupts_and_native_interrupts_save_different_frames() {
+    assert_eq!(
+        transfers(Emulation, &[0x00, 0], &[(SP, 0x100)]),
+        [
+            (Write, Ok((0x1fe, 0x1ff))),
+            (Write, Ok((0x100, 0x100))),
+            (Read, Ok((0xfffe, 0xffff)))
+        ]
+    );
+    assert_eq!(
+        transfers(NATIVE, &[0x00, 0], &[(SP, 0x100)]),
+        [(Write, Ok((0xfd, 0x100))), (Read, Ok((0xffe6, 0xffe7)))]
+    );
+}
+
+#[test]
+fn disputed_emulation_edges_and_unbounded_block_moves_are_explicit() {
+    assert_eq!(
+        transfers(Emulation, &[0xab], &[(SP, 0x1ff)]),
+        [(Read, Err(Unsupported))]
+    );
+    assert_eq!(
+        transfers(Emulation, &[0xa1, 0xf7], &[(DP, 0x11a), (X(Eight), 0xee)]),
+        [(Read, Err(Unsupported)), (Read, Err(Unresolved))]
+    );
+    assert_eq!(
+        transfers(NATIVE, &[0xa1, 0xf7], &[(DP, 0x11a), (X(Eight), 0xee)]),
+        [(Read, Ok((0x2ff, 0x300))), (Read, Err(Unresolved))]
+    );
+    assert_eq!(
+        transfers(WIDE, &[0x54, 0x80, 0x81], &[]),
+        [(Read, Err(Unsupported)), (Write, Err(Unsupported))]
+    );
+}
+
+#[test]
+fn invalid_or_conflicting_entry_register_facts_fail_before_addressing() {
+    let pc = CodeLocation::new(0x82, 0x8100);
+    let code = [(
+        pc,
+        decode_bytes(&[0xea], Emulation.widths())
+            .unwrap()
+            .instruction,
+    )];
+    for (reg, value) in [
+        (DB, 256),
+        (SP, 0xff),
+        (SP, 0x200),
+        (DP, 0x10000),
+        (X(Eight), 256),
+        (X(Sixteen), 1),
+        (Reg::ProgramBank, 0x82),
+    ] {
+        let r = Register(reg);
+        assert!(matches!(
+            RegisterAnalysis::<W65C816M8X8>::analyze_with_inputs(
+                &code,
+                AnalysisPoint::new(pc, Emulation),
+                &[r.clone()],
+                &[(r, value)]
+            ),
+            Err(AnalysisError::Input(0))
+        ));
+    }
+}

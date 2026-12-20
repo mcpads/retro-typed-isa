@@ -88,7 +88,8 @@ pub struct ByteSpan {
 }
 
 impl ByteSpan {
-    pub(crate) const ALL: Self = Self {
+    /// All 32-bit addresses. This does not include unresolved operands.
+    pub const ALL: Self = Self {
         first: 0,
         last: u32::MAX,
     };
@@ -208,7 +209,7 @@ pub enum ValuePathError<F, L, E> {
     /// Duplicate or unsupported tracked location.
     #[error("invalid register at query index {0}")]
     Register(usize),
-    /// Input is untracked, repeated or cannot name a word at entry.
+    /// Input is untracked, repeated or invalid at the selected entry.
     #[error("invalid entry constant at input index {0}")]
     Input(usize),
     /// The underlying path, readiness or consumer check failed.
@@ -217,6 +218,7 @@ pub enum ValuePathError<F, L, E> {
 }
 
 pub(crate) fn entry_values<S: RegisterProfile>(
+    entry: &S::AnalysisPoint,
     locations: &[S::Location],
     inputs: &[(S::Location, u32)],
 ) -> Result<RegisterValues<S::Location>, usize> {
@@ -237,11 +239,12 @@ pub(crate) fn entry_values<S: RegisterProfile>(
             .collect(),
     );
     for (i, (arg, n)) in inputs.iter().enumerate() {
-        let Some((_, value @ RegisterValue::EntryOffset { .. })) =
-            entry_values.0.iter_mut().find(|(l, _)| l == arg)
-        else {
+        let Some((_, value)) = entry_values.0.iter_mut().find(|(l, _)| l == arg) else {
             return Err(i);
         };
+        if value.constant().is_some() || !S::accepts_input(entry, arg, *n) {
+            return Err(i);
+        }
         *value = RegisterValue::Constant(*n);
     }
     Ok(entry_values)
@@ -278,7 +281,8 @@ where
 }
 
 /// As [verify_value_paths], assuming a set of constant entry arguments.
-/// Each argument must be a distinct, tracked [RegisterProfile::entry_base].
+/// Each argument must be tracked, distinct and admitted by
+/// [RegisterProfile::accepts_input].
 /// A result applies only to the supplied inputs. No argument survives an
 /// externally summarized call or overrides an architectural constant.
 pub fn verify_value_paths_with_inputs<S: RegisterProfile, T: Clone + Eq, E>(
@@ -338,7 +342,8 @@ where
     if let Some(i) = invalid_register::<S>(locations) {
         return Err(ValuePathError::Register(i));
     }
-    let entry_values = entry_values::<S>(locations, inputs).map_err(ValuePathError::Input)?;
+    let entry_values =
+        entry_values::<S>(&entry, locations, inputs).map_err(ValuePathError::Input)?;
     let refine = |src, dst, state: &mut (T, RegisterValues<S::Location>)| {
         if let Some(update) = policy.refine {
             update(src, dst, &mut state.0);

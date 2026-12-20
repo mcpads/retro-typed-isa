@@ -24,6 +24,18 @@ impl RegisterAnalysis<Sm83> {
         pair_value(pair, |l| self.before(index, l)?.constant)
     }
 
+    pub(crate) fn sm83_address(&self, index: usize, address: MemoryAddress) -> Option<u16> {
+        match address {
+            MemoryAddress::Direct(n) => Some(n),
+            MemoryAddress::RegisterIndirect(pair) => self.pair_before(index, pair),
+            MemoryAddress::HighPageC => self
+                .before(index, &Register(ByteRegister::C))
+                .and_then(|value| value.constant)
+                .map(|c| 0xff00 | c as u16),
+            MemoryAddress::Stack => None,
+        }
+    }
+
     /// Byte accesses at a reachable SM83 graph index. Resolve register operands
     /// from the incoming facts, before any HL update. Preserve unknown operands,
     /// stack accesses and conditionality. This does not select a cartridge bank.
@@ -36,14 +48,7 @@ impl RegisterAnalysis<Sm83> {
             let Location::Memory(address) = access.location else {
                 return None;
             };
-            let resolved = match address {
-                MemoryAddress::RegisterIndirect(pair) => self.pair_before(index, pair),
-                MemoryAddress::HighPageC => self
-                    .before(index, &Register(ByteRegister::C))
-                    .and_then(|value| value.constant)
-                    .map(|c| 0xff00 | c as u16),
-                MemoryAddress::Direct(_) | MemoryAddress::Stack => None,
-            };
+            let resolved = self.sm83_address(index, address);
             Some(LocationAccess {
                 location: resolved.map_or(address, MemoryAddress::Direct),
                 kind: access.kind,
@@ -88,6 +93,14 @@ fn alu(
 impl RegisterProfile for Sm83 {
     fn tracks(l: &Location) -> bool {
         matches!(l, Register(_) | StackPointer | Location::Status(_))
+    }
+
+    fn accepts_input(_: &u16, l: &Location, value: u32) -> bool {
+        match l {
+            Register(_) => u8::try_from(value).is_ok(),
+            StackPointer => u16::try_from(value).is_ok(),
+            _ => false,
+        }
     }
 
     fn constant(

@@ -605,8 +605,8 @@ The [IDT R30xx manual, § load delay](https://cgi.cse.unsw.edu.au/~cs3231/doc/R3
 allows a consecutive LWL and LWR in either order targeting the same GPR.
 Forward the pending result to the merge input only. Reject this exception
 when the second instruction also needs that GPR as its address base.
-Check execution edges, including edges out of a slot, rather than adjacent
-inventory rows. The second load starts a new delay. An ordinary read in
+Check execution edges, including edges out of a slot. Inventory order
+does not imply adjacency. The second load starts a new delay. An ordinary read in
 that delay has no guaranteed merged value. Retain the earlier possible
 origins conservatively. Other collisions, including write cancellation,
 are outside this policy. Forwarding alone proves no relationship between
@@ -665,10 +665,13 @@ their own constant and overlap rules without assuming flat word addresses.
 
 `RegisterAnalysis::analyze_with_inputs` and `verify_value_paths_with_inputs`
 can bind distinct tracked 32-bit entry bases to caller-supplied constants.
+They also admit the [narrow inputs](API.md#check-memory-permissions)
+declared by `RegisterProfile::accepts_input` at that point. These inputs
+have exact values in their own width and cannot act as symbolic word bases.
 The former keeps the [entry origin](crates/program-analysis/tests/entry_values.rs)
 in the reaching definitions until a write supersedes it. Such a proof
 applies only to the specified inputs. An input cannot override an architectural constant,
-constrain a partial register or supply a callee result. Each re-entry
+constrain an undeclared register view or supply a callee result. Each re-entry
 merges with the original assumptions. A consumer checking a finite input
 domain must establish that domain independently and check each member.
 Selected PSX integer comparisons, subtractions and low product words can
@@ -714,6 +717,63 @@ Use `check_disjoint` for allocations that must share no bytes. Declare
 intentionally shared storage once and check each use against that storage.
 The consumer establishes the mapping, allowed aliases, field widths,
 index domain and any association between a reference and its declaration.
+
+### Resolved memory operands
+
+At the consumer layer, refine the existing memory accesses at a
+reachable graph index using the exact instruction form, analysis point
+and incoming register facts. Keep each original access, including its
+direction, condition and multiplicity. Report each contiguous part as
+a [byte span](#values-and-byte-ranges-on-checked-paths) in one declared
+CPU byte space. A wrap splits a span. A missing input, unsupported rule
+or failed alignment check stays visible as an error for that operand.
+A pointer fetch proves no contents for the indirect operand.
+See [usage and example](API.md#check-memory-permissions).
+
+The layout policy checks each part against one declared readable or
+writable interval. Any overlap with a write-protected interval forbids
+the write. Check conditional effects as possible accesses. Include every
+reachable instruction in the supplied graph and reject unresolved effects.
+The caller establishes entry facts, mappings, aliases, permissions,
+interrupt assumptions and the coverage of opaque exits. Multiple byte
+effects remain separate, including the two SM83 stores of SP. To prove
+that a sequence addresses one specific object, check its parts against
+that declaration separately. No policy here
+selects a mapper, device model or runtime memory contents.
+
+This is a derived view for the RP2A03, W65C816, SM83 and PSX register
+analyses. Existing explicit alignment and bounds consumers can supply
+checked spans in the same space. Other profiles keep their own address
+and update rules. No width-based default applies to unresolved, banked,
+segmented, aggregate or I/O locations. The protocol, encoded forms and
+source denominators are unchanged. The [inventory tests](crates/program-analysis/tests/memory_inventory.rs)
+check that refining a location preserves the underlying effects.
+
+* SM83 uses the same pair and high-page inputs as `memory_accesses`.
+  [Stack operations](https://rgbds.gbdev.io/assets/files/gbz80.7-f996438beda0455286987ce61fc8490d.pdf#page=14)
+  decrement before a write and increment after a read. SP wraps in 16 bits.
+* RP2A03 [indexed operands](https://www.masswerk.at/6502/6502_instruction_set.html)
+  distinguish zero-page and 16-bit addition. S names the next page-one
+  store. Pushes decrement S after each byte and pulls increment it first.
+  `MemoryAddress::pointer_bytes` preserves NMOS page wrap for both zero
+  page and indirect JMP. AHX, SHX, SHY and TAS stores remain unsupported.
+* W65C816 uses DBR for absolute data and PBR for indexed indirect control.
+  Absolute indexing and word transfers can carry into a different
+  data bank. Indexed control pointers stay in the program bank. D and
+  stack-relative offsets address bank zero. The [WDC rules, §§7.1–7.3](https://www.westerndesigncenter.com/wdc/documentation/w65c816s.pdf#page=50)
+  distinguish direct-page wrap in emulation with DL zero, including
+  the exceptions for PEI and long pointers. PEA and other listed transfers
+  can cross the stack page before S settles in page one. See the
+  [boundary examples](https://wiki.superfamicom.org/instruction-wrapping).
+  The [SNES CPU test notes](https://github.com/gilyon/snes-tests/tree/main/cputest)
+  identify undocumented behavior for PLB at S = $01FF and (d,X) with
+  nonzero DL in emulation. Keep a disputed page or bank crossing
+  unsupported. Non-indexed indirect control pointers at an unresolved
+  bank edge stay symbolic. A single iteration cannot certify an entire
+  MVN or MVP transfer. Both block operands remain unsupported.
+* PSX resolves the signed displacement with the visible base GPR,
+  including a delayed base. This establishes addressed bytes only.
+  Use the [readiness check](#register-analysis) separately.
 
 ### Data alignment at a known instruction
 
@@ -769,6 +829,11 @@ queue operations and exception frames are outside this policy. See the
 [SH-2 address error sources](https://www.renesas.com/en/document/mah/sh-2-sh7047-group-hardware-manual?r=1054726#page=105)
 and [SH-4 Software Manual, Data Address Error](https://www.renesas.com/en/document/mas/sh-4-software-manual?language=en#page=126).
 
+For PSX, `verify_psx` uses natural alignment for ordinary integer and
+COP2 transfers. Use the [merge rules](PROFILE_SEMANTICS.md#playstation-r3000a)
+for LWL, LWR, SWL and SWR. These transfer between one and four bytes
+within a word. The effective byte can occupy any lane.
+
 There is no default alignment inferred from the size of an arbitrary
 profile location. This applies to the byte-addressed and banked 8/16-bit
 profiles, segmented x86 profiles, MC68000, TLCS-900/H and V810 as well
@@ -776,7 +841,8 @@ as ARM/Thumb, the MIPS family and PowerPC. Address spaces, update and
 merge rules, aggregate transfers, and the required alignment vary by
 profile and operation. These consumers can use the explicit layout check
 once they have independently established the addresses and requirements.
-Only the SuperH adapters select a rule from an instruction here.
+The SuperH, [MC68000](crates/program-analysis/src/alignment/mc68000.rs)
+and PSX adapters derive the alignment rule for supported instructions.
 
 ### Required writes on checked paths
 
@@ -1086,7 +1152,8 @@ identities and its declared input ranges. A return must use the incoming
 link **before** its slot, with SP balanced, registers restored and output
 claims established **after** it. Pending results cannot cross either
 boundary. At an internal join keep the union of possibly pending loads
-and require the next instruction to leave every such register untouched.
+and require the next instruction to avoid every such register except
+where a PSX merge input has a proved bypass on every affected edge.
 This relaxation is local to function contracts. The single-routine
 readiness and value checks still require identical pending locations.
 Only architectural constants, SP, declared preservation and

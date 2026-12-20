@@ -11,6 +11,10 @@ impl RegisterProfile for Rp2A03 {
         matches!(location, Location::Register(_) | Location::Status(_))
     }
 
+    fn accepts_input(_: &u16, location: &Location, value: u32) -> bool {
+        matches!(location, Location::Register(X | Y | StackPointer)) && u8::try_from(value).is_ok()
+    }
+
     fn constant(
         ins: &Instruction,
         _: &u16,

@@ -216,6 +216,25 @@ impl MemoryLocation {
     pub const fn byte_len(&self) -> u8 {
         self.byte_len
     }
+
+    /// Start of this access when all bytes are located independently of
+    /// register values. The operand of an indirect access is still unknown
+    /// when the address of its pointer is fixed.
+    pub fn fixed_address(&self) -> Option<u32> {
+        // At an unresolved bank edge, keep the pointer symbolic.
+        match self.address {
+            MemoryAddress::Effective {
+                mode: AddressingMode::AbsoluteLong,
+                operand: Operand::Long(n),
+            } => Some(n),
+            MemoryAddress::Vector { address } => Some(address.into()),
+            MemoryAddress::Pointer {
+                mode: AddressingMode::AbsoluteIndirect | AddressingMode::AbsoluteIndirectLong,
+                operand: Operand::Word(n),
+            } if n.checked_add(u16::from(self.byte_len - 1)).is_some() => Some(n.into()),
+            _ => None,
+        }
+    }
 }
 
 /// Architectural W65C816 storage location.
@@ -1365,24 +1384,6 @@ fn register_relation(left: RegisterLocation, right: RegisterLocation) -> Storage
     }
 }
 
-// Only accesses with fully known bytes get references. In particular,
-// a bank-zero indirect pointer does not establish a control destination.
-// Retain the symbolic pointer alone for an unresolved bank-edge fetch.
-fn fixed_address(memory: &MemoryLocation) -> Option<u32> {
-    match memory.address {
-        MemoryAddress::Effective {
-            mode: AddressingMode::AbsoluteLong,
-            operand: Operand::Long(n),
-        } => Some(n),
-        MemoryAddress::Vector { address } => Some(address.into()),
-        MemoryAddress::Pointer {
-            mode: AddressingMode::AbsoluteIndirect | AddressingMode::AbsoluteIndirectLong,
-            operand: Operand::Word(n),
-        } if n.checked_add(u16::from(memory.byte_len - 1)).is_some() => Some(n.into()),
-        _ => None,
-    }
-}
-
 const ADDRESS_SPACE: u32 = 1 << 24;
 
 fn add_fixed_references(
@@ -1391,7 +1392,7 @@ fn add_fixed_references(
     occurrence: AccessOccurrence,
     references: &mut Vec<StaticReference<Reference>>,
 ) {
-    let Some(address) = fixed_address(memory) else {
+    let Some(address) = memory.fixed_address() else {
         return;
     };
     let mut emit = |address, byte_len| {
@@ -1412,7 +1413,7 @@ fn add_fixed_references(
 }
 
 fn memory_relation(left: &MemoryLocation, right: &MemoryLocation) -> StorageRelation {
-    match (fixed_address(left), fixed_address(right)) {
+    match (left.fixed_address(), right.fixed_address()) {
         (Some(a), Some(b)) if a == b && left.byte_len == right.byte_len => StorageRelation::Same,
         (Some(a), Some(b)) => {
             // Modular distance also handles a word crossing $FF:FFFF.

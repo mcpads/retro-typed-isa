@@ -1,0 +1,130 @@
+//! Authorize data accesses independently of ISA facts and address mapping.
+
+use super::MemoryProfile;
+use crate::{
+    ByteSpan, RegisterAnalysis,
+    alignment::{Access, Error},
+};
+use std::hash::Hash;
+use typed_isa_core::{AccessKind, LocatedPoint};
+
+/// Independent permissions in one logical CPU byte space. Every contiguous
+/// part must fit a single interval. Adjacent intervals do not grant access
+/// to a wider operand spanning both. An empty list allows no such access.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Policy<'a> {
+    /// Allowed data reads, including pointer and stack reads.
+    pub readable: &'a [ByteSpan],
+    /// Allowed data writes, including conditional and stack writes.
+    pub writable: &'a [ByteSpan],
+    /// Any overlap denies a write even inside a writable interval.
+    pub protected: &'a [ByteSpan],
+}
+
+/// Reason one operand could not be approved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Reason {
+    /// The profile could not establish an aligned concrete access.
+    #[error(transparent)]
+    Address(#[from] Error),
+    /// No interval of the requested kind covers the entire operand.
+    #[error("{:#010x}..={:#010x} outside permitted ranges",.bytes.first(),.bytes.last())]
+    Outside {
+        /// Attempted contiguous byte interval.
+        bytes: ByteSpan,
+    },
+    /// A write includes a byte in a protected interval.
+    #[error("write reaches protected byte {address:#010x} in region {region}")]
+    Protected {
+        /// Index into [Policy::protected].
+        region: usize,
+        /// First overlapping byte in this region.
+        address: u32,
+    },
+}
+
+/// The source of a failed whole-graph permission check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Violation {
+    /// No memory inventory is available for a reachable instruction.
+    #[error("missing memory inventory at input {input}")]
+    Missing {
+        /// Offset in the original instruction inventory.
+        input: usize,
+    },
+    /// A possible memory access fails the policy.
+    #[error("input {input}, memory operand {operand} ({kind:?}): {reason}")]
+    Operand {
+        /// Index in the original instruction inventory.
+        input: usize,
+        /// Index in the instruction's resolved operand list, including split portions.
+        operand: usize,
+        /// Access direction, including both sides of a read-modify-write.
+        kind: AccessKind,
+        /// Address or permission failure.
+        #[source]
+        reason: Reason,
+    },
+}
+
+impl Policy<'_> {
+    /// Check a single resolved access, such as an [alignment](crate::alignment)
+    /// result. The caller must include all operands of interest.
+    pub fn check(&self, access: Access) -> Result<(), Reason> {
+        let bytes = access.bytes;
+        let allowed = match access.kind {
+            AccessKind::Read => self.readable,
+            AccessKind::Write => {
+                if let Some((region, blocked)) = self
+                    .protected
+                    .iter()
+                    .enumerate()
+                    .find(|(_, p)| p.overlaps(bytes))
+                {
+                    return Err(Reason::Protected {
+                        region,
+                        address: blocked.first().max(bytes.first()),
+                    });
+                }
+                self.writable
+            }
+        };
+        if allowed.iter().any(|r| r.contains(bytes)) {
+            Ok(())
+        } else {
+            Err(Reason::Outside { bytes })
+        }
+    }
+}
+
+impl<S: MemoryProfile> RegisterAnalysis<S>
+where
+    S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
+    S::CodeLocation: Hash,
+{
+    /// Check every possible memory effect in the reachable graph, using
+    /// the pre-instruction values visible on that graph. Reject unresolved
+    /// addresses. Opaque exits, device effects, aliases and external code
+    /// require independent evidence. No path is pruned by this check.
+    pub fn verify_memory(&self, policy: &Policy<'_>) -> Result<(), Violation> {
+        for index in 0..self.graph().facts().instructions().len() {
+            let input = self.graph().input_index(index).expect("graph instruction");
+            let operands = self
+                .memory_operands(index)
+                .ok_or(Violation::Missing { input })?;
+            for (operand, op) in operands.into_iter().enumerate() {
+                let kind = op.source.kind;
+                op.bytes
+                    .map_err(Reason::Address)
+                    .and_then(|bytes| policy.check(Access { kind, bytes }))
+                    .map_err(|reason| Violation::Operand {
+                        input,
+                        operand,
+                        kind,
+                        reason,
+                    })?;
+            }
+        }
+        Ok(())
+    }
+}

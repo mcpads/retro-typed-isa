@@ -4,8 +4,9 @@
 //! policy can recover values from declared private stack saves.
 //!
 //! Use [RegisterAnalysis] for reaching writes, [verify_value_paths] to
-//! enforce a condition along paths, [alignment] for effective addresses
-//! and [bounds] to check the intended object. For complete routines, see
+//! enforce a condition along paths, [alignment] for effective addresses,
+//! [bounds] for object layout and [memory::Policy] for permitted reads
+//! and writes at reachable instructions. For complete routines, see
 //! the examples for [SM83 buffers](calls::sm83::Proof::verify_word_packing)
 //! and [SuperH decisions](calls::Function::with_field_routes). For two
 //! independent inputs see [calls::Function::with_comparison_routes].
@@ -41,6 +42,7 @@ pub mod alignment;
 pub mod bounds;
 pub mod calls;
 pub mod dispatch;
+pub mod memory;
 mod paths;
 mod profiles;
 mod superh;
@@ -119,6 +121,12 @@ pub trait RegisterProfile: StaticSemantics {
     /// Whether this location can name a 32-bit base at routine entry.
     fn entry_base(_location: &Self::Location) -> bool {
         false
+    }
+    /// Whether a caller can bind this exact constant at this entry point.
+    /// Narrow address registers can admit constants without becoming
+    /// symbolic 32-bit bases.
+    fn accepts_input(_entry: &Self::AnalysisPoint, location: &Self::Location, _value: u32) -> bool {
+        Self::entry_base(location)
     }
     /// Refine an exact, unconditional write for [verify_value_paths].
     /// The default retains only constants in the profile's own width.
@@ -254,6 +262,9 @@ impl State {
 #[derive(Debug)]
 pub struct RegisterAnalysis<S: RegisterProfile> {
     graph: FlowGraph<S>,
+    // Some address forms share the same abstract storage accesses, e.g.
+    // an unstable NMOS store and a normal indexed store.
+    forms: Vec<S::Form>,
     locations: Vec<S::Location>,
     before: Vec<Vec<Value>>,
     after: Vec<Vec<Value>>,
@@ -312,7 +323,8 @@ where
     }
 
     /// As [Self::analyze], with known values at the independent entry.
-    /// Each input must be a distinct tracked [RegisterProfile::entry_base].
+    /// Each input must be tracked, distinct and admitted by
+    /// [RegisterProfile::accepts_input].
     /// Values have [Definition::Entry] origins and join with incoming
     /// backedges. The caller establishes the inputs for this analysis only.
     pub fn analyze_with_inputs(
@@ -334,15 +346,21 @@ where
         if let Some(i) = invalid_register::<S>(locations) {
             return Err(AnalysisError::Register(i));
         }
-        let initial = values::entry_values::<S>(locations, inputs).map_err(AnalysisError::Input)?;
+        let initial =
+            values::entry_values::<S>(&entry, locations, inputs).map_err(AnalysisError::Input)?;
         let graph = FlowGraph::<S>::propagate_with_slots(code, entry, S::slot)?;
         let items = graph.facts().instructions();
         let ins = |i| &code[graph.input_index(i).unwrap()].1;
         let mut delayed = Vec::with_capacity(items.len());
+        let mut forms = Vec::with_capacity(items.len());
         for (i, item) in items.iter().enumerate() {
             S::encode_one(ins(i), &item.point.code_location())
                 .map_err(|_| AnalysisError::Encoding(graph.input_index(i).unwrap()))?;
             delayed.push(S::delayed(ins(i)));
+            forms.push(
+                S::form(ins(i))
+                    .map_err(|_| AnalysisError::Encoding(graph.input_index(i).unwrap()))?,
+            );
         }
         let mut forwarded = vec![false; items.len()];
         for (i, item) in items.iter().enumerate() {
@@ -462,6 +480,7 @@ where
         }
         Ok(Self {
             graph,
+            forms,
             locations: locations.to_vec(),
             before: incoming
                 .into_iter()

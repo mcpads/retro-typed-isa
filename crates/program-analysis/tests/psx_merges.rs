@@ -1,5 +1,5 @@
 //! IDT R30xx Software Reference Manual p.113 (load delay) and
-//! pp.253,255 (merge input bypass). Use program-order edges, including slots.
+//! pp. 253, 255 (merge input bypass). Use program-order edges, including slots.
 use program_analysis::{
     AnalysisError,
     Definition::{Entry, Write},
@@ -18,6 +18,7 @@ fn left() -> I {
         offset: 3,
     }
 }
+
 fn right() -> I {
     I::Lwr {
         rt: R::T0,
@@ -25,6 +26,7 @@ fn right() -> I {
         offset: 0,
     }
 }
+
 fn read() -> I {
     I::Addu {
         rd: R::V0,
@@ -63,9 +65,10 @@ fn only_the_merge_input_can_consume_the_first_load_early() {
         assert_eq!(a.before(3, &t).unwrap().definitions, [Write(1)].into());
         ready(&code).unwrap();
         code[2].1 = read();
-        assert!(
-            matches!(ready(&code),Err(PathError::Rejected(2,ReadyError::PendingAccess(l))) if l==t)
-        );
+        assert!(matches!(
+            ready(&code),
+            Err(PathError::Rejected(2, ReadyError::PendingAccess(l))) if l == t
+        ));
     }
 }
 
@@ -100,9 +103,10 @@ fn a_branch_slot_can_supply_a_merge_at_either_successor() {
     uses.sort();
     assert_eq!(uses, [0, 3]);
     code[0].1 = read();
-    assert!(
-        matches!(ready(&code),Err(PathError::Rejected(0,ReadyError::PendingAccess(l))) if l==t)
-    );
+    assert!(matches!(
+        ready(&code),
+        Err(PathError::Rejected(0, ReadyError::PendingAccess(l))) if l == t
+    ));
 }
 
 #[test]
@@ -157,6 +161,7 @@ fn the_address_base_is_not_a_forwarded_operand() {
         Err(PathError::Rejected(1, ReadyError::PendingAccess(_)))
     ));
 }
+
 #[test]
 fn all_arrivals_must_allow_the_bypass_even_when_the_destination_agrees() {
     let mut code = [
@@ -194,9 +199,10 @@ fn all_arrivals_must_allow_the_bypass_even_when_the_destination_agrees() {
             base: R::A0,
             offset: 0,
         };
-        assert!(
-            matches!(ready(&code),Err(PathError::Rejected(6,ReadyError::PendingAccess(l))) if l==t)
-        );
+        assert!(matches!(
+            ready(&code),
+            Err(PathError::Rejected(6, ReadyError::PendingAccess(l))) if l == t
+        ));
         assert!(matches!(
             RegisterAnalysis::<Cpu>::analyze(&code, 0, &[t]),
             Err(AnalysisError::PendingWrite(6))

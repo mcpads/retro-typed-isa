@@ -3,8 +3,8 @@
 //!
 //! Layout checks accept explicit byte widths and alignment requirements.
 //! The ARM adapter checks a scalar operand against caller-specified alignment.
-//! The SuperH adapters derive those requirements for ordinary memory operands
-//! from the exact placed instruction. They do not predict exceptions.
+//! The SuperH, MC68000 and PSX adapters derive requirements from the placed
+//! instruction for supported data operands. They do not predict exceptions.
 
 use crate::{
     ByteSpan,
@@ -93,6 +93,52 @@ pub struct Access {
     pub kind: AccessKind,
     /// Exact bytes accessed, including the last byte.
     pub bytes: ByteSpan,
+}
+
+/// Check a placed PSX data operand with the base register value visible
+/// to this instruction. Ordinary halfwords and words require natural
+/// alignment. LWL, LWR, SWL and SWR select lanes of a single word.
+/// See [PSX-SPX](https://psx-spx.consoledev.net/cpuspecifications/#unaligned-loadstore-details).
+pub fn verify_psx(
+    op: &psx_r3000a::Instruction,
+    pc: u32,
+    read: impl Fn(psx_r3000a::Register) -> Option<u32>,
+) -> Result<Access, Error> {
+    use psx_r3000a::{Location, PsxR3000A};
+    PsxR3000A::encode_one(op, &pc).map_err(|_| Error::Instruction)?;
+    let facts = PsxR3000A::semantics(op, &pc).map_err(|_| Error::Instruction)?;
+    let mut operands = facts.location_accesses.iter().filter_map(|access| {
+        let Location::Memory(m) = access.location else {
+            return None;
+        };
+        Some((access.kind, m))
+    });
+    let (kind, memory) = operands.next().ok_or(Error::NoMemory)?;
+    if operands.next().is_some() {
+        return Err(Error::Unsupported);
+    }
+    Ok(Access {
+        kind,
+        bytes: psx_span(memory, read)?,
+    })
+}
+
+pub(crate) fn psx_span(
+    memory: psx_r3000a::MemoryLocation,
+    read: impl Fn(psx_r3000a::Register) -> Option<u32>,
+) -> Result<ByteSpan, Error> {
+    let base = if memory.base == psx_r3000a::Register::ZERO {
+        0
+    } else {
+        read(memory.base).ok_or(Error::Unresolved)?
+    };
+    let transfer = memory.resolve(base);
+    let alignment = if memory.merge.is_some() {
+        1
+    } else {
+        u32::from(memory.byte_len)
+    };
+    check(transfer.address, u32::from(transfer.byte_len), alignment)
 }
 
 /// Check an ordinary SH-2 data instruction using exact values *before* it.
