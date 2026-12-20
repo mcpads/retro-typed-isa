@@ -374,7 +374,8 @@ fn add_instruction_accesses(
         | Bgezal { rs, .. } => {
             read_gpr(accesses, rs);
             if matches!(instruction, Bltzal { .. } | Bgezal { .. }) {
-                write_gpr(accesses, Register::RA, AccessOccurrence::Conditional);
+                // Only the transfer is conditional. The slot sees PC + 8.
+                write_gpr(accesses, Register::RA, AccessOccurrence::Always);
             }
         }
         J { .. } => {}

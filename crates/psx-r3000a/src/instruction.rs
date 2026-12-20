@@ -940,10 +940,8 @@ impl Instruction {
     /// Returns the general-purpose register written by this instruction, when
     /// the instruction has at most one explicit GPR destination.
     ///
-    /// Link instructions report `$ra` (or the explicit `JALR` destination).
-    /// Conditional link branches report `$ra` even though the write depends on
-    /// the branch condition; callers doing constant propagation must therefore
-    /// conservatively invalidate it.
+    /// Link instructions report `$ra` (or a nonzero `JALR` destination).
+    /// BLTZAL and BGEZAL write `$ra` even when the branch falls through.
     pub fn written_gpr(&self) -> Option<Register> {
         let semantics =
             crate::semantics::semantics(self, 0).expect("zero is an aligned R3000A analysis point");

@@ -29,6 +29,17 @@ fn code(words: &[u32]) -> Vec<(u32, Instruction)> {
 }
 
 #[test]
+fn a_conditional_link_reaches_the_mandatory_slot_on_either_outcome() {
+    for op in [0x0510_0002, 0x0511_0002] {
+        let seq = code(&[op, 0, 0, 0]);
+        let ra = G(R::RA);
+        let facts = Facts::analyze(&seq, entry(), &[ra]).unwrap();
+        assert_eq!(facts.before(1, &ra).unwrap().constant, Some(BASE + 8));
+        assert!(facts.graph().opaque_exits().eq([1]));
+    }
+}
+
+#[test]
 fn sign_affects_only_the_high_product_word_and_unknown_inputs_kill_both() {
     let regs = [G(R::A0), G(R::A1), S(Hi), S(Lo), G(R::V0), G(R::V1)];
     for (mult, high) in [(0x0085_0018, u32::MAX), (0x0085_0019, 2)] {

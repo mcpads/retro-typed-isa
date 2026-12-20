@@ -254,7 +254,7 @@ fn r3000_control_rules_do_not_import_abi_return_conventions() {
 }
 
 #[test]
-fn merge_load_and_conditional_link_preserve_manual_side_effects() {
+fn merge_load_reads_and_updates_its_destination() {
     let merge = PsxR3000A::semantics(
         &Instruction::Lwl {
             rt: Register::T0,
@@ -278,22 +278,50 @@ fn merge_load_and_conditional_link_preserve_manual_side_effects() {
             .any(|access| access.location == Location::Gpr(Register::T0)
                 && access.kind == AccessKind::Write)
     );
+}
 
-    let link = PsxR3000A::semantics(
-        &Instruction::Bgezal {
-            rs: Register::T0,
-            target: PC + 16,
-        },
-        &PC,
-    )
-    .unwrap();
-    assert!(
-        link.location_accesses
+#[test]
+fn sign_branch_always_links_even_when_control_falls_through() {
+    // IDT R30xx Table 2.6b and PSX-SPX CPU Specifications, Branch opcodes.
+    // The comparison can read the old $ra. The slot sees the new one.
+    for word in [0x0510_0002, 0x0511_0002, 0x07f0_0002, 0x07f1_0002] {
+        let op = psx_r3000a::decode_word(word, PC).unwrap();
+        let facts = PsxR3000A::semantics(&op, &PC).unwrap();
+        let flow = facts.control_flow;
+        assert_eq!(
+            flow.action,
+            ControlAction::LinkedTransfer {
+                target: ControlTarget::Direct(PC + 12),
+                return_site: PC + 8,
+            }
+        );
+        assert_eq!(flow.fallthrough, Some(PC + 8));
+        assert_eq!(
+            flow.delay_slot.unwrap().execution,
+            DelaySlotExecution::Always
+        );
+        let rs = if word >> 24 == 7 {
+            Register::RA
+        } else {
+            Register::T0
+        };
+        assert!(
+            facts
+                .location_accesses
+                .iter()
+                .any(|a| a.kind == AccessKind::Read && a.location == Location::Gpr(rs))
+        );
+        let writes = facts
+            .location_accesses
             .iter()
-            .any(|access| access.location == Location::Gpr(Register::RA)
-                && access.kind == AccessKind::Write
-                && access.occurrence == AccessOccurrence::Conditional)
-    );
+            .filter(|a| a.kind == AccessKind::Write)
+            .map(|a| (a.location, a.occurrence))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            writes,
+            [(Location::Gpr(Register::RA), AccessOccurrence::Always)]
+        );
+    }
 }
 
 #[test]

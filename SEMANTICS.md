@@ -505,8 +505,9 @@ zero. Selected word operations include ADDU, SUBU, ADDIU, AND, OR, SLTU,
 logical immediates, LUI and immediate logical shifts. MULT and MULTU
 produce both halves of an exact product. MFHI, MFLO, MTHI and MTLO
 transfer each half independently. Loads and unmodeled results such as
-division invalidate affected values. JAL and JALR write the link before
-the mandatory slot. Inspect arguments after the slot. The
+division invalidate affected values. On PSX and Allegrex, JAL, JALR to
+a writable register, BLTZAL and BGEZAL write PC + 8 before the mandatory
+slot. Only control depends on the sign test. Inspect arguments after the slot. The
 [tests](crates/program-analysis/tests/allegrex.rs) also exercise a
 conditional write, a rejected likely slot and a call boundary. The
 analysis supplies no memory values, preserved registers or VFPU results.

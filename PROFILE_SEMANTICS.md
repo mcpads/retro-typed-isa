@@ -98,7 +98,7 @@ assumptions and callee return state remain outside the check; see
 
 **References and classification.** Placed branch and jump targets are code targets. Base-plus-offset memory operands remain symbolic ISA accesses; a separate value-analysis layer may refine them. Every 32-bit word receives an exact profile classification; reserved fields and out-of-profile selectors preserve the four source bytes only in the non-executable classification result.
 
-**Semantic gate.** Independent entries cover the MIPS core, COP0, COP2 transfer, and every documented GTE command. The gate includes conditional link writes, delay-slot behavior, merge-load read-modify-write effects, and GTE accumulator and flag effects rather than inferring them from operand names.
+**Semantic gate.** Independent entries cover the MIPS core, COP0, COP2 transfer, and every documented GTE command. [BLTZAL and BGEZAL](https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/) compare the incoming source and write PC + 8 to `$ra` on both paths, as in [IDT R30xx table 2.6b](https://stuff.mit.edu/afs/sipb/contrib/doc/specs/ic/cpu/mips/r3051.pdf#page=34). The gate includes these unconditional writes, delay-slot behavior, merge-load read-modify-write effects, and GTE accumulator and flag effects rather than inferring them from operand names.
 
 ## HuC6280
 

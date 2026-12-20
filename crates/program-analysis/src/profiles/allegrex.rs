@@ -139,9 +139,9 @@ impl RegisterProfile for Allegrex {
             }
             I::MoveFromSpecial { source, .. } => read(&S(source)),
             I::MoveToSpecial { source, .. } => reg(source),
-            I::Jump { link: true, .. } | I::JumpRegister { link: Some(_), .. } => {
-                Constant(at.location.wrapping_add(8))
-            }
+            I::Jump { link: true, .. }
+            | I::JumpRegister { link: Some(_), .. }
+            | I::SignBranch { link: true, .. } => Constant(at.location.wrapping_add(8)),
             _ => Unknown,
         }
     }

@@ -5,6 +5,41 @@ use std::collections::BTreeSet;
 use typed_isa_core::FlowError;
 
 #[test]
+fn psx_link_replaces_the_incoming_ra_before_the_slot_on_both_paths() {
+    let ra = Gpr(R::RA);
+    for word in [0x0510_0002, 0x0511_0002] {
+        let code = [
+            (0, psx_r3000a::decode_word(word, 0).unwrap()),
+            (
+                4,
+                P::Addu {
+                    rd: R::T1,
+                    rs: R::RA,
+                    rt: R::ZERO,
+                },
+            ),
+            (8, P::nop()),
+            (12, P::nop()),
+        ];
+        let f = RegisterAnalysis::<PsxR3000A>::analyze_with_inputs(
+            &code,
+            0,
+            &[ra, Gpr(R::ZERO), Gpr(R::T0), Gpr(R::T1)],
+            // The same zero input takes BGEZAL and falls through BLTZAL.
+            &[(ra, 0x4444), (Gpr(R::T0), 0)],
+        )
+        .unwrap();
+        assert_eq!(f.before(0, &ra).unwrap().constant, Some(0x4444));
+        assert_eq!(f.uses(Write(0), &ra), Some(vec![1]));
+        let value = f.before(1, &ra).unwrap();
+        assert_eq!(value.constant, Some(8));
+        assert_eq!(value.definitions, BTreeSet::from([Write(0)]));
+        assert!(f.graph().opaque_exits().eq([1]));
+        assert_eq!(f.after(1, &Gpr(R::T1)).unwrap().constant, Some(8));
+    }
+}
+
+#[test]
 fn a_slot_feeds_both_destinations_but_independent_arrivals_are_rejected() {
     let r = L::Register(G::R1);
     let code = [

@@ -200,7 +200,9 @@ impl RegisterProfile for p::PsxR3000A {
             Mflo { .. } => read(&Lo),
             Sll { rt, shift, .. } => reg(rt).left(shift),
             Srl { rt, shift, .. } => reg(rt).right(shift),
-            Jal { .. } | Jalr { .. } => Constant(pc.wrapping_add(8)),
+            Jal { .. } | Jalr { .. } | Bltzal { .. } | Bgezal { .. } => {
+                Constant(pc.wrapping_add(8))
+            }
             _ => Unknown,
         }
     }
