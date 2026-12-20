@@ -7,7 +7,9 @@ use crate::{
 use std::collections::{HashMap, VecDeque};
 
 mod paths;
-pub use paths::{IndirectCall, PathAction, PathError, PathPolicy, PathRoutes, PathStep};
+pub use paths::{
+    HandlerExit, IndirectCall, PathAction, PathError, PathPolicy, PathRoutes, PathStep,
+};
 
 // A graph with assumed returns is private to the invariant check. It cannot
 // be used for liveness or reaching definitions across unmodeled callees.

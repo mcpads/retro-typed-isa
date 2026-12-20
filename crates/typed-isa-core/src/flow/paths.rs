@@ -1,7 +1,9 @@
-//! Path invariants on closed routines with explicit call summaries.
+//! Path invariants on closed routines and handlers with explicit call summaries.
 
 use super::{Calls, FlowError, FlowGraph, Input};
-use crate::{ControlAction, ControlTarget, LocatedPoint, ProfileSemantics, StaticSemantics};
+use crate::{
+    ControlAction, ControlBoundary, ControlTarget, LocatedPoint, ProfileSemantics, StaticSemantics,
+};
 use std::{collections::VecDeque, fmt, hash::Hash};
 
 /// Required evidence for a register-indirect linked owner. Neither case
@@ -48,6 +50,23 @@ pub struct PathRoutes<'a, P, T> {
     pub local_jumps: &'a [(usize, P)],
 }
 
+/// An allowed boundary of [FlowGraph::verify_handler_paths].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HandlerExit<P> {
+    /// A dedicated, unconditional exception return. Check the frame at the owner.
+    ExceptionReturn,
+    /// End the proof at a wait. Its continuation needs an independent check.
+    Wait {
+        /// Exact architectural point outside the handler inventory.
+        resume: P,
+    },
+}
+
+enum Paths<'a, P, T> {
+    Routine(PathRoutes<'a, P, T>),
+    Handler(&'a [(usize, HandlerExit<P>)]),
+}
+
 /// Disposition *after* an instruction. For a delayed transfer the owner
 /// must continue to its slot. The slot acknowledges the resulting action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,7 +77,7 @@ pub enum PathAction {
     /// applied the callee's assumed effects to the state at the return site.
     /// This includes preservation of required post-slot profile context.
     ResumeCall,
-    /// The policy has verified an unconditional return or indirect exit.
+    /// The policy has verified an allowed exit, including any mandatory slot.
     Exit,
 }
 
@@ -160,6 +179,33 @@ where
         visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
     ) -> Result<(), PathError<S::SemanticError, E>> {
         Self::verify_paths_with_join(code, entry, admits, initial, |_, _| None, visit)
+    }
+
+    /// Verify an exception handler with exact joins and the direct-call
+    /// summaries of [Self::verify_paths]. List all exits by original input
+    /// index of the owner, once each. At least one must be an exception
+    /// return. A wait must name its exact resume point outside the inventory.
+    ///
+    /// Check the frame when consumed, verify any wait continuation separately
+    /// and acknowledge [PathAction::Exit] after any mandatory slot. Ordinary
+    /// returns, indirect jumps and all undeclared boundaries are rejected.
+    pub fn verify_handler_paths<T: Clone + Eq, E>(
+        code: &[Input<S>],
+        entry: S::AnalysisPoint,
+        admits: impl Fn(&S::Instruction, &S::AnalysisPoint) -> bool,
+        initial: T,
+        exits: &[(usize, HandlerExit<S::AnalysisPoint>)],
+        visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
+    ) -> Result<(), PathError<S::SemanticError, E>> {
+        Self::check_paths(
+            code,
+            entry,
+            admits,
+            initial,
+            |_, _| None,
+            Paths::Handler(exits),
+            visit,
+        )
     }
 
     /// As [Self::verify_paths], with a conservative join for unequal states.
@@ -265,10 +311,30 @@ where
         routes: PathRoutes<'_, S::AnalysisPoint, T>,
         visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
     ) -> Result<(), PathError<S::SemanticError, E>> {
-        let PathRoutes {
-            policy,
-            local_jumps,
-        } = routes;
+        Self::check_paths(
+            code,
+            entry,
+            admits,
+            initial,
+            join,
+            Paths::Routine(routes),
+            visit,
+        )
+    }
+
+    fn check_paths<T: Clone + Eq, E>(
+        code: &[Input<S>],
+        entry: S::AnalysisPoint,
+        admits: impl Fn(&S::Instruction, &S::AnalysisPoint) -> bool,
+        initial: T,
+        join: impl Fn(&T, &T) -> Option<T>,
+        paths: Paths<'_, S::AnalysisPoint, T>,
+        visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
+    ) -> Result<(), PathError<S::SemanticError, E>> {
+        let (policy, local_jumps, handler) = match paths {
+            Paths::Routine(routes) => (routes.policy, routes.local_jumps, None),
+            Paths::Handler(exits) => (PathPolicy::default(), &[][..], Some(exits)),
+        };
         let resolved = policy.indirect;
         let graph = Self::build(
             code,
@@ -330,6 +396,9 @@ where
             }
         }
 
+        let approved = handler
+            .map(|exits| graph.handler_exits(exits))
+            .transpose()?;
         let mut incoming = vec![None; code.len()];
         incoming[0] = Some(initial);
         let mut work = VecDeque::from([0]);
@@ -346,7 +415,9 @@ where
             if !graph.exits[node].is_empty() {
                 return Err(PathError::Outside(i));
             }
-            let expected = graph.disposition(node).ok_or(PathError::Unsupported(i))?;
+            let expected = graph
+                .disposition(node, approved.as_deref())
+                .ok_or(PathError::Unsupported(i))?;
             next.clear();
             next.extend(graph.successors[node].iter().map(|&n| graph.input[n]));
             let step = PathStep {
@@ -412,21 +483,62 @@ where
         Ok(())
     }
 
-    fn disposition(&self, node: usize) -> Option<PathAction> {
+    fn handler_exits<E>(
+        &self,
+        exits: &[(usize, HandlerExit<S::AnalysisPoint>)],
+    ) -> Result<Vec<bool>, PathError<S::SemanticError, E>> {
+        let nodes = self.facts.instructions();
+        let mut approved = vec![false; nodes.len()];
+        let mut has_return = false;
+        for (site, exit) in exits {
+            let Some(owner) = self.input.iter().position(|i| i == site) else {
+                return Err(PathError::Unsupported(*site));
+            };
+            if approved[owner] || self.slot_owner(owner).is_some() {
+                return Err(PathError::Unsupported(*site));
+            }
+            match (exit, &nodes[owner].semantics.control_flow.action) {
+                (HandlerExit::ExceptionReturn, ControlAction::ExceptionReturn { .. }) => {
+                    has_return = true;
+                }
+                (
+                    HandlerExit::Wait { resume },
+                    ControlAction::Boundary(ControlBoundary::Wait { resume: actual, .. }),
+                ) if resume == actual
+                    && !nodes
+                        .iter()
+                        .any(|n| n.point.code_location() == resume.code_location()) => {}
+                _ => return Err(PathError::Unsupported(*site)),
+            }
+            approved[owner] = true;
+        }
+        if !has_return {
+            return Err(PathError::NoExit(self.input[0]));
+        }
+        Ok(approved)
+    }
+
+    fn disposition(&self, node: usize, handler: Option<&[bool]>) -> Option<PathAction> {
         let owner = self.slot_owner(node).unwrap_or(node);
         let facts = &self.facts.instructions()[owner].semantics;
         let flow = &facts.control_flow;
         if self.opaque[node] {
-            return (flow.fallthrough.is_none()
-                && !S::invalidates_fallthrough_profile(&facts.location_accesses)
-                && matches!(
+            if flow.fallthrough.is_some()
+                || S::invalidates_fallthrough_profile(&facts.location_accesses)
+            {
+                return None;
+            }
+            let approved = match handler {
+                Some(exits) => exits[owner],
+                None => matches!(
                     flow.action,
                     ControlAction::Return { .. }
                         | ControlAction::Transfer {
                             target: ControlTarget::Indirect(_)
                         }
-                ))
-            .then_some(PathAction::Exit);
+                ),
+            };
+            return approved.then_some(PathAction::Exit);
         }
         if matches!(flow.action, ControlAction::LinkedTransfer { .. })
             && (owner != node || flow.delay_slot.is_none())

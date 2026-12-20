@@ -258,6 +258,16 @@ checks a conditional call, then removes the restore on just one path.
 cargo run --locked -p program-analysis --example checked_paths
 ```
 
+For an interrupt handler, use
+[`FlowGraph::verify_handler_paths`](SEMANTICS.md#exception-handlers).
+List `(input_index, HandlerExit::ExceptionReturn)` for every permitted
+return instruction. With a delay slot, check the frame before the return,
+then acknowledge `PathAction::Exit` at the slot. A separately checked wait
+continuation can be declared as `HandlerExit::Wait { resume }` with its
+exact external point. The [handler tests](crates/program-analysis/tests/handler_paths.rs)
+cover SH-2 and SH-4 slots, an ARM conditional return and the SM83 distinction
+between a subroutine return and an interrupt return.
+
 To check addresses and call arguments, use
 [`verify_value_paths`](SEMANTICS.md#values-and-byte-ranges-on-checked-paths).
 Read the register values before a store or after a call's delay slot.

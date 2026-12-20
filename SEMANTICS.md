@@ -354,8 +354,9 @@ can exclude loops by requiring successors later in its ordered inventory.
 
 The policy explicitly acknowledges the action after each instruction.
 For a delayed transfer the owner continues to its slot. The slot completes
-the transfer. An exit can only be an unconditional return or indirect
-transfer accepted by the policy. The consumer must check the exact return
+the transfer. An ordinary routine can exit only by an unconditional
+subroutine return or indirect transfer accepted by the policy.
+The consumer must check the exact return
 form, destination assumptions and restored state, including any pending
 results. Known outgoing branches and unresolved calls cannot serve as exits.
 
@@ -379,6 +380,31 @@ independently enumerates four-block routines with two possible states at
 each block. It checks the verifier against transitive closure for every
 combination of the selected transfers and Boolean slot effects. That test
 checks the traversal and state agreement within this finite model.
+
+#### Exception handlers
+
+`FlowGraph::verify_handler_paths` checks a closed handler with exact joins
+and the same direct-call summaries. The caller declares **every** exit by
+original input index. Each declaration must name the transfer itself, occur
+once and match the profile's action. At least one exit must be a dedicated
+`ExceptionReturn`. Ordinary returns, indirect transfers, traps, conditional
+exits, lost profile context and undeclared boundaries fail. A mandatory
+slot still runs and acknowledges `Exit` on behalf of its owner. The caller
+checks the saved state at the architectural point where it is consumed,
+including any effects of the slot.
+
+A handler can also end its proof at a declared `Wait` with an exact
+architectural resume point outside the supplied inventory. The consumer
+must validate the continuation separately. A wait proves neither a return
+nor permanent suspension. For example, a consumer can check a fixed
+branch and its slot that take the resume point back to the same wait.
+
+This policy consumes existing control facts across all located profiles.
+It changes neither their encoding and semantic coverage nor the exits of
+ordinary routine checks. Stack layout, saved registers, permitted slots,
+callee effects and any independent entries remain consumer obligations.
+
+#### Additional routine policies
 
 `FlowGraph::verify_paths_with_join` admits a second kind of proof over the
 same closed graph. On unequal arrivals a policy may reject the join or
