@@ -78,6 +78,7 @@ where
 
 pub(crate) enum Edges<'a, P, T> {
     Routine(PathRoutes<'a, P, T>),
+    #[cfg(any(feature = "psx-r3000a", feature = "sh2", feature = "sh4"))]
     Fallthrough(P),
 }
 
@@ -141,6 +142,7 @@ where
         Ok(action)
     };
     match edges {
+        #[cfg(any(feature = "psx-r3000a", feature = "sh2", feature = "sh4"))]
         Edges::Fallthrough(next) => FlowGraph::<S>::verify_fallthrough_paths(
             code,
             entry,

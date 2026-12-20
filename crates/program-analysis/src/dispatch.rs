@@ -1,20 +1,30 @@
 //! Check PSX jump tables, SH-2 choices, Z80 routes and MC68000 lookups without adding
 //! edges to ordinary control flow. Code and immutable bytes are separate inputs.
 
+#[cfg(feature = "sh2")]
 mod choice;
+#[cfg(feature = "m68000")]
 mod mc68000;
+#[cfg(feature = "z80")]
 mod z80;
+#[cfg(feature = "sh2")]
 pub use choice::{Sh2ChoiceError, Sh2LongwordChoice};
+#[cfg(feature = "m68000")]
 pub use mc68000::{M68000TableError, M68000WordTable};
+#[cfg(feature = "z80")]
 pub use z80::{Z80ByteRoutes, Z80RouteError, Z80RouteExit};
 
+#[cfg(feature = "psx-r3000a")]
 use crate::{ByteSpan, RegisterProfile, verify_value_paths_with_inputs};
+#[cfg(feature = "psx-r3000a")]
 use psx_r3000a::{Instruction as I, Location::Gpr, PsxR3000A as Cpu, Register as R};
+#[cfg(feature = "psx-r3000a")]
 use typed_isa_core::{FlowGraph, PathAction};
 
 /// A local mapping from the value at the unsigned comparison to the
 /// destination reached after the appropriate branch or jump slot.
 #[derive(Debug, PartialEq, Eq)]
+#[cfg(feature = "psx-r3000a")]
 pub struct Dispatch {
     selector: R,
     jump: u32,
@@ -22,6 +32,7 @@ pub struct Dispatch {
     fallback: u32,
 }
 
+#[cfg(feature = "psx-r3000a")]
 impl Dispatch {
     /// Register sampled by the comparison, before any address arithmetic.
     pub fn selector(&self) -> R {
@@ -55,6 +66,7 @@ impl Dispatch {
 
 /// Failure to establish the dispatch mapping.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[cfg(feature = "psx-r3000a")]
 pub enum Error {
     /// Invalid extent, alignment, row count or overlap.
     #[error("invalid dispatch or table placement")]
@@ -110,6 +122,7 @@ pub enum Error {
 /// assert!(verify_psx(&code, 0x100, &bytes, &[0x60, 0x40], 0x80).is_err());
 /// # Ok::<(), program_analysis::dispatch::Error>(())
 /// ```
+#[cfg(feature = "psx-r3000a")]
 pub fn verify_psx(
     code: &[(u32, I)],
     base: u32,
@@ -236,6 +249,7 @@ pub fn verify_psx(
     })
 }
 
+#[cfg(feature = "psx-r3000a")]
 struct Lookup {
     jump: u32,
     pointer: R,
@@ -245,6 +259,7 @@ struct Lookup {
 }
 
 // Only the branch slot can store. A single load feeds the final JR.
+#[cfg(feature = "psx-r3000a")]
 fn inspect_lookup(path: &[(u32, I)], branch: u32) -> Result<Lookup, Error> {
     let [.., (jump, I::Jr { rs: pointer }), _] = path else {
         return Err(Error::Instruction(branch));

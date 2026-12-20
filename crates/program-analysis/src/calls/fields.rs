@@ -69,6 +69,7 @@ pub(super) fn valid<S: Machine>(
     })
 }
 
+#[cfg(any(feature = "sh2", feature = "sh4"))]
 pub(super) fn address<L: Eq + Copy>(
     terms: crate::superh::Address<L>,
     values: &RegisterValues<L>,

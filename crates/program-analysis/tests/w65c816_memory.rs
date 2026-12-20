@@ -252,13 +252,12 @@ fn invalid_or_conflicting_entry_register_facts_fail_before_addressing() {
         (X(Sixteen), 1),
         (Reg::ProgramBank, 0x82),
     ] {
-        let r = Register(reg);
         assert!(matches!(
             RegisterAnalysis::<W65C816M8X8>::analyze_with_inputs(
                 &code,
                 AnalysisPoint::new(pc, Emulation),
-                &[r.clone()],
-                &[(r, value)]
+                &[Register(reg)],
+                &[(Register(reg), value)]
             ),
             Err(AnalysisError::Input(0))
         ));

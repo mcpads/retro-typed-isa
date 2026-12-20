@@ -2,22 +2,64 @@
 //! Sources: IDT R30xx Software Reference Manual, Hitachi SH-1/SH-2 Programming
 //! Manual, WDC W65C816S data sheet and NEC V-series User's Manual.
 //! Additional sources are listed in the corresponding profile modules.
+#[cfg(feature = "allegrex")]
 mod allegrex;
+#[cfg(feature = "arm7tdmi")]
 mod arm;
+#[cfg(feature = "m68000")]
 pub(crate) mod m68000;
+#[cfg(feature = "rp2a03")]
 mod rp2a03;
+#[cfg(feature = "sh4")]
 mod sh4;
+#[cfg(feature = "sm83")]
 mod sm83;
+#[cfg(feature = "z80")]
 pub(crate) mod z80;
-use super::{RegisterProfile, RegisterValue};
+#[cfg(any(
+    feature = "psx-r3000a",
+    feature = "sh2",
+    feature = "v30",
+    feature = "w65c816"
+))]
+use super::RegisterProfile;
+#[cfg(any(
+    feature = "allegrex",
+    feature = "arm7tdmi",
+    feature = "psx-r3000a",
+    feature = "sh2",
+    feature = "sh4",
+    feature = "m68000"
+))]
+use super::RegisterValue;
+#[cfg(any(
+    feature = "allegrex",
+    feature = "arm7tdmi",
+    feature = "psx-r3000a",
+    feature = "sh2",
+    feature = "sh4",
+    feature = "m68000"
+))]
 use RegisterValue::{Constant, EntryOffset, Unknown, UnsignedRange};
+#[cfg(feature = "psx-r3000a")]
 use psx_r3000a as p;
+#[cfg(feature = "sh2")]
 use sh2 as h;
+#[cfg(feature = "v30")]
 use v30 as v;
+#[cfg(feature = "w65c816")]
 use w65c816 as w;
 
 // Word arithmetic is modular. For an interval we only keep a bound if
 // both endpoints stay in order and in range.
+#[cfg(any(
+    feature = "allegrex",
+    feature = "arm7tdmi",
+    feature = "psx-r3000a",
+    feature = "sh2",
+    feature = "sh4",
+    feature = "m68000"
+))]
 impl<L> RegisterValue<L> {
     pub(crate) fn add_signed(self, delta: i32) -> Self {
         match self {
@@ -35,6 +77,13 @@ impl<L> RegisterValue<L> {
         }
     }
 
+    #[cfg(any(
+        feature = "allegrex",
+        feature = "arm7tdmi",
+        feature = "psx-r3000a",
+        feature = "sh2",
+        feature = "sh4"
+    ))]
     pub(crate) fn plus(self, other: Self) -> Self {
         match (self, other) {
             (UnsignedRange { min, max }, Constant(n))
@@ -51,6 +100,12 @@ impl<L> RegisterValue<L> {
         }
     }
 
+    #[cfg(any(
+        feature = "allegrex",
+        feature = "psx-r3000a",
+        feature = "sh2",
+        feature = "sh4"
+    ))]
     fn masked(self, mask: u32) -> Self {
         match self {
             Constant(n) => Constant(n & mask),
@@ -59,6 +114,12 @@ impl<L> RegisterValue<L> {
         }
     }
 
+    #[cfg(any(
+        feature = "allegrex",
+        feature = "arm7tdmi",
+        feature = "psx-r3000a",
+        feature = "sh4"
+    ))]
     fn left(self, shift: u8) -> Self {
         if shift == 0 {
             return self;
@@ -76,6 +137,12 @@ impl<L> RegisterValue<L> {
         }
     }
 
+    #[cfg(any(
+        feature = "allegrex",
+        feature = "arm7tdmi",
+        feature = "psx-r3000a",
+        feature = "sh4"
+    ))]
     fn right(self, shift: u8) -> Self {
         match (self, shift) {
             (value, 0) => value,
@@ -97,6 +164,32 @@ impl<L> RegisterValue<L> {
 /// coprocessor read. This excludes coprocessor-internal latency and GPR zero.
 /// See the CPU Specifications "Caution - Load Delay" sections at
 /// <https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/>.
+///
+/// # Register definitions across a delay slot
+///
+/// A PSX load in a branch slot leaves the old value visible to the first
+/// instruction at the destination. The subsequent read sees the new definition.
+///
+/// ```
+/// use program_analysis::{Definition, RegisterAnalysis};
+/// use psx_r3000a::{Instruction as I, Location::Gpr, PsxR3000A, Register as R};
+///
+/// let code = [
+///     (0, I::Addiu { rt: R::T0, rs: R::ZERO, immediate: 9 }),
+///     (4, I::J { target: 32 }),
+///     (8, I::Lw { rt: R::T0, base: R::A0, offset: 0 }),
+///     (32, I::Addiu { rt: R::T1, rs: R::T0, immediate: 1 }),
+///     (36, I::Addu { rd: R::T2, rs: R::T0, rt: R::ZERO }),
+/// ];
+/// let t0 = Gpr(R::T0);
+/// let t1 = Gpr(R::T1);
+/// let analysis = RegisterAnalysis::<PsxR3000A>::analyze(&code, 0, &[t0, t1]).unwrap();
+/// assert_eq!(analysis.graph().slot_owner(2), Some(1));
+/// assert_eq!(analysis.before(4, &t1).unwrap().constant, Some(10));
+/// assert_eq!(analysis.before(4, &t0).unwrap().constant, None);
+/// assert_eq!(analysis.uses(Definition::Write(2), &t0), Some(vec![4]));
+/// ```
+#[cfg(feature = "psx-r3000a")]
 pub fn pending_load(i: &p::Instruction) -> Option<p::Register> {
     use p::Instruction::*;
     let r = match *i {
@@ -115,6 +208,7 @@ pub fn pending_load(i: &p::Instruction) -> Option<p::Register> {
     (r != p::Register::ZERO).then_some(r)
 }
 
+#[cfg(feature = "psx-r3000a")]
 impl RegisterProfile for p::PsxR3000A {
     fn tracks(l: &p::Location) -> bool {
         matches!(l, p::Location::Gpr(_) | p::Location::Hi | p::Location::Lo)
@@ -218,6 +312,7 @@ impl RegisterProfile for p::PsxR3000A {
     }
 }
 
+#[cfg(feature = "sh2")]
 impl RegisterProfile for h::Sh2 {
     fn literal(
         i: &h::Instruction,
@@ -273,6 +368,7 @@ impl RegisterProfile for h::Sh2 {
     }
 }
 
+#[cfg(feature = "v30")]
 impl RegisterProfile for v::V30 {
     fn tracks(l: &v::Location) -> bool {
         use v::Location::*;
@@ -324,6 +420,7 @@ impl RegisterProfile for v::V30 {
 
 // WDC §§2.7 and 7.20. In M8 the hidden B byte still supplies a wide
 // index or a transfer from C. In X8 the upper index bytes are zero.
+#[cfg(feature = "w65c816")]
 fn w65_transfer(
     op: w::Mnemonic,
     mode: w::CpuMode,
@@ -387,6 +484,7 @@ fn w65_transfer(
     }
 }
 
+#[cfg(feature = "w65c816")]
 fn w65_input(at: &w::AnalysisPoint, l: &w::Location, n: u32) -> bool {
     use w::{Location::Register, RegisterLocation::*, Width::Eight};
     let Some(mode) = at.mode() else { return false };
@@ -405,6 +503,7 @@ fn w65_input(at: &w::AnalysisPoint, l: &w::Location, n: u32) -> bool {
 // Use the frame width already established by the profile. Emulation
 // constrains the final S even on instructions whose transfer can cross
 // the stack page midway through the operation (WDC §7.1).
+#[cfg(feature = "w65c816")]
 fn w65_stack_after(i: &w::Instruction, at: &w::AnalysisPoint, s: u32) -> Option<u32> {
     let mode = at.mode()?;
     let facts = w::semantics_at(i, at.location(), mode).ok()?;
@@ -428,6 +527,7 @@ fn w65_stack_after(i: &w::Instruction, at: &w::AnalysisPoint, s: u32) -> Option<
     })
 }
 
+#[cfg(feature = "w65c816")]
 macro_rules! native {
     ($cpu:ty) => {
         impl RegisterProfile for $cpu {
@@ -481,7 +581,11 @@ macro_rules! native {
         }
     };
 }
+#[cfg(feature = "w65c816")]
 native!(w::W65C816M8X8);
+#[cfg(feature = "w65c816")]
 native!(w::W65C816M8X16);
+#[cfg(feature = "w65c816")]
 native!(w::W65C816M16X8);
+#[cfg(feature = "w65c816")]
 native!(w::W65C816M16X16);

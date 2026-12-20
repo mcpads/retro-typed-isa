@@ -9,6 +9,7 @@ use arm7tdmi::{
     RegisterLocation, ShiftKind, ThumbAddOperand, ThumbHighOperation, ThumbImmediateOperation,
     ThumbInstruction as I, TransferWidth,
 };
+#[cfg(feature = "arm946e-s")]
 use arm946e_s::{Arm946EsArm, Arm946EsThumb, ArmInstruction as ArmV5, ThumbInstruction as V5};
 use std::collections::BTreeMap;
 use typed_isa_core::{AccessOccurrence, ProfileSemantics, ReferenceKind, StaticReference};
@@ -39,6 +40,7 @@ impl<T> Inherited<T> for T {
     }
 }
 
+#[cfg(feature = "arm946e-s")]
 impl Inherited<A> for ArmV5 {
     fn inherited(&self) -> Option<&A> {
         if let Self::Armv4T(i) = self {
@@ -49,6 +51,7 @@ impl Inherited<A> for ArmV5 {
     }
 }
 
+#[cfg(feature = "arm946e-s")]
 impl Inherited<I> for V5 {
     fn inherited(&self) -> Option<&I> {
         if let Self::Armv4T(i) = self {
@@ -373,6 +376,8 @@ macro_rules! arm_profile {
 }
 
 arm_profile!(Arm7TdmiArm, fold_arm7, arm_load, true);
+#[cfg(feature = "arm946e-s")]
 arm_profile!(Arm946EsArm, fold_arm, arm_load, false);
 arm_profile!(Arm7TdmiThumb, fold_thumb7, thumb_load, true);
+#[cfg(feature = "arm946e-s")]
 arm_profile!(Arm946EsThumb, fold_thumb, thumb_load, false);

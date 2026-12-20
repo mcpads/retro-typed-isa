@@ -90,6 +90,39 @@ Commit the application's `Cargo.lock`. If Rust reports a missing trait
 implementation for a profile you expect to work, check `cargo tree -d`
 and the source entries in the lockfile for duplicate crate identities.
 
+### Select CPU profiles for program-analysis
+
+The default build enables all twelve profiles. To use the
+[ARM7TDMI IRQ example](#arm7tdmi-conditional-accesses) from a project
+beside this checkout, select the `arm7tdmi` feature. It covers both ARM
+and Thumb. Keep the three dependencies on the same checkout or Git revision.
+
+```toml
+[dependencies]
+program-analysis = { path = "../retro-typed-isa/crates/program-analysis", default-features = false, features = ["arm7tdmi"] }
+arm7tdmi = { path = "../retro-typed-isa/crates/arm7tdmi" }
+typed-isa-core = { path = "../retro-typed-isa/crates/typed-isa-core" }
+```
+
+Feature names match the [CPU packages](#choose-a-profile-type) that
+implement `RegisterProfile`. Combine them as needed. `arm946e-s` also
+enables `arm7tdmi` for its base instruction types. With defaults disabled
+and no CPU features, only the shared analysis APIs are available.
+
+From this repository, check one profile in isolation and run its example.
+
+```sh
+cargo tree --locked -p program-analysis --no-default-features --features arm7tdmi -e normal,build
+cargo run --locked -p program-analysis --no-default-features --features arm7tdmi --example checked_arm7_memory
+```
+
+The only ISA workspace packages in that tree should be `program-analysis`,
+`arm7tdmi` and `typed-isa-core`. In a consuming project, run
+`cargo tree -e features -i program-analysis` to find other dependencies
+that enable profiles. [Cargo combines features](https://doc.rust-lang.org/cargo/reference/features.html#feature-unification)
+across dependencies, so a workspace build that includes `checked-trampoline`
+can enable the defaults again.
+
 ## Find signatures and run the examples
 
 From the workspace root, build the local API reference and test its examples.
@@ -198,7 +231,7 @@ for immutable, aligned words from the image on supported profiles.
 | `facts.after(i, &reg)` | The outgoing value before the next join. A delayed result may still be pending. |
 | `facts.uses(Definition::Write(i), &reg)` | The discovery indices of reads that this write may supply. |
 
-The [PSX example](crates/program-analysis/src/lib.rs) shows a load in
+The [PSX example](crates/program-analysis/src/profiles.rs) shows a load in
 a branch slot. An adjacent LWL and LWR to the same register can forward
 the merge input in either order. A read of that register as the second
 address base still fails. Use `verify_ready_paths` to reject early reads

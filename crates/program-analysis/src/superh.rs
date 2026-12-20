@@ -2,6 +2,7 @@
 //! and exact alignment checks use different arithmetic on the same terms.
 
 /// One ordered fragment with no wrap, gaps or PC-relative wraparound.
+#[cfg(feature = "sh2")]
 pub(crate) fn sh2_text(code: &[(u32, sh2::Instruction)]) -> Option<crate::ByteSpan> {
     let start = code.first()?.0;
     let span = crate::ByteSpan::new(start, u32::try_from(code.len()).ok()?.checked_mul(2)?)?;
@@ -50,6 +51,7 @@ macro_rules! address {
     };
 }
 
+#[cfg(feature = "sh2")]
 pub(crate) fn sh2(m: sh2::MemoryLocation) -> Option<Address<sh2::Location>> {
     use sh2::{
         Addressing::*,
@@ -58,6 +60,7 @@ pub(crate) fn sh2(m: sh2::MemoryLocation) -> Option<Address<sh2::Location>> {
     address!(m, Reg, Reg(sh2::Register::R0), Gbr)
 }
 
+#[cfg(feature = "sh4")]
 pub(crate) fn sh4(
     m: sh4::MemoryLocation,
     r0: sh4::GeneralRegisterLocation,

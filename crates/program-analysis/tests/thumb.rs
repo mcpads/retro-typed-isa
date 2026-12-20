@@ -2,6 +2,7 @@ use arm7tdmi::{
     AnalysisPoint, Arm7TdmiThumb, Location, LowRegister, ProcessorMode, Register, RegisterLocation,
     ShiftKind, ThumbImmediateOperation, ThumbInstruction as I, ThumbTransferWidth,
 };
+#[cfg(feature = "arm946e-s")]
 use arm946e_s::{Arm946EsThumb, ThumbInstruction as V5};
 use program_analysis::{AnalysisError, RegisterAnalysis};
 
@@ -32,15 +33,18 @@ fn word_aligned_pc_and_little_endian_values_keep_the_exchange_bit_on_both_profil
     let code = [(0x102, load(0, 4)), (0x104, bx(0))];
     let pool = [(0x108, [0x41, 2, 0, 8])];
     let v4 = Thumb::analyze_with_literals(&code, entry(0x102), &[loc(0)], &pool).unwrap();
-    let v5 = RegisterAnalysis::<Arm946EsThumb>::analyze_with_literals(
-        &code.map(|(pc, i)| (pc, V5::Armv4T(i))),
-        entry(0x102),
-        &[loc(0)],
-        &pool,
-    )
-    .unwrap();
     assert_eq!(v4.before(1, &loc(0)).unwrap().constant, Some(0x0800_0241));
-    assert_eq!(v4.before(1, &loc(0)), v5.before(1, &loc(0)));
+    #[cfg(feature = "arm946e-s")]
+    {
+        let v5 = RegisterAnalysis::<Arm946EsThumb>::analyze_with_literals(
+            &code.map(|(pc, i)| (pc, V5::Armv4T(i))),
+            entry(0x102),
+            &[loc(0)],
+            &pool,
+        )
+        .unwrap();
+        assert_eq!(v4.before(1, &loc(0)), v5.before(1, &loc(0)));
+    }
     assert_eq!(v4.after(0, &loc(0)), v4.before(1, &loc(0)));
     assert_eq!(v4.after(1, &loc(0)), v4.before(1, &loc(0)));
     assert_eq!(v4.after(2, &loc(0)), None);

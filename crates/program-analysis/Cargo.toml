@@ -7,21 +7,377 @@ license.workspace = true
 publish = false
 description = "Register definitions, uses and constant propagation over typed control flow"
 
+[features]
+# Keep the full API for existing consumers. Select individual CPU
+# profiles with default-features = false.
+default = [
+    "allegrex", "arm7tdmi", "arm946e-s", "m68000", "psx-r3000a",
+    "rp2a03", "sh2", "sh4", "sm83", "v30", "w65c816", "z80",
+]
+allegrex = ["dep:allegrex"]
+arm7tdmi = ["dep:arm7tdmi"]
+# This profile inherits the base ARMv4T types and instruction model.
+arm946e-s = ["dep:arm946e-s", "arm7tdmi"]
+m68000 = ["dep:m68000"]
+psx-r3000a = ["dep:psx-r3000a"]
+rp2a03 = ["dep:rp2a03"]
+sh2 = ["dep:sh2"]
+sh4 = ["dep:sh4"]
+sm83 = ["dep:sm83"]
+v30 = ["dep:v30"]
+w65c816 = ["dep:w65c816"]
+z80 = ["dep:z80"]
+
 [dependencies]
-allegrex = { path = "../allegrex" }
+allegrex = { path = "../allegrex", optional = true }
 typed-isa-core = { path = "../typed-isa-core" }
-arm7tdmi = { path = "../arm7tdmi" }
-arm946e-s = { path = "../arm946e-s" }
-m68000 = { path = "../m68000" }
-rp2a03 = { path = "../rp2a03" }
-sm83 = { path = "../sm83" }
-psx-r3000a = { path = "../psx-r3000a" }
-sh2 = { path = "../sh2" }
-sh4 = { path = "../sh4" }
-v30 = { path = "../v30" }
-w65c816 = { path = "../w65c816" }
-z80 = { path = "../z80" }
+arm7tdmi = { path = "../arm7tdmi", optional = true }
+arm946e-s = { path = "../arm946e-s", optional = true }
+m68000 = { path = "../m68000", optional = true }
+rp2a03 = { path = "../rp2a03", optional = true }
+sm83 = { path = "../sm83", optional = true }
+psx-r3000a = { path = "../psx-r3000a", optional = true }
+sh2 = { path = "../sh2", optional = true }
+sh4 = { path = "../sh4", optional = true }
+v30 = { path = "../v30", optional = true }
+w65c816 = { path = "../w65c816", optional = true }
+z80 = { path = "../z80", optional = true }
 thiserror.workspace = true
 
 [lints]
 workspace = true
+
+# Only build targets whose CPU dependencies are enabled. Shared tests
+# without CPU imports are discovered normally.
+
+[[example]]
+name = "checked_alignment"
+required-features = ["sh4"]
+
+[[example]]
+name = "checked_allegrex"
+required-features = ["allegrex"]
+
+[[example]]
+name = "checked_arm7_memory"
+required-features = ["arm7tdmi"]
+
+[[example]]
+name = "checked_call_region"
+required-features = ["sh4"]
+
+[[example]]
+name = "checked_calls"
+required-features = ["psx-r3000a"]
+
+[[example]]
+name = "checked_comparison"
+required-features = ["sh4"]
+
+[[example]]
+name = "checked_field_routes"
+required-features = ["sh4"]
+
+[[example]]
+name = "checked_m68000_table"
+required-features = ["m68000"]
+
+[[example]]
+name = "checked_memory"
+required-features = ["psx-r3000a"]
+
+[[example]]
+name = "checked_paths"
+required-features = ["psx-r3000a"]
+
+[[example]]
+name = "checked_sh2_choice"
+required-features = ["sh2"]
+
+[[example]]
+name = "checked_sh2_store"
+required-features = ["sh2"]
+
+[[example]]
+name = "checked_sh4_initializers"
+required-features = ["sh4"]
+
+[[example]]
+name = "checked_sh4_setup"
+required-features = ["sh4"]
+
+[[example]]
+name = "checked_sm83"
+required-features = ["sm83"]
+
+[[example]]
+name = "checked_sm83_buffer"
+required-features = ["sm83"]
+
+[[example]]
+name = "checked_sm83_frame"
+required-features = ["sm83"]
+
+[[example]]
+name = "checked_sm83_mapping"
+required-features = ["sm83"]
+
+[[example]]
+name = "checked_sm83_stores"
+required-features = ["sm83"]
+
+[[example]]
+name = "checked_sm83_words"
+required-features = ["sm83"]
+
+[[example]]
+name = "checked_table"
+required-features = ["psx-r3000a"]
+
+[[example]]
+name = "checked_thumb"
+required-features = ["arm7tdmi"]
+
+[[example]]
+name = "checked_z80_routes"
+required-features = ["z80"]
+
+[[example]]
+name = "guarded_callback"
+required-features = ["psx-r3000a"]
+
+[[test]]
+name = "alignment"
+required-features = ["sh2", "sh4"]
+
+[[test]]
+name = "allegrex"
+required-features = ["allegrex"]
+
+[[test]]
+name = "arm"
+required-features = ["arm7tdmi"]
+
+[[test]]
+name = "arm7_inventory"
+required-features = ["arm7tdmi"]
+
+[[test]]
+name = "arm7_memory"
+required-features = ["arm7tdmi"]
+
+[[test]]
+name = "arm_offsets"
+required-features = ["arm7tdmi"]
+
+[[test]]
+name = "call_closure"
+required-features = ["psx-r3000a"]
+
+[[test]]
+name = "call_graph"
+required-features = ["psx-r3000a"]
+
+[[test]]
+name = "call_regions"
+required-features = ["psx-r3000a", "sh2", "sh4"]
+
+[[test]]
+name = "comparison_edges"
+required-features = ["psx-r3000a"]
+
+[[test]]
+name = "comparison_routes"
+required-features = ["sh2", "sh4"]
+
+[[test]]
+name = "cursor_bounds"
+required-features = ["psx-r3000a"]
+
+[[test]]
+name = "dataflow"
+required-features = ["psx-r3000a", "sh2", "v30", "w65c816"]
+
+[[test]]
+name = "dispatch"
+required-features = ["psx-r3000a"]
+
+[[test]]
+name = "edge_refinement"
+required-features = ["psx-r3000a"]
+
+[[test]]
+name = "entry_values"
+required-features = ["psx-r3000a", "v30", "w65c816"]
+
+[[test]]
+name = "fallthrough_paths"
+required-features = ["arm7tdmi", "sh2", "sh4", "sm83"]
+
+[[test]]
+name = "field_reads"
+required-features = ["psx-r3000a", "sh2", "sh4"]
+
+[[test]]
+name = "field_routes"
+required-features = ["sh2", "sh4"]
+
+[[test]]
+name = "field_updates"
+required-features = ["psx-r3000a", "sh2", "sh4"]
+
+[[test]]
+name = "function_calls"
+required-features = ["psx-r3000a"]
+
+[[test]]
+name = "guarded_callbacks"
+required-features = ["psx-r3000a", "sh2"]
+
+[[test]]
+name = "handler_paths"
+required-features = ["arm7tdmi", "sh2", "sh4", "sm83"]
+
+[[test]]
+name = "indirect_calls"
+required-features = ["psx-r3000a", "sh2"]
+
+[[test]]
+name = "jump_routes"
+required-features = ["psx-r3000a", "sh2", "sm83"]
+
+[[test]]
+name = "m68000"
+required-features = ["m68000"]
+
+[[test]]
+name = "memory_inventory"
+required-features = ["rp2a03", "sm83", "w65c816"]
+
+[[test]]
+name = "memory_policy"
+required-features = ["psx-r3000a", "rp2a03", "sm83", "w65c816"]
+
+[[test]]
+name = "path_closure"
+required-features = ["psx-r3000a"]
+
+[[test]]
+name = "paths"
+required-features = ["psx-r3000a", "sh2", "v30", "w65c816"]
+
+[[test]]
+name = "psx_memory"
+required-features = ["psx-r3000a"]
+
+[[test]]
+name = "psx_merges"
+required-features = ["psx-r3000a"]
+
+[[test]]
+name = "required_writes"
+required-features = ["sm83"]
+
+[[test]]
+name = "rp2a03"
+required-features = ["rp2a03"]
+
+[[test]]
+name = "rp2a03_memory"
+required-features = ["rp2a03"]
+
+[[test]]
+name = "sh2_choice"
+required-features = ["sh2"]
+
+[[test]]
+name = "sh2_word_store"
+required-features = ["sh2"]
+
+[[test]]
+name = "sh4_calls"
+required-features = ["sh4"]
+
+[[test]]
+name = "sh4_initializers"
+required-features = ["sh4"]
+
+[[test]]
+name = "sh4_setups"
+required-features = ["sh4"]
+
+[[test]]
+name = "sm83"
+required-features = ["sm83"]
+
+[[test]]
+name = "sm83_copies"
+required-features = ["sm83"]
+
+[[test]]
+name = "sm83_fills"
+required-features = ["sm83"]
+
+[[test]]
+name = "sm83_frames"
+required-features = ["sm83"]
+
+[[test]]
+name = "sm83_guards"
+required-features = ["sm83"]
+
+[[test]]
+name = "sm83_mapping"
+required-features = ["sm83"]
+
+[[test]]
+name = "sm83_packing"
+required-features = ["sm83"]
+
+[[test]]
+name = "sm83_stores"
+required-features = ["sm83"]
+
+[[test]]
+name = "sm83_words"
+required-features = ["sm83"]
+
+[[test]]
+name = "sm83_write_arms"
+required-features = ["sm83"]
+
+[[test]]
+name = "superh_slots"
+required-features = ["sh2", "sh4"]
+
+[[test]]
+name = "thumb"
+required-features = ["arm7tdmi"]
+
+[[test]]
+name = "value_closure"
+required-features = ["psx-r3000a"]
+
+[[test]]
+name = "values"
+required-features = ["psx-r3000a", "sh2"]
+
+[[test]]
+name = "w65c816"
+required-features = ["w65c816"]
+
+[[test]]
+name = "w65c816_memory"
+required-features = ["w65c816"]
+
+[[test]]
+name = "word_contracts"
+required-features = ["psx-r3000a"]
+
+[[test]]
+name = "word_literals"
+required-features = ["psx-r3000a", "sh2"]
+
+[[test]]
+name = "z80"
+required-features = ["z80"]

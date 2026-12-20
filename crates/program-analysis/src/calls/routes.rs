@@ -67,6 +67,13 @@ pub enum RouteError {
 
 use RouteError::Invalid;
 
+#[cfg_attr(
+    not(any(feature = "sh2", feature = "sh4")),
+    expect(
+        dead_code,
+        reason = "only SuperH supplies relations to the shared route checker"
+    )
+)]
 #[derive(Clone, Copy)]
 pub(super) enum Relation {
     Eq,
@@ -76,6 +83,10 @@ pub(super) enum Relation {
     Hi,
 }
 
+#[cfg_attr(
+    not(any(feature = "sh2", feature = "sh4")),
+    expect(dead_code, reason = "the PSX route decoder always yields Other")
+)]
 pub(super) enum Op<L> {
     Load(u8, L),
     Immediate(Relation, L, u32),
@@ -86,6 +97,7 @@ pub(super) enum Op<L> {
     Other,
 }
 
+#[cfg(any(feature = "sh2", feature = "sh4"))]
 macro_rules! superh {
     ($isa:ident, $reg:path) => {
         fn route_op(i: &Self::Instruction) -> super::routes::Op<Self::Location> {
@@ -116,6 +128,7 @@ macro_rules! superh {
         }
     };
 }
+#[cfg(any(feature = "sh2", feature = "sh4"))]
 pub(super) use superh;
 
 #[derive(Clone, Copy)]

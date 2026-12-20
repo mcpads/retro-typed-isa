@@ -3,11 +3,16 @@
 //! No memory is read, no mapping is assumed and no execution is simulated.
 
 use crate::{ByteSpan, RegisterAnalysis, RegisterProfile, alignment::Error};
-use typed_isa_core::{AccessKind, LocationAccess};
+#[cfg(feature = "sm83")]
+use typed_isa_core::AccessKind;
+use typed_isa_core::LocationAccess;
 
+#[cfg(feature = "arm7tdmi")]
 pub mod arm7;
 mod policy;
+#[cfg(feature = "rp2a03")]
 mod rp2a03;
+#[cfg(feature = "w65c816")]
 mod w65c816;
 pub use policy::{Policy, Reason, Violation};
 
@@ -41,12 +46,21 @@ impl<S: MemoryProfile> RegisterAnalysis<S> {
     }
 }
 
+#[cfg(any(
+    feature = "arm7tdmi",
+    feature = "psx-r3000a",
+    feature = "rp2a03",
+    feature = "sm83",
+    feature = "w65c816"
+))]
 type Parts = (ByteSpan, Option<ByteSpan>);
 
+#[cfg(any(feature = "rp2a03", feature = "sm83"))]
 fn byte(n: u32) -> ByteSpan {
     ByteSpan::new(n, 1).expect("one byte")
 }
 
+#[cfg(feature = "sm83")]
 impl MemoryProfile for sm83::Sm83 {
     fn operands(
         a: &RegisterAnalysis<Self>,
@@ -81,6 +95,7 @@ impl MemoryProfile for sm83::Sm83 {
     }
 }
 
+#[cfg(feature = "psx-r3000a")]
 impl MemoryProfile for psx_r3000a::PsxR3000A {
     fn operands(
         a: &RegisterAnalysis<Self>,
@@ -98,6 +113,13 @@ impl MemoryProfile for psx_r3000a::PsxR3000A {
     }
 }
 
+#[cfg(any(
+    feature = "arm7tdmi",
+    feature = "psx-r3000a",
+    feature = "rp2a03",
+    feature = "sm83",
+    feature = "w65c816"
+))]
 fn collect<L>(
     accesses: &[LocationAccess<L>],
     mut resolve: impl FnMut(&LocationAccess<L>) -> Option<Result<Parts, Error>>,

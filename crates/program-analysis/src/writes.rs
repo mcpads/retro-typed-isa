@@ -6,7 +6,9 @@
 //! relevant store from instruction facts, prove its width and value, and
 //! reject any unaccounted alias or intervening call effect.
 
+#[cfg(feature = "sh2")]
 mod word;
+#[cfg(feature = "sh2")]
 pub use word::{Sh2WordAddress, Sh2WordError, Sh2WordOp, Sh2WordStore};
 
 /// Failure of a required store or exit check.

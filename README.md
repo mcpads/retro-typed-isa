@@ -16,6 +16,7 @@ processors outside that profile.
 ## Documentation
 
 - [Using the API](API.md) walks through dependency setup, runnable examples and diagnostics.
+- [Selecting CPU profiles](API.md#select-cpu-profiles-for-program-analysis) shows how to build `program-analysis` for one or more CPUs. The default includes all profiles.
 - [Design principles](DESIGN.md) explain project scope, layer ownership and criteria for completeness.
 - [Typed ISA protocol](ISA.md) defines the byte, placement and final-write contracts.
 - [Static semantics protocol](SEMANTICS.md) defines instruction effects and the checks built on them.

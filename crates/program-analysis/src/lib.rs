@@ -1,54 +1,59 @@
 //! Forward register analysis over a caller-declared typed inventory.
 //! Only synchronous, normally completing execution is covered. Supply an
-//! independent entry with no pending results. Only the optional [calls]
+//! independent entry with no pending results. Only the optional `calls`
 //! policy can recover values from declared private stack saves.
 //!
 //! Use [RegisterAnalysis] for reaching writes, [verify_value_paths] to
 //! enforce a condition along paths, [alignment] for effective addresses,
 //! [bounds] for object layout and [memory::Policy] for permitted reads
-//! and writes at reachable instructions. For complete routines, see
-//! the examples for [SM83 buffers](calls::sm83::Proof::verify_word_packing)
-//! and [SuperH decisions](calls::Function::with_field_routes). For two
-//! independent inputs see [calls::Function::with_comparison_routes].
-//! For local SH-2 fragments see [dispatch::Sh2LongwordChoice] and
-//! [writes::Sh2WordStore].
-//!
-//! # Register definitions across a delay slot
-//!
-//! A PSX load in a branch slot leaves the old value visible to the first
-//! instruction at the destination. The subsequent read sees the new definition.
-//!
-//! ```
-//! use program_analysis::{Definition, RegisterAnalysis};
-//! use psx_r3000a::{Instruction as I, Location::Gpr, PsxR3000A, Register as R};
-//!
-//! let code = [
-//!     (0, I::Addiu { rt: R::T0, rs: R::ZERO, immediate: 9 }),
-//!     (4, I::J { target: 32 }),
-//!     (8, I::Lw { rt: R::T0, base: R::A0, offset: 0 }),
-//!     (32, I::Addiu { rt: R::T1, rs: R::T0, immediate: 1 }),
-//!     (36, I::Addu { rd: R::T2, rs: R::T0, rt: R::ZERO }),
-//! ];
-//! let t0 = Gpr(R::T0);
-//! let t1 = Gpr(R::T1);
-//! let analysis = RegisterAnalysis::<PsxR3000A>::analyze(&code, 0, &[t0, t1]).unwrap();
-//! assert_eq!(analysis.graph().slot_owner(2), Some(1));
-//! assert_eq!(analysis.before(4, &t1).unwrap().constant, Some(10));
-//! assert_eq!(analysis.before(4, &t0).unwrap().constant, None);
-//! assert_eq!(analysis.uses(Definition::Write(2), &t0), Some(vec![4]));
-//! ```
+//! and writes at reachable instructions. CPU features are additive. Defaults
+//! include every profile. Select `arm7tdmi` with default features disabled
+//! for ARM7TDMI analysis in both ARM and Thumb state.
+#![cfg_attr(
+    feature = "psx-r3000a",
+    doc = "\nSee [pending_load] for a load across a PSX branch slot."
+)]
+#![cfg_attr(
+    feature = "sm83",
+    doc = "\nFor SM83 buffers see [calls::sm83::Proof::verify_word_packing]."
+)]
+#![cfg_attr(
+    any(feature = "sh2", feature = "sh4"),
+    doc = "\nFor SuperH decisions see [calls::Function::with_field_routes] and [calls::Function::with_comparison_routes]."
+)]
+#![cfg_attr(
+    feature = "sh2",
+    doc = "\nFor local SH-2 fragments see [dispatch::Sh2LongwordChoice] and [writes::Sh2WordStore]."
+)]
 #![deny(missing_docs)]
 pub mod alignment;
 pub mod bounds;
+#[cfg(any(feature = "psx-r3000a", feature = "sh2", feature = "sh4"))]
 pub mod calls;
+#[cfg(all(
+    feature = "sm83",
+    not(any(feature = "psx-r3000a", feature = "sh2", feature = "sh4"))
+))]
+/// SM83 call and return checks.
+pub mod calls {
+    pub mod sm83;
+}
+#[cfg(any(
+    feature = "m68000",
+    feature = "psx-r3000a",
+    feature = "sh2",
+    feature = "z80"
+))]
 pub mod dispatch;
 pub mod memory;
 mod paths;
 mod profiles;
+#[cfg(any(feature = "sh2", feature = "sh4"))]
 mod superh;
 mod values;
 pub mod writes;
 pub use paths::{ReadyError, ReadyPathError, verify_ready_paths};
+#[cfg(feature = "psx-r3000a")]
 pub use profiles::pending_load;
 pub use values::{
     ByteSpan, RegisterValue, RegisterValues, ValuePathError, verify_value_paths,

@@ -2,9 +2,10 @@
 //! A5 (addressing modes 1 and 2). Decode fixed ARM words independently
 //! of the register transfer rules under test.
 use arm7tdmi::{
-    AnalysisPoint, Arm7TdmiArm, ArmInstruction, Condition, ExecutionState, Flag, Location,
-    ProcessorMode, Register, decode_arm_bytes,
+    AnalysisPoint, Arm7TdmiArm, ArmInstruction, ExecutionState, Flag, Location, ProcessorMode,
+    Register, decode_arm_bytes,
 };
+#[cfg(feature = "arm946e-s")]
 use arm946e_s::{Arm946EsArm, ArmInstruction as V5};
 use program_analysis::{AnalysisError, Definition, RegisterAnalysis, verify_value_paths};
 use std::collections::BTreeSet;
@@ -45,7 +46,9 @@ fn rotated_immediates_shifted_add_and_subtract_keep_exact_values_in_both_profile
     let regs = [r(2), r(4), r(5)];
     let entry = point(ProcessorMode::Unknown);
     let base = Arm::analyze(&program, entry, &regs).unwrap();
+    #[cfg(feature = "arm946e-s")]
     let extended: Vec<_> = program.iter().map(|&(at, i)| (at, V5::Armv4T(i))).collect();
+    #[cfg(feature = "arm946e-s")]
     let v5 = RegisterAnalysis::<Arm946EsArm>::analyze(&extended, entry, &regs).unwrap();
     for (idx, (reg, expected)) in [
         (2, 0xab00),
@@ -57,6 +60,7 @@ fn rotated_immediates_shifted_add_and_subtract_keep_exact_values_in_both_profile
     .enumerate()
     {
         assert_eq!(base.after(idx, &r(reg)).unwrap().constant, Some(expected));
+        #[cfg(feature = "arm946e-s")]
         assert_eq!(base.after(idx, &r(reg)), v5.after(idx, &r(reg)));
     }
     let partial = Arm::analyze(&program, entry, &[r(4), r(5)]).unwrap();
@@ -74,25 +78,28 @@ fn conditional_writers_keep_both_origins_and_extensions_cannot_reuse_a_stale_val
         value.definitions,
         BTreeSet::from([Definition::Write(0), Definition::Write(1)])
     );
-    let r2 = Register::new(2).unwrap();
-    let v5 = RegisterAnalysis::<Arm946EsArm>::analyze(
-        &[
-            (0x100, V5::Armv4T(program[0].1)),
-            (
-                0x104,
-                V5::CountLeadingZeros {
-                    condition: Condition::Always,
-                    destination: r2,
-                    source: r2,
-                },
-            ),
-        ],
-        entry,
-        &[r(2)],
-    )
-    .unwrap();
-    assert_eq!(v5.before(1, &r(2)).unwrap().constant, Some(0xab00));
-    assert_eq!(v5.after(1, &r(2)).unwrap().constant, None);
+    #[cfg(feature = "arm946e-s")]
+    {
+        let r2 = Register::new(2).unwrap();
+        let v5 = RegisterAnalysis::<Arm946EsArm>::analyze(
+            &[
+                (0x100, V5::Armv4T(program[0].1)),
+                (
+                    0x104,
+                    V5::CountLeadingZeros {
+                        condition: arm7tdmi::Condition::Always,
+                        destination: r2,
+                        source: r2,
+                    },
+                ),
+            ],
+            entry,
+            &[r(2)],
+        )
+        .unwrap();
+        assert_eq!(v5.before(1, &r(2)).unwrap().constant, Some(0xab00));
+        assert_eq!(v5.after(1, &r(2)).unwrap().constant, None);
+    }
 }
 
 #[test]
@@ -133,19 +140,22 @@ fn literal_uses_arm_pc_bias_sign_and_width_and_rejects_a_false_predicate_assumpt
         let program = code(&[word]);
         let entry = point(ProcessorMode::Unknown);
         let base = Arm::analyze_with_literals(&program, entry, &[r(1)], &pool).unwrap();
-        let v5 = RegisterAnalysis::<Arm946EsArm>::analyze_with_literals(
-            &[(0x100, V5::Armv4T(program[0].1))],
-            entry,
-            &[r(1)],
-            &pool,
-        )
-        .unwrap();
         assert_eq!(
             base.after(0, &r(1)).unwrap().constant,
             expected,
             "{word:#x}"
         );
-        assert_eq!(base.after(0, &r(1)), v5.after(0, &r(1)));
+        #[cfg(feature = "arm946e-s")]
+        {
+            let v5 = RegisterAnalysis::<Arm946EsArm>::analyze_with_literals(
+                &[(0x100, V5::Armv4T(program[0].1))],
+                entry,
+                &[r(1)],
+                &pool,
+            )
+            .unwrap();
+            assert_eq!(base.after(0, &r(1)), v5.after(0, &r(1)));
+        }
     }
 }
 
@@ -190,18 +200,21 @@ fn equal_immediates_can_have_different_flag_effects() {
     for (word, writes_flags) in [(0xe3a0_40a5, false), (0xe3b0_40a5, true)] {
         let p = code(&[word]); // MOV or MOVS r4, #0xa5
         let base = Arm::analyze(&p, entry, &[r(4)]).unwrap();
-        let extended = RegisterAnalysis::<Arm946EsArm>::analyze(
-            &[(p[0].0, V5::Armv4T(p[0].1))],
-            entry,
-            &[r(4)],
-        )
-        .unwrap();
         assert_eq!(base.after(0, &r(4)).unwrap().constant, Some(0xa5));
-        assert_eq!(extended.after(0, &r(4)), base.after(0, &r(4)));
         let v4 = &base.graph().facts().instructions()[0].semantics;
-        let v5 = &extended.graph().facts().instructions()[0].semantics;
         assert_eq!(v4.may_write::<Arm7TdmiArm>(&zero), writes_flags);
-        assert_eq!(v5.may_write::<Arm946EsArm>(&zero), writes_flags);
+        #[cfg(feature = "arm946e-s")]
+        {
+            let extended = RegisterAnalysis::<Arm946EsArm>::analyze(
+                &[(p[0].0, V5::Armv4T(p[0].1))],
+                entry,
+                &[r(4)],
+            )
+            .unwrap();
+            assert_eq!(extended.after(0, &r(4)), base.after(0, &r(4)));
+            let v5 = &extended.graph().facts().instructions()[0].semantics;
+            assert_eq!(v5.may_write::<Arm946EsArm>(&zero), writes_flags);
+        }
     }
 }
 
@@ -209,23 +222,26 @@ fn equal_immediates_can_have_different_flag_effects() {
 fn known_status_operand_does_not_prove_the_next_mode_or_state() {
     // MOV r2, #0xd3 / MSR CPSR_c, r2 / MOV sp, r2
     let p = code(&[0xe3a0_20d3, 0xe121_f002, 0xe1a0_d002]);
-    let v5: Vec<_> = p.iter().map(|&(pc, i)| (pc, V5::Armv4T(i))).collect();
     let entry = point(ProcessorMode::System);
     let next = AnalysisPoint::new(0x108, ExecutionState::Unknown, ProcessorMode::Unknown);
     let a = Arm::analyze(&p[..2], entry, &[r(2)]).unwrap();
-    let b = RegisterAnalysis::<Arm946EsArm>::analyze(&v5[..2], entry, &[r(2)]).unwrap();
     assert_eq!(a.before(1, &r(2)).unwrap().constant, Some(0xd3));
-    assert_eq!(b.before(1, &r(2)), a.before(1, &r(2)));
     assert_eq!(a.graph().external_successors(1).unwrap(), [next]);
-    assert_eq!(b.graph().external_successors(1).unwrap(), [next]);
     assert!(matches!(
         Arm::analyze(&p, entry, &[r(2)]),
         Err(AnalysisError::Flow(FlowError::Semantics(_)))
     ));
-    assert!(matches!(
-        RegisterAnalysis::<Arm946EsArm>::analyze(&v5, entry, &[r(2)]),
-        Err(AnalysisError::Flow(FlowError::Semantics(_)))
-    ));
+    #[cfg(feature = "arm946e-s")]
+    {
+        let v5: Vec<_> = p.iter().map(|&(pc, i)| (pc, V5::Armv4T(i))).collect();
+        let b = RegisterAnalysis::<Arm946EsArm>::analyze(&v5[..2], entry, &[r(2)]).unwrap();
+        assert_eq!(b.before(1, &r(2)), a.before(1, &r(2)));
+        assert_eq!(b.graph().external_successors(1).unwrap(), [next]);
+        assert!(matches!(
+            RegisterAnalysis::<Arm946EsArm>::analyze(&v5, entry, &[r(2)]),
+            Err(AnalysisError::Flow(FlowError::Semantics(_)))
+        ));
+    }
 }
 
 #[test]

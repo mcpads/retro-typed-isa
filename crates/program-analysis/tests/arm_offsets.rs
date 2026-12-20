@@ -2,6 +2,7 @@
 //! SP-relative formats. Fixed little-endian encodings keep the expected
 //! byte displacements independent of the profile's offset representation.
 use arm7tdmi::{AnalysisPoint, Arm7TdmiArm, Arm7TdmiThumb, Location, ProcessorMode, Register};
+#[cfg(feature = "arm946e-s")]
 use arm946e_s::{Arm946EsArm, Arm946EsThumb};
 use program_analysis::{
     ByteSpan,
@@ -184,21 +185,25 @@ where
 #[test]
 fn scalar_offsets_on_both_arm_states() {
     arm::<Arm7TdmiArm>();
-    arm::<Arm946EsArm>();
-    let double = arm946e_s::decode_arm_bytes(&0xe1c3_00d8_u32.to_le_bytes()).unwrap();
-    assert_eq!(
-        verify_arm_offset::<Arm946EsArm>(
-            &double,
-            AnalysisPoint::arm(0, ProcessorMode::System),
-            4,
-            |_| Some(0)
-        ),
-        Err(Error::Unsupported)
-    );
+    #[cfg(feature = "arm946e-s")]
+    {
+        arm::<Arm946EsArm>();
+        let double = arm946e_s::decode_arm_bytes(&0xe1c3_00d8_u32.to_le_bytes()).unwrap();
+        assert_eq!(
+            verify_arm_offset::<Arm946EsArm>(
+                &double,
+                AnalysisPoint::arm(0, ProcessorMode::System),
+                4,
+                |_| Some(0)
+            ),
+            Err(Error::Unsupported)
+        );
+    }
 }
 
 #[test]
 fn scalar_offsets_on_both_thumb_states() {
     thumb::<Arm7TdmiThumb>();
+    #[cfg(feature = "arm946e-s")]
     thumb::<Arm946EsThumb>();
 }

@@ -303,6 +303,7 @@ impl<L: Copy + Eq> Frame<L> {
                 {
                     *reg
                 }
+                #[cfg(feature = "psx-r3000a")]
                 (_, Some(Action::Part)) if width < 4 => {
                     if write {
                         self.words.remove(&(at & !3));

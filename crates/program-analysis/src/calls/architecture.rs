@@ -3,17 +3,29 @@
 
 use super::comparison::Comparison;
 use crate::{ByteSpan, RegisterProfile, RegisterValue, RegisterValues};
+#[cfg(any(feature = "psx-r3000a", feature = "sh2"))]
 use Action::*;
+#[cfg(any(feature = "psx-r3000a", feature = "sh2"))]
 use Address::*;
+#[cfg(feature = "psx-r3000a")]
 use psx_r3000a as p;
+#[cfg(feature = "sh2")]
 use sh2 as h;
 
+#[cfg_attr(
+    not(any(feature = "sh2", feature = "sh4")),
+    expect(
+        dead_code,
+        reason = "only SuperH produces Restore, Push and Pop for the shared stack checker"
+    )
+)]
 pub(super) enum Action<L> {
     Adjust(i32),
     Restore(L),
     Push(L),
     Pop(L),
     Word(L),
+    #[cfg(feature = "psx-r3000a")]
     Part,
 }
 
@@ -76,6 +88,7 @@ pub(super) trait Machine:
     }
 }
 
+#[cfg(feature = "psx-r3000a")]
 impl Machine for p::PsxR3000A {
     fn point(pc: u32) -> u32 {
         pc
@@ -272,6 +285,7 @@ impl Machine for p::PsxR3000A {
     }
 }
 
+#[cfg(feature = "sh2")]
 impl Machine for h::Sh2 {
     fn point(pc: u32) -> u32 {
         pc
@@ -414,6 +428,7 @@ impl Machine for h::Sh2 {
     }
 }
 
+#[cfg(any(feature = "sh2", feature = "sh4"))]
 pub(super) fn superh_span<L: Clone + Eq>(
     address: crate::superh::Address<L>,
     values: &RegisterValues<L>,

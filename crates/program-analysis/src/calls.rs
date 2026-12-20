@@ -1,5 +1,8 @@
-//! See [sm83] for byte-addressed stacks and inline hooks. The word-oriented
-//! checks below verify conventions over a closed set of typed functions and explicit
+#![cfg_attr(
+    feature = "sm83",
+    doc = "See [sm83] for byte-addressed stacks and inline hooks.\n"
+)]
+//! The word-oriented checks verify conventions over a closed set of typed functions and explicit
 //! external assumptions. This policy is separate from ordinary flow and
 //! liveness. No callee behavior is inferred from an address or a name.
 //!
@@ -21,9 +24,12 @@ mod guard;
 mod memory;
 mod region;
 mod routes;
+#[cfg(feature = "sh4")]
 mod setup;
+#[cfg(feature = "sm83")]
 pub mod sm83;
 mod stack;
+#[cfg(feature = "sh4")]
 mod superh4;
 mod transfer;
 mod words;
@@ -31,17 +37,26 @@ mod words;
 pub use contract::Contract;
 pub use fields::{FieldRead, FieldUpdate};
 pub use graph::{Call, CallbackCall, Proof, StackUsage};
-pub use region::{Region, RegionProof, verify_psx_region, verify_sh2_region, verify_sh4_region};
+#[cfg(feature = "psx-r3000a")]
+pub use region::verify_psx_region;
+#[cfg(feature = "sh2")]
+pub use region::verify_sh2_region;
+#[cfg(feature = "sh4")]
+pub use region::verify_sh4_region;
+pub use region::{Region, RegionProof};
 pub use routes::{ComparisonLoad, ComparisonRoutes, FieldInput, FieldRoutes, RouteError};
+#[cfg(feature = "sh4")]
 pub use setup::{
     SetupError, Sh4CallSetup, Sh4InitializedCall, Sh4Input, Sh4Integer, verify_sh4_call_setups,
     verify_sh4_initialized_calls,
 };
+#[cfg(feature = "sh4")]
 pub use superh4::verify_sh4_with_literals;
 pub use words::{Callback, Inputs, Origin, Permit, WordContract, WordProof, WordStore};
 
 use self::{architecture::Machine, contract::Bounds, stack::Frame, transfer::Transfer};
 use crate::{ReadyError, RegisterValue, RegisterValues, paths};
+#[cfg(feature = "psx-r3000a")]
 use psx_r3000a as psx;
 use std::{
     cell::RefCell,
@@ -141,16 +156,18 @@ impl<'a, I, L> Function<'a, I, L> {
     ///
     /// Pair each input with a [FieldRead]. An [updated word](FieldInput::Updated)
     /// also requires a [FieldUpdate]. Pass the completed function to
-    /// [verify_sh2] or [verify_sh4_with_literals]. [RouteError::Mismatch]
+    /// `verify_sh2` or `verify_sh4_with_literals`. [RouteError::Mismatch]
     /// identifies a tested word and the two destinations.
-    ///
-    /// # Example
-    ///
-    /// The first decision uses the loaded mode. The second uses a counter
-    /// after adding one. Check both decisions against independent ranges,
-    /// then invert a branch and change the comparison.
-    ///
-    #[doc = concat!("```rust\n", include_str!("../examples/checked_field_routes.rs"), "\n```")]
+    #[cfg_attr(
+        feature = "sh4",
+        doc = concat!(
+            "\n# SH-4 example\n\n",
+            "Check the loaded mode and the incremented counter against independent ranges, ",
+            "then invert a branch and change the comparison.\n\n```rust\n",
+            include_str!("../examples/checked_field_routes.rs"),
+            "\n```"
+        )
+    )]
     #[must_use]
     pub fn with_field_routes(mut self, routes: &'a [FieldRoutes<'a>]) -> Self {
         self.routes = routes;
@@ -160,13 +177,16 @@ impl<'a, I, L> Function<'a, I, L> {
     /// Check the first destination for every ordering of two independently
     /// loaded SuperH values. The caller verifies both effective addresses.
     /// See [ComparisonRoutes] for the admitted operations and assumptions.
-    ///
-    /// # Example
-    ///
-    /// Check a strict comparison. The failure shows how to identify an
-    /// equality case that takes the wrong branch for a proposed contract.
-    ///
-    #[doc = concat!("```rust\n", include_str!("../examples/checked_comparison.rs"), "\n```")]
+    #[cfg_attr(
+        feature = "sh4",
+        doc = concat!(
+            "\n# SH-4 example\n\n",
+            "Check a strict comparison and identify an equality case ",
+            "that takes the wrong branch.\n\n```rust\n",
+            include_str!("../examples/checked_comparison.rs"),
+            "\n```"
+        )
+    )]
     #[must_use]
     pub fn with_comparison_routes(mut self, routes: &'a [ComparisonRoutes]) -> Self {
         self.comparisons = routes;
@@ -200,7 +220,7 @@ impl<'a, I, L> Function<'a, I, L> {
     }
 
     /// Declare word effects to check in this definition or assume for an
-    /// external. Use [verify_psx_with_words] or [verify_sh2_with_words].
+    /// external. Use `verify_psx_with_words` or `verify_sh2_with_words`.
     pub fn with_words(mut self, words: WordContract<'a, L>) -> Self {
         self.words = words;
         self
@@ -318,6 +338,7 @@ pub enum Error<F, L> {
     Route(#[from] RouteError),
     /// A required call argument or field could not be proved.
     #[error(transparent)]
+    #[cfg(feature = "sh4")]
     Setup(#[from] SetupError),
     /// A structural, readiness or function-specific check failed.
     #[error("function {entry:#010x}: {source:#}")]
@@ -339,6 +360,7 @@ pub enum Error<F, L> {
 /// alignment in bytes at each call. Use `|_| false` to forbid all stores
 /// outside verified stack forms. The stack grows down, with signed ADDIU
 /// adjustments and ordinary byte, halfword and word accesses through SP.
+#[cfg(feature = "psx-r3000a")]
 pub fn verify_psx(
     functions: &[Function<'_, psx::Instruction, psx::Location>],
     alignment: u32,
@@ -352,6 +374,7 @@ pub fn verify_psx(
 /// alignment in bytes at each call. Use `|_| false` to forbid all stores
 /// outside verified stack forms. Supports immediate SP adjustments and
 /// paired longword pre-decrement and post-increment saves of GPRs, PR and SR.
+#[cfg(feature = "sh2")]
 pub fn verify_sh2(
     functions: &[Function<'_, sh2::Instruction, sh2::Location>],
     alignment: u32,
@@ -360,10 +383,11 @@ pub fn verify_sh2(
     verify_sh2_with_literals(functions, alignment, &[], allow)
 }
 
-/// As [verify_sh2], supplying immutable, aligned big-endian longwords
+/// As `verify_sh2`, supplying immutable, aligned big-endian longwords
 /// to PC-relative MOV.L loads at their exact pool addresses. Literal
 /// bytes must not overlap code. The caller establishes their contents
 /// throughout execution, including disjointness from all possible writes.
+#[cfg(feature = "sh2")]
 pub fn verify_sh2_with_literals(
     functions: &[Function<'_, sh2::Instruction, sh2::Location>],
     alignment: u32,
@@ -389,6 +413,7 @@ fn ordinary(allowed: bool) -> Permit {
 /// An external callback requires BEQ against zero on the loaded register
 /// and JALR on the guarded fallthrough. The caller owns physical aliases
 /// and must account for asynchronous interference and reentrant writes.
+#[cfg(feature = "psx-r3000a")]
 pub fn verify_psx_with_words(
     functions: &[Function<'_, psx::Instruction, psx::Location>],
     alignment: u32,
@@ -400,9 +425,10 @@ pub fn verify_psx_with_words(
 }
 
 /// As [verify_sh2_with_literals], with the same word obligations as
-/// [verify_psx_with_words]. Use register-indirect MOV.L. A guarded JSR
+/// `verify_psx_with_words`. Use register-indirect MOV.L. A guarded JSR
 /// requires TST Rn,Rn followed immediately by BT or BT/S to skip zero.
 /// Writable words must be separate from immutable literal pools.
+#[cfg(feature = "sh2")]
 pub fn verify_sh2_with_words(
     functions: &[Function<'_, sh2::Instruction, sh2::Location>],
     alignment: u32,

@@ -18,7 +18,7 @@ use sh4::{
 /// saves. Immutable aligned longwords supply little-endian MOV.L values
 /// and sign-extended MOV.W halves. The caller establishes pool contents,
 /// physical disjointness, entry coverage and the store policy as for
-/// [super::verify_sh2_with_literals].
+/// `verify_sh2_with_literals`.
 pub fn verify_sh4_with_literals(
     functions: &[Function<'_, I, L>],
     fpscr: FpscrState,
