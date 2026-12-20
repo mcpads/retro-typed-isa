@@ -130,6 +130,27 @@ selector. Their transfers do not name a discardable link register.
 
 **References and classification.** Placed branch and jump targets are code targets. Base-plus-offset memory operands remain symbolic ISA accesses; a separate value-analysis layer may refine them. Every 32-bit word receives an exact profile classification; reserved fields and out-of-profile selectors preserve the four source bytes only in the non-executable classification result.
 
+**Unaligned transfers.** [IDT SWL/SWR](https://cgi.cse.unsw.edu.au/~cs3231/doc/R3000.pdf#page=284)
+and the [PSX-SPX byte tables](https://psx-spx.consoledev.net/cpuspecifications/#unaligned-loadstore-details)
+select bytes within one little-endian word. LWL/SWL include the word start
+through the effective byte. LWR/SWR include that byte through the word end.
+`MemoryLocation::merge` now carries `Option<MergeSide>`. Use `.is_some()`
+for the old Boolean test. `byte_len` remains the operand width.
+`resolve(base_value)` returns the actual transferred interval. Zero-based
+references use this interval. Relative overlap uses all four possible base
+residues and returns unknown on disagreement. A partial load depends on
+the prior destination. Stores have no architectural read of adjacent
+bytes. This model does not predict bus cycles or device effects.
+
+**GTE registers.** [PSX-SPX GTE](https://psx-spx.consoledev.net/geometrytransformationenginegte/)
+describes SXYP, the IRGB/ORGB color conversion, and LZCS/LZCR. COP2
+transfers report backing registers. The encoded port remains in the
+instruction. SXYP reads SXY2 and pushes the FIFO on write. Both color
+ports read IR1 through IR3. Only IRGB writes them. LZCS updates LZCR.
+Writes to ORGB and LZCR leave the data registers unchanged. NCS/NCT
+copy RGBC.CODE. MVMVA matrix 3 depends on RGBC, IR0, RT13 and RT22.
+These are dependencies, with no coprocessor timing or flag-value proof.
+
 **Semantic gate.** Independent entries cover the MIPS core, COP0, COP2 transfer, and every documented GTE command. [BLTZAL and BGEZAL](https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/) compare the incoming source and write PC + 8 to `$ra` on both paths, as in [IDT R30xx table 2.6b](https://stuff.mit.edu/afs/sipb/contrib/doc/specs/ic/cpu/mips/r3051.pdf#page=34). The gate includes these unconditional writes, delay-slot behavior, merge-load read-modify-write effects, and GTE accumulator and flag effects rather than inferring them from operand names.
 
 ## HuC6280

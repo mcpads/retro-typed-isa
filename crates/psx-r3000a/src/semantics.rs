@@ -98,6 +98,15 @@ impl GteControlRegister {
     }
 }
 
+/// Portion of a little-endian word selected by an unaligned transfer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MergeSide {
+    /// LWL or SWL, from the aligned word start through the effective byte.
+    Left,
+    /// LWR or SWR, from the effective byte through the aligned word end.
+    Right,
+}
+
 /// Symbolic base-plus-displacement R3000A memory location.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct MemoryLocation {
@@ -105,10 +114,66 @@ pub struct MemoryLocation {
     pub base: Register,
     /// Signed byte displacement from `base`.
     pub displacement: i16,
-    /// Number of bytes participating in the architectural access.
+    /// Operand width in bytes. For a merge this is the containing word size.
     pub byte_len: u8,
-    /// Whether the access uses a left/right unaligned merge operation.
-    pub merge: bool,
+    /// Which part of the word is transferred, or None for an ordinary access.
+    pub merge: Option<MergeSide>,
+}
+
+impl MemoryLocation {
+    /// Resolve the transferred bytes given a concrete value of the base GPR.
+    /// The architectural zero register always supplies zero.
+    pub fn resolve(self, base_value: u32) -> Reference {
+        let base = if self.base == Register::ZERO {
+            0
+        } else {
+            base_value
+        };
+        let offset = self.offsets((base & 3) as i32);
+        Reference {
+            address: base.wrapping_add_signed(offset.start),
+            byte_len: (offset.end - offset.start) as u8,
+        }
+    }
+
+    // Relative to the same base, even across a 32-bit wrap. The displacement
+    // and the possible three-byte correction both fit comfortably in i32.
+    fn offsets(self, low: i32) -> core::ops::Range<i32> {
+        let d = i32::from(self.displacement);
+        let lane = (low + d) & 3;
+        match self.merge {
+            Some(MergeSide::Left) => d - lane..d + 1,
+            Some(MergeSide::Right) => d..d + 4 - lane,
+            None => d..d + i32::from(self.byte_len),
+        }
+    }
+
+    fn relation(self, other: Self) -> StorageRelation {
+        use StorageRelation::*;
+        if self.base != other.base {
+            return Unknown;
+        }
+        let compare = |low| {
+            let a = self.offsets(low);
+            let b = other.offsets(low);
+            if a == b {
+                Same
+            } else if a.start < b.end && b.start < a.end {
+                Overlapping
+            } else {
+                Disjoint
+            }
+        };
+        let first = compare(0);
+        if self.base == Register::ZERO
+            || (self.merge.is_none() && other.merge.is_none())
+            || (1..4).all(|low| compare(low) == first)
+        {
+            first
+        } else {
+            Unknown
+        }
+    }
 }
 
 /// Architectural storage location in the PlayStation R3000A profile.
@@ -124,7 +189,7 @@ pub enum Location {
     Cop0(Cop0Register),
     /// Individually meaningful field within COP0 Status.
     Cop0Status(Cop0StatusField),
-    /// GTE data-register storage or architectural transfer port.
+    /// Backing GTE data-register storage, after expanding transfer aliases.
     GteData(GteDataRegister),
     /// GTE control-register storage.
     GteControl(GteControlRegister),
@@ -351,21 +416,51 @@ fn add_instruction_accesses(
             write(accesses, Location::Lo, AccessOccurrence::Always);
         }
         Lb { rt, base, offset } | Lbu { rt, base, offset } => {
-            add_load(accesses, references, rt, base, offset, 1, false)
+            add_load(accesses, references, rt, base, offset, 1, None)
         }
         Lh { rt, base, offset } | Lhu { rt, base, offset } => {
-            add_load(accesses, references, rt, base, offset, 2, false)
+            add_load(accesses, references, rt, base, offset, 2, None)
         }
-        Lw { rt, base, offset } => add_load(accesses, references, rt, base, offset, 4, false),
-        Lwl { rt, base, offset } | Lwr { rt, base, offset } => {
-            add_load(accesses, references, rt, base, offset, 4, true)
-        }
-        Sb { rt, base, offset } => add_store(accesses, references, rt, base, offset, 1, false),
-        Sh { rt, base, offset } => add_store(accesses, references, rt, base, offset, 2, false),
-        Sw { rt, base, offset } => add_store(accesses, references, rt, base, offset, 4, false),
-        Swl { rt, base, offset } | Swr { rt, base, offset } => {
-            add_store(accesses, references, rt, base, offset, 4, true)
-        }
+        Lw { rt, base, offset } => add_load(accesses, references, rt, base, offset, 4, None),
+        Lwl { rt, base, offset } => add_load(
+            accesses,
+            references,
+            rt,
+            base,
+            offset,
+            4,
+            Some(MergeSide::Left),
+        ),
+        Lwr { rt, base, offset } => add_load(
+            accesses,
+            references,
+            rt,
+            base,
+            offset,
+            4,
+            Some(MergeSide::Right),
+        ),
+        Sb { rt, base, offset } => add_store(accesses, references, rt, base, offset, 1, None),
+        Sh { rt, base, offset } => add_store(accesses, references, rt, base, offset, 2, None),
+        Sw { rt, base, offset } => add_store(accesses, references, rt, base, offset, 4, None),
+        Swl { rt, base, offset } => add_store(
+            accesses,
+            references,
+            rt,
+            base,
+            offset,
+            4,
+            Some(MergeSide::Left),
+        ),
+        Swr { rt, base, offset } => add_store(
+            accesses,
+            references,
+            rt,
+            base,
+            offset,
+            4,
+            Some(MergeSide::Right),
+        ),
         Beq { rs, rt, .. } | Bne { rs, rt, .. } => {
             read_gpr(accesses, rs);
             read_gpr(accesses, rt);
@@ -433,7 +528,7 @@ fn add_instruction_accesses(
                 base,
                 offset,
                 4,
-                false,
+                None,
                 AccessKind::Read,
             );
             add_gte_data_write(accesses, rt);
@@ -446,7 +541,7 @@ fn add_instruction_accesses(
                 base,
                 offset,
                 4,
-                false,
+                None,
                 AccessKind::Write,
             );
         }
@@ -489,9 +584,9 @@ fn add_load(
     base: Register,
     displacement: i16,
     byte_len: u8,
-    merge: bool,
+    merge: Option<MergeSide>,
 ) {
-    add_memory(
+    let memory = add_memory(
         accesses,
         references,
         base,
@@ -500,8 +595,17 @@ fn add_load(
         merge,
         AccessKind::Read,
     );
-    if merge {
-        read_gpr(accesses, destination);
+    if merge.is_some() && destination != base {
+        // Only a partial transfer retains bits of the old destination.
+        if base != Register::ZERO {
+            read(
+                accesses,
+                Location::Gpr(destination),
+                AccessOccurrence::Conditional,
+            );
+        } else if memory.resolve(0).byte_len < 4 {
+            read_gpr(accesses, destination);
+        }
     }
     write_gpr(accesses, destination, AccessOccurrence::Always);
 }
@@ -513,20 +617,11 @@ fn add_store(
     base: Register,
     displacement: i16,
     byte_len: u8,
-    merge: bool,
+    merge: Option<MergeSide>,
 ) {
     read_gpr(accesses, source);
-    if merge {
-        add_memory(
-            accesses,
-            references,
-            base,
-            displacement,
-            byte_len,
-            merge,
-            AccessKind::Read,
-        );
-    }
+    // SWL and SWR write the selected byte lanes. No architectural read
+    // of the untouched lanes is required.
     add_memory(
         accesses,
         references,
@@ -544,24 +639,25 @@ fn add_memory(
     base: Register,
     displacement: i16,
     byte_len: u8,
-    merge: bool,
+    merge: Option<MergeSide>,
     kind: AccessKind,
-) {
+) -> MemoryLocation {
     read_gpr(accesses, base);
-    let location = Location::Memory(MemoryLocation {
+    let memory = MemoryLocation {
         base,
         displacement,
         byte_len,
         merge,
-    });
-    access(accesses, location, kind, AccessOccurrence::Always);
+    };
+    access(
+        accesses,
+        Location::Memory(memory),
+        kind,
+        AccessOccurrence::Always,
+    );
     if base == Register::ZERO {
-        let mut address = displacement as i32 as u32;
-        if merge {
-            address &= !3;
-        }
         references.push(StaticReference {
-            target: Reference { address, byte_len },
+            target: memory.resolve(0),
             kind: match kind {
                 AccessKind::Read => ReferenceKind::Read,
                 AccessKind::Write => ReferenceKind::Write,
@@ -569,26 +665,27 @@ fn add_memory(
             occurrence: AccessOccurrence::Always,
         });
     }
+    memory
 }
 
 fn add_gte_data_read(accesses: &mut Vec<LocationAccess<Location>>, index: u8) {
-    read_gte_data(accesses, index);
     match index {
-        29 => read_gte_data_many(accesses, &[9, 10, 11]),
-        31 => read_gte_data(accesses, 30),
-        _ => {}
+        15 => read_gte_data(accesses, 14), // SXYP mirrors SXY2
+        28 | 29 => read_gte_data_many(accesses, &[9, 10, 11]), // IRGB and ORGB
+        _ => read_gte_data(accesses, index),
     }
 }
 
 fn add_gte_data_write(accesses: &mut Vec<LocationAccess<Location>>, index: u8) {
-    write_gte_data(accesses, index);
     match index {
         15 => {
             read_gte_data_many(accesses, &[13, 14]);
             write_gte_data_many(accesses, &[12, 13, 14]);
         }
         28 => write_gte_data_many(accesses, &[9, 10, 11]),
-        _ => {}
+        29 | 31 => {}                                   // ORGB and LZCR are read-only.
+        30 => write_gte_data_many(accesses, &[30, 31]), // LZCS updates LZCR.
+        _ => write_gte_data(accesses, index),
     }
 }
 
@@ -614,9 +711,8 @@ fn add_gte_command_accesses(command: GteCommand, accesses: &mut Vec<LocationAcce
         Ncds | Ncdt | Nccs | Ncct | Ncs | Nct => {
             let triple = matches!(command.opcode, Ncdt | Ncct | Nct);
             read_gte_data_many(accesses, if triple { &[0, 1, 2, 3, 4, 5] } else { &[0, 1] });
-            if matches!(command.opcode, Ncds | Ncdt | Nccs | Ncct) {
-                read_gte_data(accesses, 6);
-            }
+            // Even NCS/NCT copy RGBC.CODE into the color FIFO.
+            read_gte_data(accesses, 6);
             if matches!(command.opcode, Ncds | Ncdt) {
                 read_gte_data(accesses, 8);
                 read_gte_control_many(accesses, &[21, 22, 23]);
@@ -639,6 +735,10 @@ fn add_gte_command_accesses(command: GteCommand, accesses: &mut Vec<LocationAcce
             write_gte_data_many(accesses, &[9, 10, 11, 25, 26, 27]);
         }
         Mvmva => {
+            // Matrix selector 3 uses R from RGBC, IR0, RT13 and RT22.
+            if command.matrix & 3 == 3 {
+                read_gte_data_many(accesses, &[6, 8]);
+            }
             read_gte_data_many(
                 accesses,
                 match command.vector & 3 {
@@ -654,7 +754,7 @@ fn add_gte_command_accesses(command: GteCommand, accesses: &mut Vec<LocationAcce
                     0 => &[0, 1, 2, 3, 4],
                     1 => &[8, 9, 10, 11, 12],
                     2 => &[16, 17, 18, 19, 20],
-                    _ => &[],
+                    _ => &[1, 2],
                 },
             );
             read_gte_control_many(
@@ -853,18 +953,7 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
         {
             Overlapping
         }
-        (Location::Memory(left), Location::Memory(right)) if left.base == right.base => {
-            let left_start = i32::from(left.displacement);
-            let left_end = left_start + i32::from(left.byte_len);
-            let right_start = i32::from(right.displacement);
-            let right_end = right_start + i32::from(right.byte_len);
-            if left_start < right_end && right_start < left_end {
-                Overlapping
-            } else {
-                Disjoint
-            }
-        }
-        (Location::Memory(_), Location::Memory(_)) => Unknown,
+        (Location::Memory(left), Location::Memory(right)) => left.relation(*right),
         (Location::Memory(_), _) | (_, Location::Memory(_)) => Disjoint,
         _ => Disjoint,
     }

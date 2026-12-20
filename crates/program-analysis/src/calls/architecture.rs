@@ -155,7 +155,7 @@ impl Machine for p::PsxR3000A {
             return None;
         };
         let base = p::Location::Gpr(m.base);
-        Some(if base == Self::SP && !m.merge {
+        Some(if base == Self::SP && m.merge.is_none() {
             Stack {
                 displacement: i32::from(m.displacement),
                 width: m.byte_len,
@@ -175,7 +175,7 @@ impl Machine for p::PsxR3000A {
         let offset = i32::from(m.displacement);
         // A merge touches only the aligned word containing its effective
         // address. The overlap check already rounds down to word indices.
-        span(base, offset, if m.merge { 1 } else { m.byte_len })
+        span(base, offset, if m.merge.is_some() { 1 } else { m.byte_len })
     }
 
     fn field_address(

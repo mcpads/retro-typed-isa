@@ -59,7 +59,7 @@ fn check(mask: u16, field: i16) -> Result<(), ValuePathError<SemanticError, L, &
                 continue;
             }
             match access.location {
-                L::Memory(m) if !m.merge && !*stored => {
+                L::Memory(m) if m.merge.is_none() && !*stored => {
                     let span = before
                         .get(&L::Gpr(m.base))
                         .access_span(i32::from(m.displacement), u32::from(m.byte_len))

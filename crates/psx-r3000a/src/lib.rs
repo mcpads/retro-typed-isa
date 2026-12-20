@@ -27,7 +27,8 @@ pub use codec::{
 pub use instruction::{GteCommand, GteOpcode, Instruction, InstructionForm, Register};
 pub use semantics::{
     Boundary, ControlFlow, Cop0Register, Cop0StatusField, GteControlRegister, GteDataRegister,
-    IndirectTarget, InstructionSemantics, Location, MemoryLocation, Reference, SemanticError,
+    IndirectTarget, InstructionSemantics, Location, MemoryLocation, MergeSide, Reference,
+    SemanticError,
 };
 
 /// Shared-protocol marker for the PlayStation R3000A profile.

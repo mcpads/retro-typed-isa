@@ -112,13 +112,13 @@ fn every_sony_gte_command_has_its_calculation_inputs_outputs_and_flag() {
         },
         Row {
             opcode: GteOpcode::Ncs,
-            data_reads: &[0, 1, 21, 22],
+            data_reads: &[0, 1, 6, 21, 22],
             data_writes: COLOR_OUT,
             control_reads: LIGHT_CONTROL,
         },
         Row {
             opcode: GteOpcode::Nct,
-            data_reads: &[0, 1, 2, 3, 4, 5],
+            data_reads: &[0, 1, 2, 3, 4, 5, 6],
             data_writes: COLOR_OUT,
             control_reads: LIGHT_CONTROL,
         },
@@ -397,5 +397,114 @@ fn gte_transfer_ports_expand_their_documented_implicit_effects() {
                 .any(|access| access.kind == AccessKind::Write
                     && access.location == Location::GteData(GteDataRegister::new(index).unwrap()))
         );
+    }
+}
+#[test]
+fn cop2_transfers_report_backing_registers_for_mirrors_fifos_and_read_only_ports() {
+    // PSX-SPX, GTE data registers. CPU and memory transfers share the same ports.
+    let rt = Register::T0;
+    let base = Register::A0;
+    let offset = 0;
+    for rd in 0..32 {
+        let sources = match rd {
+            15 => vec![14],
+            28 | 29 => vec![9, 10, 11],
+            _ => vec![rd],
+        };
+        for i in [
+            Instruction::Mfc2 { rt, rd },
+            Instruction::Swc2 {
+                rt: rd,
+                base,
+                offset,
+            },
+        ] {
+            assert_eq!(
+                data_accesses(&i, AccessKind::Read),
+                sources.iter().copied().collect(),
+                "{i:?}"
+            );
+            assert!(data_accesses(&i, AccessKind::Write).is_empty());
+        }
+        let outputs = match rd {
+            15 => vec![12, 13, 14],
+            28 => vec![9, 10, 11],
+            29 | 31 => vec![],
+            30 => vec![30, 31],
+            _ => vec![rd],
+        };
+        for i in [
+            Instruction::Mtc2 { rt, rd },
+            Instruction::Lwc2 {
+                rt: rd,
+                base,
+                offset,
+            },
+        ] {
+            let inputs = if rd == 15 {
+                BTreeSet::from([13, 14])
+            } else {
+                BTreeSet::new()
+            };
+            assert_eq!(data_accesses(&i, AccessKind::Read), inputs, "{i:?}");
+            assert_eq!(
+                data_accesses(&i, AccessKind::Write),
+                outputs.iter().copied().collect(),
+                "{i:?}"
+            );
+            // Ignoring a write to a read-only port must not drop the transfer source.
+            assert!(
+                PsxR3000A::semantics(&i, &PC)
+                    .unwrap()
+                    .location_accesses
+                    .iter()
+                    .any(|a| a.kind == AccessKind::Read
+                        && matches!(
+                            a.location,
+                            Location::Gpr(Register::T0) | Location::Memory(_)
+                        ))
+            );
+        }
+    }
+}
+
+#[test]
+fn mvmva_matrix_inputs_are_independent_of_vector_and_translation_selection() {
+    // The last selector uses red, IR0, RT13 and RT22. None of the three
+    // ordinary matrices supplies this set of dependencies.
+    for matrix in 0..4 {
+        for vector in 0..4 {
+            for control_vector in 0..4 {
+                let i = Instruction::Gte(GteCommand {
+                    opcode: GteOpcode::Mvmva,
+                    matrix,
+                    vector,
+                    control_vector,
+                    fake: 0,
+                    shift_fraction: false,
+                    limit_unsigned: false,
+                });
+                let mut data = BTreeSet::from_iter(
+                    [vec![0, 1], vec![2, 3], vec![4, 5], vec![9, 10, 11]][vector as usize]
+                        .iter()
+                        .copied(),
+                );
+                if matrix == 3 {
+                    data.extend([6, 8]);
+                }
+                assert_eq!(data_accesses(&i, AccessKind::Read), data, "{i:?}");
+                let mut control: BTreeSet<_> = match matrix {
+                    0 => (0..=4).collect(),
+                    1 => (8..=12).collect(),
+                    2 => (16..=20).collect(),
+                    _ => BTreeSet::from([1, 2]),
+                };
+                if control_vector != 3 {
+                    let first = 5 + 8 * control_vector;
+                    control.extend(first..=first + 2);
+                }
+                assert_eq!(control_reads(&i), control, "{i:?}");
+            }
+        }
     }
 }
