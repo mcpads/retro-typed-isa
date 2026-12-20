@@ -291,6 +291,11 @@ pub enum SemanticError {
     },
     /// Analysis point lacks the FPSCR.PR/SZ state needed to select a profile.
     UnavailableDecodeState,
+    /// The supplied typed instruction cannot execute in this exact profile.
+    InvalidInstruction {
+        /// The form rejected by profile validation.
+        form: crate::InstructionForm,
+    },
     /// Analysis point decode state belongs to another exact SH-4 profile.
     ProfileStateMismatch {
         /// State required by the selected profile.
@@ -309,6 +314,12 @@ impl fmt::Display for SemanticError {
             ),
             Self::UnavailableDecodeState => {
                 formatter.write_str("SH-4 FPSCR.PR/SZ decode state is unavailable")
+            }
+            Self::InvalidInstruction { form } => {
+                write!(
+                    formatter,
+                    "SH-4 {form:?} is invalid in the selected profile"
+                )
             }
             Self::ProfileStateMismatch { expected, actual } => write!(
                 formatter,
@@ -351,6 +362,12 @@ pub(crate) fn semantics<P: Sh4Profile>(
         }
         Some(_) => {}
     }
+    // Callers may supply a typed instruction decoded under a different FPSCR.
+    crate::validate_profile_instruction(instruction, P::FPSCR).map_err(|_| {
+        SemanticError::InvalidInstruction {
+            form: instruction.form(),
+        }
+    })?;
     let mut accesses = Vec::new();
     let mut references = Vec::new();
     add_instruction_accesses(instruction, at, &mut accesses, &mut references);

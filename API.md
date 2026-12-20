@@ -151,7 +151,9 @@ profiles without register analysis.
 1. Choose the [exact CPU profile](PROFILE_SEMANTICS.md) and supply its
    [code location](ISA.md#code-locations) and required mode. For SM83 a
    PC is enough for instruction semantics. For SH-4 choose the FPSCR
-   interpretation and register banks. The patch tool owns the mapping
+   interpretation and register banks. Use `Sh4Pr0Sz1` for register-pair
+   FPU transfers. The reserved `Sh4Pr1Sz1` rejects all F-group words.
+   The patch tool owns the mapping
    between file offsets, banks and CPU addresses.
 2. For generated code use the profile's [checked assembler](ISA.md#checked-assembly).
    Keep the resulting bytes, instruction spans, labels and literal data.

@@ -71,8 +71,8 @@ fn disp4(form: InstructionForm, displacement: u8) -> Result<u16, EncodeError> {
     }
 }
 
-/// Encode one instruction from the complete SH-4 profile represented by
-/// [`Instruction`]. Reserved/undecodable opcodes are rejected.
+/// Encode the fields of an SH-4 instruction without choosing an FPSCR state.
+/// Use [`typed_isa_core::TypedIsa::encode_one`] to check a selected profile.
 pub fn encode_word(instruction: &Instruction) -> Result<u16, EncodeError> {
     use Instruction::*;
 

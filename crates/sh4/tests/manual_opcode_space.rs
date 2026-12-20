@@ -5,7 +5,7 @@ use sh4::{
     GeneralRegisterBank, Instruction, InstructionForm, Sh4Pr0Sz0, Sh4Pr0Sz1, Sh4Pr1Sz0, Sh4Pr1Sz1,
     classify_word, encode_word,
 };
-use typed_isa_core::StaticSemantics;
+use typed_isa_core::{StaticSemantics, TypedIsa};
 
 // Normative source: STMicroelectronics and Hitachi, SH-4 32-bit CPU Core
 // Architecture, ADCS 7182230F, section 7.2 "Instruction Set". The predicates
@@ -54,6 +54,11 @@ fn group_4_is_documented(word: u16) -> bool {
 }
 
 fn group_f_is_documented(word: u16, state: FpscrState) -> bool {
+    // Renesas SH-4 Software Manual, FPSCR (PDF p. 37) and §7.1.
+    // The size and precision columns cannot be combined independently.
+    if state == FpscrState::new(FpuPrecision::Double, FpuTransferSize::Pair) {
+        return false;
+    }
     let n = ((word >> 8) & 0xF) as u8;
     let m = ((word >> 4) & 0xF) as u8;
     let low = (word & 0xF) as u8;
@@ -144,6 +149,44 @@ fn every_fpscr_profile_matches_the_manual_opcode_space() {
         source_counts.push(source_count);
     }
 
-    assert_eq!(source_counts, [58_961, 58_961, 57_475, 57_475]);
+    assert_eq!(source_counts, [58_961, 58_961, 57_475, 55_211]);
     assert_eq!(all_decoded_forms, InstructionForm::all().collect());
+}
+
+#[test]
+fn reserved_precision_and_size_cannot_authorize_typed_fpu_operations() {
+    let point = AnalysisPoint::for_profile::<Sh4Pr1Sz1>(
+        0x1000,
+        GeneralRegisterBank::Primary,
+        FloatBank::Primary,
+    );
+    for (word, state) in [(0xf218u16, STATES[1]), (0xf020, STATES[2])] {
+        let op = sh4::decode_word(word, state).unwrap();
+        let bytes = word.to_le_bytes();
+        assert_eq!(
+            classify_word(word, STATES[3]),
+            DecodedWord::Unknown { word }
+        );
+        assert!(Sh4Pr1Sz1::decode_one(&bytes, &point.location).is_err());
+        assert!(Sh4Pr1Sz1::encode_one(&op, &point.location).is_err());
+        assert!(Sh4Pr1Sz1::semantics(&op, &point).is_err());
+        assert!(
+            sh4::Assembler::new()
+                .emit(op)
+                .assemble(point.location, STATES[3])
+                .is_err()
+        );
+        assert!(sh4::verify_placed_program(&bytes, point.location, STATES[3]).is_err());
+    }
+    // Restoring the control register itself must remain representable.
+    let restore = sh4::decode_word(0x416a, STATES[3]).unwrap();
+    assert_eq!(
+        Sh4Pr1Sz1::semantics(&restore, &point)
+            .unwrap()
+            .control_flow
+            .fallthrough
+            .unwrap()
+            .fpscr,
+        None
+    );
 }

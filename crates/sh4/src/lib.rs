@@ -56,7 +56,7 @@ pub struct Sh4Pr0Sz1;
 /// Little-endian SH-4 profile with double precision and single-register transfers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sh4Pr1Sz0;
-/// Little-endian SH-4 profile with double precision and register-pair transfers.
+/// Little-endian SH-4 with reserved PR=SZ=1. F-group words are rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sh4Pr1Sz1;
 

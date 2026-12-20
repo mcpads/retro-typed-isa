@@ -30,7 +30,7 @@ fn official_profile_census_is_stable() {
             .filter(|word| matches!(classify_word(*word, state), DecodedWord::Instruction(_)))
             .count()
     });
-    assert_eq!(counts, [58_961, 58_961, 57_475, 57_475]);
+    assert_eq!(counts, [58_961, 58_961, 57_475, 55_211]);
 
     let forms: Vec<_> = InstructionForm::all().collect();
     assert_eq!(forms.len(), 225);

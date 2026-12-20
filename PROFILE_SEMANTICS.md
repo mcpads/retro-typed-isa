@@ -142,6 +142,16 @@ assumptions and callee return state remain outside the check; see
 
 ## SH-4
 
+**Reserved state and slots.** The [SH-4 Software Manual, FPSCR](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=37)
+reserves PR=SZ=1. This explicit input still identifies non-F-group
+instructions, including a load that restores FPSCR. An F-group word in
+that state retains its raw word only in the rejected classification.
+Neither a typed operation from another profile nor a correctly aligned
+address establishes defined FPU behavior. The
+[slot illegal instruction list](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=130)
+also prohibits both register and post-increment loads of SR in any delay
+slot. The unconditional slot check does not prove execution privilege.
+
 **Profile boundary and state.** The four `Sh4Pr*Sz*` profiles make FPSCR.PR and FPSCR.SZ part of instruction identity. SR.MD/RB and FPSCR.FR are required semantic context because they select physical general and floating-register banks without changing instruction extent. A code location is an aligned 32-bit address. FSCHG and FRCHG produce known state transitions; a general SR, RTE, or FPSCR write makes the successor profile or bank context unavailable unless the written state is independently established. An uncomposed delay slot preserves the known context at its entry but leaves post-slot FPSCR and floating-bank context unknown because permitted slot instructions can change them. An RTE slot starts with unknown general-register bank context because its instruction executes using the SR restored from SSR.
 
 **Locations and flow.** Locations cover physical general and banked registers, SR fields, GBR, VBR, SSR, SPC, SGR, DBR, MACH, MACL, PR, FPSCR fields, FPUL, scalar, double, extended, pair, and vector floating registers, plus symbolic memory. Physical R0-R7 bank selection and FR/XF overlap are resolved from explicit context or conservatively unioned when the context is unknown. Flow uses the same SuperH transfer and delay-slot concepts as SH-2 while retaining SH-4-specific trap, exception-return, wait, and state locations.

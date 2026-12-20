@@ -190,10 +190,16 @@ fn fpscr_selects_the_transfer_width_in_both_precision_modes() {
             alignment: 8
         })
     );
-    assert_eq!(load!(Sh4Pr1Sz1, 8).unwrap(), [access(Read, 8, 8)]);
+    assert_eq!(load!(Sh4Pr0Sz1, 8).unwrap(), [access(Read, 8, 8)]);
     let pair = *Sh4Pr0Sz1::decode_one(&0xf218_u16.to_le_bytes(), &0x1002)
         .unwrap()
         .instruction();
+    let reserved =
+        AnalysisPoint::for_profile::<Sh4Pr1Sz1>(0x1002, Bank::Primary, FloatBank::Primary);
+    assert_eq!(
+        verify_sh4::<Sh4Pr1Sz1>(&pair, reserved, |_| Some(8)),
+        Err(Error::Instruction)
+    );
     assert_eq!(
         verify_sh4::<Sh4Pr0Sz0>(&pair, point(), |_| Some(8)),
         Err(Error::Instruction)

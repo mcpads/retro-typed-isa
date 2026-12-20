@@ -2599,6 +2599,8 @@ impl Instruction {
                 | Self::Bfs { .. }
                 | Self::Braf { .. }
                 | Self::Bsrf { .. }
+                | Self::LdcSr { .. }
+                | Self::LdcLSr { .. }
                 | Self::MovWPcRel { .. }
                 | Self::MovLPcRel { .. }
                 | Self::Mova { .. }

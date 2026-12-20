@@ -55,6 +55,33 @@ fn explicit_fpscr_annotations_guard_semantic_round_trips() {
 }
 
 #[test]
+fn delayed_transfers_forbid_both_sr_loads_but_allow_gbr() {
+    // SH-4 Software Manual §5, Slot Illegal Instruction Exception.
+    for word in [
+        0xa001, 0xb001, 0x8d01, 0x8f01, 0x0103, 0x0123, 0x410b, 0x412b, 0x000b, 0x002b,
+    ] {
+        let branch = sh4::decode_word(word, SINGLE).unwrap();
+        let assemble = |slot| {
+            Assembler::new()
+                .emit(branch)
+                .emit(slot)
+                .assemble(0x1000, SINGLE)
+        };
+        assemble(Instruction::LdcGbr { rm: Register::R1 }).unwrap();
+        for n in 0..16 {
+            for base in [0x4007, 0x400e] {
+                let slot = sh4::decode_word(base | (n << 8), SINGLE).unwrap();
+                assert!(
+                    matches!(assemble(slot), Err(AssemblerError::IllegalDelaySlot {
+                    branch_address: 0x1000, slot_address: 0x1002, instruction
+                }) if instruction == slot)
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn validates_labels_ranges_and_delay_slots() {
     let mut duplicate = Assembler::new();
     duplicate.label("same").label("same");

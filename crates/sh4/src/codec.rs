@@ -855,6 +855,10 @@ fn decode_cxxx(opcode: u16, d8: u8) -> DecodedWord {
 }
 
 fn decode_fxxx(opcode: u16, n: u8, m: u8, d4: u8, fpscr: FpscrState) -> DecodedWord {
+    // The SH-4 FPSCR table reserves PR=SZ=1 for FPU operations.
+    if fpscr.precision() == FpuPrecision::Double && fpscr.transfer_size() == FpuTransferSize::Pair {
+        return unknown(opcode);
+    }
     let frn = FloatRegister::from_field(n);
     let frm = FloatRegister::from_field(m);
     match d4 {

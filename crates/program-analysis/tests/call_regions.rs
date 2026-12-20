@@ -3,6 +3,29 @@
 use program_analysis::{RegisterValue::*, calls::*};
 
 #[test]
+fn an_aligned_fmov_does_not_prove_a_region_under_reserved_fpscr() {
+    use sh4::{Sh4Pr0Sz1, Sh4Pr1Sz1, Sh4Profile};
+
+    let op = sh4::decode_word(0xf218, Sh4Pr0Sz1::FPSCR).unwrap();
+    let check = |fpscr| {
+        verify_sh4_region(
+            Region {
+                entry: 0,
+                code: &[(0, op)],
+                continuation: 2,
+            },
+            &[],
+            fpscr,
+            4,
+            &[],
+            |_| false,
+        )
+    };
+    check(Sh4Pr0Sz1::FPSCR).unwrap();
+    assert!(check(Sh4Pr1Sz1::FPSCR).is_err());
+}
+
+#[test]
 fn sh4_uses_the_post_slot_input_and_checks_the_callee_return_slot() {
     use sh4::{
         FpscrState, FpuPrecision, FpuTransferSize, GeneralRegisterLocation::Primary,
