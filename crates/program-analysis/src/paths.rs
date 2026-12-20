@@ -67,12 +67,17 @@ where
         initial,
         join,
         None,
-        PathRoutes {
+        Edges::Routine(PathRoutes {
             policy: PathPolicy::default(),
             local_jumps: &[],
-        },
+        }),
         visit,
     )
+}
+
+pub(crate) enum Edges<'a, P, T> {
+    Routine(PathRoutes<'a, P, T>),
+    Fallthrough(P),
 }
 
 // Without an explicit register domain, require exact agreement. With a
@@ -84,65 +89,79 @@ pub(crate) fn verify_pending<S: RegisterProfile, T: Clone + Eq, E>(
     initial: T,
     join: impl Fn(&T, &T) -> Option<T>,
     domain: Option<&[S::Location]>,
-    routes: PathRoutes<'_, S::AnalysisPoint, T>,
+    edges: Edges<'_, S::AnalysisPoint, T>,
     visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
 ) -> Result<(), ReadyPathError<S, E>>
 where
     S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
     S::CodeLocation: Hash,
 {
-    let PathRoutes {
-        policy,
-        local_jumps,
-    } = routes;
-    let refine = |src, dst, state: &mut (T, Vec<S::Location>)| {
-        if let Some(update) = policy.refine {
-            update(src, dst, &mut state.0);
+    type State<T, L> = (T, Vec<L>);
+    let start = (initial, Vec::<S::Location>::new());
+    let merge = |(a, pending): &State<T, S::Location>, (b, other): &State<T, S::Location>| {
+        if pending == other {
+            return Some((join(a, b)?, pending.clone()));
         }
+        let domain = domain?;
+        if pending.iter().chain(other).any(|r| !domain.contains(r)) {
+            return None;
+        }
+        let union = domain
+            .iter()
+            .filter(|r| pending.contains(r) || other.contains(r))
+            .cloned()
+            .collect();
+        Some((join(a, b)?, union))
     };
-    FlowGraph::<S>::verify_paths_with_routes(
-        code,
-        entry,
-        S::slot,
-        (initial, Vec::<S::Location>::new()),
-        |(a, pending), (b, other)| {
-            if pending == other {
-                return Some((join(a, b)?, pending.clone()));
+    let check = |step: PathStep<'_, S>, (state, pending): &mut State<T, S::Location>| {
+        for location in pending.drain(..) {
+            if step.semantics.may_read::<S>(&location) || step.semantics.may_write::<S>(&location) {
+                return Err(ReadyError::PendingAccess(location));
             }
-            let domain = domain?;
-            if pending.iter().chain(other).any(|r| !domain.contains(r)) {
-                return None;
-            }
-            let union = domain
-                .iter()
-                .filter(|r| pending.contains(r) || other.contains(r))
-                .cloned()
-                .collect();
-            Some((join(a, b)?, union))
-        },
-        PathRoutes {
+        }
+        pending.extend(S::delayed(step.instruction));
+        let action = visit(step, state).map_err(ReadyError::Policy)?;
+        if action != PathAction::Continue
+            && let Some(location) = pending.pop()
+        {
+            return Err(ReadyError::PendingBoundary(location));
+        }
+        Ok(action)
+    };
+    match edges {
+        Edges::Fallthrough(next) => FlowGraph::<S>::verify_fallthrough_paths(
+            code,
+            entry,
+            S::slot,
+            start,
+            merge,
+            next,
+            check,
+        ),
+        Edges::Routine(PathRoutes {
+            policy,
             local_jumps,
-            policy: PathPolicy {
-                indirect: policy.indirect,
-                refine: policy.refine.map(|_| &refine as _),
-            },
-        },
-        |step, (state, pending)| {
-            for location in pending.drain(..) {
-                if step.semantics.may_read::<S>(&location)
-                    || step.semantics.may_write::<S>(&location)
-                {
-                    return Err(ReadyError::PendingAccess(location));
+        }) => {
+            let refine = |src, dst, state: &mut State<T, S::Location>| {
+                if let Some(update) = policy.refine {
+                    update(src, dst, &mut state.0);
                 }
-            }
-            pending.extend(S::delayed(step.instruction));
-            let action = visit(step, state).map_err(ReadyError::Policy)?;
-            if action != PathAction::Continue
-                && let Some(location) = pending.pop()
-            {
-                return Err(ReadyError::PendingBoundary(location));
-            }
-            Ok(action)
-        },
-    )
+            };
+            FlowGraph::<S>::verify_paths_with_routes(
+                code,
+                entry,
+                S::slot,
+                start,
+                merge,
+                PathRoutes {
+                    local_jumps,
+                    policy: PathPolicy {
+                        indirect: policy.indirect,
+                        refine: policy.refine.map(|_| &refine as _),
+                    },
+                },
+                check,
+            )
+        }
+    }
 }

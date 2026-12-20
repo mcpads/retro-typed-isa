@@ -350,13 +350,13 @@ where
         (initial, entry_values),
         |(a, left), (b, right)| (a == b).then(|| (a.clone(), left.join(right))),
         None,
-        typed_isa_core::PathRoutes {
+        paths::Edges::Routine(typed_isa_core::PathRoutes {
             local_jumps: &[],
             policy: PathPolicy {
                 indirect: policy.indirect,
                 refine: policy.refine.map(|_| &refine as _),
             },
-        },
+        }),
         |step, (state, values)| {
             let mut after = values.after::<S>(&step);
             let action = visit(step, state, values, &after)?;

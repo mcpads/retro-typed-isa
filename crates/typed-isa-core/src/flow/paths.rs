@@ -1,4 +1,4 @@
-//! Path invariants on closed routines and handlers with explicit call summaries.
+//! Path invariants on routines, handlers and regions with explicit call summaries.
 
 use super::{Calls, FlowError, FlowGraph, Input};
 use crate::{
@@ -65,6 +65,7 @@ pub enum HandlerExit<P> {
 enum Paths<'a, P, T> {
     Routine(PathRoutes<'a, P, T>),
     Handler(&'a [(usize, HandlerExit<P>)]),
+    Fallthrough(P),
 }
 
 /// Disposition *after* an instruction. For a delayed transfer the owner
@@ -208,6 +209,34 @@ where
         )
     }
 
+    /// Check a region from one entry to an exact, external continuation.
+    /// Apply the direct-call and join rules of [Self::verify_paths_with_join].
+    /// The only permitted exit is an ordinary, non-slot instruction falling
+    /// through to `next` in the stated context. Acknowledge [PathAction::Exit]
+    /// there. A branch, return, call slot or opaque exit cannot end the proof.
+    ///
+    /// Check any independent entries and the continuation separately. This
+    /// does not establish that the enclosing routine returns or terminates.
+    pub fn verify_fallthrough_paths<T: Clone + Eq, E>(
+        code: &[Input<S>],
+        entry: S::AnalysisPoint,
+        admits: impl Fn(&S::Instruction, &S::AnalysisPoint) -> bool,
+        initial: T,
+        join: impl Fn(&T, &T) -> Option<T>,
+        next: S::AnalysisPoint,
+        visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
+    ) -> Result<(), PathError<S::SemanticError, E>> {
+        Self::check_paths(
+            code,
+            entry,
+            admits,
+            initial,
+            join,
+            Paths::Fallthrough(next),
+            visit,
+        )
+    }
+
     /// As [Self::verify_paths], with a conservative join for unequal states.
     /// Return `None` to reject a conflict, or a state covering both inputs.
     /// Equal inputs are reused without calling `join`.
@@ -331,9 +360,10 @@ where
         paths: Paths<'_, S::AnalysisPoint, T>,
         visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
     ) -> Result<(), PathError<S::SemanticError, E>> {
-        let (policy, local_jumps, handler) = match paths {
-            Paths::Routine(routes) => (routes.policy, routes.local_jumps, None),
-            Paths::Handler(exits) => (PathPolicy::default(), &[][..], Some(exits)),
+        let (policy, local_jumps, handler, continuation) = match paths {
+            Paths::Routine(routes) => (routes.policy, routes.local_jumps, None, None),
+            Paths::Handler(exits) => (PathPolicy::default(), &[][..], Some(exits), None),
+            Paths::Fallthrough(end) => (PathPolicy::default(), &[][..], None, Some(end)),
         };
         let resolved = policy.indirect;
         let graph = Self::build(
@@ -412,12 +442,25 @@ where
             let i = graph.input[node];
             let instruction = &code[i].1;
             S::encode_one(instruction, &code[i].0).map_err(|_| PathError::Encoding(i))?;
-            if !graph.exits[node].is_empty() {
-                return Err(PathError::Outside(i));
-            }
-            let expected = graph
-                .disposition(node, approved.as_deref())
-                .ok_or(PathError::Unsupported(i))?;
+            let expected = if graph.exits[node].is_empty() {
+                if continuation.is_some() && graph.opaque[node] {
+                    return Err(PathError::Unsupported(i));
+                }
+                graph
+                    .disposition(node, approved.as_deref())
+                    .ok_or(PathError::Unsupported(i))?
+            } else {
+                let flow = &facts.semantics.control_flow;
+                if continuation.is_none()
+                    || graph.slot_owner(node).is_some()
+                    || !matches!(flow.action, ControlAction::Continue)
+                    || flow.delay_slot.is_some()
+                    || flow.fallthrough != continuation
+                {
+                    return Err(PathError::Outside(i));
+                }
+                PathAction::Exit
+            };
             next.clear();
             next.extend(graph.successors[node].iter().map(|&n| graph.input[n]));
             let step = PathStep {

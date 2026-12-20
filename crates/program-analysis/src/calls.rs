@@ -19,6 +19,7 @@ mod fields;
 mod graph;
 mod guard;
 mod memory;
+mod region;
 mod routes;
 mod setup;
 pub mod sm83;
@@ -30,6 +31,7 @@ mod words;
 pub use contract::Contract;
 pub use fields::{FieldRead, FieldUpdate};
 pub use graph::{Call, CallbackCall, Proof, StackUsage};
+pub use region::{Region, RegionProof, verify_psx_region, verify_sh2_region, verify_sh4_region};
 pub use routes::{ComparisonLoad, ComparisonRoutes, FieldInput, FieldRoutes, RouteError};
 pub use setup::{
     SetupError, Sh4CallSetup, Sh4InitializedCall, Sh4Input, Sh4Integer, verify_sh4_call_setups,
@@ -49,9 +51,12 @@ use typed_isa_core::{IndirectCall, PathError, PathRoutes};
 use words::Observations;
 
 /// One definition, or an explicitly assumed external implementation.
+#[derive(Clone)]
 pub struct Function<'a, I, L> {
     entry: u32,
     code: Option<&'a [(u32, I)]>,
+    // Only the region checker can supply a root with no subroutine return.
+    continuation: Option<u32>,
     contract: Contract<'a, L>,
     scratch: u32,
     indirect: &'a [(u32, u32)],
@@ -82,6 +87,7 @@ impl<'a, I, L> Function<'a, I, L> {
         Self {
             entry,
             code: None,
+            continuation: None,
             contract,
             scratch: 0,
             indirect: &[],
@@ -523,11 +529,19 @@ fn verify_observed<S: Machine>(
             return Err(Error::Inventory(at));
         }
     }
+    for next in functions.iter().filter_map(|f| f.continuation) {
+        if owners.contains_key(&next)
+            || entries.contains_key(&next)
+            || pool.contains_key(&(next & !3))
+        {
+            return Err(Error::Inventory(next));
+        }
+    }
     let policy = Policy {
         entries,
         detours: functions
             .iter()
-            .filter(|f| !f.exit_jumps.is_empty())
+            .filter(|f| !f.exit_jumps.is_empty() || f.continuation.is_some())
             .map(|f| f.entry)
             .collect(),
         literals: pool,
@@ -620,19 +634,26 @@ fn verify_observed<S: Machine>(
         // decision. Revisited slots record the same edge and depth.
         let usage = RefCell::new(graph::Local::default());
         let routes = RefCell::new(routes::checks::<S>(f)?);
+        let refine = |src: usize, dst: usize, frame: &mut Frame<S::Location>| {
+            frame.refine(code[src].0, code[dst].0);
+        };
+        let edges = match f.continuation {
+            Some(next) => paths::Edges::Fallthrough(S::point(next)),
+            None => paths::Edges::Routine(PathRoutes {
+                local_jumps: &local_jumps,
+                policy: typed_isa_core::PathPolicy {
+                    indirect: &resolved,
+                    refine: Some(&refine),
+                },
+            }),
+        };
         paths::verify_pending::<S, _, _>(
             code,
             S::point(entry),
             frame,
             |a, b| a.join(b, &bounds),
             Some(&registers),
-            PathRoutes {
-                local_jumps: &local_jumps,
-                policy: typed_isa_core::PathPolicy {
-                    indirect: &resolved,
-                    refine: Some(&|src, dst, frame| frame.refine(code[src].0, code[dst].0)),
-                },
-            },
+            edges,
             |step, frame| {
                 observe(entry, code, &step, &frame.values);
                 for route in routes.borrow_mut().iter_mut() {
@@ -640,6 +661,11 @@ fn verify_observed<S: Machine>(
                 }
                 let action = frame.step::<S>(&step, f, &policy, &usage)?;
                 usage.borrow_mut().observe(frame.depth());
+                if f.continuation.is_some() && step.successors.is_empty() {
+                    // The path checker accepts only ordinary fallthrough here.
+                    frame.check_exit(&f.contract)?;
+                    return Ok(typed_isa_core::PathAction::Exit);
+                }
                 Ok(action)
             },
         )

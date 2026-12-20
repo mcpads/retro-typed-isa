@@ -329,6 +329,32 @@ can still have an unknown bound on nested stack use. The store callback
 grants access outside the verified stack. Start with `|_| false` and
 allow only the writes you can show are separate from protected memory.
 
+### Follow a register through a call
+
+Use a [caller region](SEMANTICS.md#register-operands-across-calls-in-a-region)
+when the surrounding routine continues with other work. The
+[SH-4 example](crates/program-analysis/examples/checked_call_region.rs)
+loads a pointer, increments it in a call slot, proves that the callee
+preserves it and checks the alignment of the read after return.
+
+```sh
+cargo run --locked -p program-analysis --example checked_call_region
+```
+
+1. Put the caller's instructions in `calls::Region`. Include all branches,
+   direct calls, slots and return sites. Give the exact external PC that
+   follows the last ordinary instruction.
+2. Supply every callee as a checked `Function`. Call `verify_sh4_region`,
+   `verify_sh2_region` or `verify_psx_region` with the immutable words,
+   stack alignment and store policy. SH-4 also requires explicit FPSCR state.
+3. Look up `proof.operands(pc)` by the caller's execution address. Use
+   `get(&location).constant()` for a known register operand. A volatile
+   register or disagreeing incoming paths can leave the value unknown.
+   Check each independent entry separately.
+
+For your own path invariant, [`FlowGraph::verify_fallthrough_paths`](SEMANTICS.md#a-region-with-an-ordinary-continuation)
+checks the exit and joins. You supply the call summaries and slot policy.
+
 For an [SM83 call frame](SEMANTICS.md#sm83-call-frames), name the saved
 bytes that a callee can replace and check the live registers on return.
 The [restart example](crates/program-analysis/examples/checked_sm83_frame.rs)

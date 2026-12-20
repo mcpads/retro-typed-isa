@@ -404,6 +404,23 @@ It changes neither their encoding and semantic coverage nor the exits of
 ordinary routine checks. Stack layout, saved registers, permitted slots,
 callee effects and any independent entries remain consumer obligations.
 
+#### A region with an ordinary continuation
+
+`FlowGraph::verify_fallthrough_paths` checks one entry up to an explicitly
+named point outside the inventory. The only allowed way out is an ordinary
+`Continue` instruction whose entire fallthrough point matches that
+continuation. A slot, branch, call return site, return, wait, lost context
+or other opaque exit cannot stand in for it. The visitor acknowledges
+`Exit` after the last ordinary instruction. All inputs must be reached
+and able to reach that boundary. Internal joins and direct calls have the
+same obligations as in `verify_paths_with_join`.
+
+This opt-in check uses existing control facts for every located profile.
+It adds no inferred returns to normal propagation, liveness, routine or
+handler checks and changes no encoding or semantic coverage gate. The
+caller establishes the extent of the region, any independent entries,
+slot safety and the code at the continuation.
+
 #### Additional routine policies
 
 `FlowGraph::verify_paths_with_join` admits a second kind of proof over the
@@ -1222,6 +1239,28 @@ single-lane bits. No floating-point arithmetic or equivalence between
 different bit patterns is inferred. Proving an interval after a call
 requires the caller to anchor its start to the return site and account
 for writes outside the interval.
+
+### Register operands across calls in a region
+
+The word-stack policies for PSX R3000A, SH-2 and the four SH-4 PR/SZ
+profiles can check a region and all of its callees in one proof. This
+lets a consumer check a prefix of an interrupt routine without giving
+that prefix a subroutine return contract. The region starts with fresh
+register identities and aligned SP. It must reach its declared ordinary
+continuation with balanced SP and no pending result. It cannot be used
+as a callee. All callees must have definitions. Their existing call,
+stack, store, literal, preservation and return obligations still apply.
+The continuation is separate from the supplied bodies and literals.
+
+The proof reports the region's register operands by instruction address.
+A register read sees the joined value before the instruction. Unread
+locations have no value in that observation. This excludes unavailable
+pending results on PSX. A call samples the target at the owner, applies
+the callee contract after the slot and resumes only at the exact return
+site. Other incoming paths to that site join independently. The facts
+are conditional on normal completion from the stated entry. Starting
+at a different entry needs its own proof. No names or assumed return
+edges provide register values.
 
 ### Writable words and guarded callbacks
 
