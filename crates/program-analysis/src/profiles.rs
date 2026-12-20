@@ -5,6 +5,7 @@
 mod allegrex;
 mod arm;
 pub(crate) mod m68000;
+mod rp2a03;
 mod sh4;
 mod sm83;
 pub(crate) mod z80;

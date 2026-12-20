@@ -481,7 +481,7 @@ ensure convergence. The original exact and joined APIs keep their joins.
 
 The [program-analysis consumer](crates/program-analysis/src/lib.rs) computes
 constants and reaching definitions from one independent entry on SH-2,
-the four SH-4 PR/SZ profiles, PSX R3000A, Allegrex, SM83, Z80, MC68000, the ARM and Thumb
+the four SH-4 PR/SZ profiles, PSX R3000A, Allegrex, RP2A03, SM83, Z80, MC68000, the ARM and Thumb
 profiles of ARM7TDMI and ARM946E-S, V30 and the four fixed W65C816 width
 profiles.
 Supply exact instruction starts, matching decode context, a list of distinct tracked
@@ -536,6 +536,12 @@ Conditional control still follows every edge. A separate, forward-only
 byte-route check can partition declared inputs at known conditions. It
 requires an exact flag value for every decision and excludes calls, stack
 effects, memory reads, indirect transfers, loops and device behavior.
+
+On RP2A03, select A, X, Y, S and individual status fields. Immediate loads,
+transfers, index increments and decrements, stack deltas and explicit flag
+assignments can establish constants. S wraps in eight bits. A pull can
+therefore establish S even when the pulled value is unknown. Memory contents,
+unofficial opcode results and cartridge bank selection remain unknown.
 
 On SM83, track the physical high and low bytes returned by
 `Register16::byte_registers`, or SP itself. `pair_before` requires both bytes

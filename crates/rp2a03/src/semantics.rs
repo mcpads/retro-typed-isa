@@ -195,7 +195,9 @@ fn control_flow(instruction: &Instruction, next: CodeLocation) -> ControlFlow {
                 target: Some(ControlTarget::Indirect(IndirectTarget::InterruptVector {
                     address: 0xfffe,
                 })),
-                resume: Some(next),
+                // BRK has a one-byte selector but stacks PC + 2. RTI
+                // resumes after the skipped signature byte, even at wrap.
+                resume: Some(next.wrapping_add(1)),
             }),
             fallthrough: None,
             delay_slot: None,
@@ -314,7 +316,7 @@ fn add_instruction_accesses(
             add_stack_write(accesses, 3);
             read_all_status(accesses);
             write_statuses(accesses, &[InterruptDisable]);
-            read_memory(accesses, MemoryAddress::InterruptVector);
+            read_pointer(MemoryAddress::InterruptVector, accesses, references);
         }
         Clc | Sec => write_statuses(accesses, &[Carry]),
         Cld | Sed => write_statuses(accesses, &[Decimal]),
@@ -379,6 +381,10 @@ fn add_instruction_accesses(
         }
         Rla | Rra | Slo | Sre => add_combined_rmw_access(instruction, accesses, references),
         Lax => {
+            // Unstable immediate LXA can depend on the old accumulator.
+            if instruction.addressing_mode() == AddressingMode::Immediate {
+                read_register(accesses, RegisterLocation::Accumulator);
+            }
             add_operand_access(instruction, AccessKind::Read, accesses, references);
             write_register(accesses, RegisterLocation::Accumulator);
             write_register(accesses, RegisterLocation::X);
@@ -424,12 +430,15 @@ fn add_instruction_accesses(
             read_register(accesses, RegisterLocation::Accumulator);
             if instruction.mnemonic() == Xaa {
                 read_register(accesses, RegisterLocation::X);
+            } else if instruction.mnemonic() == Arr {
+                read_status(accesses, Carry);
             }
             write_register(accesses, RegisterLocation::Accumulator);
             write_statuses(
                 accesses,
                 match instruction.mnemonic() {
                     Arr => &[Negative, Overflow, Zero, Carry],
+                    Xaa => &[Negative, Zero],
                     _ => &[Negative, Zero, Carry],
                 },
             );
@@ -560,30 +569,58 @@ fn add_pointer_read(
     accesses: &mut Vec<LocationAccess<Location>>,
     references: &mut Vec<StaticReference<Reference>>,
 ) {
-    let mode = instruction.addressing_mode();
-    let operand = instruction.operand();
-    access(
-        accesses,
-        Location::Memory(MemoryAddress::Pointer { mode, operand }),
-        AccessKind::Read,
-        AccessOccurrence::Always,
-    );
-    let static_address = match (mode, operand) {
-        (AddressingMode::ZeroPageIndirectIndexedY, Operand::Byte(address)) => {
-            Some(u16::from(address))
-        }
-        (AddressingMode::AbsoluteIndirect, Operand::Word(address)) => Some(address),
-        _ => None,
+    let pointer = MemoryAddress::Pointer {
+        mode: instruction.addressing_mode(),
+        operand: instruction.operand(),
     };
-    if let Some(address) = static_address {
+    // A combined read-modify-write uses the same pointer for both effects.
+    if !accesses
+        .iter()
+        .any(|a| a.location == Location::Memory(pointer))
+    {
+        read_pointer(pointer, accesses, references);
+    }
+}
+
+// NESdev Errata, page wrapping. The index of ($nn),Y is added after
+// dereferencing. In ($nn,X) it selects the pointer itself.
+fn fixed_pointer(pointer: MemoryAddress) -> Option<[u16; 2]> {
+    let low = match pointer {
+        MemoryAddress::InterruptVector => 0xfffe,
+        MemoryAddress::Pointer {
+            mode: AddressingMode::ZeroPageIndirectIndexedY,
+            operand: Operand::Byte(address),
+        } => u16::from(address),
+        MemoryAddress::Pointer {
+            mode: AddressingMode::AbsoluteIndirect,
+            operand: Operand::Word(address),
+        } => address,
+        _ => return None,
+    };
+    Some([low, (low & 0xff00) | (low.wrapping_add(1) & 0xff)])
+}
+
+fn read_pointer(
+    pointer: MemoryAddress,
+    accesses: &mut Vec<LocationAccess<Location>>,
+    references: &mut Vec<StaticReference<Reference>>,
+) {
+    read_memory(accesses, pointer);
+    let Some([low, high]) = fixed_pointer(pointer) else {
+        return;
+    };
+    let mut read = |address, byte_len| {
         references.push(StaticReference {
-            target: Reference {
-                address,
-                byte_len: 2,
-            },
+            target: Reference { address, byte_len },
             kind: ReferenceKind::Read,
             occurrence: AccessOccurrence::Always,
         });
+    };
+    if low.checked_add(1) == Some(high) {
+        read(low, 2);
+    } else {
+        read(low, 1);
+        read(high, 1);
     }
 }
 
@@ -699,14 +736,14 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
 }
 
 fn memory_relation(left: MemoryAddress, right: MemoryAddress) -> StorageRelation {
-    match (left, right) {
-        (MemoryAddress::Direct(left), MemoryAddress::Direct(right)) => {
-            if left == right {
-                StorageRelation::Same
-            } else {
-                StorageRelation::Disjoint
-            }
-        }
+    let bytes = |m| match m {
+        MemoryAddress::Direct(n) => Some([n, n]),
+        _ => fixed_pointer(m),
+    };
+    match (bytes(left), bytes(right)) {
+        (Some(a), Some(b)) if a == b => StorageRelation::Same,
+        (Some(a), Some(b)) if a.iter().any(|n| b.contains(n)) => StorageRelation::Overlapping,
+        (Some(_), Some(_)) => StorageRelation::Disjoint,
         _ => StorageRelation::Unknown,
     }
 }

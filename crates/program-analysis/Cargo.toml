@@ -13,6 +13,7 @@ typed-isa-core = { path = "../typed-isa-core" }
 arm7tdmi = { path = "../arm7tdmi" }
 arm946e-s = { path = "../arm946e-s" }
 m68000 = { path = "../m68000" }
+rp2a03 = { path = "../rp2a03" }
 sm83 = { path = "../sm83" }
 psx-r3000a = { path = "../psx-r3000a" }
 sh2 = { path = "../sh2" }

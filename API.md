@@ -129,7 +129,7 @@ profile selects PR and SZ, while its analysis point supplies bank state.
 | `powerpc-gekko-750cl` | `powerpc_gekko_750cl::{PowerPcGekko, PowerPc750Cl}` | No |
 | `psx-r3000a` | `psx_r3000a::PsxR3000A` | Yes |
 | `r5900` | `r5900::R5900` | No |
-| `rp2a03` | `rp2a03::Rp2A03` | No |
+| `rp2a03` | `rp2a03::Rp2A03` | Yes |
 | `sh2` | `sh2::Sh2` | Yes |
 | `sh4` | `sh4::{Sh4Pr0Sz0, Sh4Pr0Sz1, Sh4Pr1Sz0, Sh4Pr1Sz1}` | Yes |
 | `sm83` | `sm83::Sm83` | Yes |
@@ -201,6 +201,7 @@ for immutable, aligned words from the image on supported profiles.
 The [PSX example](crates/program-analysis/src/lib.rs) shows a load in
 a branch slot. Tests illustrate
 [MC68000 partial registers and condition codes](crates/program-analysis/tests/m68000.rs),
+[RP2A03 reset and stack values](crates/program-analysis/tests/rp2a03.rs),
 [SM83 register pairs](crates/program-analysis/tests/sm83.rs),
 [ARM immediates and predication](crates/program-analysis/tests/arm.rs) and
 [Thumb literal loads](crates/program-analysis/tests/thumb.rs) on ARM7TDMI

@@ -119,6 +119,7 @@ dependencies = [
  "arm946e-s",
  "m68000",
  "psx-r3000a",
+ "rp2a03",
  "sh2",
  "sh4",
  "sm83",

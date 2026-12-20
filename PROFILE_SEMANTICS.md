@@ -128,7 +128,12 @@ selector. Their transfers do not name a discardable link register.
 
 **Locations and flow.** Locations cover A, X, Y, stack pointer, individual status fields, and symbolic memory. Read-modify-write selectors, stack operations, and unofficial combined operations report all component accesses. Flow covers branches, JSR, direct and indirect JMP, dedicated RTS and RTI forms, the BRK trap boundary, and KIL as a stop.
 
-**References and classification.** Resolved branch, jump, and call destinations are control targets. Absolute data operands and statically located pointer bytes form static references; indirect JMP retains its pointer rule rather than pretending that the destination is known. Because every physical selector is typed and its operand extent is determined by the selected form, complete input has an exact encoding classification and truncation remains an error.
+BRK encodes one selector byte. Its resume address is PC + 2 modulo 65536
+after the skipped signature byte, and the vector is read at $FFFE.
+The [NMOS boundary tests](crates/rp2a03/tests/nmos_boundaries.rs) also cover
+the old accumulator dependency of unstable immediate LXA and XAA.
+
+**References and classification.** Resolved branch, jump, and call destinations are control targets. Absolute data operands and statically located pointer bytes form static references. For JMP ($xxFF) and ($FF),Y, two single-byte reads describe the [NMOS page wrap](https://www.nesdev.org/wiki/Errata). Other fixed pointers use a single two-byte reference. An indirect read-modify-write fetches its pointer once. The data address and indirect destination remain symbolic. Because every physical selector is typed and its operand extent is determined by the selected form, complete input has an exact encoding classification and truncation remains an error.
 
 **Semantic gate.** The gate partitions documented and unofficial selectors, uses source-bound silicon findings for the latter, and verifies effects for every physical selector rather than reusing the production opcode table as its denominator.
 

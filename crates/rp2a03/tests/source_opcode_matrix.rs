@@ -161,14 +161,21 @@ fn every_source_selector_has_source_derived_static_semantics() {
                 );
             }
             let (mnemonic, mode) = expected_form.split_once(':').unwrap();
-            for status in source_status_writes(mnemonic, mode) {
-                assert!(
-                    semantics.location_accesses.iter().any(|access| {
-                        access.kind == AccessKind::Write
-                            && access.location == Location::Status(*status)
-                    }),
-                    "source opcode ${opcode:02X} omits status write {status:?}"
-                );
+            for (kind, expected) in [
+                (AccessKind::Read, source_status_reads(mnemonic)),
+                (AccessKind::Write, source_status_writes(mnemonic, mode)),
+            ] {
+                for &flag in STATUS {
+                    let present = semantics
+                        .location_accesses
+                        .iter()
+                        .any(|a| a.kind == kind && a.location == Location::Status(flag));
+                    assert_eq!(
+                        present,
+                        expected.contains(&flag),
+                        "source opcode ${opcode:02X} {kind:?} {flag:?}"
+                    );
+                }
             }
         }
     }
@@ -182,6 +189,23 @@ fn source_form_accesses_data_memory(form: &str) -> bool {
     !matches!(mode, "Implied" | "Accumulator" | "Immediate" | "Relative")
 }
 
+const STATUS: &[StatusLocation] = {
+    use StatusLocation::*;
+    &[Negative, Overflow, Decimal, InterruptDisable, Zero, Carry]
+};
+
+fn source_status_reads(mnemonic: &str) -> &'static [StatusLocation] {
+    use StatusLocation::*;
+    match mnemonic {
+        "Adc" | "Sbc" | "Rol" | "Ror" | "Arr" | "Isc" | "Rla" | "Rra" | "Bcc" | "Bcs" => &[Carry],
+        "Bmi" | "Bpl" => &[Negative],
+        "Bvc" | "Bvs" => &[Overflow],
+        "Beq" | "Bne" => &[Zero],
+        "Brk" | "Php" => STATUS,
+        _ => &[],
+    }
+}
+
 fn source_status_writes(mnemonic: &str, _mode: &str) -> &'static [StatusLocation] {
     use StatusLocation::*;
     match mnemonic {
@@ -190,7 +214,7 @@ fn source_status_writes(mnemonic: &str, _mode: &str) -> &'static [StatusLocation
             &[Negative, Zero, Carry]
         }
         "And" | "Dec" | "Dex" | "Dey" | "Eor" | "Inc" | "Inx" | "Iny" | "Las" | "Lax" | "Lda"
-        | "Ldx" | "Ldy" | "Ora" | "Pla" | "Tax" | "Tay" | "Tsx" | "Txa" | "Tya" => {
+        | "Ldx" | "Ldy" | "Ora" | "Pla" | "Tax" | "Tay" | "Tsx" | "Txa" | "Tya" | "Xaa" => {
             &[Negative, Zero]
         }
         "Bit" => &[Negative, Overflow, Zero],
@@ -199,6 +223,7 @@ fn source_status_writes(mnemonic: &str, _mode: &str) -> &'static [StatusLocation
         "Cld" | "Sed" => &[Decimal],
         "Cli" | "Sei" | "Brk" => &[InterruptDisable],
         "Clv" => &[Overflow],
+        "Plp" | "Rti" => STATUS,
         _ => &[],
     }
 }
