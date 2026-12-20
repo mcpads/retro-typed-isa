@@ -123,7 +123,11 @@ fn literal_uses_arm_pc_bias_sign_and_width_and_rejects_a_false_predicate_assumpt
         (0x159f_1018, None),              // LDRNE
         (0xe5df_1018, None),              // LDRB
         (0xe590_1018, None),              // base r0
-        (0xe59f_101a, None),              // unaligned
+        (0xe59f_1019, Some(0xefde_adbe)), // ROR 8
+        (0xe59f_101a, Some(0xbeef_dead)), // ROR 16
+        (0xe59f_101b, Some(0xadbe_efde)), // ROR 24
+        (0xe51f_1017, Some(0x0104_0302)), // subtract to byte 1 of 0xf0
+        (0x159f_1019, None),              // conditional unaligned LDR
         (0xe59f_1020, None),              // absent
     ] {
         let program = code(&[word]);
@@ -143,6 +147,18 @@ fn literal_uses_arm_pc_bias_sign_and_width_and_rejects_a_false_predicate_assumpt
         );
         assert_eq!(base.after(0, &r(1)), v5.after(0, &r(1)));
     }
+}
+
+#[test]
+fn unaligned_pointer_uses_one_pool_word_and_rotates_before_consumption() {
+    let pc = 0x0800_0408;
+    let op = decode_arm_bytes(&0xe59f_0031_u32.to_le_bytes()).unwrap();
+    let entry = AnalysisPoint::arm(pc, ProcessorMode::System);
+    let pool = [(0x0800_0440, 0x0400_0202_u32.to_le_bytes())];
+    let f = Arm::analyze_with_literals(&[(pc, op)], entry, &[r(0)], &pool).unwrap();
+    assert_eq!(f.after(0, &r(0)).unwrap().constant, Some(0x0204_0002));
+    let missing = Arm::analyze_with_literals(&[(pc, op)], entry, &[r(0)], &[]).unwrap();
+    assert_eq!(missing.after(0, &r(0)).unwrap().constant, None);
 }
 
 #[test]

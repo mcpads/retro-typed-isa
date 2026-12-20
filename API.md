@@ -206,6 +206,19 @@ a branch slot. Tests illustrate
 [Thumb literal loads](crates/program-analysis/tests/thumb.rs) on ARM7TDMI
 and ARM946E-S.
 
+For [ARM7TDMI interworking](crates/arm7tdmi/tests/placed_pc.rs), use
+`TypedIsa::decode_one` with the instruction address. BX PC has a direct
+ARM destination. For a proven BX register value use
+`AnalysisPoint::exchange_target(value)`. For an ARMv4T ARM-state LDR pc use
+`armv4t_ldr_pc_target(address, value)` with the address of the loaded word.
+Both return the destination point or `None` on an invalid operand. Check
+the resulting state and instruction boundary against the actual image.
+
+For a PC-relative ARM load, `ArmInstruction::pc_relative_address(pc)`
+returns the effective byte address. Use it to enforce natural alignment
+in a pointer pool. The static memory reference identifies the storage
+word, which can start earlier for a rotated LDR.
+
 ```sh
 cargo test --locked -p program-analysis --doc
 ```

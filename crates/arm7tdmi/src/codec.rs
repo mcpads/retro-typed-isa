@@ -113,6 +113,8 @@ impl TypedIsa for Arm7TdmiArm {
     ) -> Result<DecodedInstruction<Self::Instruction>, Self::DecodeError> {
         require_location_alignment(*at, 4)?;
         let instruction = decode_arm_bytes(source)?;
+        validate_literal(&instruction, *at)
+            .map_err(|_| unpredictable_arm(u32::from_le_bytes(source[..4].try_into().unwrap())))?;
         let bytes = InstructionBytes::new(source[..4].to_vec()).expect("four bytes are non-empty");
         Ok(DecodedInstruction::new(instruction, bytes))
     }
@@ -121,9 +123,8 @@ impl TypedIsa for Arm7TdmiArm {
         instruction: &Self::Instruction,
         at: &Self::CodeLocation,
     ) -> Result<InstructionBytes, Self::EncodeError> {
-        require_encode_location_alignment(*at, 4)?;
         Ok(
-            InstructionBytes::new(encode_arm_bytes(instruction)?.to_vec())
+            InstructionBytes::new(encode_arm_at(instruction, *at)?.to_vec())
                 .expect("four bytes are non-empty"),
         )
     }
@@ -148,6 +149,7 @@ impl TypedIsa for Arm7TdmiThumb {
     ) -> Result<DecodedInstruction<Self::Instruction>, Self::DecodeError> {
         require_location_alignment(*at, 2)?;
         let instruction = decode_thumb_bytes(source)?;
+        require_location_alignment(*at, thumb_alignment(&instruction))?;
         let len = instruction.encoded_len();
         let bytes =
             InstructionBytes::new(source[..len].to_vec()).expect("instruction is non-empty");
@@ -158,9 +160,50 @@ impl TypedIsa for Arm7TdmiThumb {
         instruction: &Self::Instruction,
         at: &Self::CodeLocation,
     ) -> Result<InstructionBytes, Self::EncodeError> {
-        require_encode_location_alignment(*at, 2)?;
+        require_encode_location_alignment(*at, thumb_alignment(instruction))?;
         Ok(InstructionBytes::new(encode_thumb_bytes(instruction)?)
             .expect("instruction is non-empty"))
+    }
+}
+
+// ARM ARM DDI 0100I, A7.1.19. BX PC reads the unrounded instruction
+// address plus four. Bit one cannot be set at an ARM destination.
+pub(crate) fn thumb_alignment(instruction: &ThumbInstruction) -> u8 {
+    match instruction {
+        ThumbInstruction::BranchExchange {
+            source: Register::PC,
+        } => 4,
+        _ => 2,
+    }
+}
+
+pub(crate) fn encode_arm_at(instruction: &ArmInstruction, pc: u32) -> Result<[u8; 4], EncodeError> {
+    require_encode_location_alignment(pc, 4)?;
+    let bytes = encode_arm_bytes(instruction)?;
+    validate_literal(instruction, pc)?;
+    Ok(bytes)
+}
+
+fn validate_literal(instruction: &ArmInstruction, pc: u32) -> Result<(), EncodeError> {
+    let Some(address) = instruction.pc_relative_address(pc) else {
+        return Ok(());
+    };
+    match instruction {
+        ArmInstruction::SingleTransfer {
+            load: true,
+            register: Register::PC,
+            width: TransferWidth::Word,
+            ..
+        } if address & 3 != 0 => Err(EncodeError::InvalidOperand {
+            reason: "LDR pc requires a word-aligned memory address",
+        }),
+        ArmInstruction::HalfwordTransfer {
+            kind: HalfwordTransferKind::SignedHalfword | HalfwordTransferKind::UnsignedHalfword,
+            ..
+        } if address & 1 != 0 => Err(EncodeError::InvalidOperand {
+            reason: "ARMv4T halfword transfer requires an even memory address",
+        }),
+        _ => Ok(()),
     }
 }
 

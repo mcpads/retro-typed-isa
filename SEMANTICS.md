@@ -564,7 +564,10 @@ control field leaves the next state and mode unknown in these profiles.
 aligned, immutable four-byte words in image order. It checks the full
 inventory for encodability, address wrap and code/pool collisions, and
 rejects repeated words. ARM and Thumb literal LDR use the profile's
-resolved memory reference for an unconditional word load. SH-2 reads
+resolved memory reference for an unconditional word load. For ARM-state
+LDR the profile reads the aligned little-endian word and rotates it right
+by `8 * (effective_address & 3)` on normal completion. The pool declaration
+itself must still be aligned. No rotation applies to a halfword. SH-2 reads
 big-endian MOV.L. SH-4 reads little-endian MOV.L and sign-extends either
 MOV.W half. A missing word or an unsupported load supplies no constant.
 The caller establishes mapping, immutability and non-aliasing, including
@@ -706,7 +709,9 @@ states of ARM7TDMI and ARM946E-S. It accepts one unconditional scalar
 transfer (1, 2 or 4 bytes) with a register base and no write-back. The
 offset may be immediate, a register, or a register scaled by LSL. Supply
 the selected register bank, exact address inputs and the alignment
-required by the consumer. For example, a frame-relative check can use
+required by the consumer. The field check also requires natural alignment,
+so a rotated word access cannot certify an unaligned four-byte field.
+For example, a frame-relative check can use
 zero as the SP origin if the caller establishes the real frame's alignment
 and nonwrapping extent. The result gives the direction and full byte span
 in that coordinate system. It can be checked against an individual record.

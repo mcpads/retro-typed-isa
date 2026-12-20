@@ -81,6 +81,25 @@ impl AnalysisPoint {
         Self::new(location, ExecutionState::Thumb, mode)
     }
 
+    /// Resolve a proven BX operand, keeping the current processor mode.
+    /// Returns `None` for an unpredictable ARM destination with bit one set.
+    pub const fn exchange_target(self, value: u32) -> Option<Self> {
+        match value & 3 {
+            0 => Some(Self::arm(value, self.mode)),
+            2 => None,
+            _ => Some(Self::thumb(value & !1, self.mode)),
+        }
+    }
+
+    /// Resolve an ARMv4T ARM-state LDR pc with a proven memory address and
+    /// loaded word. The load does not exchange state. See ARM DDI 0100I, A4.1.23.
+    pub const fn armv4t_ldr_pc_target(self, address: u32, value: u32) -> Option<Self> {
+        if !matches!(self.state, ExecutionState::Arm) || address & 3 != 0 || value & 3 == 2 {
+            return None;
+        }
+        Some(Self::arm(value & !3, self.mode))
+    }
+
     /// Resolves an architectural register to the physical bank selected here.
     pub const fn register_location(self, register: Register) -> RegisterLocation {
         register_location(self.mode, register)
@@ -275,7 +294,8 @@ pub enum MemoryAddress {
     },
     /// Stack range selected by SP.
     Stack,
-    /// Statically resolved PC-relative literal address.
+    /// First byte of PC-relative storage. For a rotated word read this is
+    /// the aligned word, see [ArmInstruction::pc_relative_address].
     Literal(u32),
     /// Coprocessor-defined transfer at a base plus word-scaled offset.
     Coprocessor {
@@ -401,13 +421,7 @@ pub(crate) fn arm_semantics(
             actual: at.state,
         });
     }
-    crate::encode_arm_bytes(instruction)?;
-    if at.location & 3 != 0 {
-        return Err(SemanticError::Encode(EncodeError::UnalignedAddress {
-            location: at.location,
-            alignment: 4,
-        }));
-    }
+    crate::codec::encode_arm_at(instruction, at.location)?;
     let next = arm_successor(instruction, at);
     let mut accesses = Vec::new();
     let mut references = Vec::new();
@@ -430,10 +444,11 @@ pub(crate) fn thumb_semantics(
         });
     }
     crate::encode_thumb_bytes(instruction)?;
-    if at.location & 1 != 0 {
+    let alignment = crate::codec::thumb_alignment(instruction);
+    if !at.location.is_multiple_of(u32::from(alignment)) {
         return Err(SemanticError::Encode(EncodeError::UnalignedAddress {
             location: at.location,
-            alignment: 2,
+            alignment,
         }));
     }
     let next = AnalysisPoint {
@@ -481,9 +496,7 @@ fn arm_control_flow(
     match *instruction {
         ArmInstruction::BranchExchange { target, .. } => ControlFlow {
             action: ControlAction::Transfer {
-                target: ControlTarget::Indirect(IndirectTarget::ExchangeRegister(
-                    register_location(at.mode, target),
-                )),
+                target: bx_target(at, target, 8),
             },
             fallthrough: conditional_fallthrough,
             delay_slot: None,
@@ -578,6 +591,21 @@ fn arm_control_flow(
     }
 }
 
+fn bx_target(
+    at: AnalysisPoint,
+    source: Register,
+    bias: u32,
+) -> ControlTarget<AnalysisPoint, IndirectTarget> {
+    if source == Register::PC {
+        // The placed codec has verified the instruction-specific alignment.
+        ControlTarget::Direct(AnalysisPoint::arm(at.location.wrapping_add(bias), at.mode))
+    } else {
+        ControlTarget::Indirect(IndirectTarget::ExchangeRegister(
+            at.register_location(source),
+        ))
+    }
+}
+
 fn thumb_control_flow(
     instruction: &ThumbInstruction,
     at: AnalysisPoint,
@@ -586,9 +614,7 @@ fn thumb_control_flow(
     match *instruction {
         ThumbInstruction::BranchExchange { source } => ControlFlow {
             action: ControlAction::Transfer {
-                target: ControlTarget::Indirect(IndirectTarget::ExchangeRegister(
-                    register_location(at.mode, source),
-                )),
+                target: bx_target(at, source, 4),
             },
             fallthrough: None,
             delay_slot: None,
@@ -1571,7 +1597,9 @@ fn transfer_mode2(
     references: &mut Vec<StaticReference<Reference>>,
 ) {
     address_inputs_mode2(accesses, at, address, occurrence);
-    let resolved = pc_relative_mode2(at, address);
+    // Before ARMv6 word transfers touch the aligned word (DDI 0100I, A2.8).
+    let resolved =
+        pc_relative_mode2(at.location, address).map(|ea| if byte_len == 4 { ea & !3 } else { ea });
     let memory = Location::Memory(MemoryLocation {
         address: resolved.map_or_else(|| mode2_address(at, address), MemoryAddress::Literal),
         width: MemoryWidth::Known(byte_len),
@@ -1611,7 +1639,7 @@ fn transfer_mode3(
     references: &mut Vec<StaticReference<Reference>>,
 ) {
     address_inputs_mode3(accesses, at, address, occurrence);
-    let resolved = pc_relative_mode3(at, address);
+    let resolved = pc_relative_mode3(at.location, address);
     let memory = Location::Memory(MemoryLocation {
         address: resolved.map_or_else(|| mode3_address(at, address), MemoryAddress::Literal),
         width: MemoryWidth::Known(byte_len),
@@ -1639,7 +1667,21 @@ fn transfer_mode3(
     }
 }
 
-fn pc_relative_mode2(at: AnalysisPoint, address: AddressingMode2) -> Option<u32> {
+impl ArmInstruction {
+    /// Effective byte address of an immediate PC-relative scalar transfer
+    /// at an ARM instruction address. This preserves the low bits used for
+    /// LDR rotation. The memory reference describes the actual storage.
+    /// Register offsets and transfers using a different base return `None`.
+    pub fn pc_relative_address(&self, pc: u32) -> Option<u32> {
+        match *self {
+            Self::SingleTransfer { address, .. } => pc_relative_mode2(pc, address),
+            Self::HalfwordTransfer { address, .. } => pc_relative_mode3(pc, address),
+            _ => None,
+        }
+    }
+}
+
+fn pc_relative_mode2(pc: u32, address: AddressingMode2) -> Option<u32> {
     if address.base != Register::PC
         || address.index == IndexMode::PostIndexed
         || address.index == IndexMode::PostIndexedUser
@@ -1649,7 +1691,7 @@ fn pc_relative_mode2(at: AnalysisPoint, address: AddressingMode2) -> Option<u32>
     let AddressOffset::Immediate(offset) = address.offset else {
         return None;
     };
-    let base = at.location.wrapping_add(8);
+    let base = pc.wrapping_add(8);
     Some(if address.add {
         base.wrapping_add(u32::from(offset))
     } else {
@@ -1657,7 +1699,7 @@ fn pc_relative_mode2(at: AnalysisPoint, address: AddressingMode2) -> Option<u32>
     })
 }
 
-fn pc_relative_mode3(at: AnalysisPoint, address: AddressingMode3) -> Option<u32> {
+fn pc_relative_mode3(pc: u32, address: AddressingMode3) -> Option<u32> {
     if address.base != Register::PC
         || address.index == IndexMode::PostIndexed
         || address.index == IndexMode::PostIndexedUser
@@ -1667,7 +1709,7 @@ fn pc_relative_mode3(at: AnalysisPoint, address: AddressingMode3) -> Option<u32>
     let HalfwordOffset::Immediate(offset) = address.offset else {
         return None;
     };
-    let base = at.location.wrapping_add(8);
+    let base = pc.wrapping_add(8);
     Some(if address.add {
         base.wrapping_add(u32::from(offset))
     } else {

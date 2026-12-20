@@ -3,7 +3,9 @@
 //! The profile follows the ARM and Thumb instruction summaries in ARM DDI
 //! 0210C, revision r4p1. ARM state and Thumb state are separate protocol
 //! profiles because instruction width and decoding state are externally known.
-//! Reserved and architecturally unpredictable encodings fail closed.
+//! Byte helpers preserve instructions independently of placement. Use
+//! [typed_isa_core::TypedIsa] at a known address to check placement,
+//! including the word boundary required by Thumb BX PC.
 
 #![deny(missing_docs)]
 

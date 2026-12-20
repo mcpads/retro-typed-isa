@@ -59,8 +59,11 @@ impl Inherited<I> for V5 {
     }
 }
 
-fn arm_load(i: &impl Inherited<A>) -> Option<Register> {
-    match *i.inherited()? {
+// A2.8 and A4.1.23. A normally completed pre-v6 word LDR reads the
+// aligned word and rotates it by the low bits of the effective address.
+fn arm_load(i: &impl Inherited<A>, pc: u32) -> Option<(Register, u32)> {
+    let op = i.inherited()?;
+    match *op {
         A::SingleTransfer {
             condition: Condition::Always,
             load: true,
@@ -71,15 +74,15 @@ fn arm_load(i: &impl Inherited<A>) -> Option<Register> {
             && address.index == IndexMode::Offset
             && register != Register::PC =>
         {
-            Some(register)
+            Some((register, 8 * (op.pc_relative_address(pc)? & 3)))
         }
         _ => None,
     }
 }
 
-fn thumb_load(i: &impl Inherited<I>) -> Option<Register> {
+fn thumb_load(i: &impl Inherited<I>, _pc: u32) -> Option<(Register, u32)> {
     match *i.inherited()? {
-        I::PcRelativeLoad { destination, .. } => Some(destination.as_register()),
+        I::PcRelativeLoad { destination, .. } => Some((destination.as_register(), 0)),
         _ => None,
     }
 }
@@ -258,7 +261,7 @@ macro_rules! arm_profile {
                 facts: &ProfileSemantics<Self>,
                 pool: &BTreeMap<u32, [u8; 4]>,
             ) -> Option<(Location, u32)> {
-                let destination = $load(i)?;
+                let (destination, rotation) = $load(i, at.location)?;
                 let [
                     StaticReference {
                         target:
@@ -276,7 +279,7 @@ macro_rules! arm_profile {
                 let r = at.register_location(destination);
                 Some((
                     Location::Register(r),
-                    u32::from_le_bytes(*pool.get(address)?),
+                    u32::from_le_bytes(*pool.get(address)?).rotate_right(rotation),
                 ))
             }
         }

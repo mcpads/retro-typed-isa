@@ -87,6 +87,20 @@ where
         })
     );
     let sub = decode(0xe110_10b2);
+    assert_eq!(
+        verify_arm_offset::<P>(&store, at, 1, |_| Some(1)),
+        Err(Error::Misaligned {
+            address: 51,
+            alignment: 2
+        })
+    );
+    assert_eq!(
+        verify_arm_offset::<P>(&decode(0xe591_0000), at, 1, |_| Some(0x101)),
+        Err(Error::Misaligned {
+            address: 0x101,
+            alignment: 4
+        })
+    );
     let values = |r| Some(if r == reg(0) { 8 } else { 2 });
     assert_eq!(
         verify_arm_offset::<P>(&sub, at, 2, values).unwrap().bytes,
@@ -156,6 +170,13 @@ where
         Err(Error::Overflow)
     );
     assert_eq!(check(0x88c8, 0, &[(1, 0)]), Err(Error::InvalidLayout));
+    assert_eq!(
+        check(0x88c8, 1, &[(1, 1)]),
+        Err(Error::Misaligned {
+            address: 7,
+            alignment: 2
+        })
+    );
     assert_eq!(check(0xb502, 4, &[(13, 0)]), Err(Error::Unsupported));
     assert_eq!(check(0x2000, 1, &[]), Err(Error::NoMemory));
 }

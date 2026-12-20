@@ -6,7 +6,7 @@ use arm7tdmi::{
     ThumbImmediateOperation, ThumbInstructionForm, ThumbTransferOperation, ThumbTransferWidth,
     TransferWidth, decode_arm_bytes, decode_thumb_bytes, encode_arm_bytes, encode_thumb_bytes,
 };
-use typed_isa_core::StaticSemantics;
+use typed_isa_core::{StaticSemantics, TypedIsa};
 
 #[test]
 fn ddi_0210c_arm_summary_accounts_for_forty_nine_semantic_forms() {
@@ -228,6 +228,23 @@ fn every_thumb_selector_is_fail_closed_or_round_trips_exactly() {
         match decode_thumb_bytes(&source) {
             Ok(instruction) => {
                 assert_eq!(encode_thumb_bytes(&instruction).unwrap(), source);
+                assert!(Arm7TdmiThumb::decode_one(&source, &0x1000).is_ok());
+                // Among Thumb selectors only BX PC reads the current PC
+                // as an exchange operand, imposing word alignment.
+                let allowed = word != 0x4778;
+                assert_eq!(Arm7TdmiThumb::decode_one(&source, &0x1002).is_ok(), allowed);
+                assert_eq!(
+                    Arm7TdmiThumb::encode_one(&instruction, &0x1002).is_ok(),
+                    allowed
+                );
+                assert_eq!(
+                    Arm7TdmiThumb::semantics(
+                        &instruction,
+                        &AnalysisPoint::thumb(0x1002, ProcessorMode::System)
+                    )
+                    .is_ok(),
+                    allowed
+                );
                 Arm7TdmiThumb::semantics(
                     &instruction,
                     &AnalysisPoint::thumb(0x1000, ProcessorMode::System),

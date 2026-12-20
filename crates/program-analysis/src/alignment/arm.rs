@@ -7,7 +7,9 @@ use typed_isa_core::{AccessOccurrence, StaticSemantics};
 
 /// Check one unconditional register-relative scalar access in ARM or Thumb
 /// state. Use the exact profile and pre-instruction register values. Supply
-/// the required alignment in bytes, independently of the access width.
+/// a layout alignment in bytes. This field check also requires natural
+/// alignment so the computed address is the first byte of the transfer.
+/// It rejects rotated word loads even when they are legal instructions.
 ///
 /// Accepts immediate, register and LSL-scaled offsets without write-back.
 /// Address formation must preserve every bit and stay in one 32-bit byte
@@ -87,8 +89,16 @@ where
         start.checked_sub(offset)
     }
     .ok_or(Error::Overflow)?;
+    let width = u32::from(width);
+    let bytes = check(address, width, alignment)?;
+    if !address.is_multiple_of(width) {
+        return Err(Error::Misaligned {
+            address,
+            alignment: width,
+        });
+    }
     Ok(Access {
         kind: access.kind,
-        bytes: check(address, u32::from(width), alignment)?,
+        bytes,
     })
 }
