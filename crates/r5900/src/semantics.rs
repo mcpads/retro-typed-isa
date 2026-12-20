@@ -327,7 +327,7 @@ fn control_flow(
             delay_slot: Some(delay_slot(next, false)),
         },
         Operands::JumpRegister { source, link } => ControlFlow {
-            action: if link.is_some() {
+            action: if link.is_some_and(|rd| rd != GeneralRegister::ZERO) {
                 ControlAction::LinkedTransfer {
                     target: ControlTarget::Indirect(IndirectTarget::Register(*source)),
                     return_site: after_slot,

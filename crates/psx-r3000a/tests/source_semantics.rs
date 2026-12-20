@@ -254,6 +254,45 @@ fn r3000_control_rules_do_not_import_abi_return_conventions() {
 }
 
 #[test]
+fn discarded_jalr_links_never_create_return_site_edges() {
+    use typed_isa_core::EdgeKind;
+    // JR $t0 and JALR $zero,$t0 have the same control effects but different bytes.
+    for (word, link) in [
+        (0x0100_0008, None),
+        (0x0100_0009, None),
+        (0x0100_f809, Some(Register::RA)),
+        (0x0100_4809, Some(Register::T1)),
+    ] {
+        let op = psx_r3000a::decode_word(word, PC).unwrap();
+        assert_eq!(psx_r3000a::encode_word(&op, PC).unwrap(), word);
+        assert_eq!(op.written_gpr(), link);
+        let seq = PsxR3000A::analyze_sequence([(PC, &op)]).unwrap();
+        let flow = &seq.instructions()[0].semantics.control_flow;
+        assert_eq!(
+            flow.delay_slot.as_ref().unwrap().execution,
+            DelaySlotExecution::Always
+        );
+        assert_eq!(flow.fallthrough, None);
+        let target = ControlTarget::Indirect(IndirectTarget::Register(Register::T0));
+        assert_eq!(
+            flow.action,
+            if link.is_some() {
+                ControlAction::LinkedTransfer {
+                    target,
+                    return_site: PC + 8,
+                }
+            } else {
+                ControlAction::Transfer { target }
+            }
+        );
+        assert_eq!(
+            seq.edges().iter().any(|e| e.kind == EdgeKind::ReturnSite),
+            link.is_some()
+        );
+    }
+}
+
+#[test]
 fn merge_load_reads_and_updates_its_destination() {
     let merge = PsxR3000A::semantics(
         &Instruction::Lwl {

@@ -385,6 +385,15 @@ fn linked_transfer_requires_the_observed_slot_and_a_proven_destination() {
         assert!(check(&prefix, &slot, b, target).is_err());
     }
     assert!(check(&prefix, &slot, &bytes, target + 4).is_err());
+    let mut discarded = prefix.clone();
+    discarded[2] = P::Jalr {
+        rd: R::ZERO,
+        rs: R::AT,
+    };
+    assert!(matches!(
+        check(&discarded, &slot, &bytes, target),
+        Err(Error::Link)
+    ));
     assert!(check(&prefix[1..], &slot, &bytes, target).is_err());
     assert!(check(&[], &slot, &bytes, target).is_err());
     for s in [

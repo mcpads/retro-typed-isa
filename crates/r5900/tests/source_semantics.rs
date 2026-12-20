@@ -30,6 +30,20 @@ fn sony_likely_branch_annuls_only_the_not_taken_delay_slot() {
 }
 
 #[test]
+fn jalr_discards_links_to_gpr_zero_only() {
+    let discarded = semantics(0x0100_0009);
+    assert_eq!(discarded, semantics(0x0100_0008));
+    assert!(matches!(
+        discarded.control_flow.action,
+        ControlAction::Transfer { .. }
+    ));
+    assert!(matches!(
+        semantics(0x0100_4809).control_flow.action,
+        ControlAction::LinkedTransfer { .. }
+    ));
+}
+
+#[test]
 fn sony_jr_ra_remains_an_architectural_indirect_jump() {
     let semantics = semantics(0x03e0_0008); // jr $ra
     assert!(matches!(

@@ -90,6 +90,18 @@ assumptions and callee return state remain outside the check; see
 [local direct control](ISA.md#local-direct-control) and
 [explicit entry modes](ISA.md#explicit-entry-modes).
 
+## Register jumps with a discarded link
+
+PSX R3000A, both VR4300 FR profiles, Allegrex and R5900 encode the
+destination register of JALR independently of its source. Writing GPR
+zero discards the link. JALR to zero has the indirect target and slot
+of JR with no return edge. Its form and bytes still identify JALR.
+Every writable destination retains the architectural return site,
+independently of which register an ABI expects. See the
+[VR4300 JALR description](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=437).
+Other profiles use a fixed return location, stack, or a separate link
+selector. Their transfers do not name a discardable link register.
+
 ## PlayStation R3000A
 
 **Profile boundary and state.** `PsxR3000A` covers the declared MIPS I integer core, PlayStation COP0 forms, COP2 transfers and memory operations, and documented GTE commands. It has no implicit decode mode. A direct code location is an aligned 32-bit virtual address.

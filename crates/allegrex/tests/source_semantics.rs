@@ -52,6 +52,21 @@ fn sony_linked_jump_returns_after_the_delay_slot() {
 }
 
 #[test]
+fn jalr_to_zero_keeps_the_vfpu_slot_context_without_a_link() {
+    let discarded = semantics(0x0100_0009);
+    let jr = semantics(0x0100_0008);
+    assert_eq!(discarded, jr);
+    assert!(matches!(
+        discarded.control_flow.action,
+        ControlAction::Transfer { .. }
+    ));
+    assert!(matches!(
+        semantics(0x0100_4809).control_flow.action,
+        ControlAction::LinkedTransfer { .. }
+    ));
+}
+
+#[test]
 fn jump_through_ra_remains_an_indirect_transfer() {
     let semantics = semantics(0x03e0_0008); // jr $ra
     assert_eq!(

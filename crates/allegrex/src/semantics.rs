@@ -483,12 +483,12 @@ fn control_flow(
         },
         Instruction::JumpRegister { source, link } => ControlFlow {
             action: match link {
+                None | Some(GeneralRegister::ZERO) => ControlAction::Transfer {
+                    target: ControlTarget::Indirect(IndirectTarget::Register(*source)),
+                },
                 Some(_) => ControlAction::LinkedTransfer {
                     target: ControlTarget::Indirect(IndirectTarget::Register(*source)),
                     return_site: after_slot,
-                },
-                None => ControlAction::Transfer {
-                    target: ControlTarget::Indirect(IndirectTarget::Register(*source)),
                 },
             },
             fallthrough: None,

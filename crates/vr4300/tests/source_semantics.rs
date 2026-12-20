@@ -31,6 +31,33 @@ fn nec_branch_likely_annuls_only_the_not_taken_delay_slot() {
 }
 
 #[test]
+fn jalr_to_zero_discards_the_link_in_both_fr_modes() {
+    // NEC VR4300 User's Manual, General-Purpose Registers and JALR.
+    for fr in [vr4300::StatusFr::Zero, vr4300::StatusFr::One] {
+        let facts = |word| {
+            let op = vr4300::decode_word(word, ADDRESS, fr).unwrap();
+            assert_eq!(vr4300::encode_word(&op, ADDRESS, fr), Ok(word));
+            let at = AnalysisPoint::new(ADDRESS);
+            match fr {
+                vr4300::StatusFr::Zero => Vr4300Fr0::semantics(&op, &at),
+                vr4300::StatusFr::One => Vr4300Fr1::semantics(&op, &at),
+            }
+            .unwrap()
+        };
+        let discarded = facts(0x0100_0009);
+        assert_eq!(discarded, facts(0x0100_0008));
+        assert!(matches!(
+            discarded.control_flow.action,
+            ControlAction::Transfer { .. }
+        ));
+        assert!(matches!(
+            facts(0x0100_4809).control_flow.action,
+            ControlAction::LinkedTransfer { .. }
+        ));
+    }
+}
+
+#[test]
 fn jump_through_ra_remains_an_indirect_transfer() {
     let instruction = Instruction::JumpRegister {
         target: GeneralRegister::RA,

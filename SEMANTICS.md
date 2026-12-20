@@ -133,6 +133,11 @@ The fields have one meaning across all profiles:
 - `ControlTarget::Indirect` means that the instruction names a runtime-derived target. Its profile-owned value preserves the known pointer and instruction-set-state rules; it does not mean that analysis failed.
 - `Transfer` covers every non-linking branch or jump; direct versus indirect target and the presence of `fallthrough` carry the static distinction without importing mnemonic families.
 - `LinkedTransfer` means that the instruction itself establishes an architectural return site. `return_site` is the logical continuation used by the matching return rule, not necessarily the raw value stored by the processor. An ABI convention or mnemonic alias must not turn an ordinary indirect transfer into a linked transfer or return.
+- A discarded link establishes no return site. Keep the original encoding
+  and target, report `Transfer` and omit the `ReturnSite` edge. An actual
+  link to a writable register remains a `LinkedTransfer` even if the ABI
+  does not use that register. Separate call proofs still check their own
+  link location, slot and return convention.
 - `Return` is reserved for a dedicated architectural subroutine-return form. `ExceptionReturn` is reserved for a dedicated exception-return form. Their indirect-target values preserve the stack, link, saved-PC, or state-restoration rule that supplies the destination.
 - `Trap` is a synchronous instruction-caused boundary. Asynchronous interrupts are not instruction control flow. A statically known vector rule or resumption site is preserved even when the final handler address requires runtime state.
 - `ProfileExit` identifies a documented transfer to an instruction set outside the selected profile.

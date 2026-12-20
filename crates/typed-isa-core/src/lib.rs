@@ -194,6 +194,7 @@ pub enum ControlAction<P, I, B> {
     /// Continue only through the sequential successor.
     Continue,
     /// Transfer without establishing an architectural return site.
+    /// Includes an explicit link to a register that discards writes.
     Transfer {
         /// Direct or runtime-derived destination.
         target: ControlTarget<P, I>,

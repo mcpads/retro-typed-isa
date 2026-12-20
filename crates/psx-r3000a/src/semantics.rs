@@ -247,7 +247,11 @@ fn control_flow(instruction: &Instruction, at: CodeLocation) -> ControlFlow {
             fallthrough: None,
             delay_slot: delay_slot(),
         },
-        Instruction::Jr { rs } => ControlFlow {
+        Instruction::Jr { rs }
+        | Instruction::Jalr {
+            rs,
+            rd: Register::ZERO,
+        } => ControlFlow {
             action: ControlAction::Transfer {
                 target: ControlTarget::Indirect(IndirectTarget::Register(rs)),
             },
