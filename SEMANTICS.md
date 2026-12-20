@@ -537,6 +537,12 @@ byte-route check can partition declared inputs at known conditions. It
 requires an exact flag value for every decision and excludes calls, stack
 effects, memory reads, indirect transfers, loops and device behavior.
 
+For W65C816 transfers, track the source and destination views. In M8/X16
+track both accumulator bytes to follow `LDA #high / XBA / LDA #low / TAX`.
+If B is missing, the resulting X is unknown. With X8 an index transfer to
+a wide accumulator zero-extends. Emulation forces the stack high byte to
+one on TXS and TCS. These rules apply within a fixed decode profile.
+
 On RP2A03, select A, X, Y, S and individual status fields. Immediate loads,
 transfers, index increments and decrements, stack deltas and explicit flag
 assignments can establish constants. S wraps in eight bits. A pull can

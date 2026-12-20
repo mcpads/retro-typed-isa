@@ -332,6 +332,17 @@ pub(crate) fn semantics_for<P: crate::W65C816Profile>(
         &mut static_references,
     );
 
+    for access in &location_accesses {
+        if let Location::Memory(memory) = &access.location {
+            add_fixed_references(
+                memory,
+                access.kind,
+                access.occurrence,
+                &mut static_references,
+            );
+        }
+    }
+
     Ok(typed_isa_core::InstructionSemantics {
         control_flow: control_flow(instruction, *at, next, mode),
         location_accesses,
@@ -440,7 +451,16 @@ fn control_flow(
                         kind,
                         vector,
                     })),
-                    resume: Some(next),
+                    // In emulation the interrupt clears PBR without stacking it.
+                    // A matching RTI in the vector bank restores only P and PC.
+                    resume: Some(if mode == CpuMode::Emulation {
+                        AnalysisPoint::new(
+                            CodeLocation::new(0, next.location.program_counter()),
+                            mode,
+                        )
+                    } else {
+                        next
+                    }),
                 }),
                 fallthrough: None,
                 delay_slot: None,
@@ -561,7 +581,7 @@ fn add_instruction_accesses<P: crate::W65C816Profile>(
     match instruction.mnemonic {
         Adc | Sbc => {
             read_accumulator::<P>(accesses);
-            add_operand_access::<P>(instruction, AccessKind::Read, accesses, references);
+            add_operand_access::<P>(instruction, AccessKind::Read, accesses);
             read_status(accesses, StatusLocation::Carry);
             read_status(accesses, StatusLocation::Decimal);
             write_accumulator::<P>(accesses);
@@ -569,13 +589,13 @@ fn add_instruction_accesses<P: crate::W65C816Profile>(
         }
         And | Eor | Ora => {
             read_accumulator::<P>(accesses);
-            add_operand_access::<P>(instruction, AccessKind::Read, accesses, references);
+            add_operand_access::<P>(instruction, AccessKind::Read, accesses);
             write_accumulator::<P>(accesses);
             write_statuses(accesses, &[Negative, Zero]);
         }
         Cmp => {
             read_accumulator::<P>(accesses);
-            add_operand_access::<P>(instruction, AccessKind::Read, accesses, references);
+            add_operand_access::<P>(instruction, AccessKind::Read, accesses);
             write_statuses(accesses, &[Negative, Zero, Carry]);
         }
         Cpx | Cpy => {
@@ -587,12 +607,12 @@ fn add_instruction_accesses<P: crate::W65C816Profile>(
                     RegisterLocation::Y(P::WIDTHS.index)
                 },
             );
-            add_operand_access::<P>(instruction, AccessKind::Read, accesses, references);
+            add_operand_access::<P>(instruction, AccessKind::Read, accesses);
             write_statuses(accesses, &[Negative, Zero, Carry]);
         }
         Bit => {
             read_accumulator::<P>(accesses);
-            add_operand_access::<P>(instruction, AccessKind::Read, accesses, references);
+            add_operand_access::<P>(instruction, AccessKind::Read, accesses);
             if instruction.mode == AddressingMode::Immediate {
                 write_statuses(accesses, &[Zero]);
             } else {
@@ -600,11 +620,11 @@ fn add_instruction_accesses<P: crate::W65C816Profile>(
             }
         }
         Asl | Lsr | Rol | Ror | Dec | Inc => {
-            add_target_access::<P>(instruction, AccessKind::Read, accesses, references);
+            add_target_access::<P>(instruction, AccessKind::Read, accesses);
             if matches!(instruction.mnemonic, Rol | Ror) {
                 read_status(accesses, StatusLocation::Carry);
             }
-            add_target_access::<P>(instruction, AccessKind::Write, accesses, references);
+            add_target_access::<P>(instruction, AccessKind::Write, accesses);
             if matches!(instruction.mnemonic, Asl | Lsr | Rol | Ror) {
                 write_statuses(accesses, &[Negative, Zero, Carry]);
             } else {
@@ -612,7 +632,7 @@ fn add_instruction_accesses<P: crate::W65C816Profile>(
             }
         }
         Lda | Ldx | Ldy => {
-            add_operand_access::<P>(instruction, AccessKind::Read, accesses, references);
+            add_operand_access::<P>(instruction, AccessKind::Read, accesses);
             let register = match instruction.mnemonic {
                 Lda => accumulator_register(P::WIDTHS.accumulator),
                 Ldx => RegisterLocation::X(P::WIDTHS.index),
@@ -634,12 +654,12 @@ fn add_instruction_accesses<P: crate::W65C816Profile>(
                     },
                 );
             }
-            add_operand_access::<P>(instruction, AccessKind::Write, accesses, references);
+            add_operand_access::<P>(instruction, AccessKind::Write, accesses);
         }
         Trb | Tsb => {
             read_accumulator::<P>(accesses);
-            add_operand_access::<P>(instruction, AccessKind::Read, accesses, references);
-            add_operand_access::<P>(instruction, AccessKind::Write, accesses, references);
+            add_operand_access::<P>(instruction, AccessKind::Read, accesses);
+            add_operand_access::<P>(instruction, AccessKind::Write, accesses);
             write_statuses(accesses, &[Zero]);
         }
         Bcc | Bcs => read_status(accesses, StatusLocation::Carry),
@@ -650,6 +670,9 @@ fn add_instruction_accesses<P: crate::W65C816Profile>(
         Jmp | Jml => add_indirect_control_access::<P>(instruction, accesses),
         Jsr | Jsl => {
             add_indirect_control_access::<P>(instruction, accesses);
+            if instruction.mnemonic == Jsl {
+                read_register(accesses, RegisterLocation::ProgramBank);
+            }
             add_stack_write(accesses, if instruction.mnemonic == Jsl { 3 } else { 2 });
         }
         Rts => add_stack_read(accesses, 2),
@@ -659,6 +682,9 @@ fn add_instruction_accesses<P: crate::W65C816Profile>(
             write_pulled_status(accesses, mode);
         }
         Brk | Cop => {
+            if mode != CpuMode::Emulation {
+                read_register(accesses, RegisterLocation::ProgramBank);
+            }
             add_stack_write(accesses, if mode == CpuMode::Emulation { 3 } else { 4 });
             read_all_status(accesses);
             write_statuses(accesses, &[InterruptDisable, Decimal]);
@@ -690,7 +716,7 @@ fn add_instruction_accesses<P: crate::W65C816Profile>(
             write_register(accesses, RegisterLocation::Y(P::WIDTHS.index));
             write_statuses(accesses, &[Negative, Zero]);
         }
-        Mvn | Mvp => add_block_move_accesses(instruction, accesses),
+        Mvn | Mvp => add_block_move_accesses(instruction, P::WIDTHS.index, accesses),
         Pea | Pei | Per => {
             if instruction.mnemonic == Pei {
                 read_register(accesses, RegisterLocation::DirectPage);
@@ -753,7 +779,6 @@ fn add_operand_access<P: crate::W65C816Profile>(
     instruction: &Instruction,
     kind: AccessKind,
     accesses: &mut Vec<LocationAccess<Location>>,
-    references: &mut Vec<StaticReference<Reference>>,
 ) {
     if matches!(
         instruction.mode,
@@ -781,28 +806,12 @@ fn add_operand_access<P: crate::W65C816Profile>(
         kind,
         AccessOccurrence::Always,
     );
-    if let (AddressingMode::AbsoluteLong, Operand::Long(address)) =
-        (instruction.mode, &instruction.operand)
-    {
-        references.push(StaticReference {
-            target: Reference::Data {
-                address: *address,
-                byte_len,
-            },
-            kind: match kind {
-                AccessKind::Read => ReferenceKind::Read,
-                AccessKind::Write => ReferenceKind::Write,
-            },
-            occurrence: AccessOccurrence::Always,
-        });
-    }
 }
 
 fn add_target_access<P: crate::W65C816Profile>(
     instruction: &Instruction,
     kind: AccessKind,
     accesses: &mut Vec<LocationAccess<Location>>,
-    references: &mut Vec<StaticReference<Reference>>,
 ) {
     if instruction.mode == AddressingMode::Accumulator {
         match kind {
@@ -810,7 +819,7 @@ fn add_target_access<P: crate::W65C816Profile>(
             AccessKind::Write => write_accumulator::<P>(accesses),
         }
     } else {
-        add_operand_access::<P>(instruction, kind, accesses, references);
+        add_operand_access::<P>(instruction, kind, accesses);
     }
 }
 
@@ -828,11 +837,24 @@ fn add_address_register_reads<P: crate::W65C816Profile>(
         | DirectPageIndirectLongIndexedY
         | DirectPageX
         | DirectPageY => read_register(accesses, RegisterLocation::DirectPage),
-        Absolute | AbsoluteX | AbsoluteY => read_register(accesses, RegisterLocation::DataBank),
         StackRelative | StackRelativeIndirectIndexedY => {
             read_register(accesses, RegisterLocation::StackPointer)
         }
         _ => {}
+    }
+    // WDC §3.5: these indirect forms fetch a 16-bit pointer in
+    // bank zero. DBR supplies the data bank, even for (d,S),Y.
+    if matches!(
+        mode,
+        Absolute
+            | AbsoluteX
+            | AbsoluteY
+            | DirectPageIndirect
+            | DirectPageIndexedIndirectX
+            | DirectPageIndirectIndexedY
+            | StackRelativeIndirectIndexedY
+    ) {
+        read_register(accesses, RegisterLocation::DataBank);
     }
     match mode {
         DirectPageX | DirectPageIndexedIndirectX | AbsoluteX | AbsoluteLongX => {
@@ -889,6 +911,8 @@ fn add_indirect_control_access<P: crate::W65C816Profile>(
         | AddressingMode::AbsoluteIndexedIndirectX
         | AddressingMode::AbsoluteIndirectLong => {
             if instruction.mode == AddressingMode::AbsoluteIndexedIndirectX {
+                // Table 5-7, cases 2a/2b, places both pointer reads in PBR.
+                read_register(accesses, RegisterLocation::ProgramBank);
                 read_register(accesses, RegisterLocation::X(P::WIDTHS.index));
             }
             add_pointer_read(instruction, pointer_width(instruction.mode), accesses);
@@ -1155,21 +1179,29 @@ fn add_transfer_access<P: crate::W65C816Profile>(
     instruction: &Instruction,
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
+    // WDC §7.20. An eight-bit destination consumes only the low byte.
+    // TAX/TAY into a wide index also consume hidden B in M8. In X8
+    // the upper byte of either index is a fixed zero (§2.7).
+    let index_source = if P::WIDTHS.accumulator == Width::Eight {
+        Width::Eight
+    } else {
+        P::WIDTHS.index
+    };
     let (source, destination) = match instruction.mnemonic {
         Mnemonic::Tax => (
-            accumulator_register(P::WIDTHS.accumulator),
+            accumulator_register(P::WIDTHS.index),
             RegisterLocation::X(P::WIDTHS.index),
         ),
         Mnemonic::Tay => (
-            accumulator_register(P::WIDTHS.accumulator),
+            accumulator_register(P::WIDTHS.index),
             RegisterLocation::Y(P::WIDTHS.index),
         ),
         Mnemonic::Txa => (
-            RegisterLocation::X(P::WIDTHS.index),
+            RegisterLocation::X(index_source),
             accumulator_register(P::WIDTHS.accumulator),
         ),
         Mnemonic::Tya => (
-            RegisterLocation::Y(P::WIDTHS.index),
+            RegisterLocation::Y(index_source),
             accumulator_register(P::WIDTHS.accumulator),
         ),
         Mnemonic::Tsx => (
@@ -1218,6 +1250,7 @@ fn add_wide_transfer_access(
 
 fn add_block_move_accesses(
     instruction: &Instruction,
+    index_width: Width,
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
     let Operand::BlockMove {
@@ -1229,8 +1262,8 @@ fn add_block_move_accesses(
     };
     for register in [
         RegisterLocation::Accumulator(AccumulatorView::Full),
-        RegisterLocation::X(Width::Sixteen),
-        RegisterLocation::Y(Width::Sixteen),
+        RegisterLocation::X(index_width),
+        RegisterLocation::Y(index_width),
     ] {
         read_register(accesses, register);
         write_register(accesses, register);
@@ -1332,33 +1365,67 @@ fn register_relation(left: RegisterLocation, right: RegisterLocation) -> Storage
     }
 }
 
-fn memory_relation(left: &MemoryLocation, right: &MemoryLocation) -> StorageRelation {
-    match (&left.address, &right.address) {
-        (
-            MemoryAddress::Effective {
-                mode: AddressingMode::AbsoluteLong,
-                operand: Operand::Long(left_address),
-            },
-            MemoryAddress::Effective {
-                mode: AddressingMode::AbsoluteLong,
-                operand: Operand::Long(right_address),
-            },
-        ) => range_relation(*left_address, left.byte_len, *right_address, right.byte_len),
-        (left_address, right_address) if left_address == right_address => {
-            StorageRelation::Overlapping
-        }
-        _ => StorageRelation::Unknown,
+// Only accesses with fully known bytes get references. In particular,
+// a bank-zero indirect pointer does not establish a control destination.
+// Retain the symbolic pointer alone for an unresolved bank-edge fetch.
+fn fixed_address(memory: &MemoryLocation) -> Option<u32> {
+    match memory.address {
+        MemoryAddress::Effective {
+            mode: AddressingMode::AbsoluteLong,
+            operand: Operand::Long(n),
+        } => Some(n),
+        MemoryAddress::Vector { address } => Some(address.into()),
+        MemoryAddress::Pointer {
+            mode: AddressingMode::AbsoluteIndirect | AddressingMode::AbsoluteIndirectLong,
+            operand: Operand::Word(n),
+        } if n.checked_add(u16::from(memory.byte_len - 1)).is_some() => Some(n.into()),
+        _ => None,
     }
 }
 
-fn range_relation(left: u32, left_len: u8, right: u32, right_len: u8) -> StorageRelation {
-    let left_end = left + u32::from(left_len);
-    let right_end = right + u32::from(right_len);
-    if left == right && left_len == right_len {
-        StorageRelation::Same
-    } else if left < right_end && right < left_end {
-        StorageRelation::Overlapping
-    } else {
-        StorageRelation::Disjoint
+const ADDRESS_SPACE: u32 = 1 << 24;
+
+fn add_fixed_references(
+    memory: &MemoryLocation,
+    kind: AccessKind,
+    occurrence: AccessOccurrence,
+    references: &mut Vec<StaticReference<Reference>>,
+) {
+    let Some(address) = fixed_address(memory) else {
+        return;
+    };
+    let mut emit = |address, byte_len| {
+        references.push(StaticReference {
+            target: Reference::Data { address, byte_len },
+            kind: match kind {
+                AccessKind::Read => ReferenceKind::Read,
+                AccessKind::Write => ReferenceKind::Write,
+            },
+            occurrence,
+        })
+    };
+    let first = u32::from(memory.byte_len).min(ADDRESS_SPACE - address) as u8;
+    emit(address, first);
+    if first < memory.byte_len {
+        emit(0, memory.byte_len - first);
+    }
+}
+
+fn memory_relation(left: &MemoryLocation, right: &MemoryLocation) -> StorageRelation {
+    match (fixed_address(left), fixed_address(right)) {
+        (Some(a), Some(b)) if a == b && left.byte_len == right.byte_len => StorageRelation::Same,
+        (Some(a), Some(b)) => {
+            // Modular distance also handles a word crossing $FF:FFFF.
+            let distance = |from: u32, to: u32| to.wrapping_sub(from) & (ADDRESS_SPACE - 1);
+            if distance(a, b) < u32::from(left.byte_len)
+                || distance(b, a) < u32::from(right.byte_len)
+            {
+                StorageRelation::Overlapping
+            } else {
+                StorageRelation::Disjoint
+            }
+        }
+        _ if left.address == right.address => StorageRelation::Overlapping,
+        _ => StorageRelation::Unknown,
     }
 }

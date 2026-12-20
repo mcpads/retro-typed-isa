@@ -313,6 +313,71 @@ impl RegisterProfile for v::V30 {
     }
 }
 
+// WDC §§2.7 and 7.20. In M8 the hidden B byte still supplies a wide
+// index or a transfer from C. In X8 the upper index bytes are zero.
+fn w65_transfer(
+    op: w::Mnemonic,
+    mode: w::CpuMode,
+    location: &w::Location,
+    read: impl Fn(&w::Location) -> Option<u32>,
+) -> Option<u32> {
+    use w::{
+        AccumulatorView::{Full, High, Low},
+        Location::Register,
+        Mnemonic::*,
+        RegisterLocation::*,
+        Width::{Eight, Sixteen},
+    };
+    let widths = mode.widths();
+    let mask = |width| if width == Eight { 0xff } else { 0xffff };
+    let acc = |width| {
+        if let Some(c) = read(&Register(Accumulator(Full))) {
+            return Some(c & mask(width));
+        }
+        let a = read(&Register(Accumulator(Low)))? & 0xff;
+        Some(if width == Eight {
+            a
+        } else {
+            let b = read(&Register(Accumulator(High)))? & 0xff;
+            (b << 8) | a
+        })
+    };
+    let index = |reg: fn(w::Width) -> w::RegisterLocation, dest| {
+        let src = if dest == Eight { Eight } else { widths.index };
+        let n = read(&Register(reg(src))).or_else(|| read(&Register(reg(widths.index))))?;
+        Some(n & mask(src))
+    };
+    let stack = |n| {
+        if mode == w::CpuMode::Emulation {
+            0x100 | (n & 0xff)
+        } else {
+            n & 0xffff
+        }
+    };
+    match (op, location) {
+        (Xba, Register(Accumulator(High))) => acc(Eight),
+        (Xba, Register(Accumulator(Low))) => read(&Register(Accumulator(High)))
+            .or_else(|| read(&Register(Accumulator(Full))).map(|n| n >> 8))
+            .map(|n| n & 0xff),
+        (Tax, Register(X(w))) | (Tay, Register(Y(w))) => acc(*w),
+        (Txa, Register(Accumulator(_))) => index(X, widths.accumulator),
+        (Tya, Register(Accumulator(_))) => index(Y, widths.accumulator),
+        (Txy, Register(Y(w))) => index(X, *w),
+        (Tyx, Register(X(w))) => index(Y, *w),
+        (Tsx, Register(X(w))) => Some(read(&Register(StackPointer))? & mask(*w)),
+        (Txs, Register(StackPointer)) => Some(stack(index(X, widths.index)?)),
+        (Tcs, Register(StackPointer)) => Some(stack(acc(if mode == w::CpuMode::Emulation {
+            Eight
+        } else {
+            Sixteen
+        })?)),
+        (Tsc, Register(Accumulator(Full))) => Some(stack(read(&Register(StackPointer))?)),
+        (Tcd, Register(DirectPage)) => acc(Sixteen),
+        (Tdc, Register(Accumulator(Full))) => Some(read(&Register(DirectPage))? & 0xffff),
+        _ => None,
+    }
+}
+
 macro_rules! native {
     ($cpu:ty) => {
         impl RegisterProfile for $cpu {
@@ -321,7 +386,7 @@ macro_rules! native {
             }
             fn constant(
                 i: &w::Instruction,
-                _: &w::AnalysisPoint,
+                at: &w::AnalysisPoint,
                 l: &w::Location,
                 read: impl Fn(&w::Location) -> Option<u32>,
             ) -> Option<u32> {
@@ -346,7 +411,7 @@ macro_rules! native {
                         };
                         Some(read(l)?.wrapping_add_signed(step) & mask)
                     }
-                    _ => None,
+                    _ => w65_transfer(i.mnemonic, at.mode()?, l, read),
                 }
             }
         }

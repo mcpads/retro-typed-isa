@@ -63,6 +63,26 @@ and [mode changes](https://www.westerndesigncenter.com/wdc/documentation/w65c816
 
 **References and classification.** Relative code targets resolve within the program bank. Long absolute operands produce static references directly. Bank-relative and direct-page operands remain symbolic ISA accesses unless a separate value-analysis layer proves the required architectural base. All opcode selectors belong to the profile, and explicit width state determines assigned instruction extent. Truncation or unavailable width state remains an error.
 
+The pointer fetch and the operand can use different banks. The short
+indirect data forms `(d)`, `(d,X)`, `(d),Y` and `(d,S),Y` read DBR.
+PEI and long indirect data forms do not. For JMP and JSR `(a,X)`, the
+[WDC cycle table, cases 2a/2b](https://www.westerndesigncenter.com/wdc/documentation/w65c816s.pdf#page=36)
+places both pointer reads in PBR. This conflicts with the bank-zero
+wording in §3.5.2. The [programming manual](https://nuclear.mutantstargoat.com/articles/snes_notes/refs/65816_prog_man.pdf#page=177)
+agrees with the cycle table. Non-indexed indirect control pointers
+produce a bank-zero read when the full pointer fits. At the bank edge
+the symbolic pointer retains its width. Long data accesses wrap in
+24 bits and split references at the top of the address space.
+
+BRK and COP reference their two-byte vectors. The nominal resume point
+assumes an unmodified frame and RTI in the vector bank. Native interrupts
+save PBR. Emulation interrupts clear it without saving it. Long calls also
+read PBR for the stack. The transfer tests check [§7.20](https://www.westerndesigncenter.com/wdc/documentation/w65c816s.pdf#page=53)
+using only source bits that can reach the destination. For example, an
+M8/X16 TAX depends on the hidden B byte. MVN/MVP always use the full
+accumulator for the count and use the selected width for X and Y.
+See the [bank and width cases](crates/w65c816/tests/bank_dependencies.rs).
+
 **Semantic gate.** The source denominator covers all 256 selectors in every width profile, emulation-specific effects, status-width transitions, stack-width behavior, and every addressing-mode side effect.
 
 **Assembly entry checks.** The assembled program retains the full `CpuMode`

@@ -202,6 +202,7 @@ The [PSX example](crates/program-analysis/src/lib.rs) shows a load in
 a branch slot. Tests illustrate
 [MC68000 partial registers and condition codes](crates/program-analysis/tests/m68000.rs),
 [RP2A03 reset and stack values](crates/program-analysis/tests/rp2a03.rs),
+[W65C816 mixed-width transfers](crates/program-analysis/tests/w65c816.rs),
 [SM83 register pairs](crates/program-analysis/tests/sm83.rs),
 [ARM immediates and predication](crates/program-analysis/tests/arm.rs) and
 [Thumb literal loads](crates/program-analysis/tests/thumb.rs) on ARM7TDMI
