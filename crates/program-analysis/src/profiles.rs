@@ -431,6 +431,8 @@ fn w65_stack_after(i: &w::Instruction, at: &w::AnalysisPoint, s: u32) -> Option<
 macro_rules! native {
     ($cpu:ty) => {
         impl RegisterProfile for $cpu {
+            const RETAIN_INSTRUCTIONS: bool = true;
+
             fn tracks(l: &w::Location) -> bool {
                 !matches!(l, w::Location::Memory(_))
             }

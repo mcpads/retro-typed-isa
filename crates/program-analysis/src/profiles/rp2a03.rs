@@ -7,6 +7,8 @@ use ::rp2a03::{
 };
 
 impl RegisterProfile for Rp2A03 {
+    const RETAIN_INSTRUCTIONS: bool = true;
+
     fn tracks(location: &Location) -> bool {
         matches!(location, Location::Register(_) | Location::Status(_))
     }

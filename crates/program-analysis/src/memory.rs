@@ -5,6 +5,7 @@
 use crate::{ByteSpan, RegisterAnalysis, RegisterProfile, alignment::Error};
 use typed_isa_core::{AccessKind, LocationAccess};
 
+pub mod arm7;
 mod policy;
 mod rp2a03;
 mod w65c816;

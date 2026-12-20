@@ -348,7 +348,7 @@ cargo run --locked -p program-analysis --example checked_alignment
 ### Check memory permissions
 
 Use [`memory::Policy`](crates/program-analysis/src/memory/policy.rs) to
-check a reachable graph of SM83, RP2A03, W65C816 or PSX instructions.
+check a reachable graph of SM83, RP2A03, W65C816, PSX or ARM7TDMI instructions.
 Declare the ranges independently of the code. All addresses in a check
 must belong to the same logical CPU space.
 
@@ -376,6 +376,7 @@ must belong to the same logical CPU space.
 | [RP2A03](crates/program-analysis/tests/rp2a03_memory.rs) | X, Y and the eight-bit S | Zero-page indexing wraps in eight bits. Stack addresses stay on page one. An indirect data address needs memory contents. |
 | [W65C816](crates/program-analysis/tests/w65c816_memory.rs) | DBR, D, S and X/Y at the selected index width | PBR comes from the placed point. In emulation supply S in `$0100..=$01FF`. [Bank and page rules](SEMANTICS.md#resolved-memory-operands) depend on the form. |
 | [PSX R3000A](crates/program-analysis/tests/psx_memory.rs) | Nonzero GPRs | `alignment::verify_psx` checks one placed operand. Ordinary halfwords and words need natural alignment. Merge operations report the transferred lanes. |
+| [ARM7TDMI](crates/program-analysis/tests/arm7_memory.rs) | Physical registers from `at.register_location(r)` | ARM and Thumb preserve conditional effects and banked SP. Inspect the [effective address and rotation](#arm7tdmi-conditional-accesses) for scalar word accesses. |
 
 For another profile, pass each independently resolved
 `alignment::Access` to `policy.check(access)`. You own the inventory in
@@ -388,6 +389,39 @@ early use, a one-byte overlap with protected data and a misaligned LW.
 
 ```sh
 cargo run --locked -p program-analysis --example checked_memory
+```
+
+### ARM7TDMI conditional accesses
+
+For a placed instruction, pass the original instruction, its
+`AnalysisPoint` and a physical register lookup to
+[`memory::arm7::arm_operands` or `thumb_operands`](crates/program-analysis/src/memory/arm7.rs).
+At a graph index use `facts.arm7_memory_operands(i)` for the same details.
+Use the incoming register values. For IRQ entry, select
+`ProcessorMode::Irq` and bind the IRQ SP returned by
+`at.register_location(Register::SP)`. An unknown bank stays unresolved.
+
+* Read `op.source.kind` and `op.source.occurrence` before using the result.
+  `Conditional` describes a possible access. Keep the condition on the
+  instruction. No inference about the current flags is required.
+* Inspect `op.transfer` for `effective_address`, storage `bytes` and
+  `rotate_right_bits`. The common `memory_operands` and `verify_memory`
+  queries check the storage bytes. A word at an unaligned effective
+  address can touch the preceding aligned byte.
+* Use `op.check_alignment(2)` to require a two-byte layout alignment
+  plus natural transfer alignment. This rejects a rotated word load.
+  The existing `alignment::verify_arm_offset` still rejects conditional
+  instructions. For an individual instruction check every operand,
+  including both sides of SWP. Propagate each error.
+
+The [IRQ example](crates/program-analysis/examples/checked_arm7_memory.rs)
+uses the same address for STR and STRNE. Protecting the fourth byte
+rejects STRNE even though it only writes when its condition holds.
+The caller supplies the memory map and device rules. See the
+[scope and limits](SEMANTICS.md#arm7tdmi-access-when-executed).
+
+```sh
+cargo run --locked -p program-analysis --example checked_arm7_memory
 ```
 
 ## Calls and stack frames

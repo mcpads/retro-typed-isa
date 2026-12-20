@@ -140,6 +140,90 @@ fn fold_arm(
     }
 }
 
+// Apply an update only to the physical base. A loaded register has no
+// known value here. Conditional writes keep both possible origins and
+// lose their constant in the common transfer rule.
+fn fold_arm7(
+    i: &A,
+    at: &AnalysisPoint,
+    dest: &Location,
+    read: impl Fn(&Location) -> RegisterValue<Location>,
+) -> RegisterValue<Location> {
+    use crate::alignment::arm::{Rule, scalar_address};
+    use arm7tdmi::{AddressingMode2, AddressingMode3, BlockAddressing::*};
+    use typed_isa_core::StaticSemantics;
+    let base = match *i {
+        A::BlockTransfer {
+            condition: Condition::Always,
+            addressing,
+            base,
+            write_back: true,
+            registers,
+            ..
+        } if *dest == Location::Register(at.register_location(base)) => {
+            let size = 4 * registers.bits().count_ones() as i32;
+            return read(dest).add_signed(match addressing {
+                IncrementAfter | IncrementBefore => size,
+                DecrementAfter | DecrementBefore => -size,
+            });
+        }
+        A::SingleTransfer {
+            condition: Condition::Always,
+            address: AddressingMode2 { base, index, .. },
+            ..
+        }
+        | A::HalfwordTransfer {
+            condition: Condition::Always,
+            address: AddressingMode3 { base, index, .. },
+            ..
+        } if index != IndexMode::Offset => base,
+        _ => return fold_arm(i, at, dest, read),
+    };
+    if *dest != Location::Register(at.register_location(base)) {
+        return Unknown;
+    }
+    // Reuse the profile's physical index register and the checked offset
+    // calculation. No access to the previous or new base is implied.
+    let Ok(facts) = Arm7TdmiArm::semantics(i, at) else {
+        return Unknown;
+    };
+    facts
+        .location_accesses
+        .iter()
+        .find_map(|a| {
+            let Location::Memory(m) = a.location else {
+                return None;
+            };
+            scalar_address(m.address, Rule::WriteBack, |r| {
+                read(&Location::Register(r)).constant()
+            })
+            .ok()
+        })
+        .into()
+}
+
+fn fold_thumb7(
+    i: &I,
+    at: &AnalysisPoint,
+    dest: &Location,
+    read: impl Fn(&Location) -> RegisterValue<Location>,
+) -> RegisterValue<Location> {
+    if let I::MultipleTransfer {
+        load,
+        base,
+        registers,
+    } = *i
+    {
+        if *dest != Location::Register(at.register_location(base.as_register()))
+            || (load && registers.bits() & (1 << base.as_register().index()) != 0)
+        {
+            return Unknown;
+        }
+        return read(dest).add_signed(4 * registers.bits().count_ones() as i32);
+    }
+    fold_thumb(i, at, dest, read)
+}
+
 fn fold_thumb(
     i: &impl Inherited<I>,
     at: &AnalysisPoint,
@@ -231,8 +315,10 @@ fn fold_thumb(
 }
 
 macro_rules! arm_profile {
-    ($cpu:ty, $fold:ident, $load:ident) => {
+    ($cpu:ty, $fold:ident, $load:ident, $retain:literal) => {
         impl RegisterProfile for $cpu {
+            const RETAIN_INSTRUCTIONS: bool = $retain;
+
             fn tracks(l: &Location) -> bool {
                 tracked(l)
             }
@@ -286,7 +372,7 @@ macro_rules! arm_profile {
     };
 }
 
-arm_profile!(Arm7TdmiArm, fold_arm, arm_load);
-arm_profile!(Arm946EsArm, fold_arm, arm_load);
-arm_profile!(Arm7TdmiThumb, fold_thumb, thumb_load);
-arm_profile!(Arm946EsThumb, fold_thumb, thumb_load);
+arm_profile!(Arm7TdmiArm, fold_arm7, arm_load, true);
+arm_profile!(Arm946EsArm, fold_arm, arm_load, false);
+arm_profile!(Arm7TdmiThumb, fold_thumb7, thumb_load, true);
+arm_profile!(Arm946EsThumb, fold_thumb, thumb_load, false);

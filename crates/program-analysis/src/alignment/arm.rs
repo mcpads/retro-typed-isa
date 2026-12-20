@@ -41,54 +41,7 @@ where
     let MemoryWidth::Known(width @ (1 | 2 | 4)) = memory.width else {
         return Err(Error::Unsupported);
     };
-    let get = |r| match r {
-        RegisterLocation::CurrentUnknown(_) => Err(Error::Unresolved),
-        RegisterLocation::ProgramCounter => Err(Error::Unsupported),
-        _ => read(r).ok_or(Error::Unresolved),
-    };
-    let (base, add, offset) = match memory.address {
-        MemoryAddress::ThumbImmediateOffset { base, offset } => (base, true, u32::from(offset)),
-        MemoryAddress::ThumbRegisterOffset { base, offset } => (base, true, get(offset)?),
-        MemoryAddress::ArmMode2 {
-            base,
-            add,
-            offset,
-            index: IndexMode::Offset,
-        } => {
-            let amount = match offset {
-                AddressOffsetLocation::Immediate(d) => u32::from(d),
-                AddressOffsetLocation::Register {
-                    register,
-                    shift: ImmediateShift::LogicalLeft(bits),
-                } => {
-                    let scale = 1u32.checked_shl(u32::from(bits)).ok_or(Error::Overflow)?;
-                    get(register)?.checked_mul(scale).ok_or(Error::Overflow)?
-                }
-                _ => return Err(Error::Unsupported),
-            };
-            (base, add, amount)
-        }
-        MemoryAddress::ArmMode3 {
-            base,
-            add,
-            offset,
-            index: IndexMode::Offset,
-        } => {
-            let amount = match offset {
-                HalfwordOffsetLocation::Immediate(d) => u32::from(d),
-                HalfwordOffsetLocation::Register(r) => get(r)?,
-            };
-            (base, add, amount)
-        }
-        _ => return Err(Error::Unsupported),
-    };
-    let start = get(base)?;
-    let address = if add {
-        start.checked_add(offset)
-    } else {
-        start.checked_sub(offset)
-    }
-    .ok_or(Error::Overflow)?;
+    let address = scalar_address(memory.address, Rule::Field, read)?;
     let width = u32::from(width);
     let bytes = check(address, width, alignment)?;
     if !address.is_multiple_of(width) {
@@ -101,4 +54,101 @@ where
         kind: access.kind,
         bytes,
     })
+}
+
+pub(crate) enum Rule {
+    // The existing layout contract admits offset addressing with LSL only.
+    Field,
+    // Address of the particular transfer, independent of base write-back.
+    Arm7(AnalysisPoint),
+    // The base update includes the offset even for post-indexing.
+    WriteBack,
+}
+
+pub(crate) fn input(
+    r: RegisterLocation,
+    read: impl Fn(RegisterLocation) -> Option<u32>,
+) -> Result<u32, Error> {
+    match r {
+        RegisterLocation::CurrentUnknown(_) => Err(Error::Unresolved),
+        RegisterLocation::ProgramCounter => Err(Error::Unsupported),
+        _ => read(r).ok_or(Error::Unresolved),
+    }
+}
+
+pub(crate) fn scalar_address(
+    address: MemoryAddress,
+    rule: Rule,
+    read: impl Fn(RegisterLocation) -> Option<u32>,
+) -> Result<u32, Error> {
+    use ImmediateShift::*;
+    let get = |r| input(r, &read);
+    let get_base = |r| match (&rule, r) {
+        (Rule::Arm7(at), RegisterLocation::ProgramCounter) => {
+            at.location.checked_add(8).ok_or(Error::Overflow)
+        }
+        _ => get(r),
+    };
+    if let MemoryAddress::ArmMode2 { base, index, .. }
+    | MemoryAddress::ArmMode3 { base, index, .. } = address
+    {
+        match (&rule, index) {
+            (_, IndexMode::Offset)
+            | (Rule::Arm7(_), IndexMode::PreIndexed)
+            | (Rule::WriteBack, _) => {}
+            (Rule::Field, _) => return Err(Error::Unsupported),
+            (Rule::Arm7(_), IndexMode::PostIndexed | IndexMode::PostIndexedUser) => {
+                return get_base(base);
+            }
+        }
+    }
+    let (base, add, offset) = match address {
+        MemoryAddress::ThumbImmediateOffset { base, offset } => (base, true, u32::from(offset)),
+        MemoryAddress::ThumbRegisterOffset { base, offset } => (base, true, get(offset)?),
+        MemoryAddress::ArmMode2 {
+            base, add, offset, ..
+        } => {
+            let amount = match offset {
+                AddressOffsetLocation::Immediate(d) => u32::from(d),
+                AddressOffsetLocation::Register {
+                    register,
+                    shift: LogicalLeft(bits),
+                } => {
+                    let scale = 1u32.checked_shl(u32::from(bits)).ok_or(Error::Overflow)?;
+                    get(register)?.checked_mul(scale).ok_or(Error::Overflow)?
+                }
+                AddressOffsetLocation::Register { .. } if matches!(rule, Rule::Field) => {
+                    return Err(Error::Unsupported);
+                }
+                AddressOffsetLocation::Register { register, shift } => {
+                    let n = get(register)?;
+                    match shift {
+                        LogicalRight(bits) => n.checked_shr(bits.into()).unwrap_or(0),
+                        ArithmeticRight(bits) => ((n as i32) >> bits.min(31)) as u32,
+                        RotateRight(bits) => n.rotate_right(bits.into()),
+                        RotateRightExtended => return Err(Error::Unresolved),
+                        LogicalLeft(_) => unreachable!(),
+                    }
+                }
+            };
+            (base, add, amount)
+        }
+        MemoryAddress::ArmMode3 {
+            base, add, offset, ..
+        } => {
+            let amount = match offset {
+                HalfwordOffsetLocation::Immediate(d) => u32::from(d),
+                HalfwordOffsetLocation::Register(r) => get(r)?,
+            };
+            (base, add, amount)
+        }
+        _ => return Err(Error::Unsupported),
+    };
+    let start = get_base(base)?;
+    if add {
+        start.checked_add(offset)
+    } else {
+        start.checked_sub(offset)
+    }
+    .ok_or(Error::Overflow)
 }

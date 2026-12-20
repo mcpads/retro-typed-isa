@@ -741,8 +741,8 @@ that a sequence addresses one specific object, check its parts against
 that declaration separately. No policy here
 selects a mapper, device model or runtime memory contents.
 
-This is a derived view for the RP2A03, W65C816, SM83 and PSX register
-analyses. Existing explicit alignment and bounds consumers can supply
+This is a derived view for the RP2A03, W65C816, SM83, PSX and ARM7TDMI
+register analyses. Existing explicit alignment and bounds consumers can supply
 checked spans in the same space. Other profiles keep their own address
 and update rules. No width-based default applies to unresolved, banked,
 segmented, aggregate or I/O locations. The protocol, encoded forms and
@@ -774,6 +774,36 @@ check that refining a location preserves the underlying effects.
 * PSX resolves the signed displacement with the visible base GPR,
   including a delayed base. This establishes addressed bytes only.
   Use the [readiness check](#register-analysis) separately.
+
+#### ARM7TDMI access when executed
+
+Use the original ARM or Thumb instruction and the physical registers at
+its analysis point. A conditional memory effect means the access takes
+place if the condition holds. No predicate is assumed true for the
+successor. Preserve both effects of SWP and a separate error for every
+unresolved operand. The permission check considers every possible write.
+The caller owns the address map, device restrictions and IRQ conventions.
+
+Keep the effective address separate from the storage bytes. For a
+normally completing ARMv4T scalar word transfer use the aligned word.
+Record the right rotation on loads. A strict field check additionally
+requires natural alignment at the effective address. A load into PC
+must itself be aligned. Reject odd halfwords, misaligned multi-register
+transfers and arithmetic overflow in the address or span. The existing
+`verify_arm_offset` contract still requires an unconditional scalar
+offset without write-back.
+
+Use the incoming base for post-indexing and the adjusted base for
+pre-indexing. Check block and stack ranges from the first addressed
+word through the last, independent of the final base. An address proof
+does not certify write-back, a loaded value or an indirect destination.
+For subsequent instructions, propagate known unconditional scalar
+and block base updates. A conditional base update loses the constant.
+Keep a Thumb multiple-load base unknown when the list also loads it.
+An unknown bank, missing carry input for RRX or coprocessor-defined
+width cannot authorize an access.
+See [ARM DDI 0100I](https://documentation-service.arm.com/static/5f8dacc8f86e16515cdb865a),
+sections A2.8, A4, A5 and A7.
 
 ### Data alignment at a known instruction
 

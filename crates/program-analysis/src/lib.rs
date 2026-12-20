@@ -67,6 +67,10 @@ use typed_isa_core::{
 /// Consumer rules for a supported register domain. All other effects come
 /// from the underlying profile. Unsupported constant expressions yield None.
 pub trait RegisterProfile: StaticSemantics {
+    /// Retain the original instructions when a graph query needs details
+    /// that are absent from storage facts, such as a literal's low bits.
+    const RETAIN_INSTRUCTIONS: bool = false;
+
     /// Whether this location is a supported integer register or flag.
     fn tracks(location: &Self::Location) -> bool;
     /// Fixed architectural value on entry, such as the MIPS zero register.
@@ -262,9 +266,7 @@ impl State {
 #[derive(Debug)]
 pub struct RegisterAnalysis<S: RegisterProfile> {
     graph: FlowGraph<S>,
-    // Some address forms share the same abstract storage accesses, e.g.
-    // an unstable NMOS store and a normal indexed store.
-    forms: Vec<S::Form>,
+    instructions: Vec<S::Instruction>,
     locations: Vec<S::Location>,
     before: Vec<Vec<Value>>,
     after: Vec<Vec<Value>>,
@@ -352,15 +354,19 @@ where
         let items = graph.facts().instructions();
         let ins = |i| &code[graph.input_index(i).unwrap()].1;
         let mut delayed = Vec::with_capacity(items.len());
-        let mut forms = Vec::with_capacity(items.len());
+        let mut instructions = Vec::with_capacity(if S::RETAIN_INSTRUCTIONS {
+            items.len()
+        } else {
+            0
+        });
         for (i, item) in items.iter().enumerate() {
             S::encode_one(ins(i), &item.point.code_location())
+                .and_then(|_| S::form(ins(i)))
                 .map_err(|_| AnalysisError::Encoding(graph.input_index(i).unwrap()))?;
             delayed.push(S::delayed(ins(i)));
-            forms.push(
-                S::form(ins(i))
-                    .map_err(|_| AnalysisError::Encoding(graph.input_index(i).unwrap()))?,
-            );
+            if S::RETAIN_INSTRUCTIONS {
+                instructions.push(ins(i).clone());
+            }
         }
         let mut forwarded = vec![false; items.len()];
         for (i, item) in items.iter().enumerate() {
@@ -480,7 +486,7 @@ where
         }
         Ok(Self {
             graph,
-            forms,
+            instructions,
             locations: locations.to_vec(),
             before: incoming
                 .into_iter()
@@ -494,6 +500,12 @@ where
     /// Reachability and control successors, including composed slots.
     pub fn graph(&self) -> &FlowGraph<S> {
         &self.graph
+    }
+
+    /// Original instruction in graph order, when the profile opts into
+    /// [RegisterProfile::RETAIN_INSTRUCTIONS] and the index is valid.
+    pub fn retained_instruction(&self, index: usize) -> Option<&S::Instruction> {
+        self.instructions.get(index)
     }
 
     /// Value visible to this instruction, including a forwarded merge

@@ -167,14 +167,14 @@ fn operands<S>(a: &RegisterAnalysis<S>, index: usize) -> Option<Vec<Operand<'_, 
 where
     S: RegisterProfile<
             Location = Location,
-            Form = InstructionForm,
+            Instruction = w65c816::Instruction,
             AnalysisPoint = AnalysisPoint,
             CodeLocation = w65c816::CodeLocation,
         >,
 {
     let item = a.graph.facts().instructions().get(index)?;
     let inputs = AddressInputs {
-        form: a.forms[index],
+        form: a.retained_instruction(index)?.form(),
         mode: item.point.mode().expect("validated W65C816 point"),
         program_bank: item.point.location().bank(),
         read: |r| a.before(index, &Location::Register(r))?.constant,
