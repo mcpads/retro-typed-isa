@@ -13,8 +13,6 @@
 
 #![deny(missing_docs)]
 
-use std::convert::Infallible;
-
 use typed_isa_core::{
     DecodedInstruction as ProtocolDecodedInstruction, InstructionBytes, TypedIsa,
 };
@@ -43,8 +41,8 @@ mod semantics;
 
 pub use assembler::{AssembledProgram, Assembler, AssemblerError, InstructionSpan};
 pub use codec::{
-    BaseOpcodeClass, CanonicalInstruction, DecodeError, DecodedInstruction, canonical_instructions,
-    classify_base_opcode, decode_bytes, encode_bytes,
+    BaseOpcodeClass, CanonicalInstruction, DecodeError, DecodedInstruction, EncodeError,
+    canonical_instructions, classify_base_opcode, decode_bytes, encode_bytes,
 };
 pub use instruction::{
     AluOperation, BitIndex, ByteOperand, Condition, IndirectAddress, Instruction, InstructionForm,
@@ -62,10 +60,10 @@ impl TypedIsa for Sm83 {
     type Form = InstructionForm;
     type CodeLocation = CodeLocation;
     type DecodeError = DecodeError;
-    type EncodeError = Infallible;
+    type EncodeError = EncodeError;
 
     fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError> {
-        Ok(instruction.form())
+        instruction.form()
     }
 
     fn decode_one(
@@ -85,7 +83,7 @@ impl TypedIsa for Sm83 {
         instruction: &Self::Instruction,
         _at: &Self::CodeLocation,
     ) -> Result<InstructionBytes, Self::EncodeError> {
-        Ok(InstructionBytes::new(encode_bytes(instruction))
+        Ok(InstructionBytes::new(encode_bytes(instruction)?)
             .expect("encoded SM83 instructions are non-empty"))
     }
 }
@@ -96,7 +94,7 @@ impl typed_isa_core::StaticSemantics for Sm83 {
     type Boundary = Boundary;
     type Location = Location;
     type Reference = Reference;
-    type SemanticError = Infallible;
+    type SemanticError = EncodeError;
 
     fn semantics(
         instruction: &Self::Instruction,
@@ -111,6 +109,7 @@ impl typed_isa_core::StaticSemantics for Sm83 {
         >,
         Self::SemanticError,
     > {
+        instruction.form()?;
         Ok(semantics::semantics(instruction, *at))
     }
 

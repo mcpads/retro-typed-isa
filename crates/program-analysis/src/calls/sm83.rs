@@ -36,7 +36,6 @@ pub use prefix::PaddedWords;
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
-    convert::Infallible,
 };
 pub use stores::StoreLoop;
 use typed_isa_core::{ControlAction, ControlTarget, FlowGraph, PathAction, PathError};
@@ -99,7 +98,7 @@ pub enum Error {
     Declaration(&'static str),
     /// The graph or one of its reachable instructions failed validation.
     #[error(transparent)]
-    Path(#[from] PathError<Infallible, Violation>),
+    Path(#[from] PathError<::sm83::EncodeError, Violation>),
 }
 
 /// A frame requirement failed at an instruction.
@@ -210,7 +209,8 @@ fn check(
     }
     let mut spans = BTreeMap::new();
     for &(pc, op) in code {
-        if !decode_bytes(&encode_bytes(&op)).is_ok_and(|d| d.instruction() == &op) {
+        let bytes = encode_bytes(&op).map_err(|_| Declaration("invalid instruction"))?;
+        if !decode_bytes(&bytes).is_ok_and(|d| d.instruction() == &op) {
             return Err(Declaration("instruction changes on encoding"));
         }
         let end = pc

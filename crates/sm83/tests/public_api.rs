@@ -9,7 +9,7 @@ fn consumer_can_generate_and_verify_sm83_code() {
     assert_eq!(PROFILE_ID, "sm83");
 
     let instruction = Instruction::Load16Immediate(Register16::Hl, 0xc000);
-    assert_eq!(encode_bytes(&instruction), [0x21, 0x00, 0xc0]);
+    assert_eq!(encode_bytes(&instruction).unwrap(), [0x21, 0x00, 0xc0]);
     assert_eq!(
         decode_bytes(&[0x21, 0x00, 0xc0])
             .unwrap()
@@ -46,4 +46,42 @@ fn shared_protocol_decodes_only_the_leading_instruction() {
             .as_slice(),
         decoded.source().as_slice()
     );
+}
+
+// Pan Docs, CPU Instruction Set, block 1. A raw-byte census alone
+// cannot find invalid typed instructions that alias valid selectors.
+#[test]
+fn the_indirect_pair_is_halt_only_on_every_load_entry_point() {
+    use ByteOperand::*;
+    use sm83::{AssemblerError, EncodeError::IndirectLoadPair};
+    use typed_isa_core::StaticSemantics;
+    let fields = [B, C, D, E, H, L, IndirectHl, A];
+    for (destination, &dst) in fields.iter().enumerate() {
+        for (source, &src) in fields.iter().enumerate() {
+            let op = Instruction::Load8(dst, src);
+            let selector = 0x40 + 8 * destination as u8 + source as u8;
+            let decoded = decode_bytes(&[selector]).unwrap().into_instruction();
+            if selector == 0x76 {
+                assert_eq!(decoded, Instruction::Halt);
+                assert_eq!(op.form(), Err(IndirectLoadPair));
+                assert_eq!(Sm83::form(&op), Err(IndirectLoadPair));
+                assert_eq!(encode_bytes(&op), Err(IndirectLoadPair));
+                assert_eq!(Sm83::encode_one(&op, &0x4000), Err(IndirectLoadPair));
+                assert_eq!(Sm83::semantics(&op, &0x4000), Err(IndirectLoadPair));
+                assert!(matches!(
+                    Assembler::new()
+                        .emit_all([Instruction::Nop, op])
+                        .assemble(0x4000),
+                    Err(AssemblerError::Encode {
+                        offset: 1,
+                        source: IndirectLoadPair
+                    })
+                ));
+            } else {
+                assert_eq!(decoded, op);
+                assert_eq!(encode_bytes(&op).unwrap(), [selector]);
+                assert!(Sm83::semantics(&op, &0x4000).is_ok());
+            }
+        }
+    }
 }

@@ -45,7 +45,7 @@ fn every_base_selector_is_explicitly_classified() {
                 instructions += 1;
                 let probe = [opcode, 0, 0];
                 let decoded = decode_bytes(&probe).expect("classified selector must decode");
-                let encoded = encode_bytes(decoded.instruction());
+                let encoded = encode_bytes(decoded.instruction()).unwrap();
                 assert_eq!(encoded, probe[..decoded.length()]);
             }
             BaseOpcodeClass::Prefix => {
@@ -162,7 +162,7 @@ fn every_cb_selector_round_trips_exactly() {
         let source = [0xcb, opcode];
         let decoded = decode_bytes(&source).expect("every CB selector must decode");
         assert_eq!(decoded.length(), 2);
-        assert_eq!(encode_bytes(decoded.instruction()), source);
+        assert_eq!(encode_bytes(decoded.instruction()).unwrap(), source);
     }
 }
 
@@ -177,7 +177,7 @@ fn canonical_vectors_cover_each_semantic_form_once() {
     for vector in vectors {
         let decoded = decode_bytes(vector.bytes()).unwrap();
         assert_eq!(decoded.instruction(), vector.instruction());
-        assert_eq!(encode_bytes(vector.instruction()), vector.bytes());
+        assert_eq!(encode_bytes(vector.instruction()).unwrap(), vector.bytes());
     }
 }
 

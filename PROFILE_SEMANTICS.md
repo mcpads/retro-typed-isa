@@ -263,6 +263,12 @@ See the [NEC V20/V30 User's Manual, p. 4-3](https://www.dosdays.co.uk/media/nec/
 
 **Profile boundary and state.** `Sm83` covers all assigned base and CB-prefixed forms and rejects illegal selectors. A direct code location is a wrapping 16-bit address.
 
+[Pan Docs, block 1](https://gbdev.io/pandocs/CPU_Instruction_Set.html) assigns
+selector `0x76` to HALT. Of the 64 possible `Load8` field pairs only 63
+encode a load. Both indirect operands give `EncodeError::IndirectLoadPair`
+when requesting a form, bytes, or static semantics. A decoded HALT still
+has its wait boundary.
+
 **Locations and flow.** Locations use physical byte registers and individual flag bits; 16-bit pairs are views rather than duplicate storage. SP, interrupt-master state, symbolic memory, and the high-page I/O addressing forms are included. HL increment/decrement transfers and stack instructions report implicit updates. Flow covers conditional branches, jumps, calls, dedicated returns and RETI, restart-vector calls, HALT as a wait, and STOP as a profile-owned stop boundary without importing platform device behavior.
 
 **References and classification.** Relative, absolute, and restart-vector control destinations belong to control flow. Absolute data and high-page immediate operands form static references where their address is fixed. Illegal base selectors occupy one byte, while the complete CB map and assigned instructions have selector-determined extents, so complete input supports exact classification.

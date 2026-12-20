@@ -2,9 +2,10 @@
 use crate::{RegisterAnalysis, RegisterProfile};
 use ::sm83::{
     AluOperation as Alu, ByteOperand, ByteRegister, IndirectAddress, Instruction, Location,
-    Register16, Sm83,
+    MemoryAddress, Register16, RotateShiftOperation as Shift, Sm83, StatusLocation::Carry,
 };
 use Location::{Register, StackPointer};
+use typed_isa_core::LocationAccess;
 
 fn pair_value(pair: Register16, read: impl Fn(&Location) -> Option<u32>) -> Option<u16> {
     match pair.byte_registers() {
@@ -22,6 +23,34 @@ impl RegisterAnalysis<Sm83> {
     pub fn pair_before(&self, index: usize, pair: Register16) -> Option<u16> {
         pair_value(pair, |l| self.before(index, l)?.constant)
     }
+
+    /// Byte accesses at a reachable SM83 graph index. Resolve register operands
+    /// from the incoming facts, before any HL update. Preserve unknown operands,
+    /// stack accesses and conditionality. This does not select a cartridge bank.
+    pub fn memory_accesses(
+        &self,
+        index: usize,
+    ) -> Option<impl Iterator<Item = LocationAccess<MemoryAddress>> + '_> {
+        let facts = &self.graph().facts().instructions().get(index)?.semantics;
+        Some(facts.location_accesses.iter().filter_map(move |access| {
+            let Location::Memory(address) = access.location else {
+                return None;
+            };
+            let resolved = match address {
+                MemoryAddress::RegisterIndirect(pair) => self.pair_before(index, pair),
+                MemoryAddress::HighPageC => self
+                    .before(index, &Register(ByteRegister::C))
+                    .and_then(|value| value.constant)
+                    .map(|c| 0xff00 | c as u16),
+                MemoryAddress::Direct(_) | MemoryAddress::Stack => None,
+            };
+            Some(LocationAccess {
+                location: resolved.map_or(address, MemoryAddress::Direct),
+                kind: access.kind,
+                occurrence: access.occurrence,
+            })
+        }))
+    }
 }
 
 fn alu(op: Alu, left: Option<u8>, right: u8) -> Option<u8> {
@@ -30,6 +59,7 @@ fn alu(op: Alu, left: Option<u8>, right: u8) -> Option<u8> {
         Alu::Sub => Some(left?.wrapping_sub(right)),
         Alu::And if right == 0 => Some(0),
         Alu::And => Some(left? & right),
+        Alu::Or if right == 0xff => Some(0xff),
         Alu::Or => Some(left? | right),
         Alu::Xor => Some(left? ^ right),
         Alu::Adc | Alu::Sbc | Alu::Cp => None,
@@ -78,15 +108,44 @@ impl RegisterProfile for Sm83 {
             Pop(_) | Return | ReturnFromInterrupt => return part(Sp, pair(Sp)?.wrapping_add(2)),
             _ => {}
         }
-        let Register(r) = *dest else { return None };
         let byte = |r| read(&Register(r)).map(|n| n as u8);
         let acc = byte(ByteRegister::A);
+        let carry = || read(&Location::Status(Carry)).map(|n| n as u8);
+        if *dest == Location::Status(Carry) {
+            return Some(u32::from(match *i {
+                SetCarryFlag => 1,
+                ComplementCarryFlag => carry()? ^ 1,
+                AluImmediate(Alu::Xor | Alu::And | Alu::Or, _)
+                | Alu8(Alu::Xor | Alu::And | Alu::Or, _)
+                | RotateShift(Shift::Swap, _) => 0,
+                RotateLeftCircularA | RotateLeftA => acc? >> 7,
+                RotateRightCircularA | RotateRightA => acc? & 1,
+                RotateShift(Shift::Rlc | Shift::Rl | Shift::Sla, src) => {
+                    byte(src.register()?)? >> 7
+                }
+                RotateShift(Shift::Rrc | Shift::Rr | Shift::Sra | Shift::Srl, src) => {
+                    byte(src.register()?)? & 1
+                }
+                _ => return None,
+            }));
+        }
+        let Register(r) = *dest else { return None };
         Some(u32::from(match *i {
             Load8Immediate(_, value) => value,
             Load8(_, src) => byte(src.register()?)?,
             Increment8(_) => byte(r)?.wrapping_add(1),
             Decrement8(_) => byte(r)?.wrapping_sub(1),
             ComplementA => !acc?,
+            SetBit(bit, _) => byte(r)? | (1 << bit.value()),
+            ResetBit(bit, _) => byte(r)? & !(1 << bit.value()),
+            RotateLeftCircularA | RotateShift(Shift::Rlc, _) => byte(r)?.rotate_left(1),
+            RotateRightCircularA | RotateShift(Shift::Rrc, _) => byte(r)?.rotate_right(1),
+            RotateLeftA | RotateShift(Shift::Rl, _) => (byte(r)? << 1) | carry()?,
+            RotateRightA | RotateShift(Shift::Rr, _) => (byte(r)? >> 1) | (carry()? << 7),
+            RotateShift(Shift::Sla, _) => byte(r)? << 1,
+            RotateShift(Shift::Sra, _) => ((byte(r)? as i8) >> 1) as u8,
+            RotateShift(Shift::Srl, _) => byte(r)? >> 1,
+            RotateShift(Shift::Swap, _) => byte(r)?.rotate_left(4),
             Alu8(Alu::Xor | Alu::Sub, ByteOperand::A) => 0,
             Alu8(op, src) => alu(op, acc, byte(src.register()?)?)?,
             AluImmediate(op, n) => alu(op, acc, n)?,

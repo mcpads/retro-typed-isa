@@ -602,8 +602,14 @@ pub enum InstructionForm {
 
 impl Instruction {
     /// Return the semantic instruction identity with literal values removed.
-    pub const fn form(self) -> InstructionForm {
-        match self {
+    ///
+    /// [Pan Docs block 1](https://gbdev.io/pandocs/CPU_Instruction_Set.html#block-1-8-bit-register-to-register-loads)
+    /// assigns the two indirect fields to HALT. They cannot name a load.
+    pub const fn form(self) -> Result<InstructionForm, crate::EncodeError> {
+        Ok(match self {
+            Self::Load8(ByteOperand::IndirectHl, ByteOperand::IndirectHl) => {
+                return Err(crate::EncodeError::IndirectLoadPair);
+            }
             Self::Nop => InstructionForm::Nop,
             Self::Load16Immediate(register, _) => InstructionForm::Load16Immediate(register),
             Self::LoadIndirectFromA(address) => InstructionForm::LoadIndirectFromA(address),
@@ -658,10 +664,11 @@ impl Instruction {
             Self::Bit(bit, operand) => InstructionForm::Bit(bit, operand),
             Self::ResetBit(bit, operand) => InstructionForm::ResetBit(bit, operand),
             Self::SetBit(bit, operand) => InstructionForm::SetBit(bit, operand),
-        }
+        })
     }
 
-    /// Return the complete encoded length, including a CB prefix when present.
+    /// Nominal length for layout, including a CB prefix when present.
+    /// Use [Self::form] to validate operands before relying on this size.
     pub const fn encoded_len(self) -> usize {
         match self {
             Self::Load16Immediate(_, _)

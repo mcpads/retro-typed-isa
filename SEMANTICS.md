@@ -540,7 +540,15 @@ effects, memory reads, indirect transfers, loops and device behavior.
 On SM83, track the physical high and low bytes returned by
 `Register16::byte_registers`, or SP itself. `pair_before` requires both bytes
 to be known. An unknown byte, a conflicting definition at a join or a
-missing input loses the pair. `AssembledProgram::instruction_label` checks
+missing input loses the pair. `memory_accesses(i)` refines the existing
+byte accesses from the values immediately before graph instruction `i`.
+HL post-increment and post-decrement use the old pair. High-page C
+needs only C. Stack and unresolved operands remain symbolic and every
+access retains its original kind and occurrence. Selected bit, shift
+and rotate operations fold known bytes using the
+[RGBDS rules](https://rgbds.gbdev.io/docs/gbz80.7). Through-carry rotates
+also require the incoming carry to be tracked and known.
+`AssembledProgram::instruction_label` checks
 a label against instruction starts, including programs with embedded data.
 A consumer must bind the bank, mapping and restart handlers separately.
 

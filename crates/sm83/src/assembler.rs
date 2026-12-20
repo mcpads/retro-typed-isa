@@ -187,8 +187,9 @@ impl Assembler {
                     }
                 }
             };
-            let encoded = encode_bytes(&instruction);
             let offset = bytes.len();
+            let encoded = encode_bytes(&instruction)
+                .map_err(|source| AssemblerError::Encode { offset, source })?;
             let location = placed_address(origin, offset)?;
             bytes.extend_from_slice(&encoded);
             instruction_spans.push(InstructionSpan {
@@ -206,7 +207,10 @@ impl Assembler {
         for span in &instruction_spans {
             let point = span.location;
             let flow = crate::Sm83::semantics(&span.instruction, &point)
-                .unwrap_or_else(|never| match never {})
+                .map_err(|source| AssemblerError::Encode {
+                    offset: span.offset,
+                    source,
+                })?
                 .control_flow;
             let Some((&target, kind)) = flow.action.direct_transfer() else {
                 continue;
@@ -330,7 +334,7 @@ fn verify_instruction_spans(bytes: &[u8], spans: &[InstructionSpan]) -> Result<(
         let decoded = decode_bytes(source)?;
         if source != span.bytes.as_slice()
             || decoded.into_instruction() != span.instruction
-            || encode_bytes(&span.instruction) != source
+            || encode_bytes(&span.instruction).as_deref() != Ok(source)
         {
             return Err(AssemblerError::SemanticRoundTripMismatch {
                 offset: span.offset,
@@ -434,6 +438,14 @@ pub enum AssemblerError {
         address: u16,
         /// Resolved address of the target label.
         target: u16,
+    },
+    /// The typed instruction has no encoding at this output offset.
+    #[error("invalid SM83 instruction at offset {offset:#x}: {source}")]
+    Encode {
+        /// Offset in the assembled output.
+        offset: usize,
+        /// Invalid operand combination.
+        source: crate::EncodeError,
     },
     /// Post-placement decoding of an instruction span failed.
     #[error(transparent)]

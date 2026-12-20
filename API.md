@@ -206,6 +206,16 @@ a branch slot. Tests illustrate
 [Thumb literal loads](crates/program-analysis/tests/thumb.rs) on ARM7TDMI
 and ARM946E-S.
 
+On SM83, handle the `Result` from `sm83::encode_bytes(&op)?` and
+`op.form()?` when upgrading from the infallible API. `Load8` with two
+`IndirectHl` operands would encode HALT and is rejected. Use
+`Instruction::Halt` for the actual wait. See the
+[operand matrix](crates/sm83/tests/public_api.rs).
+`RegisterAnalysis::<Sm83>::memory_accesses(i)` yields one access per
+memory byte for a reachable graph index. Look for
+`MemoryAddress::Direct(address)` and handle unresolved operands explicitly.
+Use `graph().input_index(i)` to report the original instruction.
+
 For [ARM7TDMI interworking](crates/arm7tdmi/tests/placed_pc.rs), use
 `TypedIsa::decode_one` with the instruction address. BX PC has a direct
 ARM destination. For a proven BX register value use

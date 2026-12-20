@@ -259,8 +259,17 @@ fn decode_cb(opcode: u8) -> Instruction {
     }
 }
 
-/// Lower one typed SM83 instruction to canonical machine code.
-pub fn encode_bytes(instruction: &Instruction) -> Vec<u8> {
+/// A typed operand combination with no SM83 encoding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum EncodeError {
+    /// Both load operands address memory. Selector 0x76 belongs to HALT.
+    #[error("LD [HL], [HL] has no SM83 encoding (0x76 is HALT)")]
+    IndirectLoadPair,
+}
+
+/// Lower one validated SM83 instruction to canonical machine code.
+pub fn encode_bytes(instruction: &Instruction) -> Result<Vec<u8>, EncodeError> {
+    instruction.form()?;
     let mut bytes = Vec::with_capacity(instruction.encoded_len());
     match *instruction {
         Instruction::Nop => bytes.push(0x00),
@@ -358,7 +367,7 @@ pub fn encode_bytes(instruction: &Instruction) -> Vec<u8> {
             bytes.extend([0xcb, 0xc0 | bit.value() << 3 | operand.field()]);
         }
     }
-    bytes
+    Ok(bytes)
 }
 
 /// One representative typed instruction and its canonical exact bytes.
@@ -376,7 +385,10 @@ impl CanonicalInstruction {
 
     /// Return the representative's semantic form.
     pub const fn form(&self) -> InstructionForm {
-        self.instruction.form()
+        match self.instruction.form() {
+            Ok(form) => form,
+            Err(_) => unreachable!(),
+        }
     }
 
     /// Borrow the exact canonical bytes for the representative.
@@ -396,7 +408,7 @@ pub fn canonical_instructions() -> Vec<CanonicalInstruction> {
         let decoded = decode_bytes(&probe).expect("classified base selector must decode");
         let instruction = decoded.into_instruction();
         result.push(CanonicalInstruction {
-            bytes: encode_bytes(&instruction),
+            bytes: encode_bytes(&instruction).expect("decoded selector must encode"),
             instruction,
         });
     }
@@ -405,7 +417,7 @@ pub fn canonical_instructions() -> Vec<CanonicalInstruction> {
             .expect("every CB selector must decode")
             .into_instruction();
         result.push(CanonicalInstruction {
-            bytes: encode_bytes(&instruction),
+            bytes: encode_bytes(&instruction).expect("decoded selector must encode"),
             instruction,
         });
     }
