@@ -79,6 +79,12 @@ pub trait RegisterProfile: StaticSemantics {
     fn delayed(_ins: &Self::Instruction) -> Option<Self::Location> {
         None
     }
+    /// Whether this instruction pair forwards the producer's delayed
+    /// result directly to the consumer. Every access to that location in
+    /// the consumer must be safe, including address calculation.
+    fn forwards(_producer: &Self::Instruction, _consumer: &Self::Instruction) -> bool {
+        false
+    }
     /// Fold an exact, unconditional write using only known register inputs.
     fn constant(
         ins: &Self::Instruction,
@@ -215,8 +221,8 @@ pub enum AnalysisError<E: std::error::Error + 'static> {
     /// The input is repeated, untracked, or not a bindable entry register.
     #[error("invalid entry constant at input index {0}")]
     Input(usize),
-    /// The next instruction writes a still-pending register. Merge loads
-    /// and write cancellation need a more specialized forwarding policy.
+    /// The next instruction writes a still-pending register without an
+    /// established bypass. Write cancellation is outside this policy.
     #[error("write to pending register at input {0}")]
     PendingWrite(usize),
 }
@@ -338,12 +344,16 @@ where
                 .map_err(|_| AnalysisError::Encoding(graph.input_index(i).unwrap()))?;
             delayed.push(S::delayed(ins(i)));
         }
+        let mut forwarded = vec![false; items.len()];
         for (i, item) in items.iter().enumerate() {
             for &pred in graph.predecessors(i).unwrap() {
                 if let Some(l) = &delayed[pred]
                     && item.semantics.may_write::<S>(l)
                 {
-                    return Err(AnalysisError::PendingWrite(graph.input_index(i).unwrap()));
+                    if delayed[i].as_ref() != Some(l) || !S::forwards(ins(pred), ins(i)) {
+                        return Err(AnalysisError::PendingWrite(graph.input_index(i).unwrap()));
+                    }
+                    forwarded[i] = true;
                 }
             }
         }
@@ -368,10 +378,12 @@ where
             let item = &items[i];
             let state = incoming[i].as_ref().unwrap();
             let read = |l: &S::Location| {
-                locations
-                    .iter()
-                    .position(|r| r == l)
-                    .and_then(|j| state.visible[j].constant)
+                let j = locations.iter().position(|r| r == l)?;
+                if forwarded[i] && delayed[i].as_ref() == Some(l) {
+                    state.settled[j].constant
+                } else {
+                    state.visible[j].constant
+                }
             };
             let mut out = State {
                 visible: state.settled.clone(),
@@ -413,6 +425,11 @@ where
                 }
                 if delayed[i].as_ref() != Some(l) {
                     out.visible[j] = value.clone()
+                } else if forwarded[i] {
+                    // An ordinary use in the second delay cannot rely on
+                    // either the pre-pair or the partial value. Never make
+                    // the final merge visible early.
+                    out.visible[j].join(&state.visible[j]);
                 }
                 out.settled[j] = value;
             }
@@ -431,6 +448,18 @@ where
             }
             after[i] = out.visible;
         }
+        // Only the merge input sees the pending definition. On arrivals
+        // with no pending write to this register both views already agree.
+        for (i, state) in incoming.iter_mut().enumerate() {
+            if forwarded[i]
+                && let Some(j) = locations
+                    .iter()
+                    .position(|l| Some(l) == delayed[i].as_ref())
+            {
+                let state = state.as_mut().expect("reachable node");
+                state.visible[j] = state.settled[j].clone();
+            }
+        }
         Ok(Self {
             graph,
             locations: locations.to_vec(),
@@ -448,7 +477,8 @@ where
         &self.graph
     }
 
-    /// Value visible to this instruction, before its writes.
+    /// Value visible to this instruction, including a forwarded merge
+    /// input, before its writes.
     pub fn before(&self, index: usize, location: &S::Location) -> Option<&Value> {
         let j = self.locations.iter().position(|l| l == location)?;
         self.before.get(index)?.get(j)

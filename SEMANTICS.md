@@ -601,8 +601,16 @@ or supported coprocessor read into a nonzero GPR leaves the old value
 visible for the next instruction. This includes a load in a slot followed
 by a read at the branch destination. `pending` identifies the incoming
 edges with that hazard. Carry `delayed_write` into any external continuation.
-A write to the pending register is rejected, including consecutive merge
-loads. Forwarding and cancellation need a more specific policy.
+The [IDT R30xx manual, § load delay](https://cgi.cse.unsw.edu.au/~cs3231/doc/R3000.pdf#page=113)
+allows a consecutive LWL and LWR in either order targeting the same GPR.
+Forward the pending result to the merge input only. Reject this exception
+when the second instruction also needs that GPR as its address base.
+Check execution edges, including edges out of a slot, rather than adjacent
+inventory rows. The second load starts a new delay. An ordinary read in
+that delay has no guaranteed merged value. Retain the earlier possible
+origins conservatively. Other collisions, including write cancellation,
+are outside this policy. Forwarding alone proves no relationship between
+the addresses of the two loads.
 The ordinary `live_in` query still requires immediately visible writes.
 
 For routines that must never consume an earlier value during a load delay,
@@ -610,7 +618,8 @@ For routines that must never consume an earlier value during a load delay,
 [`verify_paths`](#checking-every-path-through-a-routine). It selects the
 profile's slot rules and carries the pending location alongside the caller's
 proof state. It assumes no pending input at entry or after a summarized call.
-An immediate read or write of overlapping storage fails, as does a pending
+Except for this forwarded merge input, an immediate read or write of
+overlapping storage fails, as does a pending
 result at a call or exit boundary after its slot. A load in an internal
 branch slot reaches each successor. A join with different pending locations,
 including an arrival without a pending result, fails conservatively.

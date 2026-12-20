@@ -368,7 +368,7 @@ fn a_load_on_one_incoming_edge_settles_only_after_the_join_reads() {
 }
 
 #[test]
-fn merge_loads_and_unaligned_or_duplicate_inputs_fail_closed() {
+fn duplicate_and_unaligned_inputs_fail_even_for_valid_merge_loads() {
     let t = Gpr(R::T0);
     let code = [
         (
@@ -390,10 +390,7 @@ fn merge_loads_and_unaligned_or_duplicate_inputs_fail_closed() {
     ];
     let run =
         |code: &[_], locations: &[_]| RegisterAnalysis::<PsxR3000A>::analyze(code, 0, locations);
-    assert!(matches!(
-        run(&code, &[t]),
-        Err(AnalysisError::PendingWrite(1))
-    ));
+    assert_eq!(run(&code, &[t]).unwrap().delayed_write(1), Some(&t));
     assert!(matches!(
         run(&code[..1], &[t, t]),
         Err(AnalysisError::Register(1))

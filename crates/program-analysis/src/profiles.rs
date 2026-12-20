@@ -128,6 +128,15 @@ impl RegisterProfile for p::PsxR3000A {
     fn delayed(i: &p::Instruction) -> Option<p::Location> {
         pending_load(i).map(p::Location::Gpr)
     }
+    fn forwards(first: &p::Instruction, second: &p::Instruction) -> bool {
+        // IDT R30xx Software Reference Manual, p.113 and Appendix A,
+        // LWL/LWR. Only the late merge input bypasses the load delay.
+        use p::Instruction::{Lwl, Lwr};
+        matches!((first, second),
+            (Lwl { rt: dest, .. }, Lwr { rt, base, .. }) |
+            (Lwr { rt: dest, .. }, Lwl { rt, base, .. })
+            if dest == rt && rt != base && *rt != p::Register::ZERO)
+    }
     fn constant(
         i: &p::Instruction,
         pc: &u32,

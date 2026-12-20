@@ -33,8 +33,9 @@ pub type ReadyPathError<S, E> = PathError<
 /// [RegisterAnalysis](crate::RegisterAnalysis).
 ///
 /// Start at an entry with no pending register. The instruction following a
-/// delayed write must neither read nor write overlapping storage. This also
-/// applies at both successors of a branch slot. A pending result cannot cross
+/// delayed write must avoid overlapping storage unless the profile proves
+/// forwarding on every relevant edge. This also applies at both successors
+/// of a branch slot. A pending result cannot cross
 /// a summarized call or exit. Require callees to return with no pending result.
 /// Incoming pending locations must agree at joins, as must the caller's state.
 pub fn verify_ready_paths<S: RegisterProfile, T: Clone + Eq, E>(
@@ -81,8 +82,8 @@ pub(crate) enum Edges<'a, P, T> {
 }
 
 // Without an explicit register domain, require exact agreement. With a
-// domain, use its order for a canonical union and never drop an unknown
-// pending location. Every member must be safe at the very next step.
+// domain, never drop an unknown pending location. Retain the producing
+// input indices so a safe bypass on one edge cannot excuse another.
 pub(crate) fn verify_pending<S: RegisterProfile, T: Clone + Eq, E>(
     code: &[(S::CodeLocation, S::Instruction)],
     entry: S::AnalysisPoint,
@@ -96,35 +97,46 @@ where
     S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
     S::CodeLocation: Hash,
 {
-    type State<T, L> = (T, Vec<L>);
-    let start = (initial, Vec::<S::Location>::new());
-    let merge = |(a, pending): &State<T, S::Location>, (b, other): &State<T, S::Location>| {
+    type State<T> = (T, Vec<usize>);
+    let start = (initial, Vec::new());
+    let destination = |i: usize| S::delayed(&code[i].1).expect("pending producer");
+    let merge = |(a, pending): &State<T>, (b, other): &State<T>| {
         if pending == other {
             return Some((join(a, b)?, pending.clone()));
         }
-        let domain = domain?;
-        if pending.iter().chain(other).any(|r| !domain.contains(r)) {
-            return None;
+        let mut union = pending.clone();
+        union.extend(other);
+        union.sort_unstable();
+        union.dedup();
+        let first = destination(union[0]);
+        if pending.is_empty() || other.is_empty() || union.iter().any(|&i| destination(i) != first)
+        {
+            let domain = domain?;
+            if union.iter().any(|&i| !domain.contains(&destination(i))) {
+                return None;
+            }
         }
-        let union = domain
-            .iter()
-            .filter(|r| pending.contains(r) || other.contains(r))
-            .cloned()
-            .collect();
-        Some((join(a, b)?, union))
+        Some((if a == b { a.clone() } else { join(a, b)? }, union))
     };
-    let check = |step: PathStep<'_, S>, (state, pending): &mut State<T, S::Location>| {
-        for location in pending.drain(..) {
-            if step.semantics.may_read::<S>(&location) || step.semantics.may_write::<S>(&location) {
+    let check = |step: PathStep<'_, S>, (state, pending): &mut State<T>| {
+        let next = S::delayed(step.instruction);
+        for producer in pending.drain(..) {
+            let location = destination(producer);
+            if (step.semantics.may_read::<S>(&location) || step.semantics.may_write::<S>(&location))
+                && !(next.as_ref() == Some(&location)
+                    && S::forwards(&code[producer].1, step.instruction))
+            {
                 return Err(ReadyError::PendingAccess(location));
             }
         }
-        pending.extend(S::delayed(step.instruction));
+        if next.is_some() {
+            pending.push(step.index);
+        }
         let action = visit(step, state).map_err(ReadyError::Policy)?;
         if action != PathAction::Continue
-            && let Some(location) = pending.pop()
+            && let Some(producer) = pending.pop()
         {
-            return Err(ReadyError::PendingBoundary(location));
+            return Err(ReadyError::PendingBoundary(destination(producer)));
         }
         Ok(action)
     };
@@ -142,7 +154,7 @@ where
             policy,
             local_jumps,
         }) => {
-            let refine = |src, dst, state: &mut State<T, S::Location>| {
+            let refine = |src, dst, state: &mut State<T>| {
                 if let Some(update) = policy.refine {
                     update(src, dst, &mut state.0);
                 }
