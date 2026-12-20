@@ -217,6 +217,12 @@ On SM83, handle the `Result` from `sm83::encode_bytes(&op)?` and
 memory byte for a reachable graph index. Look for
 `MemoryAddress::Direct(address)` and handle unresolved operands explicitly.
 Use `graph().input_index(i)` to report the original instruction.
+Include `Location::Status(StatusLocation::Carry)` alongside the byte
+registers to follow addresses computed with ADC, SBC or a rotate through
+carry. For example, after SCF and SBC A,A, the accumulator is $FF and
+the output carry is one for every input A. A subsequent LD C,A and
+LDH [C],A writes $FFFF. A missing or conflicting carry leaves that
+address unresolved. See the [carry and join tests](crates/program-analysis/tests/sm83.rs).
 
 For [ARM7TDMI interworking](crates/arm7tdmi/tests/placed_pc.rs), use
 `TypedIsa::decode_one` with the instruction address. BX PC has a direct

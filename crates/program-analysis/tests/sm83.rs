@@ -7,6 +7,93 @@ use std::collections::BTreeSet;
 
 type Facts = RegisterAnalysis<Sm83>;
 
+// Nintendo Game Boy Programming Manual 1.1, CPU arithmetic instructions.
+// For SBC A,A the borrow test is A + CY > A, even when A is $ff.
+#[test]
+fn self_subtraction_uses_the_old_carry_even_with_an_unknown_accumulator() {
+    use sm83::StatusLocation::Carry;
+    let code = [
+        (0, SetCarryFlag),
+        (1, Alu8(AluOperation::Sbc, Op::A)),
+        (2, Load8(Op::C, Op::A)),
+        (3, LoadHighAddressCFromA),
+        (4, AluImmediate(AluOperation::Adc, 0)),
+        (6, Alu8(AluOperation::Sbc, Op::A)),
+        (7, Alu8(AluOperation::Cp, Op::A)),
+        (8, Alu8(AluOperation::Sbc, Op::A)),
+        (9, Nop),
+    ];
+    let regs = [Register(A), Register(C), Status(Carry)];
+    let facts = Facts::analyze(&code, 0, &regs).unwrap();
+    let at = |i| regs.map(|r| facts.before(i, &r).unwrap().constant);
+    assert_eq!(at(2), [Some(255), None, Some(1)]);
+    assert_eq!(
+        facts.memory_accesses(3).unwrap().next().unwrap().location,
+        MemoryAddress::Direct(0xffff)
+    );
+    assert_eq!(at(5), [Some(0), Some(255), Some(1)]);
+    assert_eq!(at(6), [Some(255), Some(255), Some(1)]);
+    assert_eq!(at(7), [Some(255), Some(255), Some(0)]);
+    assert_eq!(at(8), [Some(0), Some(255), Some(0)]);
+    let partial = Facts::analyze(&code, 0, &regs[..2]).unwrap();
+    assert_eq!(partial.before(2, &Register(A)).unwrap().constant, None);
+    assert_eq!(
+        partial.memory_accesses(3).unwrap().next().unwrap().location,
+        MemoryAddress::HighPageC
+    );
+}
+
+#[test]
+fn comparison_and_borrow_propagate_only_when_all_incoming_carries_agree() {
+    use sm83::{Condition::Nz, StatusLocation::Carry};
+    let mut code = [
+        (0, Load8Immediate(Op::A, 0)),
+        (2, Load8Immediate(Op::B, 0xff)),
+        (4, Alu8(AluOperation::Cp, Op::B)),
+        (5, JumpRelativeIf(Nz, 1)),
+        (7, SetCarryFlag),
+        (8, Alu8(AluOperation::Sbc, Op::B)),
+        (9, Alu8(AluOperation::Adc, Op::B)),
+        (10, Alu8(AluOperation::Sbc, Op::IndirectHl)),
+        (11, Nop),
+    ];
+    let selected = [Register(A), Status(Carry)];
+    let regs = [Register(A), Register(B), Status(Carry)];
+    for (op, agreed) in [(SetCarryFlag, true), (ComplementCarryFlag, false)] {
+        code[4].1 = op;
+        let f = Facts::analyze(&code, 0, &regs).unwrap();
+        let at = |i| selected.map(|r| f.before(i, &r).unwrap().constant);
+        assert_eq!(at(3), [Some(0), Some(1)]);
+        assert_eq!(at(5), [Some(0), agreed.then_some(1)]);
+        assert_eq!(at(6), [agreed.then_some(0), agreed.then_some(1)]);
+        assert_eq!(at(7), [agreed.then_some(0), agreed.then_some(1)]);
+        assert_eq!(at(8), [None, None]);
+    }
+}
+
+#[test]
+fn carry_counts_a_byte_for_stack_offsets_and_a_word_for_add_hl() {
+    use sm83::StatusLocation::Carry;
+    let code = [
+        (0, Load16Immediate(Sp, 0x0100)),
+        (3, LoadHlFromSpPlus(-1)),
+        (5, AddSp(-1)),
+        (7, AddSp(1)),
+        (9, Load16Immediate(Hl, 0xff00)),
+        (12, AddHl(Sp)),
+        (13, AddHl(Sp)),
+        (14, Nop),
+    ];
+    let regs = [Register(H), Register(L), StackPointer, Status(Carry)];
+    let facts = Facts::analyze(&code, 0, &regs).unwrap();
+    let at = |i| facts.before(i, &Status(Carry)).unwrap().constant;
+    assert_eq!(facts.pair_before(2, Hl), Some(0xff));
+    assert_eq!(facts.pair_before(3, Sp), Some(0xff));
+    assert_eq!(facts.pair_before(4, Sp), Some(0x100));
+    assert_eq!(facts.pair_before(6, Hl), Some(0));
+    assert_eq!([2, 3, 4, 6, 7].map(at), [0, 0, 1, 1, 0].map(Some));
+}
+
 #[test]
 fn restart_arguments_are_visible_before_the_link_but_not_propagated_past_it() {
     let code = [
