@@ -19,6 +19,42 @@ fn point(privilege: PrivilegeMode) -> AnalysisPoint {
 }
 
 #[test]
+fn movem_pc_base_follows_the_register_mask() {
+    // M68000PRM §§2.2.11–12 and MOVEM instruction format. The PC names
+    // the effective address extension word at $1004, following the mask.
+    let at = point(PrivilegeMode::Supervisor);
+    let read = |bytes: [u8; 6]| {
+        let ins = m68000::decode_bytes(&bytes).unwrap().instruction;
+        Mc68000::semantics(&ins, &at).unwrap()
+    };
+    // MOVEM.L (8,PC),D0-D1
+    let direct = read([0x4c, 0xfa, 0, 3, 0, 8]);
+    assert!(direct.static_references.contains(&StaticReference {
+        target: Reference::Memory {
+            address: 0x100c,
+            byte_len: 8
+        },
+        kind: ReferenceKind::Read,
+        occurrence: AccessOccurrence::Always,
+    }));
+    // MOVEM.W (-8,PC,D1.W),D0-D1
+    let indexed = read([0x4c, 0xbb, 0, 3, 0x10, 0xf8]);
+    assert!(indexed.location_accesses.iter().any(|a| matches!(
+        a.location,
+        Location::Memory(m68000::MemoryLocation {
+            address: MemoryAddress::ProgramCounterIndexed {
+                base: 0x1004,
+                displacement: -8,
+                ..
+            },
+            element_count: 2,
+            element_byte_len: 2,
+            ..
+        })
+    )));
+}
+
+#[test]
 fn external_memory_is_not_internal_register_storage() {
     let at = point(PrivilegeMode::Supervisor);
     let facts = Mc68000::semantics(

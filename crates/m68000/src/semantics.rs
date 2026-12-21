@@ -909,13 +909,15 @@ fn instruction_accesses(
 }
 
 fn pc_extension_base(instruction: &Instruction, at: AnalysisPoint) -> u32 {
+    // The PC names the EA extension. A register mask or immediate
+    // bit number occupies the preceding word (M68000PRM §§2.2.11–12).
     at.location.logical_address().wrapping_add(
         if matches!(
             instruction,
             Instruction::Bit {
                 bit_number: BitNumber::Immediate(_),
                 ..
-            }
+            } | Instruction::MoveMultiple { .. }
         ) {
             4
         } else {
