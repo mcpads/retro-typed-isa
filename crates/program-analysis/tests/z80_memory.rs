@@ -121,6 +121,7 @@ fn both_index_prefixes_use_signed_displacements_and_actual_register_halves() {
         );
     }
 }
+
 #[test]
 fn single_step_blocks_update_each_pair_independently() {
     let a = facts(

@@ -103,6 +103,7 @@ fn literal_to_same_register_load_loses_the_pointer_and_mac_counts_twice() {
     assert_eq!(spans(3), [Err(Error::Unresolved); 2]);
     assert_eq!(a.after(2, &r).unwrap().constant, None);
 }
+
 #[test]
 fn exception_frames_stay_unresolved_even_with_readable_memory() {
     let a = RegisterAnalysis::<Sh2>::analyze(&[(0x1000, I::Rte), (0x1002, I::Nop)], 0x1000, &[])
@@ -119,6 +120,7 @@ fn exception_frames_stay_unresolved_even_with_readable_memory() {
         .is_err()
     );
 }
+
 #[test]
 fn gbr_binding_and_explicit_replacement_are_distinct() {
     use sh2::Location::Gbr;

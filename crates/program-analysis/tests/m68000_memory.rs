@@ -121,6 +121,7 @@ fn movem_uses_the_entire_mask_and_the_final_postincrement_base() {
         Ok(span(0x3004, 2))
     );
 }
+
 fn physical(i: u16) -> L {
     if i == 7 { SSP } else { reg(A::ALL[i as usize]) }
 }

@@ -42,9 +42,11 @@ fn conditional_write_cannot_alias_its_source_word_or_any_supplied_instruction() 
         let result = Image::<Arm>::new(&code)
             .with_literals(&words)
             .verify(AT, &[r1()], &[], &ALL);
-        assert!(
-            matches!(result,Err(ImageError::Write{input:1,operand:0,part,address}) if part==target && address==ptr)
-        );
+        assert!(matches!(
+            result,
+            Err(ImageError::Write { input: 1, operand: 0, part, address })
+                if part == target && address == ptr
+        ));
     }
     let image = Image::<Arm>::new(&code);
     assert!(matches!(
@@ -123,4 +125,54 @@ fn exceptions_must_cover_the_entire_store_and_never_override_other_protection() 
             ..
         }))
     ));
+}
+
+#[test]
+fn a_write_needs_one_complete_exception_in_every_overlapping_region() {
+    let code = [(AT.location, op(0xe581_0000))]; // STR r0,[r1]
+    let field = span(0x150, 4);
+    let allowed = [field];
+    let first = ImageRegion {
+        bytes: span(0x140, 0x40),
+        exceptions: &allowed,
+    };
+    let verify = |extras: &[ByteSpan]| {
+        let second = ImageRegion {
+            bytes: field,
+            exceptions: extras,
+        };
+        Image::<Arm>::new(&code)
+            .with_regions(&[first, second])
+            .verify(AT, &[r1()], &[(r1(), field.first())], &ALL)
+    };
+    verify(&allowed).unwrap();
+    for split in [
+        &[][..],
+        &[span(0x150, 2), span(0x152, 2)],
+        &[span(0x150, 3), span(0x151, 3)],
+    ] {
+        assert!(matches!(
+            verify(split),
+            Err(ImageError::Write {
+                part: ImagePart::Region(1),
+                input: 0,
+                operand: 0,
+                ..
+            })
+        ));
+    }
+}
+
+#[test]
+fn every_supplied_word_is_protected_even_if_the_store_uses_only_entry_registers() {
+    let code = [(AT.location, op(0x1581_0004))]; // STRNE r0,[r1,#4]
+    let words = [(0xffff_fffc, [0; 4]), (0x120, [1; 4])];
+    let image = Image::<Arm>::new(&code).with_literals(&words);
+    for (address, _) in words {
+        let check = image.verify(AT, &[r1()], &[(r1(), address - 4)], &ALL);
+        assert!(matches!(
+            check, Err(ImageError::Write { part: ImagePart::Literal(word), address: first, .. })
+                if word == address && first == address
+        ));
+    }
 }

@@ -59,9 +59,11 @@ fn main() {
         (0x8024, ImagePart::Region(0)),
     ] {
         let err = verify(pointer).unwrap_err();
-        assert!(
-            matches!(err, ImageError::Write {input:2,part,address,..} if part==expected && address==pointer)
-        );
+        assert!(matches!(
+            err,
+            ImageError::Write { input: 2, part, address, .. }
+                if part == expected && address == pointer
+        ));
         println!("{err}");
     }
 }

@@ -116,6 +116,7 @@ fn shared_mac_consumes_two_words_and_a_split_mac_keeps_the_missing_side() {
     assert!(ops.iter().any(|o| o.bytes == Err(Error::Unresolved)));
     assert_eq!(a.after(0, &reg).unwrap().constant, Some(4));
 }
+
 #[test]
 fn banked_r0_and_gbr_select_the_byte_and_unknown_banks_stay_unknown() {
     let at = point(Bank::Banked);

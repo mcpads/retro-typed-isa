@@ -135,6 +135,7 @@ fn all_32_bit_indices_and_an_overflowing_next_stride_need_no_enumeration() {
         Err(Error::InvalidLayout)
     );
 }
+
 #[test]
 fn two_strided_layouts_intersect_only_where_both_select_a_byte() {
     let mut layouts = Vec::new();

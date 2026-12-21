@@ -263,6 +263,7 @@ fn invalid_or_conflicting_entry_register_facts_fail_before_addressing() {
         ));
     }
 }
+
 #[test]
 fn the_code_bank_is_part_of_image_identity_and_an_instruction_cannot_cross_it() {
     use program_analysis::{

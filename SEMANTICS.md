@@ -768,8 +768,8 @@ selects a mapper, device model or runtime memory contents.
 
 This is a derived view for the RP2A03, W65C816, SM83, Z80, MC68000, PSX,
 ARM7TDMI, SH-2 and SH-4 register analyses. Existing explicit alignment
-and bounds consumers can supply
-checked spans in the same space. Other profiles keep their own address
+and bounds consumers can supply checked spans in the same space.
+Other profiles keep their own address
 and update rules. No width-based default applies to unresolved, banked,
 segmented, aggregate or I/O locations. The protocol, encoded forms and
 source denominators are unchanged. The [inventory tests](crates/program-analysis/tests/memory_inventory.rs)

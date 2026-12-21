@@ -282,6 +282,7 @@ fn divergent_pointer_bytes_stay_symbolic_even_with_a_shared_high_byte() {
 fn invalid_memory_to_memory_load_cannot_seed_a_register_graph() {
     assert!(Facts::analyze(&[(0, Load8(Op::IndirectHl, Op::IndirectHl))], 0, &[]).is_err());
 }
+
 #[test]
 fn image_checks_wrapped_writes_and_rejects_overlapping_encodings() {
     use program_analysis::{

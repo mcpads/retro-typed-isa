@@ -445,6 +445,7 @@ fn a_conditional_load_keeps_both_address_origins_after_its_access() {
         Err(Error::Unresolved)
     );
 }
+
 #[test]
 fn irq_stack_and_literal_base_can_be_established_in_the_same_graph() {
     use program_analysis::AnalysisError;
@@ -498,8 +499,12 @@ fn irq_stack_and_literal_base_can_be_established_in_the_same_graph() {
         analyze(&[inputs[0], inputs[0]], &literals),
         Err(AnalysisError::Input(1))
     ));
-    assert!(matches!(analyze(&inputs, &[(pc,[0;4])]), Err(AnalysisError::Literal(a)) if a == pc));
-    assert!(
-        matches!(analyze(&inputs, &[literals[0],literals[0]]), Err(AnalysisError::Literal(a)) if a == pool)
-    );
+    assert!(matches!(
+        analyze(&inputs, &[(pc, [0; 4])]),
+        Err(AnalysisError::Literal(a)) if a == pc
+    ));
+    assert!(matches!(
+        analyze(&inputs, &[literals[0], literals[0]]),
+        Err(AnalysisError::Literal(a)) if a == pool
+    ));
 }
