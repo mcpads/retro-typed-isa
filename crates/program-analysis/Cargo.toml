@@ -83,6 +83,10 @@ name = "checked_image"
 required-features = ["sh4"]
 
 [[example]]
+name = "checked_m68000_memory"
+required-features = ["m68000"]
+
+[[example]]
 name = "checked_m68000_table"
 required-features = ["m68000"]
 
@@ -141,6 +145,10 @@ required-features = ["psx-r3000a"]
 [[example]]
 name = "checked_thumb"
 required-features = ["arm7tdmi"]
+
+[[example]]
+name = "checked_z80_memory"
+required-features = ["z80"]
 
 [[example]]
 name = "checked_z80_routes"

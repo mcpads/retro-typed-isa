@@ -478,8 +478,16 @@ identifies the store and the affected instruction, word or region.
 Instruction indices always refer to the original code list.
 See the [assumptions](SEMANTICS.md#image-protection).
 
+The [MC68000 example](crates/program-analysis/examples/checked_m68000_memory.rs)
+admits a MOVEP store to four alternating bytes and rejects a store to
+the other lanes. The [Z80 example](crates/program-analysis/examples/checked_z80_memory.rs)
+detects a conditional CALL whose return address could overwrite a reset
+instruction at zero. Run each example with its own CPU feature.
+
 ```sh
 cargo run --locked -p program-analysis --no-default-features --features sh4 --example checked_image
+cargo run --locked -p program-analysis --no-default-features --features m68000 --example checked_m68000_memory
+cargo run --locked -p program-analysis --no-default-features --features z80 --example checked_z80_memory
 ```
 
 ### ARM7TDMI conditional accesses
