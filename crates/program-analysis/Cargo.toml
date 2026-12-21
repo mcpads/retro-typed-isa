@@ -79,6 +79,10 @@ name = "checked_field_routes"
 required-features = ["sh4"]
 
 [[example]]
+name = "checked_image"
+required-features = ["sh4"]
+
+[[example]]
 name = "checked_m68000_table"
 required-features = ["m68000"]
 
@@ -156,6 +160,10 @@ required-features = ["allegrex"]
 
 [[test]]
 name = "arm"
+required-features = ["arm7tdmi"]
+
+[[test]]
+name = "arm7_image"
 required-features = ["arm7tdmi"]
 
 [[test]]

@@ -1,0 +1,243 @@
+//! Check writes against the exact input image that supplied the analysis.
+//! An instruction supplied in the inventory is protected even when this
+//! particular entry cannot reach it.
+use super::{MemoryProfile, Policy, Violation};
+use crate::{AnalysisError, ByteSpan, RegisterAnalysis, RegisterProfile, bounds};
+use std::{collections::BTreeMap, hash::Hash};
+use typed_isa_core::LocatedPoint;
+
+/// A code location in the logical byte space used for data permissions.
+/// Reject an instruction that crosses a boundary in that coordinate system.
+pub trait ImageAddress {
+    /// Return every byte of one encoding, or None if it is not contiguous.
+    fn instruction_bytes(&self, width: u32) -> Option<ByteSpan>;
+}
+
+impl ImageAddress for u32 {
+    fn instruction_bytes(&self, width: u32) -> Option<ByteSpan> {
+        ByteSpan::new(*self, width)
+    }
+}
+impl ImageAddress for u16 {
+    fn instruction_bytes(&self, width: u32) -> Option<ByteSpan> {
+        let span = ByteSpan::new(u32::from(*self), width)?;
+        (span.last() <= u32::from(u16::MAX)).then_some(span)
+    }
+}
+#[cfg(feature = "w65c816")]
+impl ImageAddress for w65c816::CodeLocation {
+    fn instruction_bytes(&self, width: u32) -> Option<ByteSpan> {
+        self.program_counter().instruction_bytes(width)?;
+        ByteSpan::new(self.to_u32(), width)
+    }
+}
+#[cfg(feature = "m68000")]
+impl ImageAddress for m68000::CodeLocation {
+    fn instruction_bytes(&self, width: u32) -> Option<ByteSpan> {
+        let span = ByteSpan::new(self.logical_address(), width)?;
+        (m68000::CodeLocation::new(span.last()).bus_address() >= self.bus_address()).then_some(span)
+    }
+}
+
+/// A caller-protected image range, possibly containing writable data.
+#[derive(Debug, Clone, Copy)]
+pub struct ImageRegion<'a> {
+    /// Protect every byte in this range against writes.
+    pub bytes: ByteSpan,
+    /// Each exception must be inside this region and disjoint from all
+    /// instructions and literals. One exception must cover the entire
+    /// write. Every overlapping region and the ordinary policy still apply.
+    pub exceptions: &'a [ByteSpan],
+}
+
+/// Identity of the image bytes that would be overwritten.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImagePart {
+    /// Instruction index in the original inventory.
+    Instruction(usize),
+    /// Address of a supplied four-byte word.
+    Literal(u32),
+    /// Index in the additional region list.
+    Region(usize),
+}
+
+impl std::fmt::Display for ImagePart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Instruction(i) => write!(f, "instruction {i}"),
+            Self::Literal(word) => write!(f, "literal {word:#010x}"),
+            Self::Region(i) => write!(f, "region {i}"),
+        }
+    }
+}
+
+/// Failure to establish the image assumptions and memory permissions.
+#[derive(Debug, thiserror::Error)]
+pub enum ImageError<E: std::error::Error + 'static> {
+    /// Invalid code, literal, register or control flow.
+    #[error(transparent)]
+    Analysis(#[from] AnalysisError<E>),
+    /// Distinct instruction encodings share storage.
+    #[error(transparent)]
+    Overlap(#[from] bounds::Error),
+    /// A writable exception escapes its region or overlaps fixed bytes.
+    #[error("invalid exception {exception} in image region {region}")]
+    Exception {
+        /// Original region index.
+        region: usize,
+        /// Index in this region's exceptions.
+        exception: usize,
+    },
+    /// Ordinary memory access or permission failure.
+    #[error(transparent)]
+    Memory(#[from] Violation),
+    /// A permitted store could change the supplied image.
+    #[error("input {input}, operand {operand} writes {part} at {address:#010x}")]
+    Write {
+        /// Store index in the supplied code.
+        input: usize,
+        /// Memory operand index.
+        operand: usize,
+        /// Overlapping image item.
+        part: ImagePart,
+        /// First overlapping address in that item.
+        address: u32,
+    },
+}
+
+/// Typed code and optional protected data for a single entry analysis.
+/// Supply the mapping, aliases, execution boundaries and external effects.
+/// Only writes on this graph are checked.
+pub struct Image<'a, S: MemoryProfile> {
+    code: &'a [(S::CodeLocation, S::Instruction)],
+    literals: &'a [(u32, [u8; 4])],
+    regions: &'a [ImageRegion<'a>],
+}
+
+impl<'a, S: MemoryProfile> Image<'a, S> {
+    /// Protect the entire typed inventory, including unreachable inputs.
+    pub fn new(code: &'a [(S::CodeLocation, S::Instruction)]) -> Self {
+        Self {
+            code,
+            literals: &[],
+            regions: &[],
+        }
+    }
+
+    /// Supply additional protected image ranges and any writable parts.
+    #[must_use]
+    pub fn with_regions(mut self, regions: &'a [ImageRegion<'a>]) -> Self {
+        self.regions = regions;
+        self
+    }
+}
+
+impl<'a, S: MemoryProfile<CodeLocation = u32>> Image<'a, S> {
+    /// Bind and protect aligned, immutable image words in CPU byte order.
+    /// Each supplied word is protected, including unused words.
+    #[must_use]
+    pub fn with_literals(mut self, literals: &'a [(u32, [u8; 4])]) -> Self {
+        self.literals = literals;
+        self
+    }
+}
+
+// Both public entry points validate the same image. Analysis without
+// write protection need not store the instruction spans.
+pub(crate) fn validate_image<S: RegisterProfile>(
+    code: &[(S::CodeLocation, S::Instruction)],
+    words: &[(u32, [u8; 4])],
+    mut instruction: impl FnMut(ByteSpan),
+) -> Result<BTreeMap<u32, [u8; 4]>, AnalysisError<S::SemanticError>>
+where
+    S::CodeLocation: ImageAddress,
+{
+    let mut pool = BTreeMap::new();
+    for &(at, bytes) in words {
+        if !at.is_multiple_of(4) || pool.insert(at, bytes).is_some() {
+            return Err(AnalysisError::Literal(at));
+        }
+    }
+    for (index, (pc, ins)) in code.iter().enumerate() {
+        let invalid = AnalysisError::Encoding(index);
+        let encoded = S::encode_one(ins, pc).map_err(|_| AnalysisError::Encoding(index))?;
+        let span = u32::try_from(encoded.len().get())
+            .ok()
+            .and_then(|n| pc.instruction_bytes(n))
+            .ok_or(invalid)?;
+        if let Some((&at, _)) = pool.range((span.first() & !3)..=span.last()).next() {
+            return Err(AnalysisError::Literal(at));
+        }
+        instruction(span);
+    }
+    Ok(pool)
+}
+impl<S: MemoryProfile> Image<'_, S>
+where
+    S::CodeLocation: ImageAddress + Hash,
+    S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
+{
+    /// Analyze this inventory once and reject any possible write to its
+    /// code, literals or protected regions. Return the graph only after
+    /// every reachable operand passes [Policy] and the image checks.
+    pub fn verify(
+        &self,
+        entry: S::AnalysisPoint,
+        locations: &[S::Location],
+        inputs: &[(S::Location, u32)],
+        policy: &Policy<'_>,
+    ) -> Result<RegisterAnalysis<S>, ImageError<S::SemanticError>> {
+        let mut spans = Vec::with_capacity(self.code.len() + self.literals.len());
+        let pool = validate_image::<S>(self.code, self.literals, |span| spans.push(span))?;
+        spans.extend(
+            pool.keys()
+                .map(|&addr| ByteSpan::new(addr, 4).expect("aligned literal")),
+        );
+        let order = bounds::disjoint_order(&spans)?;
+        // All fixed spans are disjoint, so both ends are monotone.
+        let fixed = |bytes: ByteSpan| {
+            let pos = order.partition_point(|&i| spans[i].last() < bytes.first());
+            let &i = order.get(pos)?;
+            let span = spans[i];
+            if !span.overlaps(bytes) {
+                return None;
+            }
+            let part = if i < self.code.len() {
+                ImagePart::Instruction(i)
+            } else {
+                ImagePart::Literal(span.first())
+            };
+            Some((part, span.first().max(bytes.first())))
+        };
+        for (region, r) in self.regions.iter().enumerate() {
+            for (exception, &allowed) in r.exceptions.iter().enumerate() {
+                if !r.bytes.contains(allowed) || fixed(allowed).is_some() {
+                    return Err(ImageError::Exception { region, exception });
+                }
+            }
+        }
+        let facts =
+            RegisterAnalysis::<S>::analyze_with_pool(self.code, entry, locations, inputs, &pool)?;
+        facts.verify_memory_with(policy, |input, operand, bytes| {
+            let write = |part, address| ImageError::Write {
+                input,
+                operand,
+                part,
+                address,
+            };
+            if let Some((part, address)) = fixed(bytes) {
+                return Err(write(part, address));
+            }
+            for (i, r) in self.regions.iter().enumerate() {
+                if r.bytes.overlaps(bytes) && !r.exceptions.iter().any(|e| e.contains(bytes)) {
+                    return Err(write(
+                        ImagePart::Region(i),
+                        r.bytes.first().max(bytes.first()),
+                    ));
+                }
+            }
+            Ok(())
+        })?;
+        Ok(facts)
+    }
+}

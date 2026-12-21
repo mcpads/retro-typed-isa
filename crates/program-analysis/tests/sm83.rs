@@ -282,3 +282,38 @@ fn divergent_pointer_bytes_stay_symbolic_even_with_a_shared_high_byte() {
 fn invalid_memory_to_memory_load_cannot_seed_a_register_graph() {
     assert!(Facts::analyze(&[(0, Load8(Op::IndirectHl, Op::IndirectHl))], 0, &[]).is_err());
 }
+#[test]
+fn image_checks_wrapped_writes_and_rejects_overlapping_encodings() {
+    use program_analysis::{
+        ByteSpan, bounds,
+        memory::{Image, ImageError, ImagePart, Policy},
+    };
+    let policy = Policy {
+        writable: &[ByteSpan::ALL],
+        ..Policy::default()
+    };
+    let code = [(0x100, LoadAddressFromSp(0xffff)), (0, Nop)];
+    assert!(matches!(
+        Image::<Sm83>::new(&code).verify(0x100, &[], &[], &policy),
+        Err(ImageError::Write {
+            input: 0,
+            operand: 1,
+            part: ImagePart::Instruction(1),
+            address: 0
+        })
+    ));
+    let overlap = [(0x102, Nop), (0x100, LoadAddressFromSp(0x4000))];
+    assert!(matches!(
+        Image::<Sm83>::new(&overlap).verify(0x100, &[], &[], &policy),
+        Err(ImageError::Overlap(bounds::Error::Overlap {
+            left: 1,
+            right: 0,
+            address: 0x102
+        }))
+    ));
+    let wrap = [(0x100, Nop), (0xffff, LoadAddressFromSp(0x4000))];
+    assert!(matches!(
+        Image::<Sm83>::new(&wrap).verify(0x100, &[], &[], &policy),
+        Err(ImageError::Analysis(AnalysisError::Encoding(1)))
+    ));
+}

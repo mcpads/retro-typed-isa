@@ -170,6 +170,10 @@ impl Table {
 /// Require distinct allocations, in any order. Supply shared storage once
 /// and check its references separately. Errors refer to input positions.
 pub fn check_disjoint(objects: &[ByteSpan]) -> Result<(), Error> {
+    disjoint_order(objects).map(|_| ())
+}
+
+pub(crate) fn disjoint_order(objects: &[ByteSpan]) -> Result<Vec<usize>, Error> {
     let mut order: Vec<_> = (0..objects.len()).collect();
     order.sort_unstable_by_key(|&i| (objects[i].first(), i));
     for pair in order.windows(2) {
@@ -182,5 +186,5 @@ pub fn check_disjoint(objects: &[ByteSpan]) -> Result<(), Error> {
             });
         }
     }
-    Ok(())
+    Ok(order)
 }

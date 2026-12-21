@@ -56,6 +56,7 @@ cargo run --locked -p sm83 --example placed_instruction
 | Does every path satisfy my conditions? | [Path checks and register values](API.md#check-every-path) |
 | Does an access hit the intended field with the required alignment? | [Effective addresses and bounds](API.md#addresses-and-bounds) |
 | Can a reachable instruction touch protected bytes? | [Memory permissions](API.md#check-memory-permissions) |
+| Can a store overwrite code or a literal that the analysis relied on? | [Image protection](API.md#protect-code-and-literals) |
 | What does a call preserve or overwrite? | [Calls and stack frames](API.md#calls-and-stack-frames) |
 | Are the required bytes written on each path? | [Write obligations and conditional outputs](API.md#required-writes-and-byte-routes) |
 | Does an SM83 loop fill, copy or pack the expected bytes? | [Buffer checks](API.md#sm83-buffer-checks) |

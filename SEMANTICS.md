@@ -778,6 +778,24 @@ check that refining a location preserves the underlying effects.
   including a delayed base. This establishes addressed bytes only.
   Use the [readiness check](#register-analysis) separately.
 
+#### Image protection
+
+The optional [image check](API.md#protect-code-and-literals) validates
+the encoding of every supplied instruction and protects every byte,
+including unreachable inputs. Instruction spans must be disjoint.
+Reject wrapping encodings, including a W65C816 PC crossing its program
+bank. Use the same logical address space for code, literals and data.
+Protect all supplied literal words whether or not they were read.
+
+Check all reachable writes, including conditional effects and every
+contiguous part of a split access. Each additional protected region
+may admit explicitly declared data exceptions wholly inside that region
+and disjoint from code and literals. All ordinary policy checks and
+other regions remain in force. The result covers this entry and graph.
+It assumes that the supplied instructions and words match the image
+at entry. Physical aliases, external writers, opaque exits, interrupts
+and device behavior remain caller obligations.
+
 #### SuperH address updates
 
 Use the [SH-2](https://www.renesas.com/en/document/mas/sh-1sh-2sh-dsp-software-manual)

@@ -307,22 +307,7 @@ where
         inputs: &[(S::Location, u32)],
         literals: &[(u32, [u8; 4])],
     ) -> Result<Self, AnalysisError<S::SemanticError>> {
-        let mut pool = BTreeMap::new();
-        for &(at, bytes) in literals {
-            if !at.is_multiple_of(4) || pool.insert(at, bytes).is_some() {
-                return Err(AnalysisError::Literal(at));
-            }
-        }
-        for (index, (pc, ins)) in code.iter().enumerate() {
-            let encoded = S::encode_one(ins, pc).map_err(|_| AnalysisError::Encoding(index))?;
-            let last = u32::try_from(encoded.len().get() - 1)
-                .ok()
-                .and_then(|offset| pc.checked_add(offset))
-                .ok_or(AnalysisError::Encoding(index))?;
-            if let Some((&at, _)) = pool.range((pc & !3)..=last).next() {
-                return Err(AnalysisError::Literal(at));
-            }
-        }
+        let pool = memory::validate_image::<S>(code, literals, |_| {})?;
         Self::analyze_with_pool(code, entry, locations, inputs, &pool)
     }
 }

@@ -263,3 +263,39 @@ fn invalid_or_conflicting_entry_register_facts_fail_before_addressing() {
         ));
     }
 }
+#[test]
+fn the_code_bank_is_part_of_image_identity_and_an_instruction_cannot_cross_it() {
+    use program_analysis::{
+        ByteSpan,
+        memory::{Image, ImageError, ImagePart, Policy},
+    };
+    let store = decode_bytes(&[0x8f, 0x03, 0x80, 0x91], NATIVE.widths())
+        .unwrap()
+        .instruction; // STA $918003
+    let policy = Policy {
+        writable: &[ByteSpan::ALL],
+        ..Policy::default()
+    };
+    let run = |bank, pc| {
+        let at = CodeLocation::new(bank, pc);
+        Image::<W65C816M8X8>::new(&[(at, store.clone())]).verify(
+            AnalysisPoint::new(at, NATIVE),
+            &[],
+            &[],
+            &policy,
+        )
+    };
+    run(0x90, 0x8000).unwrap();
+    assert!(matches!(
+        run(0x91, 0x8000),
+        Err(ImageError::Write {
+            part: ImagePart::Instruction(0),
+            address: 0x918003,
+            ..
+        })
+    ));
+    assert!(matches!(
+        run(0x90, 0xfffd),
+        Err(ImageError::Analysis(AnalysisError::Encoding(0)))
+    ));
+}

@@ -9,11 +9,14 @@ use typed_isa_core::LocationAccess;
 
 #[cfg(feature = "arm7tdmi")]
 pub mod arm7;
+mod image;
 mod policy;
 #[cfg(feature = "rp2a03")]
 mod rp2a03;
 #[cfg(feature = "w65c816")]
 mod w65c816;
+pub(super) use image::validate_image;
+pub use image::{Image, ImageAddress, ImageError, ImagePart, ImageRegion};
 pub use policy::{Policy, Reason, Violation};
 
 /// One contiguous portion of an architectural memory access. A wrapped

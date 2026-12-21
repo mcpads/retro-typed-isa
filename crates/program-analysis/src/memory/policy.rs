@@ -107,6 +107,14 @@ where
     /// addresses. Opaque exits, device effects, aliases and external code
     /// require independent evidence. No path is pruned by this check.
     pub fn verify_memory(&self, policy: &Policy<'_>) -> Result<(), Violation> {
+        self.verify_memory_with(policy, |_, _, _| Ok(()))
+    }
+
+    pub(super) fn verify_memory_with<E: From<Violation>>(
+        &self,
+        policy: &Policy<'_>,
+        mut check_write: impl FnMut(usize, usize, ByteSpan) -> Result<(), E>,
+    ) -> Result<(), E> {
         for index in 0..self.graph().facts().instructions().len() {
             let input = self.graph().input_index(index).expect("graph instruction");
             let operands = self
@@ -114,15 +122,17 @@ where
                 .ok_or(Violation::Missing { input })?;
             for (operand, op) in operands.into_iter().enumerate() {
                 let kind = op.source.kind;
-                op.bytes
-                    .map_err(Reason::Address)
-                    .and_then(|bytes| policy.check(Access { kind, bytes }))
-                    .map_err(|reason| Violation::Operand {
-                        input,
-                        operand,
-                        kind,
-                        reason,
-                    })?;
+                let violation = |reason| Violation::Operand {
+                    input,
+                    operand,
+                    kind,
+                    reason,
+                };
+                let bytes = op.bytes.map_err(|err| violation(Reason::Address(err)))?;
+                policy.check(Access { kind, bytes }).map_err(violation)?;
+                if kind == AccessKind::Write {
+                    check_write(input, operand, bytes)?;
+                }
             }
         }
         Ok(())

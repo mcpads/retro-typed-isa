@@ -430,6 +430,34 @@ early use, a one-byte overlap with protected data and a misaligned LW.
 cargo run --locked -p program-analysis --example checked_memory
 ```
 
+### Protect code and literals
+
+Use [`memory::Image`](crates/program-analysis/src/memory/image.rs) to
+check writes against the same inventory used to build the graph.
+For a profile with 32-bit code locations, pass any aligned, immutable
+image words with `with_literals`. The [SH-4 example](crates/program-analysis/examples/checked_image.rs)
+combines a stack pointer, a pointer loaded from the image and a writable
+four-byte buffer inside an otherwise protected section.
+
+```rust
+let facts = Image::<Cpu>::new(&code)
+    .with_literals(&words)
+    .with_regions(&regions)
+    .verify(entry, &registers, &inputs, &policy)?;
+```
+
+Omit both builders for code alone. Each `ImageRegion` may have explicit
+writable data exceptions. One exception must contain the entire write
+within each overlapping region. An exception grants no permission under
+`Policy` and cannot touch code or any supplied word. `ImageError::Write`
+identifies the store and the affected instruction, word or region.
+Instruction indices always refer to the original code list.
+See the [assumptions](SEMANTICS.md#image-protection).
+
+```sh
+cargo run --locked -p program-analysis --no-default-features --features sh4 --example checked_image
+```
+
 ### ARM7TDMI conditional accesses
 
 For a placed instruction, pass the original instruction, its
