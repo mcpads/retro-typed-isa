@@ -445,3 +445,61 @@ fn a_conditional_load_keeps_both_address_origins_after_its_access() {
         Err(Error::Unresolved)
     );
 }
+#[test]
+fn irq_stack_and_literal_base_can_be_established_in_the_same_graph() {
+    use program_analysis::AnalysisError;
+    type Arm = RegisterAnalysis<Arm7TdmiArm>;
+    let pc = IRQ.location;
+    let pool = pc + 0x20;
+    let literals = [(pool, 0x0200_0000u32.to_le_bytes())];
+    let r1 = reg(IRQ, 1);
+    let sp = reg(IRQ, 13);
+    let tracked = [r1, sp];
+    let inputs = [(sp, 0x0300_7000)];
+    let code = [
+        (pc, 0xe59f_1018u32),  // LDR r1,[pc,#24]
+        (pc + 4, 0x1581_0004), // STRNE r0,[r1,#4]
+        (pc + 8, 0xe58d_0000), // STR r0,[sp]
+    ]
+    .map(|(at, bits)| (at, decode_arm_bytes(&bits.to_le_bytes()).unwrap()));
+    let analyze = |inputs: &[(Location, u32)], literals: &[(u32, [u8; 4])]| {
+        Arm::analyze_with_inputs_and_literals(&code, IRQ, &tracked, inputs, literals)
+    };
+    let a = analyze(&inputs, &literals).unwrap();
+    let policy = Policy {
+        readable: &[span(pool, 4)],
+        writable: &[span(0x0200_0004, 4), span(0x0300_7000, 4)],
+        protected: &[],
+    };
+    a.verify_memory(&policy).unwrap();
+    let store = a.memory_operands(1).unwrap()[0];
+    assert_eq!(store.source.occurrence, Conditional);
+    assert_eq!(store.bytes, Ok(span(0x0200_0004, 4)));
+    assert_eq!(
+        a.memory_operands(2).unwrap()[0].bytes,
+        Ok(span(0x0300_7000, 4))
+    );
+    for (partial, i) in [
+        (
+            Arm::analyze_with_literals(&code, IRQ, &tracked, &literals).unwrap(),
+            2,
+        ),
+        (
+            Arm::analyze_with_inputs(&code, IRQ, &tracked, &inputs).unwrap(),
+            1,
+        ),
+    ] {
+        assert_eq!(
+            partial.memory_operands(i).unwrap()[0].bytes,
+            Err(Error::Unresolved)
+        );
+    }
+    assert!(matches!(
+        analyze(&[inputs[0], inputs[0]], &literals),
+        Err(AnalysisError::Input(1))
+    ));
+    assert!(matches!(analyze(&inputs, &[(pc,[0;4])]), Err(AnalysisError::Literal(a)) if a == pc));
+    assert!(
+        matches!(analyze(&inputs, &[literals[0],literals[0]]), Err(AnalysisError::Literal(a)) if a == pool)
+    );
+}

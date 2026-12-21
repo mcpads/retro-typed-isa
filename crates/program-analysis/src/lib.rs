@@ -293,6 +293,20 @@ where
         locations: &[S::Location],
         literals: &[(u32, [u8; 4])],
     ) -> Result<Self, AnalysisError<S::SemanticError>> {
+        Self::analyze_with_inputs_and_literals(code, entry, locations, &[], literals)
+    }
+
+    /// Combine the entry values of [Self::analyze_with_inputs] and the
+    /// immutable image words of [Self::analyze_with_literals] in one graph.
+    /// Both sets of requirements apply. In particular, the caller must
+    /// establish that no write can change a supplied word through an alias.
+    pub fn analyze_with_inputs_and_literals(
+        code: &[(u32, S::Instruction)],
+        entry: S::AnalysisPoint,
+        locations: &[S::Location],
+        inputs: &[(S::Location, u32)],
+        literals: &[(u32, [u8; 4])],
+    ) -> Result<Self, AnalysisError<S::SemanticError>> {
         let mut pool = BTreeMap::new();
         for &(at, bytes) in literals {
             if !at.is_multiple_of(4) || pool.insert(at, bytes).is_some() {
@@ -309,7 +323,7 @@ where
                 return Err(AnalysisError::Literal(at));
             }
         }
-        Self::analyze_with_pool(code, entry, locations, &[], &pool)
+        Self::analyze_with_pool(code, entry, locations, inputs, &pool)
     }
 }
 

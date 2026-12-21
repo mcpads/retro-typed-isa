@@ -580,6 +580,9 @@ flag accesses when flags matter. Even a known source for MSR to the CPSR
 control field leaves the next state and mode unknown in these profiles.
 [ARM tests](crates/program-analysis/tests/arm.rs) cover both boundaries.
 
+`RegisterAnalysis::analyze_with_inputs_and_literals` applies both sets
+of checks to a single analysis. Only the entry bindings seed registers.
+Recognized loads can then supply values from the image.
 `RegisterAnalysis::analyze_with_literals` accepts an additional list of
 aligned, immutable four-byte words in image order. It checks the full
 inventory for encodability, address wrap and code/pool collisions, and

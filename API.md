@@ -222,6 +222,10 @@ entry point and registers to `RegisterAnalysis::<Cpu>::analyze`.
 Include the source registers needed to compute each result. Use
 `analyze_with_inputs` for known entry values or `analyze_with_literals`
 for immutable, aligned words from the image on supported profiles.
+Use `RegisterAnalysis::<Cpu>::analyze_with_inputs_and_literals(code, entry,
+registers, inputs, literals)` to combine both. The [ARM7 IRQ test](crates/program-analysis/tests/arm7_memory.rs)
+binds the banked stack pointer at entry and reads a separate pointer from
+an image word before checking both stores in the same graph.
 
 | Query | How to interpret it |
 | --- | --- |
