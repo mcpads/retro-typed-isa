@@ -7,7 +7,7 @@ use program_analysis::{
 };
 use sh4::{
     AnalysisPoint, FloatBank, GeneralRegisterBank as Bank, Instruction as I, Location as L,
-    Register as R, Sh4Pr0Sz0 as Cpu, Sh4Pr0Sz1, Sh4Pr1Sz0,
+    Register as R, Sh4Pr0Sz0 as Cpu, Sh4Pr0Sz1, Sh4Pr1Sz0, Sh4Pr1Sz1,
 };
 use typed_isa_core::{
     AccessKind::{Read, Write},
@@ -199,9 +199,15 @@ fn slot_writes_keep_their_input_index_and_cache_effects_cannot_be_authorized() {
         RegisterAnalysis::<Cpu>::analyze_with_inputs(&code, at, &[sp], &[(sp, 0x4000)]).unwrap();
     assert!(a.memory_operands(0).unwrap().is_empty());
     assert_eq!(a.memory_operands(2), None);
-    assert!(
-        matches!(a.verify_memory(&Policy::default()),Err(Violation::Operand{input:0,kind:Write,reason:Reason::Outside{bytes},..}) if bytes==span(0x3ffc,4))
-    );
+    assert!(matches!(
+        a.verify_memory(&Policy::default()),
+        Err(Violation::Operand {
+            input: 0,
+            kind: Write,
+            reason: Reason::Outside { bytes },
+            ..
+        }) if bytes == span(0x3ffc, 4)
+    ));
     let all = Policy {
         readable: &[ByteSpan::ALL],
         writable: &[ByteSpan::ALL],
@@ -228,4 +234,98 @@ fn slot_writes_keep_their_input_index_and_cache_effects_cannot_be_authorized() {
                 && o.bytes == Err(Error::Unsupported)));
         }
     }
+}
+
+// SH-4 Software Manual, FMOV / FMOV.S format tables. Bit zero of a
+// paired floating-register selector can choose XD. It must never alter
+// the GPR that supplies the address or the bank that supplies R0.
+#[test]
+fn fmov_memory_formats_cover_all_selectors_in_each_pr_sz_profile() {
+    fn check<P>(width: u32)
+    where
+        P: sh4::Sh4Profile<CodeLocation = u32>
+            + program_analysis::memory::MemoryProfile<AnalysisPoint = AnalysisPoint, Location = L>,
+    {
+        for bank in [Bank::Primary, Bank::Banked] {
+            let at = AnalysisPoint::for_profile::<P>(0x8000, bank, FloatBank::Alternate);
+            let reg = |r: u16| L::General(at.general_register(R::new(r as u8).unwrap()));
+            let value = |r: u16| 0x100 + 0x10 * u32::from(r);
+            for pair in 0..=255u16 {
+                for selector in 6..=11 {
+                    let word = 0xf000 | (pair << 4) | selector;
+                    let load = matches!(selector, 6 | 8 | 9);
+                    let base = if load { pair & 15 } else { pair >> 4 };
+                    let input = value(base);
+                    let start = match selector {
+                        6 | 7 => input + value(0),
+                        11 => input - width,
+                        _ => input,
+                    };
+                    let after = match selector {
+                        9 => input + width,
+                        11 => input - width,
+                        _ => input,
+                    };
+                    let op = *P::decode_one(&word.to_le_bytes(), &at.location)
+                        .unwrap()
+                        .instruction();
+                    let mut inputs = vec![(reg(base), input)];
+                    if base != 0 {
+                        inputs.push((reg(0), value(0)));
+                    }
+                    let regs = inputs.iter().map(|&(l, _)| l).collect::<Vec<_>>();
+                    let facts = RegisterAnalysis::<P>::analyze_with_inputs(
+                        &[(at.location, op)],
+                        at,
+                        &regs,
+                        &inputs,
+                    )
+                    .unwrap();
+                    let ops = facts.memory_operands(0).unwrap();
+                    assert_eq!(ops.len(), 1, "{word:04x}");
+                    assert_eq!(ops[0].bytes, Ok(span(start, width)), "{word:04x}");
+                    assert_eq!(
+                        ops[0].source.kind,
+                        if load { Read } else { Write },
+                        "{word:04x}"
+                    );
+                    assert_eq!(
+                        facts.after(0, &reg(base)).unwrap().constant,
+                        Some(after),
+                        "{word:04x}"
+                    );
+                }
+            }
+        }
+    }
+    check::<Cpu>(4);
+    check::<Sh4Pr0Sz1>(8);
+    check::<Sh4Pr1Sz0>(4);
+    // A pair decoded in the supported SZ=1 state must not be reusable
+    // in the reserved PR=SZ=1 state. Ordinary integer transfers still work.
+    let at = AnalysisPoint::for_profile::<Sh4Pr1Sz1>(0x8000, Bank::Primary, FloatBank::Primary);
+    let reg = L::General(at.general_register(R::R1));
+    let analyze = |op| {
+        RegisterAnalysis::<Sh4Pr1Sz1>::analyze_with_inputs(
+            &[(at.location, op)],
+            at,
+            &[reg],
+            &[(reg, 8)],
+        )
+    };
+    for pair in 0..=255u16 {
+        for selector in 6..=11 {
+            let bytes = (0xf000 | (pair << 4) | selector).to_le_bytes();
+            let pair_op = *Sh4Pr0Sz1::decode_one(&bytes, &at.location)
+                .unwrap()
+                .instruction();
+            assert!(analyze(pair_op).is_err());
+        }
+    }
+    let integer = analyze(I::MovLLoadPostInc {
+        rm: R::R1,
+        rn: R::R2,
+    })
+    .unwrap();
+    assert_eq!(integer.memory_operands(0).unwrap()[0].bytes, Ok(span(8, 4)));
 }

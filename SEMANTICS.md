@@ -840,7 +840,11 @@ and [SH-4](https://www.renesas.com/en/document/mas/sh-4-software-manual)
 transfer rules at the placed point. Resolve pre-decrement at the reduced
 address and post-increment at the incoming address. Propagate the update
 by the selected transfer width, including eight bytes for an SH-4 FMOV
-pair. A MOV that loads its own address register loses the old pointer.
+pair with PR=0 and SZ=1. The [SH-4 manual](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=165)
+leaves quadword transfer in double precision undefined. The reserved
+PR=SZ=1 profile rejects F-group instructions. See the
+[FMOV selector tests](crates/program-analysis/tests/sh4_memory.rs).
+A MOV that loads its own address register loses the old pointer.
 A same-register MAC reads two consecutive operands and advances twice.
 Each read has its own address check even when the symbolic source is shared.
 See the [register combinations](crates/program-analysis/tests/superh_memory.rs).
