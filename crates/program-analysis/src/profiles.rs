@@ -314,6 +314,7 @@ impl RegisterProfile for p::PsxR3000A {
 
 #[cfg(feature = "sh2")]
 impl RegisterProfile for h::Sh2 {
+    const RETAIN_INSTRUCTIONS: bool = true;
     fn literal(
         i: &h::Instruction,
         pc: &u32,
@@ -345,10 +346,13 @@ impl RegisterProfile for h::Sh2 {
     fn entry_base(l: &h::Location) -> bool {
         matches!(l, h::Location::Register(_))
     }
+    fn accepts_input(_: &u32, l: &h::Location, _: u32) -> bool {
+        Self::entry_base(l) || *l == h::Location::Gbr
+    }
     fn value(
         i: &h::Instruction,
         pc: &u32,
-        _: &h::Location,
+        dest: &h::Location,
         read: impl Fn(&h::Location) -> RegisterValue<h::Location>,
     ) -> RegisterValue<h::Location> {
         use h::{Instruction::*, Location::*};
@@ -356,6 +360,8 @@ impl RegisterProfile for h::Sh2 {
             MovImm { imm, .. } => Constant(i32::from(imm) as u32),
             MovReg { rm, .. } | LdsPr { rm } => read(&Register(rm)),
             StsPr { .. } => read(&Pr),
+            LdcGbr { rm } => read(&Register(rm)),
+            StcGbr { .. } => read(&Gbr),
             AddImm { rn, imm } => read(&Register(rn)).add_signed(i32::from(imm)),
             Add { rn, rm } => read(&Register(rn)).plus(read(&Register(rm))),
             ExtuB { rm, .. } => read(&Register(rm)).masked(0xff),
@@ -363,7 +369,11 @@ impl RegisterProfile for h::Sh2 {
             AndImm { imm } => read(&Register(h::Register::R0)).masked(u32::from(imm)),
             Mova { .. } => i.literal_pool_address(*pc).into(),
             Bsr { .. } | Bsrf { .. } | Jsr { .. } => Constant(pc.wrapping_add(4)),
-            _ => Unknown,
+            _ => match *dest {
+                Register(r) => crate::superh::sh2_update(i, pc, r)
+                    .map_or(Unknown, |delta| read(dest).add_signed(delta)),
+                _ => Unknown,
+            },
         }
     }
 }

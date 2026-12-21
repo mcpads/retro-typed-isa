@@ -8,7 +8,7 @@
 
 use crate::ByteSpan;
 #[cfg(any(feature = "sh2", feature = "sh4"))]
-use crate::superh::{self, Address};
+use crate::superh;
 use std::ops::RangeInclusive;
 use typed_isa_core::AccessKind;
 #[cfg(any(feature = "psx-r3000a", feature = "sh2", feature = "sh4"))]
@@ -160,18 +160,10 @@ pub fn verify_sh2(
     pc: u32,
     read: impl Fn(sh2::Location) -> Option<u32>,
 ) -> Result<Vec<Access>, Error> {
-    use sh2::{Instruction as I, Location as L, Sh2};
+    use sh2::Sh2;
     Sh2::encode_one(op, &pc).map_err(|_| Error::Instruction)?;
     let facts = Sh2::semantics(op, &pc).map_err(|_| Error::Instruction)?;
-    let repeated = matches!(op, I::MacW { rm, rn } | I::MacL { rm, rn } if rm == rn);
-    let mut result = Vec::new();
-    for a in facts.location_accesses {
-        if let L::Memory(m) = a.location {
-            let expr = superh::sh2(m).ok_or(Error::Unsupported)?;
-            operand(&mut result, a.kind, pc, expr, m.byte_len, &read)?;
-        }
-    }
-    finish(result, repeated)
+    checked(superh::sh2_operands(op, pc, &facts.location_accesses, read))
 }
 
 /// Check ordinary SH-4 data accesses at an explicit PR/SZ and bank context.
@@ -188,79 +180,23 @@ where
     P: sh4::Sh4Profile<CodeLocation = u32>
         + StaticSemantics<AnalysisPoint = sh4::AnalysisPoint, Location = sh4::Location>,
 {
-    use sh4::{GeneralRegisterLocation as G, Instruction as I, Location as L};
     P::encode_one(op, &at.location).map_err(|_| Error::Instruction)?;
     let facts = P::semantics(op, &at).map_err(|_| Error::Instruction)?;
-    let repeated = matches!(op, I::MacW { rm, rn } | I::MacL { rm, rn } if rm == rn);
-    let known = |l| match l {
-        L::General(G::CurrentUnknown(_) | G::OppositeUnknown(_)) => None,
-        _ => read(l),
-    };
-    let mut result = Vec::new();
-    for a in facts.location_accesses {
-        match a.location {
-            L::CacheLine(_) => return Err(Error::Unsupported),
-            L::Memory(m) => {
-                let expr = superh::sh4(m, at.general_register(sh4::Register::R0))
-                    .ok_or(Error::Unsupported)?;
-                operand(&mut result, a.kind, at.location, expr, m.byte_len, &known)?;
-            }
-            _ => {}
-        }
-    }
-    finish(result, repeated)
+    checked(superh::sh4_operands(op, at, &facts.location_accesses, read))
 }
 
 #[cfg(any(feature = "sh2", feature = "sh4"))]
-fn operand<L>(
-    result: &mut Vec<Access>,
-    kind: AccessKind,
-    pc: u32,
-    expr: Address<L>,
-    byte_len: u8,
-    read: &impl Fn(L) -> Option<u32>,
-) -> Result<(), Error> {
-    if !matches!(byte_len, 1 | 2 | 4 | 8) {
-        return Err(Error::Unsupported);
-    }
-    let get = |l| read(l).ok_or(Error::Unresolved);
-    let address = match expr {
-        Address::Base(r, d) => get(r)?.checked_add_signed(d),
-        Address::Sum(a, b) => get(a)?.checked_add(get(b)?),
-        Address::Literal(a) => (a >= pc).then_some(a),
-    }
-    .ok_or(Error::Overflow)?;
-    let width = u32::from(byte_len);
-    result.push(Access {
-        kind,
-        bytes: check(address, width, width)?,
-    });
-    Ok(())
-}
-
-#[cfg(any(feature = "sh2", feature = "sh4", feature = "m68000"))]
-fn finish(mut result: Vec<Access>, repeated: bool) -> Result<Vec<Access>, Error> {
-    if result.is_empty() {
+fn checked<L>(operands: Vec<crate::memory::Operand<'_, L>>) -> Result<Vec<Access>, Error> {
+    if operands.is_empty() {
         return Err(Error::NoMemory);
     }
-    if repeated {
-        // Static semantics deduplicates equal symbolic locations. MAC
-        // increments between reads when both operands name the same GPR.
-        let [
-            Access {
-                kind: AccessKind::Read,
-                bytes,
-            },
-        ] = result.as_slice()
-        else {
-            return Err(Error::Unsupported);
-        };
-        let next = bytes.last().checked_add(1).ok_or(Error::Overflow)?;
-        let width = next - bytes.first();
-        result.push(Access {
-            kind: AccessKind::Read,
-            bytes: check(next, width, width)?,
-        });
-    }
-    Ok(result)
+    operands
+        .into_iter()
+        .map(|op| {
+            Ok(Access {
+                kind: op.source.kind,
+                bytes: op.bytes?,
+            })
+        })
+        .collect()
 }

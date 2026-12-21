@@ -1,6 +1,13 @@
 //! Shared interpretation of SuperH address operands. Call alias analysis
 //! and exact alignment checks use different arithmetic on the same terms.
 
+use crate::{
+    RegisterAnalysis,
+    alignment::{Error, check},
+    memory::{MemoryProfile, Operand},
+};
+use typed_isa_core::LocationAccess;
+
 /// One ordered fragment with no wrap, gaps or PC-relative wraparound.
 #[cfg(feature = "sh2")]
 pub(crate) fn sh2_text(code: &[(u32, sh2::Instruction)]) -> Option<crate::ByteSpan> {
@@ -70,4 +77,178 @@ pub(crate) fn sh4(
         Location::{Gbr, General},
     };
     address!(m, General, General(r0), Gbr)
+}
+
+// The core records storage identities once. A same-register MAC still
+// performs two consecutive reads, each with its own address obligation.
+macro_rules! shared_mac {
+    ($op:expr) => {
+        matches!($op, I::MacW { rm, rn } | I::MacL { rm, rn } if rm == rn)
+    };
+}
+
+fn address_and_width<L>(
+    pc: u32,
+    expr: Option<Address<L>>,
+    len: u8,
+    read: &impl Fn(L) -> Option<u32>,
+) -> Result<(u32, u32), Error> {
+    if !matches!(len, 1 | 2 | 4 | 8) {
+        return Err(Error::Unsupported);
+    }
+    let get = |l| read(l).ok_or(Error::Unresolved);
+    let address = match expr.ok_or(Error::Unsupported)? {
+        Base(r, d) => get(r)?.checked_add_signed(d),
+        Sum(a, b) => get(a)?.checked_add(get(b)?),
+        Literal(a) => (a >= pc).then_some(a),
+    }
+    .ok_or(Error::Overflow)?;
+    Ok((address, u32::from(len)))
+}
+
+fn operands<L>(
+    accesses: &[LocationAccess<L>],
+    repeated: bool,
+    resolve: impl Fn(&L) -> Option<Result<(u32, u32), Error>>,
+) -> Vec<Operand<'_, L>> {
+    let mut result = Vec::new();
+    for source in accesses {
+        let Some(access) = resolve(&source.location) else {
+            continue;
+        };
+        result.push(Operand {
+            source,
+            bytes: access.and_then(|(addr, width)| check(addr, width, width)),
+        });
+        if repeated {
+            let next = access.and_then(|(addr, width)| {
+                let start = addr.checked_add(width).ok_or(Error::Overflow)?;
+                check(start, width, width)
+            });
+            result.push(Operand {
+                source,
+                bytes: next,
+            });
+        }
+    }
+    result
+}
+
+#[cfg(feature = "sh2")]
+pub(crate) fn sh2_operands<'a>(
+    op: &sh2::Instruction,
+    pc: u32,
+    accesses: &'a [LocationAccess<sh2::Location>],
+    read: impl Fn(sh2::Location) -> Option<u32>,
+) -> Vec<Operand<'a, sh2::Location>> {
+    use sh2::{Instruction as I, Location as L};
+    operands(accesses, shared_mac!(op), |l| match *l {
+        L::Memory(m) => Some(address_and_width(pc, sh2(m), m.byte_len, &read)),
+        _ => None,
+    })
+}
+
+#[cfg(feature = "sh4")]
+pub(crate) fn sh4_operands<'a>(
+    op: &sh4::Instruction,
+    at: sh4::AnalysisPoint,
+    accesses: &'a [LocationAccess<sh4::Location>],
+    read: impl Fn(sh4::Location) -> Option<u32>,
+) -> Vec<Operand<'a, sh4::Location>> {
+    use sh4::{GeneralRegisterLocation as G, Instruction as I, Location as L};
+    let known = |l| match l {
+        L::General(G::CurrentUnknown(_) | G::OppositeUnknown(_)) => None,
+        _ => read(l),
+    };
+    let r0 = at.general_register(sh4::Register::R0);
+    operands(accesses, shared_mac!(op), |l| match *l {
+        L::CacheLine(_) => Some(Err(Error::Unsupported)),
+        L::Memory(m) => Some(address_and_width(
+            at.location,
+            sh4(m, r0),
+            m.byte_len,
+            &known,
+        )),
+        _ => None,
+    })
+}
+
+macro_rules! profile {
+    ($cpu:ty, $resolve:ident) => {
+        impl MemoryProfile for $cpu {
+            fn operands(
+                a: &RegisterAnalysis<Self>,
+                index: usize,
+            ) -> Option<Vec<Operand<'_, Self::Location>>> {
+                let item = a.graph().facts().instructions().get(index)?;
+                Some($resolve(
+                    a.retained_instruction(index)?,
+                    item.point,
+                    &item.semantics.location_accesses,
+                    |r| a.before(index, &r)?.constant,
+                ))
+            }
+        }
+    };
+}
+
+#[cfg(feature = "sh2")]
+profile!(sh2::Sh2, sh2_operands);
+#[cfg(feature = "sh4")]
+profile!(sh4::Sh4Pr0Sz0, sh4_operands);
+#[cfg(feature = "sh4")]
+profile!(sh4::Sh4Pr0Sz1, sh4_operands);
+#[cfg(feature = "sh4")]
+profile!(sh4::Sh4Pr1Sz0, sh4_operands);
+#[cfg(feature = "sh4")]
+profile!(sh4::Sh4Pr1Sz1, sh4_operands);
+
+// MOV @Rm+,Rn suppresses increment when the transfer replaces the
+// pointer itself. All other updates use the width and the physical
+// address register that the CPU profile selected, including FMOV pairs.
+macro_rules! update {
+    ($isa:ident, $cpu:ty, $op:expr, $at:expr, $base:expr) => {{
+        use $isa::{Addressing, Instruction as I, Location::Memory};
+        if matches!(
+            $op,
+            I::MovBLoadPostInc { rm, rn }
+                | I::MovWLoadPostInc { rm, rn }
+                | I::MovLLoadPostInc { rm, rn } if rm == rn
+        ) {
+            return None;
+        }
+        let facts = <$cpu as typed_isa_core::StaticSemantics>::semantics($op, $at).ok()?;
+        facts.location_accesses.iter().find_map(|a| {
+            let Memory(m) = a.location else { return None };
+            let n = i32::from(m.byte_len);
+            match m.addressing {
+                Addressing::PreDecrement(r) if r == $base => Some(-n),
+                Addressing::PostIncrement(r) if r == $base => {
+                    Some(if shared_mac!($op) { 2 * n } else { n })
+                }
+                _ => None,
+            }
+        })
+    }};
+}
+
+#[cfg(feature = "sh2")]
+pub(crate) fn sh2_update(op: &sh2::Instruction, pc: &u32, r: sh2::Register) -> Option<i32> {
+    update!(sh2, sh2::Sh2, op, pc, r)
+}
+
+#[cfg(feature = "sh4")]
+pub(crate) fn sh4_update<P>(
+    op: &sh4::Instruction,
+    at: &sh4::AnalysisPoint,
+    r: sh4::GeneralRegisterLocation,
+) -> Option<i32>
+where
+    P: sh4::Sh4Profile<CodeLocation = u32>
+        + typed_isa_core::StaticSemantics<
+            AnalysisPoint = sh4::AnalysisPoint,
+            Location = sh4::Location,
+        >,
+{
+    update!(sh4, P, op, at, r)
 }

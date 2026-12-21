@@ -1,4 +1,4 @@
-use super::{Access, Error, check, finish};
+use super::{Access, Error, check};
 use crate::profiles::m68000::{index_offset, step};
 use m68000::{
     AddressRegisterLocation as Bank, AnalysisPoint, CodeLocation, EffectiveAddress as Ea,
@@ -120,5 +120,9 @@ pub fn verify_m68000(
             bytes,
         });
     }
-    finish(result, false)
+    if result.is_empty() {
+        Err(Error::NoMemory)
+    } else {
+        Ok(result)
+    }
 }

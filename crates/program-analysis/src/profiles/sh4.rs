@@ -28,12 +28,16 @@ fn tracked(l: &Location) -> bool {
     )
 }
 
-fn fold(
+fn fold<P>(
     i: &Instruction,
     at: &AnalysisPoint,
     dest: &Location,
     read: impl Fn(&Location) -> RegisterValue<Location>,
-) -> RegisterValue<Location> {
+) -> RegisterValue<Location>
+where
+    P: ::sh4::Sh4Profile<CodeLocation = u32>
+        + typed_isa_core::StaticSemantics<AnalysisPoint = AnalysisPoint, Location = Location>,
+{
     use Instruction::*;
     let reg = |r| read(&Location::General(at.general_register(r)));
     match *i {
@@ -41,6 +45,8 @@ fn fold(
             Constant(at.location.wrapping_add(4))
         }
         LdsPr { rm } | LdsFpul { rm } => reg(rm),
+        LdcGbr { rm } => reg(rm),
+        StcGbr { .. } => read(&Location::Gbr),
         StsPr { .. } => read(&Location::Pr),
         StsFpul { .. } => read(&Location::Fpul),
         Fldi0 { .. } => Constant(0),
@@ -62,13 +68,18 @@ fn fold(
         Shlr8 { rn } => reg(rn).right(8),
         Shlr16 { rn } => reg(rn).right(16),
         Mova { .. } => i.literal_pool_address(at.location).into(),
-        _ => Unknown,
+        _ => match *dest {
+            Location::General(r) => crate::superh::sh4_update::<P>(i, at, r)
+                .map_or(Unknown, |delta| read(dest).add_signed(delta)),
+            _ => Unknown,
+        },
     }
 }
 
 macro_rules! profile {
     ($cpu:ty) => {
         impl RegisterProfile for $cpu {
+            const RETAIN_INSTRUCTIONS: bool = true;
             fn tracks(l: &Location) -> bool {
                 tracked(l)
             }
@@ -95,13 +106,16 @@ macro_rules! profile {
             fn entry_base(l: &Location) -> bool {
                 matches!(l, Location::General(_)) && tracked(l)
             }
+            fn accepts_input(_: &AnalysisPoint, l: &Location, _: u32) -> bool {
+                Self::entry_base(l) || *l == Location::Gbr
+            }
             fn constant(
                 i: &Instruction,
                 at: &AnalysisPoint,
                 dest: &Location,
                 read: impl Fn(&Location) -> Option<u32>,
             ) -> Option<u32> {
-                fold(i, at, dest, |r| read(r).into()).constant()
+                fold::<Self>(i, at, dest, |r| read(r).into()).constant()
             }
             fn value(
                 i: &Instruction,
@@ -109,7 +123,7 @@ macro_rules! profile {
                 dest: &Location,
                 read: impl Fn(&Location) -> RegisterValue<Location>,
             ) -> RegisterValue<Location> {
-                fold(i, at, dest, read)
+                fold::<Self>(i, at, dest, read)
             }
         }
     };

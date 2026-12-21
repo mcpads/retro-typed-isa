@@ -291,6 +291,10 @@ name = "sh2_choice"
 required-features = ["sh2"]
 
 [[test]]
+name = "sh2_memory"
+required-features = ["sh2"]
+
+[[test]]
 name = "sh2_word_store"
 required-features = ["sh2"]
 
@@ -300,6 +304,10 @@ required-features = ["sh4"]
 
 [[test]]
 name = "sh4_initializers"
+required-features = ["sh4"]
+
+[[test]]
+name = "sh4_memory"
 required-features = ["sh4"]
 
 [[test]]
@@ -345,6 +353,10 @@ required-features = ["sm83"]
 [[test]]
 name = "sm83_write_arms"
 required-features = ["sm83"]
+
+[[test]]
+name = "superh_memory"
+required-features = ["sh2", "sh4"]
 
 [[test]]
 name = "superh_slots"

@@ -744,7 +744,7 @@ that a sequence addresses one specific object, check its parts against
 that declaration separately. No policy here
 selects a mapper, device model or runtime memory contents.
 
-This is a derived view for the RP2A03, W65C816, SM83, PSX and ARM7TDMI
+This is a derived view for the RP2A03, W65C816, SM83, PSX, ARM7TDMI, SH-2 and SH-4
 register analyses. Existing explicit alignment and bounds consumers can supply
 checked spans in the same space. Other profiles keep their own address
 and update rules. No width-based default applies to unresolved, banked,
@@ -777,6 +777,24 @@ check that refining a location preserves the underlying effects.
 * PSX resolves the signed displacement with the visible base GPR,
   including a delayed base. This establishes addressed bytes only.
   Use the [readiness check](#register-analysis) separately.
+
+#### SuperH address updates
+
+Use the [SH-2](https://www.renesas.com/en/document/mas/sh-1sh-2sh-dsp-software-manual)
+and [SH-4](https://www.renesas.com/en/document/mas/sh-4-software-manual)
+transfer rules at the placed point. Resolve pre-decrement at the reduced
+address and post-increment at the incoming address. Propagate the update
+by the selected transfer width, including eight bytes for an SH-4 FMOV
+pair. A MOV that loads its own address register loses the old pointer.
+A same-register MAC reads two consecutive operands and advances twice.
+Each read has its own address check even when the symbolic source is shared.
+See the [register combinations](crates/program-analysis/tests/superh_memory.rs).
+
+An entry may bind GBR explicitly. R0 indexing uses the bank at the site.
+Preserve both sides of read-modify-write instructions. Report unknown
+banks, exception frames and cache effects as unresolved or unsupported.
+The graph retains its existing [slot rules](crates/program-analysis/tests/superh_slots.rs).
+The standalone alignment checks still require every operand to resolve.
 
 #### ARM7TDMI access when executed
 
