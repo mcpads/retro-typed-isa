@@ -1,0 +1,148 @@
+# Memory permissions and image protection
+
+[Static semantics](../../SEMANTICS.md) · [Memory guide](../../guides/memory.md#check-memory-permissions) · [Register values](registers.md#register-analysis) · [Alignment](bounds.md#data-alignment-at-a-known-instruction)
+
+## Resolved memory operands
+
+At the consumer layer, refine the existing memory accesses at a
+reachable graph index using the exact instruction form, analysis point
+and incoming register facts. Keep each original access, including its
+direction, condition and multiplicity. Report each contiguous part as
+a [byte span](registers.md#values-and-byte-ranges-on-checked-paths) in one declared
+CPU byte space. A wrap splits a span. A missing input, unsupported rule
+or failed alignment check stays visible as an error for that operand.
+A pointer fetch proves no contents for the indirect operand.
+See [usage and example](../../guides/memory.md#check-memory-permissions).
+
+The layout policy checks each part against one declared readable or
+writable interval. Any overlap with a write-protected interval forbids
+the write. Check conditional effects as possible accesses. Include every
+reachable instruction in the supplied graph and reject unresolved effects.
+The caller establishes entry facts, mappings, aliases, permissions,
+interrupt assumptions and the coverage of opaque exits. Multiple byte
+effects remain separate, including the two SM83 stores of SP. To prove
+that a sequence addresses one specific object, check its parts against
+that declaration separately. No policy here
+selects a mapper, device model or runtime memory contents.
+
+This is a derived view for the RP2A03, W65C816, SM83, Z80, MC68000, PSX,
+ARM7TDMI, SH-2 and SH-4 register analyses. Existing explicit alignment
+and bounds consumers can supply checked spans in the same space.
+Other profiles keep their own address
+and update rules. No width-based default applies to unresolved, banked,
+segmented, aggregate or I/O locations. The protocol, encoded forms and
+source denominators are unchanged. The [inventory tests](../../crates/program-analysis/tests/memory_inventory.rs)
+check that refining a location preserves the underlying effects.
+
+* SM83 uses the same pair and high-page inputs as `memory_accesses`.
+  [Stack operations](https://rgbds.gbdev.io/assets/files/gbz80.7-f996438beda0455286987ce61fc8490d.pdf#page=14)
+  decrement before a write and increment after a read. SP wraps in 16 bits.
+* Z80 [loads, exchanges and stack operations](https://www.zilog.com/docs/z80/um0080.pdf)
+  use 16-bit memory addresses. Sign-extend the displacement from IX or IY.
+  Split a word starting at `$FFFF` into two spans. PUSH, CALL and RST write
+  at SP minus two. POP, returns and exchanges use the old SP. Conditional
+  calls and returns retain their occurrence. A non-repeating block operation
+  exposes one step. Keep port cycles and repeated block effects unsupported
+  even if an associated memory byte is known.
+* MC68000 [effective addresses and transfers](https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf#page=232)
+  use logical addresses. Reject each transfer whose extent crosses a
+  24-bit bus boundary. Bytes can be odd, words and longwords must be even.
+  A7 steps by two on byte transfers. The second operand sees earlier
+  address updates, even when two reads share a storage fact. A single
+  read-modify-write destination updates its register once. MOVEM uses
+  the selected register count, including for predecrement. Its PC base
+  follows the mask. MOVEP exposes two or four separate byte lanes.
+  Empty masks, exception frames and unknown stack banks cannot certify
+  a memory policy. The caller handles aliases of the logical addresses.
+* RP2A03 [indexed operands](https://www.masswerk.at/6502/6502_instruction_set.html)
+  distinguish zero-page and 16-bit addition. S names the next page-one
+  store. Pushes decrement S after each byte and pulls increment it first.
+  `MemoryAddress::pointer_bytes` preserves NMOS page wrap for both zero
+  page and indirect JMP. AHX, SHX, SHY and TAS stores remain unsupported.
+* W65C816 uses DBR for absolute data and PBR for indexed indirect control.
+  Absolute indexing and word transfers can carry into a different
+  data bank. Indexed control pointers stay in the program bank. D and
+  stack-relative offsets address bank zero. The [WDC rules, §§7.1–7.3](https://www.westerndesigncenter.com/wdc/documentation/w65c816s.pdf#page=50)
+  distinguish direct-page wrap in emulation with DL zero, including
+  the exceptions for PEI and long pointers. PEA and other listed transfers
+  can cross the stack page before S settles in page one. See the
+  [boundary examples](https://wiki.superfamicom.org/instruction-wrapping).
+  The [SNES CPU test notes](https://github.com/gilyon/snes-tests/tree/main/cputest)
+  identify undocumented behavior for PLB at S = $01FF and (d,X) with
+  nonzero DL in emulation. Keep a disputed page or bank crossing
+  unsupported. Non-indexed indirect control pointers at an unresolved
+  bank edge stay symbolic. A single iteration cannot certify an entire
+  MVN or MVP transfer. Both block operands remain unsupported.
+* PSX resolves the signed displacement with the visible base GPR,
+  including a delayed base. This establishes addressed bytes only.
+  Use the [readiness check](registers.md#register-analysis) separately.
+
+### Image protection
+
+The optional [image check](../../guides/memory.md#protect-code-and-literals) validates
+the encoding of every supplied instruction and protects every byte,
+including unreachable inputs. Instruction spans must be disjoint.
+Reject wrapping encodings, including a W65C816 PC crossing its program
+bank. Use the same logical address space for code, literals and data.
+Protect all supplied literal words whether or not they were read.
+
+Check all reachable writes, including conditional effects and every
+contiguous part of a split access. Each additional protected region
+may admit explicitly declared data exceptions wholly inside that region
+and disjoint from code and literals. All ordinary policy checks and
+other regions remain in force. The result covers this entry and graph.
+It assumes that the supplied instructions and words match the image
+at entry. Physical aliases, external writers, opaque exits, interrupts
+and device behavior remain caller obligations.
+
+### SuperH address updates
+
+Use the [SH-2](https://www.renesas.com/en/document/mas/sh-1sh-2sh-dsp-software-manual)
+and [SH-4](https://www.renesas.com/en/document/mas/sh-4-software-manual)
+transfer rules at the placed point. Resolve pre-decrement at the reduced
+address and post-increment at the incoming address. Propagate the update
+by the selected transfer width, including eight bytes for an SH-4 FMOV
+pair with PR=0 and SZ=1. The [SH-4 manual](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=165)
+leaves quadword transfer in double precision undefined. The reserved
+PR=SZ=1 profile rejects F-group instructions. See the
+[FMOV selector tests](../../crates/program-analysis/tests/sh4_memory.rs).
+A MOV that loads its own address register loses the old pointer.
+A same-register MAC reads two consecutive operands and advances twice.
+Each read has its own address check even when the symbolic source is shared.
+See the [register combinations](../../crates/program-analysis/tests/superh_memory.rs).
+
+An entry may bind GBR explicitly. R0 indexing uses the bank at the site.
+Preserve both sides of read-modify-write instructions. Report unknown
+banks, exception frames and cache effects as unresolved or unsupported.
+The graph retains its existing [slot rules](../../crates/program-analysis/tests/superh_slots.rs).
+The standalone alignment checks still require every operand to resolve.
+
+### ARM7TDMI access when executed
+
+Use the original ARM or Thumb instruction and the physical registers at
+its analysis point. A conditional memory effect means the access takes
+place if the condition holds. No predicate is assumed true for the
+successor. Preserve both effects of SWP and a separate error for every
+unresolved operand. The permission check considers every possible write.
+The caller owns the address map, device restrictions and IRQ conventions.
+
+Keep the effective address separate from the storage bytes. For a
+normally completing ARMv4T scalar word transfer use the aligned word.
+Record the right rotation on loads. A strict field check additionally
+requires natural alignment at the effective address. A load into PC
+must itself be aligned. Reject odd halfwords, misaligned multi-register
+transfers and arithmetic overflow in the address or span. The existing
+`verify_arm_offset` contract still requires an unconditional scalar
+offset without write-back.
+
+Use the incoming base for post-indexing and the adjusted base for
+pre-indexing. Check block and stack ranges from the first addressed
+word through the last, independent of the final base. An address proof
+does not certify write-back, a loaded value or an indirect destination.
+For subsequent instructions, propagate known unconditional scalar
+and block base updates. A conditional base update loses the constant.
+Keep a Thumb multiple-load base unknown when the list also loads it.
+An unknown bank, missing carry input for RRX or coprocessor-defined
+width cannot authorize an access.
+See [ARM DDI 0100I](https://documentation-service.arm.com/static/5f8dacc8f86e16515cdb865a),
+sections A2.8, A4, A5 and A7.

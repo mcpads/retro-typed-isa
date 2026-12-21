@@ -1,0 +1,125 @@
+# Sequences, reachability and liveness
+
+[Static semantics](../../SEMANTICS.md) · [Routine guide](../../guides/analysis.md#control-flow-and-registers) · [Instruction effects](../effects.md#control-flow)
+
+## Sequence analysis
+
+All profiles expose the same derived queries. `ControlAction::direct_transfer`
+selects only direct transfers and linked transfers, excluding handlers and
+profile exits. `may_read::<Profile>` and `may_write::<Profile>` consider both
+conditional and unconditional accesses. Only a proven `Disjoint` relation
+excludes a matching direction. The profile supplies the storage relation.
+
+`StaticSemantics::analyze_sequence` takes ordered pairs of explicit analysis
+points and typed instruction references. The caller supplies each point,
+including the exact architectural context. Each profile's `LocatedPoint`
+projection retains architectural address identity (including segment, logical
+PC or bank). No output offset or integer arithmetic establishes adjacency.
+One inventory assigns one analysis point per instruction start. Duplicate
+locations and semantic errors fail the whole query with the input index.
+Separate inventories can describe alternate interpretations of the same code.
+
+`SequenceAnalysis::try_analyze` accepts a predicate for additional block
+entries and a function that selects semantics for each point. Vary the
+decode profile within one inventory only when the point records every
+varying input. Keep implicit inputs such as i386 D and VR4300 FR fixed.
+Supply the profile's `invalidates_fallthrough_profile` rule to detect an
+ordinary instruction that can invalidate one of these inputs.
+
+The result indexes instruction facts, block ranges, control destinations,
+storage accesses and static references in input order. A destination is
+`Internal` only when its complete point matches and the required profile
+remains available. `ContextMismatch` records a different context at a known
+location, including a possible alternative entry mode. Assembly checks
+whether that arrival is admitted. `ProfileUnavailable` records a known
+location reached by ordinary fallthrough after a loss of decode state,
+such as a VR4300 Status write. `External` means that no supplied instruction
+starts there. This lookup cannot authorize a jump into data or padding.
+
+Blocks join only adjacent ordinary continuations with equal successor and
+entry points. Control destinations and following instructions start new
+blocks. Slot execution conditions, possible return sites and resumption
+points remain distinct from ordinary successors. A delay slot is isolated
+and its own ordinary flow describes independent entry only. No path through
+a delayed transfer is certified by these uncomposed facts. Indirect targets,
+returns and synchronous boundaries retain their complete profile rules.
+Access and reference queries include the entire supplied inventory, including
+unreachable instructions. These facts support consumer graph construction
+without assuming reachability, ABI preservation or value equivalence.
+
+This analysis derives from the admitted instruction rules across all
+profiles. It adds no opcode or semantic coverage claims. Checked assembly
+continues to own placement, local entry validation and slot composition.
+W65C816 can additionally analyze a mixed-width assembly by selecting the
+exact profile for each recorded lowering mode. A mode declaration permits
+entry through a separately checked prologue and does not change point equality.
+
+Source lowering and patch planning therefore consume the same ISA facts:
+
+```text
+source or patch intent
+    -> typed instruction selection
+    -> static semantic validation
+    -> checked placement and encoding
+    -> expected-write verification
+
+declared source bytes
+    -> strict typed decoding
+    -> static sequence analysis
+    -> replacement planning
+    -> typed instruction selection
+    -> static semantic validation
+    -> checked placement and encoding
+    -> expected-write verification
+```
+
+## Entry propagation and liveness
+
+`FlowGraph::<Profile>::propagate` starts with one exact entry and a
+caller-supplied inventory of typed instructions keyed by architectural
+address. It follows ordinary fallthrough and direct non-linking transfers
+until no new point is reachable. Each address must have a single context.
+An incompatible arrival fails the graph. `propagate_with` allows point-based
+selection such as W65C816 native width changes when the point carries every
+varying input. This query assumes known instruction boundaries.
+
+Graph queries use discovery order, with entry at index zero. Use
+`input_index` to recover the original inventory index. `successors` and
+`predecessors` link reached instructions, while `external_successors`
+reports known destinations beyond the inventory. Keep a separate complete
+inventory for incoming-edge checks. Unreachable instructions have no graph
+index.
+
+By default calls, delayed transfers, indirect control, boundaries and loss
+of the selected profile stop traversal. `propagate_with_slots` can follow
+an always-executed slot when a caller-supplied policy certifies that its
+ordinary facts apply at this placement. A delayed branch leads to its slot,
+then the slot leads to the branch destinations. A call or indirect transfer
+ends in an opaque exit at its slot. `slot_owner` identifies that transfer.
+Missing slots, conditional slot execution, nested transfers, lost context
+and simultaneous slot and ordinary entry at one instruction are errors.
+`facts()` still describes the ISA's original edges, including named targets
+on opaque exits. Use the graph queries for execution order.
+
+For an admitted mandatory slot, `StaticSemantics::after_delay_slot` combines
+each destination's **location** with context proved by the slot's ordinary
+fallthrough. The default preserves the destination. SH-4 carries the slot's
+general bank, floating bank and FPSCR selection. Allegrex carries its VFPU
+prefix state. Unknowns stay unknown. SH-2, PSX, R5900 and VR4300 carry no
+such context in a destination. In particular a VR4300 Status write still
+invalidates the profile before composition. Other profiles have no slots.
+The rule also applies to the site reached after a summarized call. Resuming
+asserts that the callee preserves the required post-slot context. A caller
+unable to establish this must reject the call. This leaves standalone
+semantics, instruction identity, placement and both coverage denominators
+unchanged.
+
+`live_in` queries one register or flag across the graph. A possible read
+makes it live. Only an unconditional write to the same storage kills
+incoming demand, and a read in the same instruction takes priority.
+Demand propagates backward over all predecessors to a fixed point.
+Opaque exits keep every query live. The caller specifies demand at known
+external points and should return true for unknown continuations.
+Use only for immediately visible writes. Pending results, load delays,
+symbolic memory, asynchronous observation and ABI rules need additional
+consumer analysis.

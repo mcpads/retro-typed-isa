@@ -1,0 +1,163 @@
+# MIPS profiles
+
+[Profile matrix](../../PROFILE_SEMANTICS.md#profile-matrix) · [Rust types](../../guides/setup.md#choose-a-profile-type) · [Static semantics](../../SEMANTICS.md)
+
+## Register jumps with a discarded link
+
+PSX R3000A, both VR4300 FR profiles, Allegrex and R5900 encode the
+destination register of JALR independently of its source. Writing GPR
+zero discards the link. JALR to zero has the indirect target and slot
+of JR with no return edge. Its form and bytes still identify JALR.
+Every writable destination retains the architectural return site,
+independently of which register an ABI expects. See the
+[VR4300 JALR description](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=437).
+Other profiles use a fixed return location, stack, or a separate link
+selector. Their transfers do not name a discardable link register.
+
+## PlayStation R3000A
+
+Crate source for [`psx-r3000a`](../../crates/psx-r3000a/src/lib.rs)
+
+**Profile boundary and state.** `PsxR3000A` covers the declared MIPS I integer core,
+PlayStation COP0 forms, COP2 transfers and memory operations, and documented GTE
+commands. It has no implicit decode mode. A direct code location is an aligned
+32-bit virtual address.
+
+**Locations and flow.** Locations cover each GPR, HI, LO, implemented COP0 registers
+and status fields, GTE data and control registers, and symbolic memory. Register
+zero never reports an architectural write. Loads, unaligned merge operations, link
+instructions, multiply/divide results, and every GTE command include their implicit
+accesses. Flow distinguishes branches, jumps, link-producing transfers, SYSCALL and
+BREAK traps, and their mandatory delay slots. `JR $ra` remains an indirect jump; an
+ABI convention does not turn it into a dedicated return instruction.
+
+**References and classification.** Placed branch and jump targets are code targets.
+Base-plus-offset memory operands remain symbolic ISA accesses; a separate
+value-analysis layer may refine them. Every 32-bit word receives an exact profile
+classification; reserved fields and out-of-profile selectors preserve the four
+source bytes only in the non-executable classification result.
+
+**Unaligned transfers.** [IDT SWL/SWR](https://cgi.cse.unsw.edu.au/~cs3231/doc/R3000.pdf#page=284)
+and the [PSX-SPX byte tables](https://psx-spx.consoledev.net/cpuspecifications/#unaligned-loadstore-details)
+select bytes within one little-endian word. LWL/SWL include the word start
+through the effective byte. LWR/SWR include that byte through the word end.
+`MemoryLocation::merge` now carries `Option<MergeSide>`. Use `.is_some()`
+for the old Boolean test. `byte_len` remains the operand width.
+`resolve(base_value)` returns the actual transferred interval. Zero-based
+references use this interval. Relative overlap uses all four possible base
+residues and returns unknown on disagreement. A partial load depends on
+the prior destination. Stores have no architectural read of adjacent
+bytes. This model does not predict bus cycles or device effects.
+
+**GTE registers.** [PSX-SPX GTE](https://psx-spx.consoledev.net/geometrytransformationenginegte/)
+describes SXYP, the IRGB/ORGB color conversion, and LZCS/LZCR. COP2
+transfers report backing registers. The encoded port remains in the
+instruction. SXYP reads SXY2 and pushes the FIFO on write. Both color
+ports read IR1 through IR3. Only IRGB writes them. LZCS updates LZCR.
+Writes to ORGB and LZCR leave the data registers unchanged. NCS/NCT
+copy RGBC.CODE. MVMVA matrix 3 depends on RGBC, IR0, RT13 and RT22.
+These are dependencies, with no coprocessor timing or flag-value proof.
+
+**Semantic gate.** Independent entries cover the MIPS core, COP0, COP2 transfer, and
+every documented GTE command.
+[BLTZAL and BGEZAL](https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/)
+compare the incoming source and write PC + 8 to `$ra` on both paths, as in
+[IDT R30xx table 2.6b](https://stuff.mit.edu/afs/sipb/contrib/doc/specs/ic/cpu/mips/r3051.pdf#page=34).
+The gate includes these unconditional writes, delay-slot behavior, merge-load
+read-modify-write effects, and GTE accumulator and flag effects rather than
+inferring them from operand names.
+
+## VR4300
+
+Crate source for [`vr4300`](../../crates/vr4300/src/lib.rs)
+
+**Profile boundary and state.** `Vr4300Fr0` and `Vr4300Fr1` cover the declared MIPS
+III CPU and the FPU combinations valid under the selected CP0 Status.FR state while
+excluding an opaque CP2 operation field. FR is decode-profile state because it
+changes FPU register validity and physical pairing. A direct code location is an
+aligned 64-bit virtual address. A general Status write makes the successor profile
+unavailable unless FR is independently established; ERET preserves the selected FR
+profile while restoring its architectural control state.
+
+**Locations and flow.** Locations cover GPRs, HI, LO, LLbit, CP0 registers and
+fields, the physical FGR storage and FR-selected FPR views, FPU control, typed CP2
+transfer registers, and symbolic memory. Register zero never reports a write. Loads,
+stores, atomic operations, TLB/system forms, floating operations, and coprocessor
+transfers include implicit locations. Flow covers normal and likely branches,
+coprocessor branches, jumps, link-producing transfers, synchronous traps including
+SYSCALL/BREAK, ERET as a dedicated exception return, and delay-slot execution or
+annulment. A jump through the conventional link register remains an indirect jump.
+
+**References and classification.** Placed branches and jumps form code targets.
+Memory operands remain symbolic without register values. Every 32-bit word has an
+exact classification under the selected FR profile, and the rejected result cannot
+make an FR-invalid FPU form or excluded CP2 operation bits executable.
+
+**Semantic gate.** CPU, COP0, and FPU tables remain independently sourced and are
+evaluated under both FR profiles. The semantic denominator includes FGR pairing,
+odd-register validity, branch-likely slots, 64-bit register effects, LL/SC state,
+FPU condition fields, and the explicit CP2 exclusion.
+
+## Allegrex
+
+Crate source for [`allegrex`](../../crates/allegrex/src/lib.rs)
+
+**Profile boundary and state.** `Allegrex` covers the declared PSP CPU, FPU, and
+VFPU manuals. A direct code location is an aligned 32-bit address. The current VFPU
+source, target, and destination prefixes are semantic context because they select
+source components and destination masks without changing instruction identity.
+
+**Locations and flow.** Locations cover GPRs, HI, LO, admitted special and control
+registers, FPRs and FCRs, VFPU scalar/vector/matrix and control locations, prefix
+state, condition fields, accumulators, and symbolic memory. Register zero never
+reports a write. VFPU prefix consumption and implicit condition or control effects
+are explicit; known valid prefixes select component reads and masked destination
+writes, while unknown valid prefix state produces conservative conditional lane
+effects rather than a guessed value. Manual-prohibited or restriction-violating
+prefix combinations fail closed instead of assigning the unbounded hardware result a
+normal access set. Instructions for which prefixes have no effect preserve the
+pending prefix stacks. Flow covers MIPS branches including likely forms, VFPU
+branches, jumps, link-producing transfers, BREAK/SYSCALL trap boundaries, and
+delay-slot execution or annulment. A point after an unanalyzed delay slot carries
+unknown prefix context until sequence analysis composes the slot. A conventional
+jump through the link register is not a dedicated return instruction.
+
+**References and classification.** Direct branches and jumps form code targets;
+memory operations remain symbolic ISA accesses unless a separate value-analysis
+layer refines them. Every word has an exact CPU/FPU/VFPU classification under the
+declared profile.
+
+**Semantic gate.** CPU, FPU, and VFPU manual-form denominators remain separate and
+independent. The gate covers all 268 rows in the VFPU User's Manual prefix-validity
+table in addition to VFPU operand grouping, prefix-state reads and writes, condition
+codes, branch-likely slots, and implicit accumulator or control effects.
+
+## R5900
+
+Crate source for [`r5900`](../../crates/r5900/src/lib.rs)
+
+**Profile boundary and state.** `R5900` covers the PS2 EE CPU, multimedia
+extensions, COP0, COP1, and VU0 macro-mode COP2 forms in the declared manuals. A
+direct code location is an aligned 32-bit EE address.
+
+**Locations and flow.** Locations cover 128-bit GPR storage and its operand views,
+HI/LO banks, SA, CP0 and performance state, FPRs and floating control, VU0 vector
+floating and integer registers, ACC, scalar control values, vector status fields,
+and symbolic memory. Register zero does not report a write. Packed operations,
+vector lanes, accumulator effects, and memory-update forms expand to their
+architectural locations. Interlocked instruction forms use the same static storage
+facts as their non-interlocked counterparts; interlock timing is outside this
+protocol. Flow covers normal and likely branches, link-producing transfers, jumps,
+synchronous traps including SYSCALL/BREAK, ERET as a dedicated exception return, and
+delay-slot execution or annulment. A conventional jump through the link register
+remains an indirect jump.
+
+**References and classification.** Direct branch and jump targets are code targets.
+CPU and VU memory operands remain symbolic ISA accesses; a separate value-analysis
+layer may refine them. Every word has an exact classification; reserved top-level,
+COP, and vector encodings remain non-executable rejected results.
+
+**Semantic gate.** CPU, EE multimedia, COP0, FPU, and VU0 macro-mode manual chapters
+retain separate source-derived denominators. The semantic gate covers lane-level
+reads and writes, accumulator and scalar control effects, both HI/LO banks,
+conditional links, memory updates, and branch-likely slots.

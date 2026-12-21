@@ -1,0 +1,89 @@
+# Check calls and required writes
+
+[API guide](../API.md) · [Function contracts](../reference/analysis/calls.md#function-contracts-across-calls) · [SM83 frames](../reference/analysis/sm83.md#sm83-call-frames) · [Callbacks](dispatch.md#callbacks-and-jump-tables)
+
+## Calls and stack frames
+
+For a complete PSX or SuperH routine, check the function and its callees
+together. Use a [caller region](#follow-a-register-through-a-call) for
+a fragment with a known continuation. SM83 has a separate [frame check](#check-an-sm83-restart-frame).
+
+To [check a set of functions](../reference/analysis/calls.md#function-contracts-across-calls),
+declare the inputs, preserved registers, results and writable argument
+area for each body. The PSX, SH-2 and SH-4 policies check the link, stack and
+registers across nested calls, including declared indirect targets. The
+[SH-4 tests](../crates/program-analysis/tests/sh4_calls.rs) also show how to
+check a local register jump and a detour back to external code. The
+[call example](../crates/program-analysis/examples/checked_calls.rs) proves a
+bounded result and the peak nested depth, then moves a saved return address
+into the callee's writable argument area.
+
+```sh
+cargo run --locked -p program-analysis --example checked_calls
+```
+
+In `program_analysis::calls`, use `Function::new` to check a body and
+`Function::external` to state a callee assumption. A successful check
+can still have an unknown bound on nested stack use. The store callback
+grants access outside the verified stack. Start with `|_| false` and
+allow only the writes you can show are separate from protected memory.
+
+### Follow a register through a call
+
+Use a [caller region](../reference/analysis/calls.md#register-operands-across-calls-in-a-region)
+when the surrounding routine continues with other work. The
+[SH-4 example](../crates/program-analysis/examples/checked_call_region.rs)
+loads a pointer, increments it in a call slot, proves that the callee
+preserves it and checks the alignment of the read after return.
+
+```sh
+cargo run --locked -p program-analysis --example checked_call_region
+```
+
+1. Put the caller's instructions in `calls::Region`. Include all branches,
+   direct calls, slots and return sites. Give the exact external PC that
+   follows the last ordinary instruction.
+2. Supply every callee as a checked `Function`. Call `verify_sh4_region`,
+   `verify_sh2_region` or `verify_psx_region` with the immutable words,
+   stack alignment and store policy. SH-4 also requires explicit FPSCR state.
+3. Look up `proof.operands(pc)` by the caller's execution address. Use
+   `get(&location).constant()` for a known register operand. A volatile
+   register or disagreeing incoming paths can leave the value unknown.
+   Check each independent entry separately.
+
+For your own path invariant,
+[`FlowGraph::verify_fallthrough_paths`](../reference/analysis/paths.md#a-region-with-an-ordinary-continuation)
+checks the exit and joins. You supply the call summaries and slot policy.
+
+### Check an SM83 restart frame
+
+For an [SM83 call frame](../reference/analysis/sm83.md#sm83-call-frames), name the saved
+bytes that a callee can replace and check the live registers on return.
+The [restart example](../crates/program-analysis/examples/checked_sm83_frame.rs)
+shows two hooks that leave the same word on the stack. Only one restores
+the register that the continuation reads immediately.
+
+```sh
+cargo run --locked -p program-analysis --example checked_sm83_frame
+```
+
+## Required writes and byte routes
+
+When a handoff also requires [specific writes on every path](../reference/analysis/paths.md#required-writes-on-checked-paths),
+track the destination and value with
+[`RequiredWrites`](../crates/program-analysis/src/writes.rs).
+For SM83, `calls::sm83::verify_with_writes` checks direct byte stores
+against the same origins used by the frame proof. The
+[path tests](../crates/program-analysis/tests/required_writes.rs)
+show how two branches can each initialize a byte once and why a store to
+the wrong permitted address fails.
+
+For [conditional SM83 outputs](../reference/analysis/sm83.md#sm83-conditional-outputs), declare
+one `WriteArm` per outcome. The [arm tests](../crates/program-analysis/tests/sm83_write_arms.rs)
+show two branches sharing a store while requiring different byte origins,
+registers and cursor changes at the handoff.
+
+To check which path a byte selects, give the frame proof an independent
+exit PC for each possible input. The [SM83 route tests](../crates/program-analysis/tests/sm83_guards.rs)
+cover unsigned bounds and inverted branches. The [route policy](../reference/analysis/sm83.md#sm83-byte-routes)
+stops at the first exit, including a jump back to a reader.

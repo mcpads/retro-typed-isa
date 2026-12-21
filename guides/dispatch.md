@@ -1,0 +1,52 @@
+# Callbacks and jump tables
+
+[API guide](../API.md) · [Dispatch rules](../reference/analysis/dispatch.md) · [Callback contracts](../reference/analysis/calls.md#writable-words-and-guarded-callbacks)
+
+## Guarded callbacks
+
+For [writable words and guarded callbacks](../reference/analysis/calls.md#writable-words-and-guarded-callbacks),
+declare the aligned words, their effects at each return and the interface
+at each indirect site. The [callback example](../crates/program-analysis/examples/guarded_callback.rs)
+checks a pointer exchange and the argument passed on the nonzero branch.
+It rejects an overwrite in the branch slot. The callback remains an open
+dependency, so the proof gives no total stack bound.
+
+```sh
+cargo run --locked -p program-analysis --example guarded_callback
+```
+
+## PSX jump tables
+
+For a [bounded PSX jump table](../reference/analysis/dispatch.md#bounded-psx-jump-tables),
+pass the guard, lookup and jump with their slots to
+[`dispatch::verify_psx`](../crates/program-analysis/src/dispatch.rs).
+It checks the address selected by each input and compares each stored
+destination with the expected row. You can check the destination blocks
+separately. Ordinary flow analysis still leaves the indirect exit open.
+
+## MC68000 indexed longwords
+
+For [MC68000 indexed loads](../reference/analysis/dispatch.md#mc68000-indexed-longwords),
+use `AnalysisPoint::address_register` to select physical A7 storage.
+Supply the *incoming* register values to `alignment::verify_m68000`.
+An even longword address can still refer to the wrong slot. Pass the
+independently declared layout to
+[`dispatch::M68000WordTable`](../crates/program-analysis/examples/checked_m68000_table.rs)
+to check each ID in a word-indexed table.
+
+```sh
+cargo run --locked -p program-analysis --example checked_m68000_table
+```
+
+## Z80 byte routes
+
+For [forward-only Z80 fragments](../reference/analysis/dispatch.md#z80-byte-routes) use
+[`dispatch::Z80ByteRoutes`](../crates/program-analysis/examples/checked_z80_routes.rs).
+Construct it once from the installed bytes and logical PC. Call `prove` for
+each declared byte or flag assignment and compare the exit, register facts
+and optional byte store with an independent layout. An unknown condition
+is an error. An unknown output does not establish a required value.
+
+```sh
+cargo run --locked -p program-analysis --example checked_z80_routes
+```

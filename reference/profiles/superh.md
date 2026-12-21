@@ -1,0 +1,80 @@
+# SuperH profiles
+
+[Profile matrix](../../PROFILE_SEMANTICS.md#profile-matrix) · [Rust types](../../guides/setup.md#choose-a-profile-type) · [Static semantics](../../SEMANTICS.md)
+
+## SH-2
+
+Crate source for [`sh2`](../../crates/sh2/src/lib.rs)
+
+**Profile boundary and state.** `Sh2` covers the fixed-width SH-2 profile and
+excludes SH-DSP and later SuperH forms. A code location is an aligned 32-bit
+address.
+
+**Locations and flow.** Locations cover R0-R15, SR fields, GBR, VBR, MACH, MACL, PR,
+and symbolic memory. Pre-decrement, post-increment, MAC address updates, implicit R0
+operands, and trap or exception stack updates are first-class accesses. Flow covers
+conditional branches with and without delayed execution, BRA/BSR, BRAF/BSRF,
+JMP/JSR, dedicated RTS and RTE forms, the TRAPA synchronous boundary, SLEEP as a
+wait, and the architecture's illegal delay-slot rules.
+
+**References and classification.** PC-relative loads and MOVA produce static
+references under the architecture's alignment rules. Direct branches and linked
+transfers produce code targets. Every 16-bit word has an exact assigned-or-reserved
+classification, while placement errors remain errors.
+
+**Semantic gate.** The manual instruction list supplies the form denominator and
+independent access facts. The gate includes every implicit register update and
+delay-slot restriction; an exhaustive match over the production instruction enum is
+only an implementation check.
+
+## SH-4
+
+Crate source for [`sh4`](../../crates/sh4/src/lib.rs)
+
+**Reserved state and slots.** The
+[SH-4 Software Manual, FPSCR](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=37)
+reserves PR=SZ=1. This explicit input still identifies non-F-group
+instructions, including a load that restores FPSCR. An F-group word in
+that state retains its raw word only in the rejected classification.
+Neither a typed operation from another profile nor a correctly aligned
+address establishes defined FPU behavior. The
+[slot illegal instruction list](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=130)
+also prohibits both register and post-increment loads of SR in any delay
+slot. The unconditional slot check does not prove execution privilege.
+
+**Profile boundary and state.** The four `Sh4Pr*Sz*` profiles make FPSCR.PR and
+FPSCR.SZ part of instruction identity. SR.MD/RB and FPSCR.FR are required semantic
+context because they select physical general and floating-register banks without
+changing instruction extent. A code location is an aligned 32-bit address. FSCHG and
+FRCHG produce known state transitions; a general SR, RTE, or FPSCR write makes the
+successor profile or bank context unavailable unless the written state is
+independently established. An uncomposed delay slot preserves the known context at
+its entry but leaves post-slot FPSCR and floating-bank context unknown because
+permitted slot instructions can change them. An RTE slot starts with unknown
+general-register bank context because its instruction executes using the SR restored
+from SSR.
+
+**Locations and flow.** Locations cover physical general and banked registers, SR
+fields, GBR, VBR, SSR, SPC, SGR, DBR, MACH, MACL, PR, FPSCR fields, FPUL, scalar,
+double, extended, pair, and vector floating registers, plus symbolic memory.
+Physical R0-R7 bank selection and FR/XF overlap are resolved from explicit context
+or conservatively unioned when the context is unknown. Flow uses the same SuperH
+transfer and delay-slot concepts as SH-2 while retaining SH-4-specific trap,
+exception-return, wait, and state locations.
+
+**Register and memory identity.** The [SH-4 Software Manual](https://www.renesas.com/en/document/mas/sh-4-software-manual)
+sections 2 and 7 distinguish architectural registers from memory operands.
+For example, a pre-decrement save writes the base register and memory.
+The memory write cannot name PR or an FR lane. Possible overlap between
+symbolic memory addresses, cache lines and addressable MMU state remains
+conservative. Device behavior and physical aliases require separate evidence.
+
+**References and classification.** PC-relative literal loads and MOVA produce static
+references with the SH-4 alignment rules. Every 16-bit word is classified under one
+explicit FPSCR profile; the same word may legitimately classify differently under
+another profile, and no implicit default is permitted.
+
+**Semantic gate.** The SH-4 manual opcode space is evaluated independently for every
+FPSCR profile. Semantic coverage separately proves FPU register grouping,
+banked-register effects, FPSCR writes, delay slots, and implicit system-register
+accesses.

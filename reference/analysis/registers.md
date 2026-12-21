@@ -1,0 +1,243 @@
+# Register definitions and values
+
+[Static semantics](../../SEMANTICS.md) · [Routine guide](../../guides/analysis.md#control-flow-and-registers) · [Liveness](flow.md#entry-propagation-and-liveness) · [Memory operands](memory.md#resolved-memory-operands)
+
+## Register analysis
+
+The [program-analysis consumer](../../crates/program-analysis/src/lib.rs) computes
+constants and reaching definitions from one independent entry on SH-2,
+the four SH-4 PR/SZ profiles, PSX R3000A, Allegrex, RP2A03, SM83, Z80, MC68000, the ARM and Thumb
+profiles of ARM7TDMI and ARM946E-S, V30 and the four fixed W65C816 width
+profiles.
+Supply exact instruction starts, matching decode context, a list of distinct tracked
+registers or flags, and no pending input. Include every source register
+needed for folding. All reachable instructions must encode. The consumer
+uses the graph's mandatory-slot policy and excludes SH-2 PC-relative
+operands in slots.
+
+`RegisterAnalysis::before` returns the definitions visible at a read.
+`after` gives the value leaving that instruction, before any successor
+join. This keeps values on different arms inspectable even when they
+disagree at the join. A fresh delayed write is still pending there.
+A call only has its own architectural effects.
+`Definition::Entry` denotes the original value and `Write(i)` identifies
+a writer by graph index. At a join, the definition sets are combined and
+a constant survives only when all incoming paths agree. A partial,
+conditional or uncertain write can keep earlier origins. Unmodeled writes
+lose their known value. The worklist follows all branches to a fixed point.
+`uses` finds possible readers for one definition, including overlapping
+reads. An untracked register or nonexistent definition returns `None`.
+A tracked definition with no local reader returns an empty list. External
+consumers can still observe that value.
+
+### Allegrex
+
+On Allegrex, track general registers, HI and LO. The zero register stays
+zero. Selected word operations include ADDU, SUBU, ADDIU, AND, OR, SLTU,
+logical immediates, LUI and immediate logical shifts. MULT and MULTU
+produce both halves of an exact product. MFHI, MFLO, MTHI and MTLO
+transfer each half independently. Loads and unmodeled results such as
+division invalidate affected values. On PSX and Allegrex, JAL, JALR to
+a writable register, BLTZAL and BGEZAL write PC + 8 before the mandatory
+slot. Only control depends on the sign test. Inspect arguments after the slot. The
+[tests](../../crates/program-analysis/tests/allegrex.rs) also exercise a
+conditional write, a rejected likely slot and a call boundary. The
+analysis supplies no memory values, preserved registers or VFPU results.
+
+### MC68000
+
+On MC68000, track the low byte, word or longword of Dn, physical address
+registers and individual CCR bits. A7 uses the bank at the instruction.
+Unresolved A7 writes invalidate both possible stack pointers. MOVE,
+MOVEQ, immediate arithmetic, comparisons and immediate logical shifts
+use the operation width for the result and flags. MOVEA.W and MOVEM.W
+loads sign-extend into full registers. A MOVEM.W store reads the low
+word of each data register. A brief Dn.W index uses only its low word.
+See the [width and PC base cases](../../crates/m68000/tests/source_semantics.rs).
+Address updates include the two-byte stack step on byte transfers.
+`condition_before` queries the incoming flag facts without pruning paths.
+The [profile rules](../../crates/program-analysis/src/profiles/m68000.rs) follow
+the [Motorola programming manual](https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf),
+sections 1, 2 and 4. Unsupported results and undeclared loads lose values.
+
+### Z80
+
+On Z80, track individual byte registers, SP and documented flags. Use
+`Register16::byte_registers` for BC, DE and HL. Register pairs require
+both halves. The flags byte and an individual flag cannot both act as
+independent sources of truth. A pop or a write to F loses flag constants.
+Conditional control still follows every edge. A separate, forward-only
+byte-route check can partition declared inputs at known conditions. It
+requires an exact flag value for every decision and excludes calls, stack
+effects, memory reads, indirect transfers, loops and device behavior.
+
+### W65C816
+
+For W65C816 transfers, track the source and destination views. In M8/X16
+track both accumulator bytes to follow `LDA #high / XBA / LDA #low / TAX`.
+If B is missing, the resulting X is unknown. With X8 an index transfer to
+a wide accumulator zero-extends. Emulation forces the stack high byte to
+one on TXS and TCS. These rules apply within a fixed decode profile.
+
+### RP2A03
+
+On RP2A03, select A, X, Y, S and individual status fields. Immediate loads,
+transfers, index increments and decrements, stack deltas and explicit flag
+assignments can establish constants. S wraps in eight bits. A pull can
+therefore establish S even when the pulled value is unknown. Memory contents,
+unofficial opcode results and cartridge bank selection remain unknown.
+
+### SM83
+
+On SM83, track the physical high and low bytes returned by
+`Register16::byte_registers`, or SP itself. `pair_before` requires both bytes
+to be known. An unknown byte, a conflicting definition at a join or a
+missing input loses the pair. `memory_accesses(i)` refines the existing
+byte accesses from the values immediately before graph instruction `i`.
+HL post-increment and post-decrement use the old pair. High-page C
+needs only C. Stack and unresolved operands remain symbolic and every
+access retains its original kind and occurrence. Selected bit, shift
+and rotate operations fold known bytes using the
+[RGBDS rules](https://rgbds.gbdev.io/docs/gbz80.7). Through-carry rotates
+also require the incoming carry to be tracked and known.
+`AssembledProgram::instruction_label` checks
+a label against instruction starts, including programs with embedded data.
+A consumer must bind the bank, mapping and restart handlers separately.
+
+### ARM and Thumb
+
+On ARM and Thumb, track physical registers selected by the analysis point. R0–R7
+are available even with an unknown mode. Unresolved bank selectors and
+the program counter are excluded. ARM946E-S extensions retain their own
+access and flow facts. Only shared ARMv4T forms receive value rules.
+ARM-state MOV, ADD, SUB and ORR accept rotated immediates and registers
+with a fixed logical left shift. Conditional writes retain the previous
+definitions and lose the constant. Carry-dependent and register-specified
+shifts supply no value. An exchange address retains bit zero. A consumer
+following it must check the required destination state and address.
+
+Equal register values can coexist with different status writes. For example,
+MOV and MOVS can produce the same word in R4. Inspect the instruction's
+flag accesses when flags matter. Even a known source for MSR to the CPSR
+control field leaves the next state and mode unknown in these profiles.
+[ARM tests](../../crates/program-analysis/tests/arm.rs) cover both boundaries.
+
+### Entry values and immutable words
+
+`RegisterAnalysis::analyze_with_inputs_and_literals` checks entry values and
+immutable image words in one analysis. Only the entry bindings seed registers.
+Recognized loads can then supply values from the image.
+`RegisterAnalysis::analyze_with_literals` accepts an additional list of
+aligned, immutable four-byte words in image order. It checks the full
+inventory for encodability, address wrap and code/pool collisions, and
+rejects repeated words. ARM and Thumb literal LDR use the profile's
+resolved memory reference for an unconditional word load. For ARM-state
+LDR the profile reads the aligned little-endian word and rotates it right
+by `8 * (effective_address & 3)` on normal completion. The pool declaration
+itself must still be aligned. No rotation applies to a halfword. SH-2 reads
+big-endian MOV.L. SH-4 reads little-endian MOV.L and sign-extends either
+MOV.W half. A missing word or an unsupported load supplies no constant.
+The caller establishes mapping, immutability and non-aliasing, including
+through external effects.
+
+### Folding and delayed loads
+
+The [profile rules](../../crates/program-analysis/src/profiles.rs) fold selected
+immediates, copies, arithmetic, address construction and link values.
+They assume normally completing instructions. They infer no undeclared
+memory contents, callee effects, ABI promises or timing. On PSX, an integer load
+or supported coprocessor read into a nonzero GPR leaves the old value
+visible for the next instruction. This includes a load in a slot followed
+by a read at the branch destination. `pending` identifies the incoming
+edges with that hazard. Carry `delayed_write` into any external continuation.
+The [IDT R30xx manual, § load delay](https://cgi.cse.unsw.edu.au/~cs3231/doc/R3000.pdf#page=113)
+allows a consecutive LWL and LWR in either order targeting the same GPR.
+Forward the pending result to the merge input only. Reject this exception
+when the second instruction also needs that GPR as its address base.
+Check execution edges, including edges out of a slot. Inventory order
+does not imply adjacency. The second load starts a new delay. An ordinary read in
+that delay has no guaranteed merged value. Retain the earlier possible
+origins conservatively. Other collisions, including write cancellation,
+are outside this policy. Forwarding alone proves no relationship between
+the addresses of the two loads.
+The ordinary `live_in` query still requires immediately visible writes.
+
+For routines that must never consume an earlier value during a load delay,
+`program_analysis::verify_ready_paths` adds a stricter policy to
+[`verify_paths`](paths.md#checking-every-path-through-a-routine). It selects the
+profile's slot rules and carries the pending location alongside the caller's
+proof state. It assumes no pending input at entry or after a summarized call.
+Except for this forwarded merge input, an immediate read or write of
+overlapping storage fails, as does a pending
+result at a call or exit boundary after its slot. A load in an internal
+branch slot reaches each successor. A join with different pending locations,
+including an arrival without a pending result, fails conservatively.
+This uses the same register delay rules as `RegisterAnalysis`. It adds no
+timing model or hardware interlocks.
+
+## Values and byte ranges on checked paths
+
+`program_analysis::verify_value_paths` combines the readiness check with
+derived register values. The caller's proof state and pending register
+still have to agree exactly. Each tracked value survives a join only if
+all arrivals agree. A disagreement loses that value and propagates the
+loss through subsequent instructions, even around loops. No value can
+remove a control edge. A policy requiring a known value must reject an
+unknown result.
+
+The policy sees values before the instruction for address operands and
+after the instruction for results. At a delayed call, check arguments
+after the slot. On return only fixed architectural constants remain.
+Delayed, conditional, unresolved and unsupported writes lose their values.
+A single unconditional write with a known storage overlap can supply a
+constant only if the profile accounts for every bit in the requested view.
+This refinement retains possible earlier definitions. It applies to MC68000
+data registers. All other views and profiles retain conservative invalidation,
+including V30 subregisters, status aliases and unknown register banks.
+Memory contents, physical aliases and callee behavior remain outside
+this analysis.
+
+`verify_value_paths_with_policy` also takes the explicit call and edge
+[policy for checked paths](paths.md#additional-routine-policies). An edge transfer can update only the caller's
+state. For example, a zero test on an external result can put distinct
+obligations on the two successors after its slot. The transfer cannot
+rewrite a register fact, mask a pending load or discard a successor.
+The caller must still justify any proposed indirect interface or address
+before the slot and all assumed effects at the call boundary.
+
+All register profiles can fold constants. For PSX, Allegrex, SH-2, SH-4, ARM and Thumb
+integer registers, selected copies and additions can also preserve a signed byte
+offset from a named entry register, modulo 32 bits. Selected masks, shifts
+and zero extensions can bound an unsigned index. A bound that could wrap
+is discarded. V30 subregisters and fixed-width W65C816 profiles retain
+their own constant and overlap rules without assuming flat word addresses.
+
+`RegisterAnalysis::analyze_with_inputs` and `verify_value_paths_with_inputs`
+can bind distinct tracked 32-bit entry bases to caller-supplied constants.
+They also admit the [narrow inputs](../../guides/memory.md#check-memory-permissions)
+declared by `RegisterProfile::accepts_input` at that point. These inputs
+have exact values in their own width and cannot act as symbolic word bases.
+The former keeps the [entry origin](../../crates/program-analysis/tests/entry_values.rs)
+in the reaching definitions until a write supersedes it. Such a proof
+applies only to the specified inputs. An input cannot override an architectural constant,
+constrain an undeclared register view or supply a callee result. Each re-entry
+merges with the original assumptions. A consumer checking a finite input
+domain must establish that domain independently and check each member.
+Selected PSX integer comparisons, subtractions and low product words can
+be folded for exact operands. This supplies no multiply timing guarantee.
+
+`RegisterValue::access_span` applies a signed displacement and a byte
+width to a known numeric base or a bounded interval of bases.
+`ByteSpan` checks the first and last byte of nonempty transfers and
+strided accesses with unsigned, nonwrapping arithmetic. A strided span
+includes gaps. The caller establishes the allocation, alignment and valid
+entry bases, identifies the instruction's access width and checks order
+and multiplicity in its path state. A relative offset alone says nothing
+about a physical address or the size of its allocation. These are consumer
+proofs over existing location accesses. They introduce no new ISA facts,
+encoding forms, semantic coverage obligations or execution observations.
+
+The [value closure test](../../crates/program-analysis/tests/value_closure.rs)
+compares two return-value claims against all reachable block and bit
+pairs in 1,728 small routines. It includes late arrivals, loops and
+overwrites in branch slots. Its guarantee is limited to this finite model.

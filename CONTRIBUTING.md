@@ -52,3 +52,13 @@ Keep implementation units reviewable: one unit establishes a complete shared cap
 - Expose byte-oriented decode and encode functions. Natural instruction words may be additional APIs.
 - Checked assemblers must distinguish executable instructions from declared data and reject placement overflow, misalignment, unresolved labels, and out-of-range control flow.
 - Write public documentation, comments, errors, and test names in English.
+
+## Documentation
+
+Keep worked examples and invocation steps in the [API guides](API.md).
+Define shared contracts in the [ISA](ISA.md) or [static semantics](SEMANTICS.md)
+reference. Put CPU-specific rules alongside the relevant [profile](PROFILE_SEMANTICS.md#profile-matrix).
+
+Link a new topic from its root index. When moving a section, update links
+to point directly to the new text and keep the existing fragment in the
+index so that saved links still lead to the topic.

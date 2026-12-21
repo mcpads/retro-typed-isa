@@ -1,0 +1,29 @@
+# Gekko and PowerPC 750CL
+
+[Profile matrix](../../PROFILE_SEMANTICS.md#profile-matrix) · [Rust types](../../guides/setup.md#choose-a-profile-type) · [Static semantics](../../SEMANTICS.md)
+
+Crate source for [`powerpc-gekko-750cl`](../../crates/powerpc-gekko-750cl/src/lib.rs)
+
+**Profile boundary and state.** `PowerPcGekko` and `PowerPc750Cl` share
+source-identical executable forms but have different special-purpose-register maps.
+A direct code location is an aligned 32-bit address. The selected processor profile
+owns SPR admission.
+
+**Locations and flow.** Locations cover GPRs, FPRs, condition-register fields, XER
+fields, LR, CTR, FPSCR fields, time-base and admitted SPRs, GQRs, and symbolic
+memory. Update-address loads and stores, string/multiple transfers, record forms,
+overflow forms, paired-single operations, and locked-cache forms expose their
+implicit accesses. Flow covers conditional and unconditional relative or absolute
+branches, link-producing transfers, LR/CTR indirect targets, synchronous traps and
+system calls, and dedicated exception returns without delay slots. Return mnemonics
+that alias branch-to-LR forms remain indirect branches at the ISA layer.
+
+**References and classification.** Direct branch displacements form code targets;
+absolute operands produce static references when the instruction form establishes an
+address. Every word is classified under the selected processor profile, so an SPR
+accepted by 750CL may remain outside Gekko.
+
+**Semantic gate.** Shared instruction entries are checked against both primary
+manuals, and processor-specific SPR effects use separate denominators.
+Paired-single, quantized memory, condition-field, update-address, and link/CTR
+effects are explicit.
