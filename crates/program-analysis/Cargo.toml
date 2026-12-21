@@ -259,6 +259,10 @@ name = "m68000"
 required-features = ["m68000"]
 
 [[test]]
+name = "m68000_memory"
+required-features = ["m68000"]
+
+[[test]]
 name = "memory_inventory"
 required-features = ["rp2a03", "sm83", "w65c816"]
 

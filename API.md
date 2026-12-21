@@ -406,8 +406,8 @@ cargo run --locked -p program-analysis --no-default-features --example checked_s
 ### Check memory permissions
 
 Use [`memory::Policy`](crates/program-analysis/src/memory/policy.rs) to
-check a reachable graph of SM83, Z80, RP2A03, W65C816, PSX, ARM7TDMI,
-SH-2 or SH-4 instructions.
+check a reachable graph of SM83, Z80, RP2A03, W65C816, MC68000, PSX,
+ARM7TDMI, SH-2 or SH-4 instructions.
 Declare the ranges independently of the code. All addresses in a check
 must belong to the same logical CPU space.
 
@@ -433,6 +433,7 @@ must belong to the same logical CPU space.
 | --- | --- | --- |
 | [SM83](crates/program-analysis/tests/memory_policy.rs) | Individual byte registers and SP | Track both halves of a pair. The common query resolves stack bytes from SP. The existing `memory_accesses` query preserves symbolic stack locations. |
 | [Z80](crates/program-analysis/tests/z80_memory.rs) | Byte registers, including both halves of IX or IY, and SP | Use `index_before` or `pair_before` for the incoming word. Ports and repeating block effects stay unsupported. |
+| [MC68000](crates/program-analysis/tests/m68000_memory.rs) | Physical address registers and four-byte data registers | Resolve A7 with `at.address_register`. MOVEM checks a contiguous range. MOVEP checks each transferred byte. Keep logical addresses and handle physical aliases separately. |
 | [RP2A03](crates/program-analysis/tests/rp2a03_memory.rs) | X, Y and the eight-bit S | Zero-page indexing wraps in eight bits. Stack addresses stay on page one. An indirect data address needs memory contents. |
 | [W65C816](crates/program-analysis/tests/w65c816_memory.rs) | DBR, D, S and X/Y at the selected index width | PBR comes from the placed point. In emulation supply S in `$0100..=$01FF`. [Bank and page rules](SEMANTICS.md#resolved-memory-operands) depend on the form. |
 | [PSX R3000A](crates/program-analysis/tests/psx_memory.rs) | Nonzero GPRs | `alignment::verify_psx` checks one placed operand. Ordinary halfwords and words need natural alignment. Merge operations report the transferred lanes. |

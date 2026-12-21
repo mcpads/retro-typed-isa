@@ -19,7 +19,7 @@ use typed_isa_core::TypedIsa;
 #[cfg(feature = "arm7tdmi")]
 pub(crate) mod arm;
 #[cfg(feature = "m68000")]
-mod mc68000;
+pub(crate) mod mc68000;
 #[cfg(feature = "arm7tdmi")]
 pub use arm::verify_arm_offset;
 #[cfg(feature = "m68000")]

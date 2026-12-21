@@ -7,7 +7,7 @@ use ::m68000::{
     AddressRegister as A, AddressRegisterLocation as Bank, AddressSize, AnalysisPoint as Point,
     Condition, ConditionCode as Flag, DataDirection, DataRegister, EffectiveAddress as Ea,
     Immediate, IndexRegister, IndexSize, Instruction as I, Location as L, Mc68000,
-    OperandSize as Size, Register, ShiftCount, ShiftDirection, ShiftOperation,
+    OperandSize as Size, Register, RegisterPair, ShiftCount, ShiftDirection, ShiftOperation,
 };
 use RegisterValue::{Constant, Unknown};
 
@@ -217,16 +217,68 @@ fn result(op: I, at: Point, read: impl Fn(&L) -> Option<u32>) -> Option<ResultBi
     })
 }
 
+// These instructions evaluate two distinct effective addresses in order.
+// A single read-modify-write destination updates its register only once.
+pub(crate) fn paired(op: I) -> Option<(Ea, Ea, Size)> {
+    use I::*;
+    let (pair, size) = match op {
+        Move {
+            source,
+            destination,
+            size,
+        } => return Some((source, destination, size)),
+        CompareMemory {
+            source,
+            destination,
+            size,
+        } => {
+            return Some((
+                Ea::AddressPostincrement(source),
+                Ea::AddressPostincrement(destination),
+                size,
+            ));
+        }
+        AddExtend { operands, size } | SubtractExtend { operands, size } => (operands, size),
+        AddDecimal { operands } | SubtractDecimal { operands } => (operands, Size::Byte),
+        _ => return None,
+    };
+    let RegisterPair::AddressPredecrement {
+        source,
+        destination,
+    } = pair
+    else {
+        return None;
+    };
+    Some((
+        Ea::AddressPredecrement(source),
+        Ea::AddressPredecrement(destination),
+        size,
+    ))
+}
+
+pub(crate) fn auto_update(at: Point, ea: Ea, size: Size) -> Option<(Bank, i32)> {
+    let (register, sign) = match ea {
+        Ea::AddressPostincrement(r) => (r, 1),
+        Ea::AddressPredecrement(r) => (r, -1),
+        _ => return None,
+    };
+    let bank = at.address_register(register);
+    Some((bank, sign * step(bank, width(size))))
+}
+
 fn address(op: I, at: Point, dest: Bank, get: impl Fn(&L) -> RegisterValue<L>) -> RegisterValue<L> {
     use I::*;
     let old = get(&L::AddressRegister(dest));
     let base = |r| get(&L::AddressRegister(at.address_register(r)));
     let read = |l: &L| get(l).constant();
-    let update = |ea, size| match ea {
-        Ea::AddressPostincrement(r) if at.address_register(r) == dest => step(dest, width(size)),
-        Ea::AddressPredecrement(r) if at.address_register(r) == dest => -step(dest, width(size)),
-        _ => 0,
+    let update = |ea, size| {
+        auto_update(at, ea, size)
+            .filter(|(r, _)| *r == dest)
+            .map_or(0, |(_, n)| n)
     };
+    if let Some((src, dst, size)) = paired(op) {
+        return old.add_signed(update(src, size) + update(dst, size));
+    }
     let extend = |ea, size| match (ea, size) {
         (Ea::AddressRegister(r), AddressSize::Long) => base(r),
         (Ea::DataRegister(register), AddressSize::Long) => get(&L::DataRegister {
@@ -306,16 +358,50 @@ fn address(op: I, at: Point, dest: Bank, get: impl Fn(&L) -> RegisterValue<L>) -
             immediate,
             ..
         } => -i32::from(immediate),
-        Move {
-            source,
-            destination,
+        MoveMultiple {
             size,
-        } => update(source, size) + update(destination, size),
+            registers,
+            effective_address,
+            ..
+        } => {
+            // MOVEM loads lose their old values. The postincrement base
+            // receives the final address even when it is in the mask.
+            let change = update(effective_address, size.into());
+            if change == 0 {
+                return Unknown;
+            }
+            change * registers.bits().count_ones() as i32
+        }
+        Link {
+            register,
+            displacement,
+        } if register != A::A7 => {
+            let frame = base(A::A7).add_signed(-4);
+            return if dest == at.address_register(register) {
+                frame
+            } else if dest == at.address_register(A::A7) {
+                frame.add_signed(displacement.into())
+            } else {
+                Unknown
+            };
+        }
+        Unlink { register } if register != A::A7 && dest == at.address_register(A::A7) => {
+            return base(register).add_signed(4);
+        }
         MoveAddress { source, size, .. }
         | AddAddress { source, size, .. }
-        | SubtractAddress { source, size, .. } => update(source, size.into()),
-        MoveFromStatus { destination } => update(destination, Size::Word),
-        MoveToStatus { source } | MoveToConditionCode { source } => update(source, Size::Word),
+        | SubtractAddress { source, size, .. }
+        | CompareAddress { source, size, .. } => update(source, size.into()),
+        MoveFromStatus { destination } | ShiftMemory { destination, .. } => {
+            update(destination, Size::Word)
+        }
+        MoveToStatus { source } | MoveToConditionCode { source } | Multiply { source, .. } => {
+            update(source, Size::Word)
+        }
+        SetCondition { destination, .. }
+        | TestAndSet { destination }
+        | NegateDecimal { destination }
+        | Bit { destination, .. } => update(destination, Size::Byte),
         Add {
             effective_address: ea,
             size,
@@ -325,6 +411,63 @@ fn address(op: I, at: Point, dest: Bank, get: impl Fn(&L) -> RegisterValue<L>) -
             effective_address: ea,
             size,
             ..
+        }
+        | And {
+            effective_address: ea,
+            size,
+            ..
+        }
+        | Or {
+            effective_address: ea,
+            size,
+            ..
+        }
+        | ExclusiveOr {
+            destination: ea,
+            size,
+            ..
+        }
+        | AndImmediate {
+            destination: ea,
+            size,
+            ..
+        }
+        | OrImmediate {
+            destination: ea,
+            size,
+            ..
+        }
+        | ExclusiveOrImmediate {
+            destination: ea,
+            size,
+            ..
+        }
+        | AddImmediate {
+            destination: ea,
+            size,
+            ..
+        }
+        | SubtractImmediate {
+            destination: ea,
+            size,
+            ..
+        }
+        | CompareImmediate {
+            destination: ea,
+            size,
+            ..
+        }
+        | Negate {
+            destination: ea,
+            size,
+        }
+        | NegateExtend {
+            destination: ea,
+            size,
+        }
+        | Not {
+            destination: ea,
+            size,
         }
         | Test { source: ea, size }
         | Compare {
@@ -351,12 +494,15 @@ fn address(op: I, at: Point, dest: Bank, get: impl Fn(&L) -> RegisterValue<L>) -
             ..
         } => -4,
         ReturnFromSubroutine => 4,
+        ReturnAndRestore => 6,
         _ => return Unknown,
     };
     old.add_signed(delta)
 }
 
 impl RegisterProfile for Mc68000 {
+    const RETAIN_INSTRUCTIONS: bool = true;
+
     fn tracks(l: &L) -> bool {
         match l {
             L::AddressRegister(Bank::Register(A::A7) | Bank::ActiveStackPointerUnknown) => false,

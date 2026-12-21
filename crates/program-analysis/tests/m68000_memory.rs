@@ -1,0 +1,366 @@
+//! M68000PRM §§2.2 and 4, MC68000UM §2. Decode placed words, including
+//! register mask order, implicit reads and the A7 byte step.
+use m68000::{
+    AddressRegister as A, AddressRegisterLocation as Bank, AnalysisPoint, CodeLocation,
+    DataRegister, Instruction as I, Location as L, Mc68000,
+    PrivilegeMode::{self, *},
+};
+use program_analysis::{
+    ByteSpan, RegisterAnalysis,
+    alignment::{Error, verify_m68000},
+    memory::{Policy, Reason, Violation},
+};
+use typed_isa_core::{
+    AccessKind::{Read, Write},
+    AccessOccurrence::Conditional,
+};
+
+fn point(mode: PrivilegeMode) -> AnalysisPoint {
+    AnalysisPoint::new(CodeLocation::new(0x1000), mode)
+}
+fn reg(r: A) -> L {
+    L::AddressRegister(Bank::Register(r))
+}
+const SSP: L = L::AddressRegister(Bank::SupervisorStackPointer);
+const USP: L = L::AddressRegister(Bank::UserStackPointer);
+const D0: L = L::DataRegister {
+    register: DataRegister::D0,
+    byte_len: 4,
+};
+fn span(base: u32, len: u32) -> ByteSpan {
+    ByteSpan::new(base, len).unwrap()
+}
+
+fn code(words: &[u16]) -> Vec<(CodeLocation, I)> {
+    let bytes: Vec<u8> = words.iter().copied().flat_map(u16::to_be_bytes).collect();
+    m68000::verify_placed_program(&bytes, point(Supervisor).location)
+        .unwrap()
+        .into_iter()
+        .map(|v| (v.location, v.instruction))
+        .collect()
+}
+fn facts(words: &[u16], mode: PrivilegeMode, input: &[(L, u32)]) -> RegisterAnalysis<Mc68000> {
+    let regs: Vec<_> = input.iter().map(|&(l, _)| l).collect();
+    RegisterAnalysis::analyze_with_inputs(&code(words), point(mode), &regs, input).unwrap()
+}
+
+#[test]
+fn movep_checks_only_the_selected_byte_lanes() {
+    for (op, count, kind) in [
+        (0x0108, 2, Read),
+        (0x0148, 4, Read),
+        (0x0188, 2, Write),
+        (0x01c8, 4, Write),
+    ] {
+        // MOVEP.W/L with displacement -1(A0), starting on an odd byte.
+        let a = facts(&[op, 0xffff], Supervisor, &[(reg(A::A0), 0x2002)]);
+        let parts = a.memory_operands(0).unwrap();
+        assert_eq!(parts.len(), count);
+        let selected: Vec<_> = (0..count).map(|i| span(0x2001 + 2 * i as u32, 1)).collect();
+        for (o, b) in parts.iter().zip(&selected) {
+            assert_eq!(o.bytes, Ok(*b));
+            assert_eq!(o.source.kind, kind);
+            assert!(std::ptr::eq(o.source, parts[0].source));
+        }
+        let policy = Policy {
+            writable: &selected,
+            readable: &selected,
+            protected: &[span(0x2002, 1)],
+        };
+        a.verify_memory(&policy).unwrap();
+        if kind == Write {
+            let policy = Policy {
+                protected: &selected[count - 1..],
+                ..policy
+            };
+            assert!(matches!(
+                a.verify_memory(&policy),
+                Err(Violation::Operand {
+                    operand,
+                    reason: Reason::Protected { .. },
+                    ..
+                }) if operand == count - 1
+            ));
+        }
+        let ins = code(&[op, 0xffff])[0].1;
+        assert_eq!(
+            verify_m68000(&ins, point(Supervisor), |_| Some(0x2002)),
+            Err(Error::Unsupported)
+        );
+    }
+}
+
+#[test]
+fn movem_uses_the_entire_mask_and_the_final_postincrement_base() {
+    // MOVEM.L D0-D1/A0,-(SP), MOVEM.L (SP)+,D0-D1/A0, RTS
+    let a = facts(
+        &[0x48e7, 0xc080, 0x4cdf, 0x0103, 0x4e75],
+        Supervisor,
+        &[(SSP, 0x9000), (reg(A::A0), 0x2000)],
+    );
+    for (i, kind) in [(0, Write), (1, Read)] {
+        let ops = a.memory_operands(i).unwrap();
+        assert_eq!(ops.len(), 1);
+        assert_eq!(ops[0].source.kind, kind);
+        assert_eq!(ops[0].bytes, Ok(span(0x8ff4, 12)));
+    }
+    assert_eq!(a.before(1, &SSP).unwrap().constant, Some(0x8ff4));
+    assert_eq!(a.before(2, &reg(A::A0)).unwrap().constant, None);
+    assert_eq!(a.memory_operands(2).unwrap()[0].bytes, Ok(span(0x9000, 4)));
+    // MOVEM.W (A0)+,D0/A0 followed by MOVE.W (A0),D0.
+    let loaded = facts(&[0x4c98, 0x0101, 0x3010], User, &[(reg(A::A0), 0x3000)]);
+    assert_eq!(
+        loaded.memory_operands(1).unwrap()[0].bytes,
+        Ok(span(0x3004, 2))
+    );
+}
+fn physical(i: u16) -> L {
+    if i == 7 { SSP } else { reg(A::ALL[i as usize]) }
+}
+fn incoming(i: u16) -> u32 {
+    0x2000 + 0x100 * u32::from(i)
+}
+fn step(i: u16, width: u32) -> u32 {
+    if i == 7 { width.max(2) } else { width }
+}
+
+#[test]
+fn paired_operands_apply_each_update_in_order_including_repeated_registers() {
+    // CMPM, ADDX, SUBX (B/W/L) and ABCD, SBCD (B).
+    for opcode in [0xb108, 0xd108, 0x9108, 0xc108, 0x8108] {
+        let cmp = opcode == 0xb108;
+        let sizes = if matches!(opcode, 0xc108 | 0x8108) {
+            1
+        } else {
+            3
+        };
+        for size in 0..sizes {
+            let width = 1 << size;
+            for src in 0..8 {
+                for dst in 0..8 {
+                    let word = opcode | (dst << 9) | (size << 6) | src;
+                    let mut seeds = vec![(physical(src), incoming(src))];
+                    if src != dst {
+                        seeds.push((physical(dst), incoming(dst)));
+                    }
+                    let a = facts(&[word], Supervisor, &seeds);
+                    let actual = a.memory_operands(0).unwrap();
+                    let first = if cmp {
+                        incoming(src)
+                    } else {
+                        incoming(src) - step(src, width)
+                    };
+                    let dst_base = if src != dst {
+                        incoming(dst)
+                    } else if cmp {
+                        first + step(src, width)
+                    } else {
+                        first
+                    };
+                    let second = if cmp {
+                        dst_base
+                    } else {
+                        dst_base - step(dst, width)
+                    };
+                    assert_eq!(actual.len(), if cmp { 2 } else { 3 }, "{word:04x}");
+                    assert_eq!(
+                        (actual[0].source.kind, actual[0].bytes),
+                        (Read, Ok(span(first, width))),
+                        "{word:04x}"
+                    );
+                    assert_eq!(
+                        (actual[1].source.kind, actual[1].bytes),
+                        (Read, Ok(span(second, width))),
+                        "{word:04x}"
+                    );
+                    if !cmp {
+                        assert_eq!(
+                            (actual[2].source.kind, actual[2].bytes),
+                            (Write, Ok(span(second, width))),
+                            "{word:04x}"
+                        );
+                    }
+                    let after = if cmp {
+                        second + step(dst, width)
+                    } else {
+                        second
+                    };
+                    assert_eq!(
+                        a.after(0, &physical(dst)).unwrap().constant,
+                        Some(after),
+                        "{word:04x}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn move_destination_sees_updated_base_or_index_and_rmw_steps_once() {
+    let a0 = reg(A::A0);
+    // MOVE.W (A0)+,(A0)+ then CLR.W (A0)+
+    let a = facts(&[0x30d8, 0x4258], Supervisor, &[(a0, 0x2000)]);
+    let ops = a.memory_operands(0).unwrap();
+    assert_eq!(ops.len(), 2);
+    assert_eq!(ops[0].bytes, Ok(span(0x2000, 2)));
+    assert_eq!(ops[1].bytes, Ok(span(0x2002, 2)));
+    let clear = a.memory_operands(1).unwrap();
+    assert_eq!((clear[0].source.kind, clear[1].source.kind), (Read, Write));
+    assert!(clear.iter().all(|o| o.bytes == Ok(span(0x2004, 2))));
+    assert_eq!(a.after(1, &a0).unwrap().constant, Some(0x2006));
+    // MOVE.W (A0)+,(0,A1,A0.W) uses updated A0.W = -2.
+    let indexed = facts(
+        &[0x3398, 0x8000],
+        Supervisor,
+        &[(a0, 0xfffc), (reg(A::A1), 0x2000)],
+    );
+    assert_eq!(
+        indexed.memory_operands(0).unwrap()[1].bytes,
+        Ok(span(0x1ffe, 2))
+    );
+    let missing = facts(&[0x3398, 0x8000], Supervisor, &[(a0, 0xfffc)]);
+    let ops = missing.memory_operands(0).unwrap();
+    assert_eq!(ops[0].bytes, Ok(span(0xfffc, 2)));
+    assert_eq!(ops[1].bytes, Err(Error::Unresolved));
+}
+
+#[test]
+fn normal_frames_select_the_right_bank_and_exception_frames_stay_explicit() {
+    let frame = reg(A::A6);
+    // LINK A6,#-8, UNLK A6, RTS
+    for (mode, sp) in [(User, 0x8000), (Supervisor, 0x9000)] {
+        let a = facts(
+            &[0x4e56, 0xfff8, 0x4e5e, 0x4e75],
+            mode,
+            &[(USP, 0x8000), (SSP, 0x9000), (frame, 0)],
+        );
+        let active = if mode == Supervisor { SSP } else { USP };
+        assert_eq!(a.before(1, &active).unwrap().constant, Some(sp - 12));
+        for (i, kind, addr) in [(0, Write, sp - 4), (1, Read, sp - 4), (2, Read, sp)] {
+            let o = a.memory_operands(i).unwrap()[0];
+            assert_eq!((o.source.kind, o.bytes), (kind, Ok(span(addr, 4))));
+        }
+    }
+    let unknown = facts(&[0x4e75], Unknown, &[(USP, 0x8000), (SSP, 0x9000)]);
+    assert_eq!(
+        unknown.memory_operands(0).unwrap()[0].bytes,
+        Err(Error::Unresolved)
+    );
+    let trap = facts(&[0x4e76], Supervisor, &[(SSP, 0x9000)]);
+    let ops = trap.memory_operands(0).unwrap();
+    assert_eq!(ops.len(), 2);
+    assert!(ops.iter().all(|o| o.source.occurrence == Conditional));
+    assert_eq!(ops[0].bytes, Err(Error::Unsupported));
+    assert_eq!(ops[1].bytes, Ok(span(7 * 4, 4)));
+    assert!(matches!(
+        trap.verify_memory(&Policy {
+            readable: &[ByteSpan::ALL],
+            writable: &[ByteSpan::ALL],
+            protected: &[]
+        }),
+        Err(Violation::Operand {
+            reason: Reason::Address(Error::Unsupported),
+            ..
+        })
+    ));
+}
+
+#[test]
+fn pc_extensions_alignment_and_bus_edges_apply_to_the_whole_layout() {
+    let pc = facts(&[0x4cfb, 3, 0x0006], Supervisor, &[(D0, 0xfffe)]);
+    assert_eq!(pc.memory_operands(0).unwrap()[0].bytes, Ok(span(0x1008, 8)));
+    let resolve = |words: &[u16], n| {
+        facts(words, Supervisor, &[(reg(A::A0), n)])
+            .memory_operands(0)
+            .unwrap()[0]
+            .bytes
+    };
+    assert_eq!(resolve(&[0x4cd0, 3], 0x22ff_fff8), Ok(span(0x22ff_fff8, 8)));
+    assert_eq!(resolve(&[0x4cd0, 3], 0x22ff_fffa), Err(Error::Overflow));
+    assert_eq!(resolve(&[0x4cd0, 3], 0xffff_fffc), Err(Error::Overflow));
+    assert_eq!(
+        resolve(&[0x4cd0, 3], 3),
+        Err(Error::Misaligned {
+            address: 3,
+            alignment: 2
+        })
+    );
+    assert_eq!(resolve(&[0x01c8, 0], 0x00ff_fffb), Err(Error::Overflow));
+    assert_eq!(resolve(&[0x48e0, 0xc000], 4), Err(Error::Overflow));
+    assert_eq!(resolve(&[0x4cd0, 0], 0), Err(Error::Unsupported));
+}
+// Check conservation against the architectural facts. The independent
+// MC68000 manual first-word census lives in the CPU crate. Each first word
+// here uses one extension fixture, including a nonempty MOVEM mask.
+#[test]
+fn every_admitted_first_word_preserves_the_architectural_memory_inventory() {
+    use m68000::MemoryAddress as M;
+    let mut total = 0;
+    let mut seeds: Vec<_> = (0..8).map(|i| (physical(i), incoming(i))).collect();
+    seeds.push((D0, 0));
+    let regs: Vec<_> = seeds.iter().map(|&(l, _)| l).collect();
+    let at = point(Supervisor);
+    for word in 0u16..=u16::MAX {
+        let mut bytes = [0; 24];
+        bytes[..2].copy_from_slice(&word.to_be_bytes());
+        if word & 0xfb80 == 0x4880 && word & 0x38 != 0 {
+            bytes[3] = 3;
+        }
+        let Ok(decoded) = m68000::decode_bytes(&bytes) else {
+            continue;
+        };
+        let op = decoded.instruction;
+        let a = RegisterAnalysis::<Mc68000>::analyze_with_inputs(
+            &[(at.location, op)],
+            at,
+            &regs,
+            &seeds,
+        )
+        .unwrap_or_else(|e| panic!("{word:04x} {e:?}"));
+        let parts = a.memory_operands(0).unwrap();
+        let mut rest = parts.as_slice();
+        for source in &a.graph().facts().instructions()[0]
+            .semantics
+            .location_accesses
+        {
+            let L::Memory(m) = source.location else {
+                continue;
+            };
+            let count = rest
+                .iter()
+                .take_while(|o| std::ptr::eq(o.source, source))
+                .count();
+            assert!(count > 0, "lost {source:?} at {word:04x}");
+            let (current, remaining) = rest.split_at(count);
+            rest = remaining;
+            if matches!(m.address, M::StackFrame(_)) && (source.kind == Write || word == 0x4e73) {
+                assert_eq!(count, 1);
+                assert_eq!(current[0].bytes, Err(Error::Unsupported));
+                continue;
+            }
+            let repeated_read = source.kind == Read
+                && (word >> 9) & 7 == word & 7
+                && (matches!(word & 0xf138, 0xb108 | 0x9108 | 0xd108) && word & 0xc0 != 0xc0
+                    || matches!(word & 0xf1f8, 0xc108 | 0x8108));
+            let actual: u32 = current
+                .iter()
+                .map(|o| {
+                    let bytes = o
+                        .bytes
+                        .unwrap_or_else(|e| panic!("{word:04x} {op:?} {e:?}"));
+                    bytes.last() - bytes.first() + 1
+                })
+                .sum();
+            let expected = u32::from(m.element_count) * u32::from(m.element_byte_len);
+            assert_eq!(
+                actual,
+                expected * (1 + u32::from(repeated_read)),
+                "{word:04x}"
+            );
+        }
+        assert!(rest.is_empty(), "extra effect at {word:04x}");
+        total += 1;
+    }
+    assert_eq!(total, 45_816);
+}

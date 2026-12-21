@@ -763,8 +763,9 @@ that a sequence addresses one specific object, check its parts against
 that declaration separately. No policy here
 selects a mapper, device model or runtime memory contents.
 
-This is a derived view for the RP2A03, W65C816, SM83, Z80, PSX, ARM7TDMI,
-SH-2 and SH-4 register analyses. Existing explicit alignment and bounds consumers can supply
+This is a derived view for the RP2A03, W65C816, SM83, Z80, MC68000, PSX,
+ARM7TDMI, SH-2 and SH-4 register analyses. Existing explicit alignment
+and bounds consumers can supply
 checked spans in the same space. Other profiles keep their own address
 and update rules. No width-based default applies to unresolved, banked,
 segmented, aggregate or I/O locations. The protocol, encoded forms and
@@ -781,6 +782,16 @@ check that refining a location preserves the underlying effects.
   calls and returns retain their occurrence. A non-repeating block operation
   exposes one step. Keep port cycles and repeated block effects unsupported
   even if an associated memory byte is known.
+* MC68000 [effective addresses and transfers](https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf#page=232)
+  use logical addresses. Reject each transfer whose extent crosses a
+  24-bit bus boundary. Bytes can be odd, words and longwords must be even.
+  A7 steps by two on byte transfers. The second operand sees earlier
+  address updates, even when two reads share a storage fact. A single
+  read-modify-write destination updates its register once. MOVEM uses
+  the selected register count, including for predecrement. Its PC base
+  follows the mask. MOVEP exposes two or four separate byte lanes.
+  Empty masks, exception frames and unknown stack banks cannot certify
+  a memory policy. The caller handles aliases of the logical addresses.
 * RP2A03 [indexed operands](https://www.masswerk.at/6502/6502_instruction_set.html)
   distinguish zero-page and 16-bit addition. S names the next page-one
   store. Pushes decrement S after each byte and pulls increment it first.
