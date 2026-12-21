@@ -401,3 +401,7 @@ required-features = ["psx-r3000a", "sh2"]
 [[test]]
 name = "z80"
 required-features = ["z80"]
+
+[[test]]
+name = "z80_memory"
+required-features = ["z80"]

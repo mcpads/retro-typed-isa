@@ -763,8 +763,8 @@ that a sequence addresses one specific object, check its parts against
 that declaration separately. No policy here
 selects a mapper, device model or runtime memory contents.
 
-This is a derived view for the RP2A03, W65C816, SM83, PSX, ARM7TDMI, SH-2 and SH-4
-register analyses. Existing explicit alignment and bounds consumers can supply
+This is a derived view for the RP2A03, W65C816, SM83, Z80, PSX, ARM7TDMI,
+SH-2 and SH-4 register analyses. Existing explicit alignment and bounds consumers can supply
 checked spans in the same space. Other profiles keep their own address
 and update rules. No width-based default applies to unresolved, banked,
 segmented, aggregate or I/O locations. The protocol, encoded forms and
@@ -774,6 +774,13 @@ check that refining a location preserves the underlying effects.
 * SM83 uses the same pair and high-page inputs as `memory_accesses`.
   [Stack operations](https://rgbds.gbdev.io/assets/files/gbz80.7-f996438beda0455286987ce61fc8490d.pdf#page=14)
   decrement before a write and increment after a read. SP wraps in 16 bits.
+* Z80 [loads, exchanges and stack operations](https://www.zilog.com/docs/z80/um0080.pdf)
+  use 16-bit memory addresses. Sign-extend the displacement from IX or IY.
+  Split a word starting at `$FFFF` into two spans. PUSH, CALL and RST write
+  at SP minus two. POP, returns and exchanges use the old SP. Conditional
+  calls and returns retain their occurrence. A non-repeating block operation
+  exposes one step. Keep port cycles and repeated block effects unsupported
+  even if an associated memory byte is known.
 * RP2A03 [indexed operands](https://www.masswerk.at/6502/6502_instruction_set.html)
   distinguish zero-page and 16-bit addition. S names the next page-one
   store. Pushes decrement S after each byte and pulls increment it first.

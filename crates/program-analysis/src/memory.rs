@@ -15,6 +15,8 @@ mod policy;
 mod rp2a03;
 #[cfg(feature = "w65c816")]
 mod w65c816;
+#[cfg(feature = "z80")]
+mod z80;
 pub(super) use image::validate_image;
 pub use image::{Image, ImageAddress, ImageError, ImagePart, ImageRegion};
 pub use policy::{Policy, Reason, StridedViolation, Violation};
@@ -54,11 +56,12 @@ impl<S: MemoryProfile> RegisterAnalysis<S> {
     feature = "psx-r3000a",
     feature = "rp2a03",
     feature = "sm83",
-    feature = "w65c816"
+    feature = "w65c816",
+    feature = "z80"
 ))]
 type Parts = (ByteSpan, Option<ByteSpan>);
 
-#[cfg(any(feature = "rp2a03", feature = "sm83"))]
+#[cfg(any(feature = "rp2a03", feature = "sm83", feature = "z80"))]
 fn byte(n: u32) -> ByteSpan {
     ByteSpan::new(n, 1).expect("one byte")
 }
@@ -121,7 +124,8 @@ impl MemoryProfile for psx_r3000a::PsxR3000A {
     feature = "psx-r3000a",
     feature = "rp2a03",
     feature = "sm83",
-    feature = "w65c816"
+    feature = "w65c816",
+    feature = "z80"
 ))]
 fn collect<L>(
     accesses: &[LocationAccess<L>],

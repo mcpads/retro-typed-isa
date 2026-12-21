@@ -3,13 +3,20 @@
 //! <https://www.zilog.com/docs/z80/um0080.pdf>
 use crate::{RegisterAnalysis, RegisterProfile};
 use ::z80::{
-    AluOperation as Alu, ByteOperand as Op, ByteRegister as R, Condition, Flag as F,
+    AluOperation as Alu, ByteOperand as Op, ByteRegister as R, Condition, Flag as F, IndexRegister,
     Instruction as I, Location as L, Register16, RotateShiftOperation as Shift, Z80,
 };
 use L::{ByteRegister as Reg, Flag, StackPointer};
 
-pub(crate) fn pair(pair: Register16, read: impl Fn(&L) -> Option<u32>) -> Option<u16> {
-    match pair.byte_registers() {
+fn index_bytes(index: IndexRegister) -> (R, R) {
+    match index {
+        IndexRegister::Ix => (R::IxHigh, R::IxLow),
+        IndexRegister::Iy => (R::IyHigh, R::IyLow),
+    }
+}
+
+fn read_word(bytes: Option<(R, R)>, read: impl Fn(&L) -> Option<u32>) -> Option<u16> {
+    match bytes {
         Some((hi, lo)) => Some(u16::from_be_bytes([
             read(&Reg(hi))? as u8,
             read(&Reg(lo))? as u8,
@@ -18,8 +25,16 @@ pub(crate) fn pair(pair: Register16, read: impl Fn(&L) -> Option<u32>) -> Option
     }
 }
 
+pub(crate) fn pair(pair: Register16, read: impl Fn(&L) -> Option<u32>) -> Option<u16> {
+    read_word(pair.byte_registers(), read)
+}
+
 fn part(pair: Register16, n: u16, l: &L) -> Option<u32> {
-    match (pair.byte_registers(), *l) {
+    word_part(pair.byte_registers(), n, l)
+}
+
+fn word_part(bytes: Option<(R, R)>, n: u16, l: &L) -> Option<u32> {
+    match (bytes, *l) {
         (Some((hi, _)), Reg(r)) if r == hi => Some(u32::from(n >> 8)),
         (Some((_, lo)), Reg(r)) if r == lo => Some(u32::from(n & 255)),
         (None, StackPointer) => Some(n.into()),
@@ -112,6 +127,10 @@ impl RegisterAnalysis<Z80> {
     pub fn pair_before(&self, index: usize, r: Register16) -> Option<u16> {
         pair(r, |l| self.before(index, l)?.constant)
     }
+    /// Exact IX or IY on entry when both physical bytes are known.
+    pub fn index_before(&self, index: usize, r: IndexRegister) -> Option<u16> {
+        read_word(Some(index_bytes(r)), |l| self.before(index, l)?.constant)
+    }
     /// Taken sense of a documented condition, if its input flag is known.
     pub fn condition_before(&self, index: usize, c: Condition) -> Option<bool> {
         let (flag, want) = c.flag_test();
@@ -120,6 +139,8 @@ impl RegisterAnalysis<Z80> {
 }
 
 impl RegisterProfile for Z80 {
+    const RETAIN_INSTRUCTIONS: bool = true;
+
     fn tracks(l: &L) -> bool {
         match l {
             Reg(R::F | R::AlternateF) => false,
@@ -127,11 +148,27 @@ impl RegisterProfile for Z80 {
             _ => false,
         }
     }
+    fn accepts_input(_: &u16, l: &L, value: u32) -> bool {
+        match l {
+            Reg(_) => u8::try_from(value).is_ok(),
+            StackPointer => u16::try_from(value).is_ok(),
+            _ => false,
+        }
+    }
+
     fn constant(i: &I, _: &u16, dest: &L, read: impl Fn(&L) -> Option<u32>) -> Option<u32> {
         use I::*;
         use Register16::{Hl, Sp};
         let byte = |op: Op| read(&Reg(op.register()?)).map(|v| v as u8);
         let word = |p| pair(p, &read);
+        let index = |r| read_word(Some(index_bytes(r)), &read);
+        let index_part = |r, n| word_part(Some(index_bytes(r)), n, dest);
+        let add = |x: u16, y: u16, bytes| match *dest {
+            Flag(F::HalfCarry) => Some(u32::from((x & 0xfff) + (y & 0xfff) > 0xfff)),
+            Flag(F::Carry) => Some(u32::from(x.overflowing_add(y).1)),
+            Flag(F::Subtract) => Some(0),
+            _ => word_part(bytes, x.wrapping_add(y), dest),
+        };
         let result = |op, left, right| {
             let carry = matches!(op, Alu::Adc | Alu::Sbc) && read(&Flag(F::Carry))? != 0;
             ResultBits::alu(op, left, right, carry).get(*dest)
@@ -143,14 +180,37 @@ impl RegisterProfile for Z80 {
             IncRR(p) => part(p, word(p)?.wrapping_add(1), dest),
             DecRR(p) => part(p, word(p)?.wrapping_sub(1), dest),
             LdSPHL => part(Sp, word(Hl)?, dest),
-            AddHLRR(p) => {
-                let x = word(Hl)?;
-                let y = word(p)?;
+            LdIxImm(r, n) => index_part(r, n),
+            IncIx(r) => index_part(r, index(r)?.wrapping_add(1)),
+            DecIx(r) => index_part(r, index(r)?.wrapping_sub(1)),
+            LdSpIx(r) => part(Sp, index(r)?, dest),
+            AddHLRR(p) => add(word(Hl)?, word(p)?, Hl.byte_registers()),
+            AddIxRR(r, p) => {
+                let x = index(r)?;
+                // The HL selector denotes the prefixed index itself.
+                let y = if p == Hl { x } else { word(p)? };
+                add(x, y, Some(index_bytes(r)))
+            }
+            Ldi | Ldd | Cpi | Cpd | Ini | Ind | Outi | Outd => {
+                let step = if matches!(i, Ldi | Cpi | Ini | Outi) {
+                    1
+                } else {
+                    -1
+                };
                 match *dest {
-                    Flag(F::HalfCarry) => Some(u32::from((x & 0xfff) + (y & 0xfff) > 0xfff)),
-                    Flag(F::Carry) => Some(u32::from(x.overflowing_add(y).1)),
-                    Flag(F::Subtract) => Some(0),
-                    _ => part(Hl, x.wrapping_add(y), dest),
+                    Reg(R::H | R::L) => part(Hl, word(Hl)?.wrapping_add_signed(step), dest),
+                    Reg(R::D | R::E) => part(
+                        Register16::De,
+                        word(Register16::De)?.wrapping_add_signed(step),
+                        dest,
+                    ),
+                    Reg(R::B) if matches!(i, Ini | Ind | Outi | Outd) => {
+                        Some(byte(Op::B)?.wrapping_sub(1).into())
+                    }
+                    Reg(R::B | R::C) => {
+                        part(Register16::Bc, word(Register16::Bc)?.wrapping_sub(1), dest)
+                    }
+                    _ => None,
                 }
             }
             Push(_) | PushIx(_) | Call(_) | Rst(_) => part(Sp, word(Sp)?.wrapping_sub(2), dest),
