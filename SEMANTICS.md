@@ -521,7 +521,10 @@ On MC68000, track the low byte, word or longword of Dn, physical address
 registers and individual CCR bits. A7 uses the bank at the instruction.
 Unresolved A7 writes invalidate both possible stack pointers. MOVE,
 MOVEQ, immediate arithmetic, comparisons and immediate logical shifts
-use the operation width for the result and flags. MOVEA.W sign-extends.
+use the operation width for the result and flags. MOVEA.W and MOVEM.W
+loads sign-extend into full registers. A MOVEM.W store reads the low
+word of each data register. A brief Dn.W index uses only its low word.
+See the [width and PC base cases](crates/m68000/tests/source_semantics.rs).
 Address updates include the two-byte stack step on byte transfers.
 `condition_before` queries the incoming flag facts without pruning paths.
 The [profile rules](crates/program-analysis/src/profiles/m68000.rs) follow

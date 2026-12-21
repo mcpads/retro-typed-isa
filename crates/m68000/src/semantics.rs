@@ -1282,14 +1282,16 @@ fn address_inputs(
         | EffectiveAddress::AddressDisplacement { register, .. } => {
             read_address(accesses, at, register, AccessOccurrence::Always)
         }
-        EffectiveAddress::AddressIndex {
-            register, index, ..
-        } => {
-            read_address(accesses, at, register, AccessOccurrence::Always);
-            read_register(accesses, at, index.register, 4);
-        }
-        EffectiveAddress::ProgramCounterIndex { index, .. } => {
-            read_register(accesses, at, index.register, 4)
+        EffectiveAddress::AddressIndex { index, .. }
+        | EffectiveAddress::ProgramCounterIndex { index, .. } => {
+            if let EffectiveAddress::AddressIndex { register, .. } = effective_address {
+                read_address(accesses, at, register, AccessOccurrence::Always);
+            }
+            let width = match index.size {
+                crate::IndexSize::Word => 2,
+                crate::IndexSize::Long => 4,
+            };
+            read_register(accesses, at, index.register, width);
         }
         _ => {}
     }
@@ -1468,7 +1470,8 @@ fn move_multiple(
     );
     if matches!(direction, MoveMultipleDirection::MemoryToRegisters) {
         for register in selected {
-            write_register(accesses, at, register, width);
+            // MOVEM.W sign-extends the loaded word into all 32 bits.
+            write_register(accesses, at, register, 4);
         }
     }
 }

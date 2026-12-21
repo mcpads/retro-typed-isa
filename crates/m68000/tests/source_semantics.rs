@@ -54,6 +54,60 @@ fn movem_pc_base_follows_the_register_mask() {
     )));
 }
 
+fn data_accesses(
+    accesses: &[LocationAccess<Location>],
+    target: DataRegister,
+) -> Vec<(AccessKind, u8)> {
+    accesses
+        .iter()
+        .filter_map(|a| match a.location {
+            Location::DataRegister { register, byte_len } if register == target => {
+                Some((a.kind, byte_len))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn movem_word_load_replaces_the_whole_register_but_stores_only_read_the_low_word() {
+    // M68000PRM 4-128. The memory element is a word in both directions.
+    // Only the load sign-extends its result to the entire destination.
+    for (opcode, width) in [(0x90, 2), (0xd0, 4)] {
+        for load in [false, true] {
+            let raw = [if load { 0x4c } else { 0x48 }, opcode, 0, 1];
+            let op = m68000::decode_bytes(&raw).unwrap().instruction;
+            let facts = Mc68000::semantics(&op, &point(PrivilegeMode::User)).unwrap();
+            let data = data_accesses(&facts.location_accesses, DataRegister::D0);
+            let expected = if load {
+                (AccessKind::Write, 4)
+            } else {
+                (AccessKind::Read, width)
+            };
+            assert_eq!(data, [expected], "{op:?}");
+            assert!(facts.location_accesses.iter().any(|a| matches!(
+                a.location, Location::Memory(m) if m.element_byte_len == width
+            )));
+        }
+    }
+}
+
+#[test]
+fn brief_data_index_reads_only_the_selected_width() {
+    // M68000PRM §§2.2.7 and 2.2.12. MOVE.W (0,A0,D1.W/L),D0
+    // and MOVE.W (0,PC,D1.W/L),D0 select the same register part.
+    for mode in [0x30, 0x3b] {
+        for (extension, width) in [(0x10, 2), (0x18, 4)] {
+            let op = m68000::decode_bytes(&[0x30, mode, extension, 0])
+                .unwrap()
+                .instruction;
+            let facts = Mc68000::semantics(&op, &point(PrivilegeMode::User)).unwrap();
+            let widths = data_accesses(&facts.location_accesses, DataRegister::D1);
+            assert_eq!(widths, [(AccessKind::Read, width)], "{op:?}");
+        }
+    }
+}
+
 #[test]
 fn external_memory_is_not_internal_register_storage() {
     let at = point(PrivilegeMode::Supervisor);

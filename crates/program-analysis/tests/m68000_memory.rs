@@ -6,7 +6,7 @@ use m68000::{
     PrivilegeMode::{self, *},
 };
 use program_analysis::{
-    ByteSpan, RegisterAnalysis,
+    ByteSpan, Definition, RegisterAnalysis,
     alignment::{Error, verify_m68000},
     memory::{Policy, Reason, Violation},
 };
@@ -108,7 +108,14 @@ fn movem_uses_the_entire_mask_and_the_final_postincrement_base() {
     assert_eq!(a.before(2, &reg(A::A0)).unwrap().constant, None);
     assert_eq!(a.memory_operands(2).unwrap()[0].bytes, Ok(span(0x9000, 4)));
     // MOVEM.W (A0)+,D0/A0 followed by MOVE.W (A0),D0.
-    let loaded = facts(&[0x4c98, 0x0101, 0x3010], User, &[(reg(A::A0), 0x3000)]);
+    let loaded = facts(
+        &[0x4c98, 0x0101, 0x3010],
+        User,
+        &[(reg(A::A0), 0x3000), (D0, 0x8000_ffff)],
+    );
+    let data = loaded.before(1, &D0).unwrap();
+    assert_eq!(data.constant, None);
+    assert_eq!(data.definitions, [Definition::Write(0)].into());
     assert_eq!(
         loaded.memory_operands(1).unwrap()[0].bytes,
         Ok(span(0x3004, 2))
