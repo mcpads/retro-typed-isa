@@ -4,6 +4,7 @@ use super::MemoryProfile;
 use crate::{
     ByteSpan, RegisterAnalysis,
     alignment::{Access, Error},
+    bounds::StridedSpan,
 };
 use std::hash::Hash;
 use typed_isa_core::{AccessKind, LocatedPoint};
@@ -67,7 +68,45 @@ pub enum Violation {
     },
 }
 
+/// First failed transfer in a progression, in the original index space.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("index {index} fails memory policy ({reason})")]
+pub struct StridedViolation {
+    /// Index supplied to the address expression.
+    pub index: u32,
+    /// The same failure as checking this element in isolation.
+    #[source]
+    pub reason: Reason,
+}
+
 impl Policy<'_> {
+    /// Apply [Self::check] to all selected transfers, skipping gaps.
+    /// Work depends on the permission ranges, independent of the number
+    /// of transfers. Return the first violation in ascending index order.
+    pub fn check_strided(
+        &self,
+        kind: AccessKind,
+        spans: StridedSpan,
+    ) -> Result<(), StridedViolation> {
+        let allowed = match kind {
+            AccessKind::Read => self.readable,
+            AccessKind::Write => self.writable,
+        };
+        let outside = spans.first_outside(allowed);
+        let blocked = self
+            .protected
+            .iter()
+            .filter(|_| kind == AccessKind::Write)
+            .filter_map(|&area| spans.first_overlap(area))
+            .min();
+        if let Some(index) = outside.into_iter().chain(blocked).min() {
+            let bytes = spans.element(index).expect("projected element");
+            self.check(Access { kind, bytes })
+                .map_err(|reason| StridedViolation { index, reason })?;
+        }
+        Ok(())
+    }
+
     /// Check a single resolved access, such as an [alignment](crate::alignment)
     /// result. The caller must include all operands of interest.
     pub fn check(&self, access: Access) -> Result<(), Reason> {

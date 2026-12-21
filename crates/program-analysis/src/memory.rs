@@ -17,7 +17,7 @@ mod rp2a03;
 mod w65c816;
 pub(super) use image::validate_image;
 pub use image::{Image, ImageAddress, ImageError, ImagePart, ImageRegion};
-pub use policy::{Policy, Reason, Violation};
+pub use policy::{Policy, Reason, StridedViolation, Violation};
 
 /// One contiguous portion of an architectural memory access. A wrapped
 /// access produces two portions with the same source. An unresolved

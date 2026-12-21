@@ -721,6 +721,25 @@ intentionally shared storage once and check each use against that storage.
 The consumer establishes the mapping, allowed aliases, field widths,
 index domain and any association between a reference and its declaration.
 
+#### Strided fields
+
+For an exact set of transfers, [keep the progression](API.md#check-strided-fields)
+including its original index domain. Invert each allowed byte interval
+to the indices whose entire element fits. Merge those index intervals
+and find the first missing index. For writes also find the first element
+that intersects any protected byte. Apply the ordinary single-access
+policy at the earliest failure. Adjacent byte permissions cannot combine
+to authorize one element. Work scales with the number of declared
+intervals even when all 32-bit indices are selected.
+
+Two progressions first intersect at a start of one of their elements.
+Within the other progression's extent a start is covered when its offset
+modulo the other stride is below the other width. Count these hits in
+successively smaller prefixes to locate the first one in each direction.
+This calculation uses widened integer arithmetic. It assumes no particular
+loop structure or number of iterations beyond the supplied domain.
+See the [independent byte and permission checks](crates/program-analysis/tests/strided.rs).
+
 ### Resolved memory operands
 
 At the consumer layer, refine the existing memory accesses at a

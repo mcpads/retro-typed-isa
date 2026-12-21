@@ -55,6 +55,7 @@ cargo run --locked -p sm83 --example placed_instruction
 | Which instructions are reachable and which writes feed a read? | [`FlowGraph` and `RegisterAnalysis`](API.md#control-flow-and-registers) |
 | Does every path satisfy my conditions? | [Path checks and register values](API.md#check-every-path) |
 | Does an access hit the intended field with the required alignment? | [Effective addresses and bounds](API.md#addresses-and-bounds) |
+| Can two strided fields share a byte? | [Strided fields](API.md#check-strided-fields) |
 | Can a reachable instruction touch protected bytes? | [Memory permissions](API.md#check-memory-permissions) |
 | Can a store overwrite code or a literal that the analysis relied on? | [Image protection](API.md#protect-code-and-literals) |
 | What does a call preserve or overwrite? | [Calls and stack frames](API.md#calls-and-stack-frames) |

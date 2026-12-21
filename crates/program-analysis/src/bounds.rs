@@ -5,6 +5,9 @@
 use crate::{ByteSpan, alignment};
 use std::ops::RangeInclusive;
 
+mod strided;
+pub use strided::StridedSpan;
+
 /// Failure to establish a table layout or one of its uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
@@ -125,6 +128,20 @@ impl Table {
         width: u32,
         alignment: u32,
     ) -> Result<ByteSpan, Error> {
+        Ok(self
+            .field_spans(indices, offset, width, alignment)?
+            .extent())
+    }
+
+    /// Select only the field bytes in each record, excluding gaps.
+    /// Use [crate::memory::Policy::check_strided] to check permissions.
+    pub fn field_spans(
+        self,
+        indices: RangeInclusive<u32>,
+        offset: u32,
+        width: u32,
+        alignment: u32,
+    ) -> Result<StridedSpan, Error> {
         if indices.is_empty() || width == 0 {
             return Err(alignment::Error::InvalidLayout.into());
         }
@@ -143,7 +160,7 @@ impl Table {
         }
         // The field fits in the first record, whose last byte was checked at construction.
         let base = self.bytes.first() + offset;
-        Ok(alignment::check_indexed(
+        Ok(StridedSpan::new(
             base,
             indices,
             self.stride,

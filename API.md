@@ -382,6 +382,27 @@ with the required operation and `Table::field` for the expected index.
 cargo run --locked -p program-analysis --example checked_alignment
 ```
 
+### Check strided fields
+
+Use `table.field_spans(indices, offset, width, alignment)` to keep the
+individual transfers. For an address progression independent of a table,
+use `bounds::StridedSpan::new(base, indices, stride, width, alignment)`.
+The caller supplies the inclusive index range and proves the expression.
+
+* `fields.element(i)` returns one selected byte range.
+* `fields.first_overlap(bytes)` returns the first index touching an interval.
+* `fields.first_shared_byte(other)` finds the first byte used by both layouts.
+* `policy.check_strided(Write, fields)` checks each selected write and
+  reports the first failing index and its usual permission error.
+
+`Table::field` and `fields.extent()` include the gaps. The
+[strided example](crates/program-analysis/examples/checked_strided.rs)
+allows a protected gap and rejects a write touching the final selected byte.
+
+```sh
+cargo run --locked -p program-analysis --no-default-features --example checked_strided
+```
+
 ### Check memory permissions
 
 Use [`memory::Policy`](crates/program-analysis/src/memory/policy.rs) to
