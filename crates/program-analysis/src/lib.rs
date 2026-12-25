@@ -307,7 +307,7 @@ where
         inputs: &[(S::Location, u32)],
         literals: &[(u32, [u8; 4])],
     ) -> Result<Self, AnalysisError<S::SemanticError>> {
-        let pool = memory::validate_image::<S>(code, literals, |_| {})?;
+        let pool = memory::validate_image::<S>(code, literals, |_, _| {})?;
         Self::analyze_with_pool(code, entry, locations, inputs, &pool)
     }
 }

@@ -133,6 +133,7 @@ within each overlapping region. An exception grants no permission under
 identifies the store and the affected instruction, word or region.
 Instruction indices always refer to the original code list.
 See the [assumptions](../reference/analysis/memory.md#image-protection).
+To reuse the inventory with a final write plan, [check the installed bytes](image.md#compare-the-installed-bytes).
 
 The [MC68000 example](../crates/program-analysis/examples/checked_m68000_memory.rs)
 admits a MOVEP store to four alternating bytes and rejects a store to

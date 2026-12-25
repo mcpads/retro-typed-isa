@@ -6,6 +6,9 @@ use crate::{AnalysisError, ByteSpan, RegisterAnalysis, RegisterProfile, bounds};
 use std::{collections::BTreeMap, hash::Hash};
 use typed_isa_core::LocatedPoint;
 
+mod output;
+pub use output::OutputError;
+
 /// A code location in the logical byte space used for data permissions.
 /// Reject an instruction that crosses a boundary in that coordinate system.
 pub trait ImageAddress {
@@ -105,13 +108,28 @@ pub enum ImageError<E: std::error::Error + 'static> {
     },
 }
 
-/// Typed code and optional protected data for a single entry analysis.
+/// Typed code and optional protected data for independent entry analyses.
 /// Supply the mapping, aliases, execution boundaries and external effects.
 /// Only writes on this graph are checked.
 pub struct Image<'a, S: MemoryProfile> {
     code: &'a [(S::CodeLocation, S::Instruction)],
     literals: &'a [(u32, [u8; 4])],
     regions: &'a [ImageRegion<'a>],
+}
+
+/// Validated instructions, immutable words and region boundaries shared by
+/// all checks on the same inventory. Obtain one with [Image::prepare].
+/// Preparation alone checks neither installed bytes nor reachable accesses.
+#[derive(Debug)]
+pub struct PreparedImage<'a, S: MemoryProfile> {
+    code: &'a [(S::CodeLocation, S::Instruction)],
+    regions: &'a [ImageRegion<'a>],
+    pool: BTreeMap<u32, [u8; 4]>,
+    // Instruction encodings in input order, without gaps or literal data.
+    encoded: Vec<u8>,
+    // One span per instruction followed by one per literal in address order.
+    spans: Vec<ByteSpan>,
+    order: Vec<usize>,
 }
 
 impl<'a, S: MemoryProfile> Image<'a, S> {
@@ -142,12 +160,11 @@ impl<'a, S: MemoryProfile<CodeLocation = u32>> Image<'a, S> {
     }
 }
 
-// Both public entry points validate the same image. Analysis without
-// write protection need not store the instruction spans.
+// Register analysis without write protection can discard the encodings.
 pub(crate) fn validate_image<S: RegisterProfile>(
     code: &[(S::CodeLocation, S::Instruction)],
     words: &[(u32, [u8; 4])],
-    mut instruction: impl FnMut(ByteSpan),
+    mut instruction: impl FnMut(ByteSpan, &[u8]),
 ) -> Result<BTreeMap<u32, [u8; 4]>, AnalysisError<S::SemanticError>>
 where
     S::CodeLocation: ImageAddress,
@@ -164,15 +181,16 @@ where
         let span = u32::try_from(encoded.len().get())
             .ok()
             .and_then(|n| pc.instruction_bytes(n))
+            .filter(|s| (s.last() - s.first()) as usize == encoded.len().get() - 1)
             .ok_or(invalid)?;
         if let Some((&at, _)) = pool.range((span.first() & !3)..=span.last()).next() {
             return Err(AnalysisError::Literal(at));
         }
-        instruction(span);
+        instruction(span, encoded.as_slice());
     }
     Ok(pool)
 }
-impl<S: MemoryProfile> Image<'_, S>
+impl<'a, S: MemoryProfile> Image<'a, S>
 where
     S::CodeLocation: ImageAddress + Hash,
     S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
@@ -187,37 +205,81 @@ where
         inputs: &[(S::Location, u32)],
         policy: &Policy<'_>,
     ) -> Result<RegisterAnalysis<S>, ImageError<S::SemanticError>> {
+        self.prepare()?.verify(entry, locations, inputs, policy)
+    }
+
+    /// Validate and retain the full inventory, including unreachable code
+    /// and unused words. Use [PreparedImage::check_output] to compare it to
+    /// a supplied output and [PreparedImage::verify] to check an entry.
+    pub fn prepare(&self) -> Result<PreparedImage<'a, S>, ImageError<S::SemanticError>> {
         let mut spans = Vec::with_capacity(self.code.len() + self.literals.len());
-        let pool = validate_image::<S>(self.code, self.literals, |span| spans.push(span))?;
+        let mut encoded = Vec::new();
+        let pool = validate_image::<S>(self.code, self.literals, |span, bytes| {
+            spans.push(span);
+            encoded.extend_from_slice(bytes);
+        })?;
         spans.extend(
             pool.keys()
                 .map(|&addr| ByteSpan::new(addr, 4).expect("aligned literal")),
         );
         let order = bounds::disjoint_order(&spans)?;
-        // All fixed spans are disjoint, so both ends are monotone.
-        let fixed = |bytes: ByteSpan| {
-            let pos = order.partition_point(|&i| spans[i].last() < bytes.first());
-            let &i = order.get(pos)?;
-            let span = spans[i];
-            if !span.overlaps(bytes) {
-                return None;
-            }
-            let part = if i < self.code.len() {
-                ImagePart::Instruction(i)
-            } else {
-                ImagePart::Literal(span.first())
-            };
-            Some((part, span.first().max(bytes.first())))
+        let image = PreparedImage {
+            code: self.code,
+            regions: self.regions,
+            pool,
+            encoded,
+            spans,
+            order,
         };
         for (region, r) in self.regions.iter().enumerate() {
             for (exception, &allowed) in r.exceptions.iter().enumerate() {
-                if !r.bytes.contains(allowed) || fixed(allowed).is_some() {
+                if !r.bytes.contains(allowed) || image.fixed(allowed).is_some() {
                     return Err(ImageError::Exception { region, exception });
                 }
             }
         }
-        let facts =
-            RegisterAnalysis::<S>::analyze_with_pool(self.code, entry, locations, inputs, &pool)?;
+        Ok(image)
+    }
+}
+
+impl<S: MemoryProfile> PreparedImage<'_, S> {
+    fn part(&self, index: usize) -> ImagePart {
+        if index < self.code.len() {
+            ImagePart::Instruction(index)
+        } else {
+            ImagePart::Literal(self.spans[index].first())
+        }
+    }
+
+    fn fixed(&self, bytes: ByteSpan) -> Option<(ImagePart, u32)> {
+        // All fixed spans are disjoint, so both ends are monotone.
+        let pos = self
+            .order
+            .partition_point(|&i| self.spans[i].last() < bytes.first());
+        let &i = self.order.get(pos)?;
+        let span = self.spans[i];
+        span.overlaps(bytes)
+            .then(|| (self.part(i), span.first().max(bytes.first())))
+    }
+}
+
+impl<S: MemoryProfile> PreparedImage<'_, S>
+where
+    S::CodeLocation: Hash,
+    S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
+{
+    /// Check one independent entry in logical byte space. All supplied code
+    /// and words remain protected, including inputs outside this graph.
+    pub fn verify(
+        &self,
+        entry: S::AnalysisPoint,
+        locations: &[S::Location],
+        inputs: &[(S::Location, u32)],
+        policy: &Policy<'_>,
+    ) -> Result<RegisterAnalysis<S>, ImageError<S::SemanticError>> {
+        let facts = RegisterAnalysis::<S>::analyze_with_pool(
+            self.code, entry, locations, inputs, &self.pool,
+        )?;
         facts.verify_memory_with(policy, |input, operand, bytes| {
             let write = |part, address| ImageError::Write {
                 input,
@@ -225,7 +287,7 @@ where
                 part,
                 address,
             };
-            if let Some((part, address)) = fixed(bytes) {
+            if let Some((part, address)) = self.fixed(bytes) {
                 return Err(write(part, address));
             }
             for (i, r) in self.regions.iter().enumerate() {

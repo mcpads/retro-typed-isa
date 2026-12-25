@@ -44,6 +44,9 @@ w65c816 = { path = "../w65c816", optional = true }
 z80 = { path = "../z80", optional = true }
 thiserror.workspace = true
 
+[dev-dependencies]
+expected-write = { path = "../expected-write" }
+
 [lints]
 workspace = true
 
@@ -157,6 +160,10 @@ required-features = ["z80"]
 [[example]]
 name = "guarded_callback"
 required-features = ["psx-r3000a"]
+
+[[example]]
+name = "installed_image"
+required-features = ["sh4"]
 
 [[test]]
 name = "alignment"

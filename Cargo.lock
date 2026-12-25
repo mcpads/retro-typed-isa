@@ -117,6 +117,7 @@ dependencies = [
  "allegrex",
  "arm7tdmi",
  "arm946e-s",
+ "expected-write",
  "m68000",
  "psx-r3000a",
  "rp2a03",

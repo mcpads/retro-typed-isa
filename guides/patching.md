@@ -14,6 +14,9 @@ independent typed assembly and map each instruction byte to its file offset.
 The plan checks the original bytes before writing. Its `audit` method also
 accepts output built by another tool.
 
+When a memory check relies on the installed instructions or literal words,
+[compare those bytes to the same output](image.md#compare-the-installed-bytes).
+
 For an existing `WritePlan`, `TypedSources` can bind several code writes to
 one region. Enable the `expected-write` feature of `w65c816` to use
 [`bind_program_writes`](../crates/w65c816/src/writes.rs). The

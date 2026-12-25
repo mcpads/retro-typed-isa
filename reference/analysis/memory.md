@@ -91,9 +91,10 @@ contiguous part of a split access. Each additional protected region
 may admit explicitly declared data exceptions wholly inside that region
 and disjoint from code and literals. All ordinary policy checks and
 other regions remain in force. The result covers this entry and graph.
-It assumes that the supplied instructions and words match the image
-at entry. Physical aliases, external writers, opaque exits, interrupts
-and device behavior remain caller obligations.
+Use the [installed byte check](image.md#installed-bytes) to compare
+instructions and words to the output. The caller establishes that those
+bytes are present at entry and accounts for physical aliases, external
+writers, opaque exits, interrupts and device behavior.
 
 ### SuperH address updates
 

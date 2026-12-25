@@ -176,3 +176,81 @@ fn every_supplied_word_is_protected_even_if_the_store_uses_only_entry_registers(
         ));
     }
 }
+
+#[test]
+fn the_output_check_covers_each_fixed_byte_even_outside_the_graph() {
+    use program_analysis::memory::OutputError;
+
+    // The first instruction is unreachable from AT. Neither constant is loaded.
+    let code = [(0x118, op(0xe1a0_1001)), (0x100, op(0xe1a0_0000))];
+    let words = [(0xffff_fffc, [1, 2, 3, 4]), (0x120, [9, 8, 7, 6])];
+    let image = Image::<Arm>::new(&code)
+        .with_literals(&words)
+        .prepare()
+        .unwrap();
+    let facts = image.verify(AT, &[], &[], &ALL).unwrap();
+    assert_eq!(facts.graph().facts().instructions().len(), 1);
+
+    // A header, interleaved byte lanes and a gap in the image.
+    let output = [
+        0xff, 0x00, 0x01, 0x00, 0x10, 0xa0, 0xa0, 0xe1, 0xe1, 1, 2, 3, 4, 0xaa, 9, 8, 7, 6,
+    ];
+    let offset = |a| match a {
+        0x100..=0x103 => Some(1 + (a - 0x100) as usize * 2),
+        0x118..=0x11b => Some(2 + (a - 0x118) as usize * 2),
+        0x120..=0x123 => Some(14 + (a - 0x120) as usize),
+        0xffff_fffc..=u32::MAX => Some(9 + (a - 0xffff_fffc) as usize),
+        _ => None,
+    };
+    image.check_output(&output, offset).unwrap();
+    for (start, part) in [
+        (0x100, ImagePart::Instruction(1)),
+        (0x118, ImagePart::Instruction(0)),
+        (0x120, ImagePart::Literal(0x120)),
+        (0xffff_fffc, ImagePart::Literal(0xffff_fffc)),
+    ] {
+        for address in start..=start + 3 {
+            let mut changed = output;
+            let index = offset(address).unwrap();
+            changed[index] ^= 0x80;
+            assert_eq!(
+                image.check_output(&changed, offset),
+                Err(OutputError::Mismatch {
+                    part,
+                    address,
+                    offset: index,
+                    expected: output[index],
+                    actual: changed[index],
+                })
+            );
+            assert_eq!(
+                image.check_output(&output, |pc| offset(pc).filter(|_| pc != address)),
+                Err(OutputError::Unmapped { part, address })
+            );
+        }
+    }
+    assert_eq!(
+        image.check_output(&output[..17], offset),
+        Err(OutputError::Outside {
+            part: ImagePart::Literal(0x120),
+            address: 0x123,
+            offset: 17
+        })
+    );
+    // The two matching high bytes cannot witness distinct installed bytes.
+    assert_eq!(
+        image.check_output(&output, |a| if a == 0x103 { Some(8) } else { offset(a) }),
+        Err(OutputError::Collision {
+            first: 0x11b,
+            second: 0x103,
+            offset: 8
+        })
+    );
+    assert_eq!(
+        Image::<Arm>::new(&[])
+            .prepare()
+            .unwrap()
+            .check_output(&output, offset),
+        Err(OutputError::Empty)
+    );
+}

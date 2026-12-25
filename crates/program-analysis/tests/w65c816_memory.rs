@@ -287,6 +287,14 @@ fn the_code_bank_is_part_of_image_identity_and_an_instruction_cannot_cross_it() 
         )
     };
     run(0x90, 0x8000).unwrap();
+    let last = [(CodeLocation::new(0x90, 0xfffc), store.clone())];
+    Image::<W65C816M8X8>::new(&last)
+        .prepare()
+        .unwrap()
+        .check_output(&[0x8f, 0x03, 0x80, 0x91], |address| {
+            Some(address.checked_sub(0x90fffc)? as usize)
+        })
+        .unwrap();
     assert!(matches!(
         run(0x91, 0x8000),
         Err(ImageError::Write {

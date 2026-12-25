@@ -20,7 +20,9 @@ mod w65c816;
 #[cfg(feature = "z80")]
 mod z80;
 pub(super) use image::validate_image;
-pub use image::{Image, ImageAddress, ImageError, ImagePart, ImageRegion};
+pub use image::{
+    Image, ImageAddress, ImageError, ImagePart, ImageRegion, OutputError, PreparedImage,
+};
 pub use policy::{Policy, Reason, StridedViolation, Violation};
 
 /// One contiguous portion of an architectural memory access. A wrapped

@@ -101,3 +101,7 @@ keeping the source and placement consistent across calls.
 its own output. A separate `WritePlan::audit` validates the plan and resolves
 sources afresh. Both paths check planned bytes, protected regions and every
 gap between writes. Every byte added by image growth must have an owner.
+
+An independent [analysis inventory](analysis/image.md#installed-bytes)
+may require particular instructions or data at runtime addresses. Compare
+its mapped bytes against the same output, including retained bytes.
