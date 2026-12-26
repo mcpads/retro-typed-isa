@@ -66,6 +66,28 @@ impl RegisterProfile for Allegrex {
         Self::value(i, at, dest, |l| read(l).into()).constant()
     }
 
+    fn result_mask(
+        i: &I,
+        _: &AnalysisPoint,
+        _: &L,
+        read: impl Fn(&L) -> Option<u32>,
+    ) -> Option<u32> {
+        match *i {
+            I::LogicalImmediate {
+                operation: Logic::And,
+                immediate,
+                ..
+            } => Some(u32::from(immediate)),
+            I::ThreeRegister {
+                operation: Op::And,
+                left,
+                right,
+                ..
+            } => read(&G(left)).or_else(|| read(&G(right))),
+            _ => None,
+        }
+    }
+
     fn value(
         i: &I,
         at: &AnalysisPoint,
@@ -103,7 +125,7 @@ impl RegisterProfile for Allegrex {
                 match (operation, a, b) {
                     (Op::AddUnsigned, _, _) => a.plus(b),
                     (Op::SubtractUnsigned, _, Constant(n)) => a.add_signed(n.wrapping_neg() as i32),
-                    (Op::And, x, Constant(n)) | (Op::And, Constant(n), x) => x.masked(n),
+                    (Op::And, x, y) => x.and(y),
                     (Op::Or, x, Constant(0)) | (Op::Or, Constant(0), x) => x,
                     (Op::Or, Constant(x), Constant(y)) => Constant(x | y),
                     (Op::SetLessThanUnsigned, Constant(x), Constant(y)) => {

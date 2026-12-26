@@ -310,6 +310,10 @@ name = "m68000_memory"
 required-features = ["m68000"]
 
 [[test]]
+name = "masked_values"
+required-features = ["allegrex", "arm946e-s", "psx-r3000a", "sh2", "sh4"]
+
+[[test]]
 name = "memory_cases"
 required-features = ["allegrex", "arm946e-s", "psx-r3000a", "sh2", "sh4", "sm83", "z80"]
 

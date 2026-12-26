@@ -34,12 +34,20 @@ consumers can still observe that value.
 
 `values_before` and `values_after` return sorted numbers covering the
 tracked value at one graph index. A join takes the union. For a modeled
-unconditional write, evaluate the profile with each relevant assignment
-and include every integer in any resulting unsigned range. This can
-include infeasible values, for example inside a sparse bit mask. Repeated
-reads of the same location use one assignment. Different locations can
-lose correlations, including the bytes of a pair. No branch is pruned.
-The same visible and pending states govern constants and alternatives.
+unconditional write, evaluate the profile with each relevant assignment.
+Include every integer in a resulting unsigned range, subject to any
+proved zero bits. Repeated reads of one location use one assignment.
+Distinct locations can lose correlations, including the bytes of a pair.
+No branch is pruned. Constants and alternatives use the same visible
+and pending states.
+
+A profile can implement `RegisterProfile::result_mask` to guarantee that
+all result bits outside a supplied mask are zero. With up to eight
+selected bits, consider every submask, including zero. For example,
+`x & 0x18` gives only 0, 8, 16 and 24 for an unconstrained input.
+ARM, Thumb, PSX, Allegrex, SH-2 and SH-4 use this rule for supported AND
+forms. A constant input pair always yields its actual result. Unknown
+bits and lost correlations can still admit infeasible combinations.
 
 `MAX_ALTERNATIVES` is 256 both for the distinct numbers at one location
 and for the assignments explored by one expression. Exceeding either

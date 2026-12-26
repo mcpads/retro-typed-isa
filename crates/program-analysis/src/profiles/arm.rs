@@ -118,6 +118,67 @@ pub(crate) fn immediate_shift(
     }
 }
 
+fn shifted_operand(
+    second: Operand2,
+    reg: impl Fn(Register) -> RegisterValue<Location>,
+) -> RegisterValue<Location> {
+    match second {
+        Operand2::Immediate(n) => Constant(n.resolved_value()),
+        Operand2::Register { register, shift } => immediate_shift(reg(register), shift),
+        Operand2::RegisterShift {
+            register,
+            kind,
+            amount,
+        } => {
+            let Some(n) = reg(amount).constant() else {
+                return Unknown;
+            };
+            shift(reg(register), kind, n as u8)
+        }
+    }
+}
+
+fn arm_mask(
+    i: &impl Inherited<A>,
+    at: &AnalysisPoint,
+    read: impl Fn(&Location) -> Option<u32>,
+) -> Option<u32> {
+    let A::DataProcessing {
+        operation: DataOperation::And,
+        first,
+        second,
+        ..
+    } = *i.inherited()?
+    else {
+        return None;
+    };
+    let reg = |r| {
+        if r == Register::PC {
+            None
+        } else {
+            read(&Location::Register(at.register_location(r)))
+        }
+    };
+    reg(first).or_else(|| shifted_operand(second, |r| reg(r).into()).constant())
+}
+
+fn thumb_mask(
+    i: &impl Inherited<I>,
+    at: &AnalysisPoint,
+    read: impl Fn(&Location) -> Option<u32>,
+) -> Option<u32> {
+    let I::Alu {
+        operation: arm7tdmi::ThumbAluOperation::And,
+        destination,
+        source,
+    } = *i.inherited()?
+    else {
+        return None;
+    };
+    let reg = |r: LowRegister| read(&Location::Register(at.register_location(r.as_register())));
+    reg(destination).or_else(|| reg(source))
+}
+
 fn fold_arm(
     i: &impl Inherited<A>,
     at: &AnalysisPoint,
@@ -148,26 +209,10 @@ fn fold_arm(
             read(&location(r))
         }
     };
-    let rhs = match second {
-        Operand2::Immediate(n) => Constant(n.resolved_value()),
-        Operand2::Register { register, shift } => immediate_shift(reg(register), shift),
-        Operand2::RegisterShift {
-            register,
-            kind,
-            amount,
-        } => {
-            let Some(n) = reg(amount).constant() else {
-                return Unknown;
-            };
-            shift(reg(register), kind, n as u8)
-        }
-    };
+    let rhs = shifted_operand(second, reg);
     match operation {
         DataOperation::Move => rhs,
-        DataOperation::And => match (reg(first), rhs) {
-            (value, Constant(n)) | (Constant(n), value) => value.masked(n),
-            _ => Unknown,
-        },
+        DataOperation::And => reg(first).and(rhs),
         DataOperation::Add => reg(first).plus(rhs),
         DataOperation::Subtract => rhs
             .constant()
@@ -350,10 +395,7 @@ fn fold_thumb(
         } => {
             use arm7tdmi::ThumbAluOperation as Op;
             if operation == Op::And {
-                return match (low(destination), low(source)) {
-                    (value, Constant(n)) | (Constant(n), value) => value.masked(n),
-                    _ => Unknown,
-                };
+                return low(destination).and(low(source));
             }
             let kind = match operation {
                 Op::LogicalShiftLeft => ShiftKind::LogicalLeft,
@@ -393,7 +435,7 @@ fn fold_thumb(
 }
 
 macro_rules! arm_profile {
-    ($cpu:ty, $fold:ident, $load:ident) => {
+    ($cpu:ty, $fold:ident, $load:ident, $mask:ident) => {
         impl RegisterProfile for $cpu {
             const RETAIN_INSTRUCTIONS: bool = true;
 
@@ -410,6 +452,14 @@ macro_rules! arm_profile {
                 read: impl Fn(&Location) -> Option<u32>,
             ) -> Option<u32> {
                 $fold(i, at, dest, |r| read(r).into()).constant()
+            }
+            fn result_mask(
+                i: &Self::Instruction,
+                at: &AnalysisPoint,
+                _: &Location,
+                read: impl Fn(&Location) -> Option<u32>,
+            ) -> Option<u32> {
+                $mask(i, at, read)
             }
             fn value(
                 i: &Self::Instruction,
@@ -450,9 +500,9 @@ macro_rules! arm_profile {
     };
 }
 
-arm_profile!(Arm7TdmiArm, fold_arm7, arm_load);
+arm_profile!(Arm7TdmiArm, fold_arm7, arm_load, arm_mask);
 #[cfg(feature = "arm946e-s")]
-arm_profile!(Arm946EsArm, fold_arm946, arm_load);
-arm_profile!(Arm7TdmiThumb, fold_thumb, thumb_load);
+arm_profile!(Arm946EsArm, fold_arm946, arm_load, arm_mask);
+arm_profile!(Arm7TdmiThumb, fold_thumb, thumb_load, thumb_mask);
 #[cfg(feature = "arm946e-s")]
-arm_profile!(Arm946EsThumb, fold_thumb, thumb_load);
+arm_profile!(Arm946EsThumb, fold_thumb, thumb_load, thumb_mask);

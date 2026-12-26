@@ -50,7 +50,7 @@ impl Tracked {
         &mut self,
         locations: &[L],
         source: impl Fn(usize) -> Option<&'a [u32]>,
-        eval: impl Fn(&dyn Fn(&L) -> Option<u32>) -> RegisterValue<L>,
+        eval: impl Fn(&dyn Fn(&L) -> Option<u32>) -> (RegisterValue<L>, Option<u32>),
     ) {
         if self.value.constant.is_some() {
             return;
@@ -59,14 +59,32 @@ impl Tracked {
             return;
         };
         let mut numbers = Vec::new();
-        for result in results {
-            let Some(range) = result.unsigned_range() else {
-                return;
-            };
-            if range.is_empty() || range.end() - range.start() >= MAX_ALTERNATIVES as u32 {
-                return;
+        for (result, mask) in results {
+            let interval = result.unsigned_range();
+            if let Some(bits) = mask.filter(|m| m.count_ones() <= MAX_ALTERNATIVES.ilog2()) {
+                // Enumerate every submask, including zero. The range
+                // alone need not describe these holes or fit the budget.
+                let previous = numbers.len();
+                let mut n = bits;
+                loop {
+                    if interval.as_ref().is_none_or(|r| r.contains(&n)) {
+                        numbers.push(n);
+                    }
+                    if n == 0 {
+                        break;
+                    }
+                    n = (n - 1) & bits;
+                }
+                if numbers.len() == previous {
+                    return;
+                }
+            } else {
+                let Some(range) = interval else { return };
+                if range.is_empty() || range.end() - range.start() >= MAX_ALTERNATIVES as u32 {
+                    return;
+                }
+                numbers.extend(range);
             }
-            numbers.extend(range);
             if numbers.len() > MAX_ALTERNATIVES {
                 numbers.sort_unstable();
                 numbers.dedup();

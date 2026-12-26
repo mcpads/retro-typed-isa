@@ -137,6 +137,20 @@ impl<L> RegisterValue<L> {
         feature = "sh2",
         feature = "sh4"
     ))]
+    fn and(self, rhs: Self) -> Self {
+        match (self, rhs) {
+            (value, Constant(n)) | (Constant(n), value) => value.masked(n),
+            _ => Unknown,
+        }
+    }
+
+    #[cfg(any(
+        feature = "allegrex",
+        feature = "arm7tdmi",
+        feature = "psx-r3000a",
+        feature = "sh2",
+        feature = "sh4"
+    ))]
     fn masked(self, mask: u32) -> Self {
         match self {
             Constant(n) => Constant(n & mask),
@@ -302,6 +316,19 @@ impl RegisterProfile for p::PsxR3000A {
     ) -> Option<u32> {
         Self::value(i, pc, l, |l| read(l).into()).constant()
     }
+    fn result_mask(
+        i: &p::Instruction,
+        _: &u32,
+        _: &p::Location,
+        read: impl Fn(&p::Location) -> Option<u32>,
+    ) -> Option<u32> {
+        use p::{Instruction::*, Location::Gpr};
+        match *i {
+            Andi { immediate, .. } => Some(u32::from(immediate)),
+            And { rs, rt, .. } => read(&Gpr(rs)).or_else(|| read(&Gpr(rt))),
+            _ => None,
+        }
+    }
     fn entry_base(l: &p::Location) -> bool {
         matches!(l, p::Location::Gpr(r) if *r != p::Register::ZERO)
     }
@@ -339,6 +366,7 @@ impl RegisterProfile for p::PsxR3000A {
                 reg(rs).constant().map(|n| n | u32::from(immediate)).into()
             }
             Andi { rs, immediate, .. } => reg(rs).masked(u32::from(immediate)),
+            And { rs, rt, .. } => reg(rs).and(reg(rt)),
             Addiu { rs, immediate, .. } => reg(rs).add_signed(i32::from(immediate)),
             Addu { rs, rt, .. } => reg(rs).plus(reg(rt)),
             Subu { rs, rt, .. } => binary(rs, rt, u32::wrapping_sub),
@@ -433,6 +461,19 @@ impl RegisterProfile for h::Sh2 {
     ) -> Option<u32> {
         Self::value(i, pc, l, |l| read(l).into()).constant()
     }
+    fn result_mask(
+        i: &h::Instruction,
+        _: &u32,
+        _: &h::Location,
+        read: impl Fn(&h::Location) -> Option<u32>,
+    ) -> Option<u32> {
+        use h::{Instruction::*, Location::Register};
+        match *i {
+            AndImm { imm } => Some(u32::from(imm)),
+            And { rn, rm } => read(&Register(rn)).or_else(|| read(&Register(rm))),
+            _ => None,
+        }
+    }
     fn entry_base(l: &h::Location) -> bool {
         matches!(l, h::Location::Register(_))
     }
@@ -460,6 +501,7 @@ impl RegisterProfile for h::Sh2 {
             ExtuB { rm, .. } => read(&Register(rm)).masked(0xff),
             ExtuW { rm, .. } => read(&Register(rm)).masked(0xffff),
             AndImm { imm } => read(&Register(h::Register::R0)).masked(u32::from(imm)),
+            And { rn, rm } => read(&Register(rn)).and(read(&Register(rm))),
             Shll { rn } | Shal { rn } if *dest == SrField(h::SrField::T) => {
                 read(&Register(rn)).right(31)
             }

@@ -64,6 +64,7 @@ where
         ExtuB { rm, .. } => reg(rm).masked(0xff),
         ExtuW { rm, .. } => reg(rm).masked(0xffff),
         AndImm { imm } => reg(Register::R0).masked(u32::from(imm)),
+        And { rn, rm } => reg(rn).and(reg(rm)),
         Shll { rn } | Shal { rn } => reg(rn).left(1),
         Shll2 { rn } => reg(rn).left(2),
         Shll8 { rn } => reg(rn).left(8),
@@ -121,6 +122,19 @@ macro_rules! profile {
                 read: impl Fn(&Location) -> Option<u32>,
             ) -> Option<u32> {
                 fold::<Self>(i, at, dest, |r| read(r).into()).constant()
+            }
+            fn result_mask(
+                i: &Instruction,
+                at: &AnalysisPoint,
+                _: &Location,
+                read: impl Fn(&Location) -> Option<u32>,
+            ) -> Option<u32> {
+                let reg = |r| read(&Location::General(at.general_register(r)));
+                match *i {
+                    Instruction::AndImm { imm } => Some(u32::from(imm)),
+                    Instruction::And { rn, rm } => reg(rn).or_else(|| reg(rm)),
+                    _ => None,
+                }
             }
             fn value(
                 i: &Instruction,

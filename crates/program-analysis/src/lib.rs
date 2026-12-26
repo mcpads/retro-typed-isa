@@ -123,6 +123,17 @@ pub trait RegisterProfile: StaticSemantics {
         location: &Self::Location,
         read: impl Fn(&Self::Location) -> Option<u32>,
     ) -> Option<u32>;
+    /// Optional upper bound on the bits of an exact unconditional result.
+    /// Every bit outside the returned mask must be zero for all remaining
+    /// unknown inputs. Used by [RegisterAnalysis] for nonconstant results.
+    fn result_mask(
+        _ins: &Self::Instruction,
+        _at: &Self::AnalysisPoint,
+        _location: &Self::Location,
+        _read: impl Fn(&Self::Location) -> Option<u32>,
+    ) -> Option<u32> {
+        None
+    }
     /// Fold a single unconditional write to a known overlapping view.
     /// Return a value only when every bit of `location` is established,
     /// including any bits retained from before the write. Earlier
@@ -533,11 +544,24 @@ where
                     value.refine(
                         locations,
                         |k| source(k).numbers(),
-                        |input| match overlap {
-                            Some(parts) => parts
-                                .constant::<S>(ins(i), &item.point, l, &item.semantics, input)
-                                .into(),
-                            None => S::value(ins(i), &item.point, l, |r| input(r).into()),
+                        |input| {
+                            if let Some(parts) = overlap {
+                                let n = parts.constant::<S>(
+                                    ins(i),
+                                    &item.point,
+                                    l,
+                                    &item.semantics,
+                                    input,
+                                );
+                                return (n.into(), None);
+                            }
+                            let result = S::value(ins(i), &item.point, l, |r| input(r).into());
+                            let mask = if result.constant().is_none() {
+                                S::result_mask(ins(i), &item.point, l, input)
+                            } else {
+                                None
+                            };
+                            (result, mask)
                         },
                     );
                 }

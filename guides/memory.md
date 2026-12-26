@@ -79,7 +79,9 @@ must belong to the same logical CPU space.
    lists. In the [array example](../crates/program-analysis/tests/memory_cases.rs)
    the expression `0x2000 + ((a0 & 3) << 3)` yields four word stores.
    Protecting byte `0x2004` leaves the stores legal. Protecting byte
-   `0x201B` rejects the last one. [Bounds and limits](../reference/analysis/memory.md#finite-addresses)
+   `0x201B` rejects the last one. A [sparse mask](../crates/program-analysis/tests/masked_values.rs)
+   such as `a0 & 0x18` gives the same four offsets without a shift.
+   [Bounds and limits](../reference/analysis/memory.md#finite-addresses)
    apply even when the underlying index is untracked.
 3. Call `facts.verify_memory(&policy)` to check every reachable access.
    `readable` and `writable` are separate lists. Empty lists deny access.
