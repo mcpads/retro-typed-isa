@@ -61,9 +61,14 @@ fn arm_bx_pc_uses_the_arm_pipeline_and_keeps_the_predicate() {
     for pc in [0x100_u32, 0xffff_fffc] {
         for word in [0xe12f_ff1f_u32, 0x112f_ff1f] {
             let op = decode_arm_bytes(&word.to_le_bytes()).unwrap();
-            let flow = Arm::semantics(&op, &Point::arm(pc, System))
-                .unwrap()
-                .control_flow;
+            // DDI 0100I A2.7: a failed condition must not advance
+            // sequentially from the final word to address zero.
+            let result = Arm::semantics(&op, &Point::arm(pc, System));
+            if pc == 0xffff_fffc && word >> 28 != 14 {
+                assert!(result.is_err());
+                continue;
+            }
+            let flow = result.unwrap().control_flow;
             assert_eq!(
                 flow.action,
                 ControlAction::Transfer {

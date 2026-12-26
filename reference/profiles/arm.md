@@ -19,10 +19,19 @@ accesses conditional. Any instruction that writes PC, including data processing,
 loads, block transfers, branches, BL, and BX, contributes control flow rather than
 an ordinary PC write. BX with a general register retains its runtime state-selection
 rule. BX PC transfers directly to ARM state at PC + 8 in ARM code or PC + 4 in Thumb
-code, with wrap and any ARM fallthrough preserved. ARMv4T LDR pc requires a
+code, with a 32-bit PC read. ARMv4T LDR pc requires a
 word-aligned read, rejects a loaded low pair of 10 and keeps ARM state. Software
 interrupts are synchronous trap boundaries. Return-looking operand patterns remain
 jumps unless the architecture defines a dedicated return form.
+
+**Branch placement.** `AnalysisPoint::relative_branch_target` checks
+the final signed sum of instruction address, pipeline bias and offset.
+Thumb BLX rounds the target down to a word. Placed operations reject
+a target outside the 32-bit address space, a split branch pair crossing
+its end, or actual sequential execution past the final instruction.
+A possible failed predicate counts as sequential execution. Prefetch
+and an unconditionally taken register transfer do not. See DDI 0100I
+A2.7, A4.1.5 and A7.1.13–14, .17, plus DDI 0100E, Address space.
 
 **Flag effects.** A write can invalidate a known flag without supplying
 a new constant. On ARMv4T, flag-setting MUL/MLA and Thumb MUL leave C

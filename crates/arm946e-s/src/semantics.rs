@@ -79,13 +79,11 @@ pub(crate) fn arm_semantics(
         return Ok(semantics);
     }
 
-    crate::codec::validate_arm_placement(instruction, at.location)?;
-    let next = AnalysisPoint::arm(at.location.wrapping_add(4), at.mode);
     let mut accesses = Vec::new();
     let mut references = Vec::new();
     arm_extension_accesses(instruction, at, &mut accesses, &mut references);
     Ok(InstructionSemantics {
-        control_flow: arm_extension_control_flow(instruction, at, next),
+        control_flow: arm_extension_control_flow(instruction, at)?,
         location_accesses: accesses,
         static_references: references,
     })
@@ -136,15 +134,10 @@ pub(crate) fn thumb_semantics(
         return Ok(semantics);
     }
 
-    let next = AnalysisPoint::thumb(
-        at.location
-            .wrapping_add(u32::try_from(instruction.encoded_len()).unwrap()),
-        at.mode,
-    );
     let mut accesses = Vec::new();
     thumb_extension_accesses(instruction, at, &mut accesses);
     Ok(InstructionSemantics {
-        control_flow: thumb_extension_control_flow(instruction, at, next),
+        control_flow: thumb_extension_control_flow(instruction, at)?,
         location_accesses: accesses,
         static_references: Vec::new(),
     })
@@ -206,12 +199,13 @@ fn adapt_armv5t_loaded_pc(
     }
 }
 
-fn arm_extension_control_flow(
+pub(crate) fn arm_extension_control_flow(
     instruction: &ArmInstruction,
     at: AnalysisPoint,
-    next: AnalysisPoint,
-) -> ControlFlow {
-    match *instruction {
+) -> Result<ControlFlow, EncodeError> {
+    crate::codec::validate_doubleword_literal(instruction, at.location)?;
+    let next = AnalysisPoint::arm(at.location.wrapping_add(4), at.mode);
+    let flow = match *instruction {
         ArmInstruction::Armv4T(_) => unreachable!(),
         ArmInstruction::Breakpoint { comment } => ControlFlow {
             action: ControlAction::Boundary(ControlBoundary::Trap {
@@ -224,12 +218,12 @@ fn arm_extension_control_flow(
         },
         ArmInstruction::BranchLinkExchangeImmediate { displacement } => ControlFlow {
             action: ControlAction::LinkedTransfer {
-                target: ControlTarget::Direct(AnalysisPoint::thumb(
-                    at.location
-                        .wrapping_add(8)
-                        .wrapping_add_signed(displacement),
-                    at.mode,
-                )),
+                target: ControlTarget::Direct(
+                    at.relative_branch_target(displacement, ExecutionState::Thumb)
+                        .ok_or(EncodeError::InvalidOperand {
+                            reason: "BLX target outside the 32-bit address space",
+                        })?,
+                ),
                 return_site: next,
             },
             fallthrough: None,
@@ -252,15 +246,24 @@ fn arm_extension_control_flow(
             fallthrough: Some(next),
             delay_slot: None,
         },
+    };
+    if next.location < at.location && flow.fallthrough.is_some() {
+        return Err(EncodeError::InvalidOperand {
+            reason: "sequential execution past the end of the address space",
+        });
     }
+    Ok(flow)
 }
 
-fn thumb_extension_control_flow(
+pub(crate) fn thumb_extension_control_flow(
     instruction: &ThumbInstruction,
     at: AnalysisPoint,
-    next: AnalysisPoint,
-) -> ControlFlow {
-    match *instruction {
+) -> Result<ControlFlow, EncodeError> {
+    let next = AnalysisPoint::thumb(
+        at.location.wrapping_add(instruction.encoded_len() as u32),
+        at.mode,
+    );
+    Ok(match *instruction {
         ThumbInstruction::Armv4T(_) => unreachable!(),
         ThumbInstruction::Breakpoint { comment } => ControlFlow {
             action: ControlAction::Boundary(ControlBoundary::Trap {
@@ -282,20 +285,26 @@ fn thumb_extension_control_flow(
             delay_slot: None,
         },
         ThumbInstruction::BranchLinkExchangeImmediate { displacement } => {
-            let base = at.location.wrapping_add(4) & !3_u32;
+            if at.location.checked_add(2).is_none() {
+                return Err(EncodeError::InvalidOperand {
+                    reason: "Thumb BLX pair crosses the address-space boundary",
+                });
+            }
             ControlFlow {
                 action: ControlAction::LinkedTransfer {
-                    target: ControlTarget::Direct(AnalysisPoint::arm(
-                        base.wrapping_add_signed(displacement),
-                        at.mode,
-                    )),
+                    target: ControlTarget::Direct(
+                        at.relative_branch_target(displacement, ExecutionState::Arm)
+                            .ok_or(EncodeError::InvalidOperand {
+                                reason: "Thumb BLX target outside the 32-bit address space",
+                            })?,
+                    ),
                     return_site: next,
                 },
                 fallthrough: None,
                 delay_slot: None,
             }
         }
-    }
+    })
 }
 
 fn arm_extension_accesses(

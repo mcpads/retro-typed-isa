@@ -266,9 +266,20 @@ fn every_thumb_selector_is_fail_closed_or_round_trips_exactly() {
         match decode_thumb_bytes(&source) {
             Ok(instruction) => {
                 assert_eq!(encode_thumb_bytes(&instruction).unwrap(), source);
+                // A7.1.17. With a zero low displacement, signed upper
+                // offsets below -1 page underflow at 0x1000 and 0x1002.
+                let in_range = !(0xf400..=0xf7fe).contains(&word);
+                assert_eq!(
+                    Arm946EsThumb::semantics(
+                        &instruction,
+                        &AnalysisPoint::thumb(0x1000, ProcessorMode::System)
+                    )
+                    .is_ok(),
+                    in_range
+                );
                 Arm946EsThumb::semantics(
                     &instruction,
-                    &AnalysisPoint::thumb(0x1000, ProcessorMode::System),
+                    &AnalysisPoint::thumb(0x0400_1000, ProcessorMode::System),
                 )
                 .unwrap();
             }
@@ -288,9 +299,17 @@ fn every_thumb_selector_is_fail_closed_or_round_trips_exactly() {
         let source = [prefix.to_le_bytes()[0], prefix.to_le_bytes()[1], 0x00, 0xe8];
         let instruction = decode_thumb_bytes(&source).unwrap();
         assert_eq!(encode_thumb_bytes(&instruction).unwrap(), source);
+        assert_eq!(
+            Arm946EsThumb::semantics(
+                &instruction,
+                &AnalysisPoint::thumb(0x1000, ProcessorMode::System)
+            )
+            .is_ok(),
+            !(0xf400..=0xf7fe).contains(&prefix)
+        );
         Arm946EsThumb::semantics(
             &instruction,
-            &AnalysisPoint::thumb(0x1000, ProcessorMode::System),
+            &AnalysisPoint::thumb(0x0400_1000, ProcessorMode::System),
         )
         .unwrap();
     }
@@ -305,9 +324,20 @@ fn arm_structural_selector_lattice_is_fail_closed_or_round_trips_exactly() {
             match decode_arm_bytes(&word.to_le_bytes()) {
                 Ok(instruction) => {
                     assert_eq!(encode_arm_bytes(&instruction).unwrap(), word.to_le_bytes());
+                    // A4.1.5. All negative B/BL displacements in this
+                    // lattice underflow at 0x1000. All fit at 0x04001000.
+                    let underflow = matches!(upper_selector,0xa8..=0xaf|0xb8..=0xbf);
+                    assert_eq!(
+                        Arm946EsArm::semantics(
+                            &instruction,
+                            &AnalysisPoint::arm(0x1000, ProcessorMode::Irq)
+                        )
+                        .is_ok(),
+                        !underflow
+                    );
                     Arm946EsArm::semantics(
                         &instruction,
-                        &AnalysisPoint::arm(0x1000, ProcessorMode::Irq),
+                        &AnalysisPoint::arm(0x0400_1000, ProcessorMode::Irq),
                     )
                     .unwrap();
                 }

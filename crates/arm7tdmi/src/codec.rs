@@ -113,7 +113,7 @@ impl TypedIsa for Arm7TdmiArm {
     ) -> Result<DecodedInstruction<Self::Instruction>, Self::DecodeError> {
         require_location_alignment(*at, 4)?;
         let instruction = decode_arm_bytes(source)?;
-        validate_literal(&instruction, *at)
+        validate_arm_placement(&instruction, *at)
             .map_err(|_| unpredictable_arm(u32::from_le_bytes(source[..4].try_into().unwrap())))?;
         let bytes = InstructionBytes::new(source[..4].to_vec()).expect("four bytes are non-empty");
         Ok(DecodedInstruction::new(instruction, bytes))
@@ -151,6 +151,20 @@ impl TypedIsa for Arm7TdmiThumb {
         let instruction = decode_thumb_bytes(source)?;
         require_location_alignment(*at, thumb_alignment(&instruction))?;
         let len = instruction.encoded_len();
+        crate::semantics::thumb_control_flow(
+            &instruction,
+            crate::AnalysisPoint::thumb(*at, crate::ProcessorMode::Unknown),
+        )
+        .map_err(|_| {
+            if len == 4 {
+                DecodeError::UnpredictableEncoding {
+                    width: 32,
+                    value: u32::from_le_bytes(source[..4].try_into().unwrap()),
+                }
+            } else {
+                unpredictable_thumb(u16::from_le_bytes(source[..2].try_into().unwrap()))
+            }
+        })?;
         let bytes =
             InstructionBytes::new(source[..len].to_vec()).expect("instruction is non-empty");
         Ok(DecodedInstruction::new(instruction, bytes))
@@ -161,8 +175,12 @@ impl TypedIsa for Arm7TdmiThumb {
         at: &Self::CodeLocation,
     ) -> Result<InstructionBytes, Self::EncodeError> {
         require_encode_location_alignment(*at, thumb_alignment(instruction))?;
-        Ok(InstructionBytes::new(encode_thumb_bytes(instruction)?)
-            .expect("instruction is non-empty"))
+        let bytes = encode_thumb_bytes(instruction)?;
+        crate::semantics::thumb_control_flow(
+            instruction,
+            crate::AnalysisPoint::thumb(*at, crate::ProcessorMode::Unknown),
+        )?;
+        Ok(InstructionBytes::new(bytes).expect("instruction is non-empty"))
     }
 }
 
@@ -180,11 +198,15 @@ pub(crate) fn thumb_alignment(instruction: &ThumbInstruction) -> u8 {
 pub(crate) fn encode_arm_at(instruction: &ArmInstruction, pc: u32) -> Result<[u8; 4], EncodeError> {
     require_encode_location_alignment(pc, 4)?;
     let bytes = encode_arm_bytes(instruction)?;
-    validate_literal(instruction, pc)?;
+    validate_arm_placement(instruction, pc)?;
     Ok(bytes)
 }
 
-fn validate_literal(instruction: &ArmInstruction, pc: u32) -> Result<(), EncodeError> {
+fn validate_arm_placement(instruction: &ArmInstruction, pc: u32) -> Result<(), EncodeError> {
+    crate::semantics::arm_control_flow(
+        instruction,
+        crate::AnalysisPoint::arm(pc, crate::ProcessorMode::Unknown),
+    )?;
     let Some(address) = instruction.pc_relative_address(pc) else {
         return Ok(());
     };

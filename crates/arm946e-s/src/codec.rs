@@ -160,6 +160,16 @@ impl TypedIsa for Arm946EsThumb {
         require_decode_alignment(*at, 2)?;
         let instruction = decode_thumb(source, Some(*at))?;
         let len = instruction.encoded_len();
+        validate_thumb_placement(&instruction, *at).map_err(|_| {
+            if len == 4 {
+                DecodeError::UnpredictableEncoding {
+                    width: 32,
+                    value: u32::from_le_bytes(source[..4].try_into().unwrap()),
+                }
+            } else {
+                unpredictable_thumb(u16::from_le_bytes(source[..2].try_into().unwrap()))
+            }
+        })?;
         let bytes =
             InstructionBytes::new(source[..len].to_vec()).expect("instruction is non-empty");
         Ok(DecodedInstruction::new(instruction, bytes))
@@ -173,6 +183,7 @@ impl TypedIsa for Arm946EsThumb {
         if let ThumbInstruction::Armv4T(base) = instruction {
             return Ok(arm7tdmi::Arm7TdmiThumb::encode_one(base, at)?);
         }
+        validate_thumb_placement(instruction, *at)?;
         Ok(InstructionBytes::new(encode_thumb_bytes(instruction)?)
             .expect("instruction is non-empty"))
     }
@@ -671,9 +682,30 @@ fn encode_signed_multiply(
         | u32::from(first.index())
 }
 
+// The base codec validates inherited forms at their placed address.
+fn validate_arm_placement(instruction: &ArmInstruction, pc: u32) -> Result<(), EncodeError> {
+    if !matches!(instruction, ArmInstruction::Armv4T(_)) {
+        crate::semantics::arm_extension_control_flow(
+            instruction,
+            crate::AnalysisPoint::arm(pc, crate::ProcessorMode::Unknown),
+        )?;
+    }
+    Ok(())
+}
+
+fn validate_thumb_placement(instruction: &ThumbInstruction, pc: u32) -> Result<(), EncodeError> {
+    if !matches!(instruction, ThumbInstruction::Armv4T(_)) {
+        crate::semantics::thumb_extension_control_flow(
+            instruction,
+            crate::AnalysisPoint::thumb(pc, crate::ProcessorMode::Unknown),
+        )?;
+    }
+    Ok(())
+}
+
 // DDI 0100I A4.1.26 and .102. Pre-v6 doubleword transfers
 // require a 64-bit aligned address. A dynamic base remains unresolved.
-pub(crate) fn validate_arm_placement(
+pub(crate) fn validate_doubleword_literal(
     instruction: &ArmInstruction,
     pc: u32,
 ) -> Result<(), EncodeError> {

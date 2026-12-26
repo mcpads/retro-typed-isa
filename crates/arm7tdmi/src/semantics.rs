@@ -84,6 +84,36 @@ impl AnalysisPoint {
         Self::new(location, ExecutionState::Thumb, mode)
     }
 
+    /// Computes the target of an encoded relative branch, including the
+    /// pipeline bias and Thumb BLX word rounding. Returns `None` for
+    /// unknown state, an invalid alignment, or a target outside the
+    /// address space. Displacement field widths are checked by the codec.
+    pub fn relative_branch_target(self, displacement: i32, target: ExecutionState) -> Option<Self> {
+        use ExecutionState::{Arm, Thumb, Unknown};
+        let bias = match self.state {
+            Arm if self.location.is_multiple_of(4) => 8,
+            Thumb if self.location.is_multiple_of(2) => 4,
+            _ => return None,
+        };
+        let step = match target {
+            Arm => 4,
+            Thumb => 2,
+            Unknown => return None,
+        };
+        if displacement % step != 0 {
+            return None;
+        }
+        // DDI 0100E, Address space. A negative displacement can
+        // bring the biased PC back inside the address space.
+        let address = i64::from(self.location) + bias + i64::from(displacement);
+        let aligned = if self.state == Thumb && target == Arm {
+            address & !3
+        } else {
+            address
+        };
+        Some(Self::new(u32::try_from(aligned).ok()?, target, self.mode))
+    }
+
     /// Resolve a proven BX operand, keeping the current processor mode.
     /// Returns `None` for an unpredictable ARM destination with bit one set.
     pub const fn exchange_target(self, value: u32) -> Option<Self> {
@@ -461,12 +491,11 @@ pub(crate) fn arm_semantics(
         return StatusLayout::Armv4T.msr_semantics(at, condition, destination, mask, source);
     }
     validate_arm_context(instruction, at)?;
-    let next = AnalysisPoint::arm(at.location.wrapping_add(4), at.mode);
     let mut accesses = Vec::new();
     let mut references = Vec::new();
     arm_accesses(instruction, at, &mut accesses, &mut references);
     Ok(InstructionSemantics {
-        control_flow: arm_control_flow(instruction, at, next),
+        control_flow: arm_control_flow(instruction, at)?,
         location_accesses: accesses,
         static_references: references,
     })
@@ -490,30 +519,35 @@ pub(crate) fn thumb_semantics(
             alignment,
         }));
     }
-    let next = AnalysisPoint {
-        location: at
-            .location
-            .wrapping_add(u32::try_from(instruction.encoded_len()).unwrap()),
-        ..at
-    };
     let mut accesses = Vec::new();
     let mut references = Vec::new();
     thumb_accesses(instruction, at, &mut accesses, &mut references);
     Ok(InstructionSemantics {
-        control_flow: thumb_control_flow(instruction, at, next),
+        control_flow: thumb_control_flow(instruction, at)?,
         location_accesses: accesses,
         static_references: references,
     })
 }
 
-fn arm_control_flow(
+pub(crate) fn arm_control_flow(
     instruction: &ArmInstruction,
     at: AnalysisPoint,
-    next: AnalysisPoint,
-) -> ControlFlow {
+) -> Result<ControlFlow, EncodeError> {
+    let width = 4;
+    let next = AnalysisPoint {
+        location: at.location.wrapping_add(width),
+        ..at
+    };
+    let relative = |d| {
+        at.relative_branch_target(d, ExecutionState::Arm)
+            .map(ControlTarget::Direct)
+            .ok_or(EncodeError::InvalidOperand {
+                reason: "branch target outside the 32-bit address space",
+            })
+    };
     let condition = arm_condition(instruction);
     let conditional_fallthrough = (condition != Condition::Always).then_some(next);
-    match *instruction {
+    let flow = match *instruction {
         ArmInstruction::BranchExchange { target, .. } => ControlFlow {
             action: ControlAction::Transfer {
                 target: bx_target(at, target, 8),
@@ -524,13 +558,7 @@ fn arm_control_flow(
         ArmInstruction::Branch {
             link, displacement, ..
         } => {
-            let target = ControlTarget::Direct(AnalysisPoint {
-                location: at
-                    .location
-                    .wrapping_add(8)
-                    .wrapping_add_signed(displacement),
-                ..at
-            });
+            let target = relative(displacement)?;
             ControlFlow {
                 action: if link {
                     ControlAction::LinkedTransfer {
@@ -608,7 +636,14 @@ fn arm_control_flow(
             fallthrough: Some(next),
             delay_slot: None,
         },
+    };
+    // DDI 0100I A2.7: only a real sequential path must fit.
+    if next.location < at.location && flow.fallthrough.is_some() {
+        return Err(EncodeError::InvalidOperand {
+            reason: "sequential execution past the end of the address space",
+        });
     }
+    Ok(flow)
 }
 
 fn bx_target(
@@ -626,12 +661,28 @@ fn bx_target(
     }
 }
 
-fn thumb_control_flow(
+pub(crate) fn thumb_control_flow(
     instruction: &ThumbInstruction,
     at: AnalysisPoint,
-    next: AnalysisPoint,
-) -> ControlFlow {
-    match *instruction {
+) -> Result<ControlFlow, EncodeError> {
+    let width = instruction.encoded_len() as u32;
+    if width == 4 && at.location.checked_add(2).is_none() {
+        return Err(EncodeError::InvalidOperand {
+            reason: "Thumb branch pair crosses the address-space boundary",
+        });
+    }
+    let next = AnalysisPoint {
+        location: at.location.wrapping_add(width),
+        ..at
+    };
+    let relative = |d| {
+        at.relative_branch_target(d, ExecutionState::Thumb)
+            .map(ControlTarget::Direct)
+            .ok_or(EncodeError::InvalidOperand {
+                reason: "branch target outside the 32-bit address space",
+            })
+    };
+    let flow = match *instruction {
         ThumbInstruction::BranchExchange { source } => ControlFlow {
             action: ControlAction::Transfer {
                 target: bx_target(at, source, 4),
@@ -662,39 +713,21 @@ fn thumb_control_flow(
         },
         ThumbInstruction::ConditionalBranch { displacement, .. } => ControlFlow {
             action: ControlAction::Transfer {
-                target: ControlTarget::Direct(AnalysisPoint {
-                    location: at
-                        .location
-                        .wrapping_add(4)
-                        .wrapping_add_signed(i32::from(displacement)),
-                    ..at
-                }),
+                target: relative(i32::from(displacement))?,
             },
             fallthrough: Some(next),
             delay_slot: None,
         },
         ThumbInstruction::UnconditionalBranch { displacement } => ControlFlow {
             action: ControlAction::Transfer {
-                target: ControlTarget::Direct(AnalysisPoint {
-                    location: at
-                        .location
-                        .wrapping_add(4)
-                        .wrapping_add_signed(i32::from(displacement)),
-                    ..at
-                }),
+                target: relative(i32::from(displacement))?,
             },
             fallthrough: None,
             delay_slot: None,
         },
         ThumbInstruction::BranchLink { displacement } => ControlFlow {
             action: ControlAction::LinkedTransfer {
-                target: ControlTarget::Direct(AnalysisPoint {
-                    location: at
-                        .location
-                        .wrapping_add(4)
-                        .wrapping_add_signed(displacement),
-                    ..at
-                }),
+                target: relative(displacement)?,
                 return_site: next,
             },
             fallthrough: None,
@@ -717,7 +750,14 @@ fn thumb_control_flow(
             fallthrough: Some(next),
             delay_slot: None,
         },
+    };
+    // DDI 0100I A2.7: only a real sequential path must fit.
+    if next.location < at.location && flow.fallthrough.is_some() {
+        return Err(EncodeError::InvalidOperand {
+            reason: "sequential execution past the end of the address space",
+        });
     }
+    Ok(flow)
 }
 
 fn arm_condition(instruction: &ArmInstruction) -> Condition {
