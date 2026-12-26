@@ -61,3 +61,28 @@ fn declared_data_cannot_silently_misalign_following_code() {
         .emit(ThumbInstruction::Breakpoint { comment: 0 });
     assert!(thumb.assemble(0).is_err());
 }
+
+// ARM DDI 0100I A2.7, A4.1.5 and A7.1.13–14. The displacement
+// includes the full pipeline bias even when PC reads back as zero.
+#[test]
+fn local_branches_can_subtract_the_bias_at_the_top_of_memory() {
+    let mut arm = ArmAssembler::new();
+    arm.label("start")
+        .branch_to_label(Condition::Always, "start")
+        .call_label(Condition::Always, "start");
+    // B . (-8) followed by BL start (-12).
+    assert_eq!(
+        arm.assemble(0xffff_fff4).unwrap().bytes(),
+        [0xfe, 0xff, 0xff, 0xea, 0xfd, 0xff, 0xff, 0xeb]
+    );
+    let mut thumb = ThumbAssembler::new();
+    thumb
+        .label("start")
+        .jump_label("start")
+        .branch_to_label(Condition::NotEqual, "start");
+    // B . (-4) followed by BNE start (-6).
+    assert_eq!(
+        thumb.assemble(0xffff_fffa).unwrap().bytes(),
+        [0xfe, 0xe7, 0xfd, 0xd1]
+    );
+}

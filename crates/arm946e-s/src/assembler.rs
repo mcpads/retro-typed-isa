@@ -116,16 +116,13 @@ impl ArmAssembler {
                     ArmInstruction::Armv4T(arm7tdmi::ArmInstruction::Branch {
                         condition: *condition,
                         link: *link,
-                        displacement: arm_relative(address.wrapping_add(8), target)?,
+                        displacement: arm_relative(address, target)?,
                     })
                 }
                 ArmNode::BranchLinkExchange(label) => {
                     let address = arm_address(origin, bytes.len())?;
                     ArmInstruction::BranchLinkExchangeImmediate {
-                        displacement: arm_relative(
-                            address.wrapping_add(8),
-                            arm_label(&labels, label)?,
-                        )?,
+                        displacement: arm_relative(address, arm_label(&labels, label)?)?,
                     }
                 }
             };
@@ -453,47 +450,34 @@ impl ThumbAssembler {
                     let address = thumb_address(origin, bytes.len())?;
                     ThumbInstruction::Armv4T(arm7tdmi::ThumbInstruction::ConditionalBranch {
                         condition: *condition,
-                        displacement: thumb_relative(
-                            address.wrapping_add(4),
-                            thumb_label(&labels, label)?,
-                        )?
-                        .try_into()
-                        .map_err(|_| {
-                            ThumbAssemblerError::BranchOutOfRange {
+                        displacement: thumb_relative(address, thumb_label(&labels, label)?)?
+                            .try_into()
+                            .map_err(|_| ThumbAssemblerError::BranchOutOfRange {
                                 label: label.clone(),
-                            }
-                        })?,
+                            })?,
                     })
                 }
                 ThumbNode::Branch(label) => {
                     let address = thumb_address(origin, bytes.len())?;
                     ThumbInstruction::Armv4T(arm7tdmi::ThumbInstruction::UnconditionalBranch {
-                        displacement: thumb_relative(
-                            address.wrapping_add(4),
-                            thumb_label(&labels, label)?,
-                        )?
-                        .try_into()
-                        .map_err(|_| {
-                            ThumbAssemblerError::BranchOutOfRange {
+                        displacement: thumb_relative(address, thumb_label(&labels, label)?)?
+                            .try_into()
+                            .map_err(|_| ThumbAssemblerError::BranchOutOfRange {
                                 label: label.clone(),
-                            }
-                        })?,
+                            })?,
                     })
                 }
                 ThumbNode::BranchLink(label) => {
                     let address = thumb_address(origin, bytes.len())?;
                     ThumbInstruction::Armv4T(arm7tdmi::ThumbInstruction::BranchLink {
-                        displacement: thumb_relative(
-                            address.wrapping_add(4),
-                            thumb_label(&labels, label)?,
-                        )?,
+                        displacement: thumb_relative(address, thumb_label(&labels, label)?)?,
                     })
                 }
                 ThumbNode::BranchLinkExchange(label) => {
                     let address = thumb_address(origin, bytes.len())?;
-                    let pc = address.wrapping_add(4) & !3;
+                    let aligned = address & !3;
                     ThumbInstruction::BranchLinkExchangeImmediate {
-                        displacement: thumb_relative(pc, thumb_label(&labels, label)?)?,
+                        displacement: thumb_relative(aligned, thumb_label(&labels, label)?)?,
                     }
                 }
             };
@@ -742,9 +726,14 @@ fn arm_label(labels: &BTreeMap<String, u32>, label: &str) -> Result<u32, ArmAsse
         })
 }
 
-fn arm_relative(pc: u32, target: u32) -> Result<i32, ArmAssemblerError> {
-    i32::try_from(i64::from(target) - i64::from(pc))
-        .map_err(|_| ArmAssemblerError::RelativeAddressOutOfRange { pc, target })
+fn arm_relative(address: u32, target: u32) -> Result<i32, ArmAssemblerError> {
+    // Only the diagnostic uses the truncated architectural PC.
+    i32::try_from(i64::from(target) - i64::from(address) - 8).map_err(|_| {
+        ArmAssemblerError::RelativeAddressOutOfRange {
+            pc: address.wrapping_add(8),
+            target,
+        }
+    })
 }
 
 fn thumb_address(origin: u32, offset: usize) -> Result<u32, ThumbAssemblerError> {
@@ -764,7 +753,12 @@ fn thumb_label(labels: &BTreeMap<String, u32>, label: &str) -> Result<u32, Thumb
         })
 }
 
-fn thumb_relative(pc: u32, target: u32) -> Result<i32, ThumbAssemblerError> {
-    i32::try_from(i64::from(target) - i64::from(pc))
-        .map_err(|_| ThumbAssemblerError::RelativeAddressOutOfRange { pc, target })
+fn thumb_relative(address: u32, target: u32) -> Result<i32, ThumbAssemblerError> {
+    // Only the diagnostic uses the truncated architectural PC.
+    i32::try_from(i64::from(target) - i64::from(address) - 4).map_err(|_| {
+        ThumbAssemblerError::RelativeAddressOutOfRange {
+            pc: address.wrapping_add(4),
+            target,
+        }
+    })
 }

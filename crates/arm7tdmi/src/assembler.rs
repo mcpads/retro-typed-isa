@@ -107,7 +107,7 @@ impl ArmAssembler {
                     ArmInstruction::Branch {
                         condition: *condition,
                         link: *link,
-                        displacement: relative_displacement(address.wrapping_add(8), target)?,
+                        displacement: relative_displacement(address, target)?,
                     }
                 }
             };
@@ -426,7 +426,7 @@ impl ThumbAssembler {
                     ThumbInstruction::ConditionalBranch {
                         condition: *condition,
                         displacement: thumb_relative_displacement(
-                            address.wrapping_add(4),
+                            address,
                             label_location_thumb(&labels, label)?,
                         )?
                         .try_into()
@@ -441,7 +441,7 @@ impl ThumbAssembler {
                     let address = placed_thumb_address(origin, bytes.len())?;
                     ThumbInstruction::UnconditionalBranch {
                         displacement: thumb_relative_displacement(
-                            address.wrapping_add(4),
+                            address,
                             label_location_thumb(&labels, label)?,
                         )?
                         .try_into()
@@ -456,7 +456,7 @@ impl ThumbAssembler {
                     let address = placed_thumb_address(origin, bytes.len())?;
                     ThumbInstruction::BranchLink {
                         displacement: thumb_relative_displacement(
-                            address.wrapping_add(4),
+                            address,
                             label_location_thumb(&labels, label)?,
                         )?,
                     }
@@ -736,12 +736,22 @@ fn label_location_thumb(
         })
 }
 
-fn relative_displacement(pc: u32, target: u32) -> Result<i32, ArmAssemblerError> {
-    i32::try_from(i64::from(target) - i64::from(pc))
-        .map_err(|_| ArmAssemblerError::RelativeAddressOutOfRange { pc, target })
+fn relative_displacement(address: u32, target: u32) -> Result<i32, ArmAssemblerError> {
+    // Only the diagnostic uses the truncated architectural PC.
+    i32::try_from(i64::from(target) - i64::from(address) - 8).map_err(|_| {
+        ArmAssemblerError::RelativeAddressOutOfRange {
+            pc: address.wrapping_add(8),
+            target,
+        }
+    })
 }
 
-fn thumb_relative_displacement(pc: u32, target: u32) -> Result<i32, ThumbAssemblerError> {
-    i32::try_from(i64::from(target) - i64::from(pc))
-        .map_err(|_| ThumbAssemblerError::RelativeAddressOutOfRange { pc, target })
+fn thumb_relative_displacement(address: u32, target: u32) -> Result<i32, ThumbAssemblerError> {
+    // Only the diagnostic uses the truncated architectural PC.
+    i32::try_from(i64::from(target) - i64::from(address) - 4).map_err(|_| {
+        ThumbAssemblerError::RelativeAddressOutOfRange {
+            pc: address.wrapping_add(4),
+            target,
+        }
+    })
 }
