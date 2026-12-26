@@ -560,7 +560,8 @@ fn source_format_representatives_decode_to_each_thumb_form() {
         ThumbAluOperation::MoveNot,
     ] {
         representatives.push((
-            0x4000 | ((operation as u16) << 6),
+            // A7.1.45 requires distinct Rd and Rm for pre-v6 MUL.
+            0x4001 | ((operation as u16) << 6),
             ThumbInstructionForm::Alu(operation),
         ));
     }

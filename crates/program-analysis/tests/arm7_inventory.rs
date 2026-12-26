@@ -22,6 +22,7 @@ fn every_thumb_memory_selector_preserves_the_direction_and_byte_range() {
     inputs.push((reg(13), sp));
     let regs = inputs.iter().map(|&(r, _)| r).collect::<Vec<_>>();
     let mut total = 0;
+    let mut unpredictable_stores = 0;
     for bits in 0u32..=65535 {
         let load = bits & 0x800 != 0;
         let immediate = (bits >> 6) & 31;
@@ -42,7 +43,20 @@ fn every_thumb_memory_selector_preserves_the_direction_and_byte_range() {
                 (load, if load { sp } else { sp - width }, width)
             }
             0xc000..=0xcfff if bits & 255 != 0 => {
-                (load, low(bits >> 8), 4 * (bits & 255).count_ones())
+                // A7.1.57: if a stored base is not first in the list,
+                // its stored value is unpredictable. Account for those
+                // selectors explicitly alongside the defined transfers.
+                let rn = (bits >> 8) & 7;
+                let list = bits & 255;
+                if !load && list & (1 << rn) != 0 && list.trailing_zeros() < rn {
+                    assert!(matches!(
+                        decode_thumb_bytes(&(bits as u16).to_le_bytes()),
+                        Err(arm7tdmi::DecodeError::UnpredictableEncoding { .. })
+                    ));
+                    unpredictable_stores += 1;
+                    continue;
+                }
+                (load, low(rn), 4 * list.count_ones())
             }
             _ => continue,
         };
@@ -70,7 +84,9 @@ fn every_thumb_memory_selector_preserves_the_direction_and_byte_range() {
         );
         total += 1;
     }
-    assert_eq!(total, 27_630);
+    assert_eq!(unpredictable_stores, 769);
+    assert_eq!(total, 26_861);
+    assert_eq!(total + unpredictable_stores, 27_630);
 }
 
 #[test]

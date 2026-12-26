@@ -60,6 +60,14 @@ and LDR) and A7.1.19. ARM-state words have exact fixed-width classification. Thu
 BL pairs and rejected halfword classes require selector classification unless their
 complete extent is source-proven.
 
+**Pre-v6 operand limits.** Both profiles reject PC in register-controlled
+shifts, as an address offset register or as the first operand of Thumb
+CMP (3). Thumb MUL needs distinct registers. STM with write-back,
+including Thumb STMIA, rejects storing its base unless it is the lowest
+register in the list. The stored base value would be unpredictable even
+when the addresses are known. Thumb LDMIA may load its base.
+See DDI 0100I A5.1–3 and A7.1.23, .27, .45 and .57.
+
 **Semantic gate.** ARM and Thumb instruction tables have separate denominators. The
 gate covers predication, banked and status registers, register-list order,
 PC-as-operand rules, memory writeback, interworking, and every PC-writing form.

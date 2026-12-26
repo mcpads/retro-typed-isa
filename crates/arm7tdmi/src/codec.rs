@@ -1352,7 +1352,35 @@ fn decode_thumb_halfword(word: u16) -> Result<ThumbInstruction, DecodeError> {
         0b111 => return Err(reserved_thumb(word)),
         _ => unreachable!(),
     };
+    validate_thumb_operands(&instruction).map_err(|_| unpredictable_thumb(word))?;
     Ok(instruction)
+}
+
+// DDI 0100I A7.1.23, .45 and .57. Keep the same defined-store
+// boundary for STMIA as for ARM STM. Thumb LDMIA may load its base.
+fn validate_thumb_operands(instruction: &ThumbInstruction) -> Result<(), EncodeError> {
+    match *instruction {
+        ThumbInstruction::Alu {
+            operation: ThumbAluOperation::Multiply,
+            destination,
+            source,
+        } if source == destination => invalid("pre-v6 Thumb MUL requires distinct registers"),
+        ThumbInstruction::HighRegister {
+            operation: ThumbHighOperation::Compare,
+            destination: Register::PC,
+            ..
+        } => invalid("Thumb CMP cannot use PC as the first operand"),
+        ThumbInstruction::MultipleTransfer {
+            load: false,
+            base,
+            registers,
+        } if registers.bits() & (1 << base.index()) != 0
+            && registers.bits().trailing_zeros() != u32::from(base.index()) =>
+        {
+            invalid("Thumb STMIA can store its base only as the lowest register")
+        }
+        _ => Ok(()),
+    }
 }
 
 fn decode_thumb_high(word: u16) -> Result<ThumbInstruction, DecodeError> {
@@ -1390,6 +1418,7 @@ fn decode_thumb_transfer_operation(word: u16) -> ThumbTransferOperation {
 }
 
 fn encode_thumb_halfword(instruction: &ThumbInstruction) -> Result<u16, EncodeError> {
+    validate_thumb_operands(instruction)?;
     Ok(match *instruction {
         ThumbInstruction::ShiftImmediate {
             kind,
