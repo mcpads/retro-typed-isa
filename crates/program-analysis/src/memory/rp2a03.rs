@@ -6,7 +6,6 @@ use rp2a03::{
     AddressingMode::*,
     Location::{self, Memory, Register},
     MemoryAddress::{self, *},
-    Mnemonic::{self, Ahx, Shx, Shy, Tas},
     Operand as Arg,
     RegisterLocation::{self, StackPointer, X, Y},
     Rp2A03,
@@ -16,14 +15,13 @@ use typed_isa_core::AccessKind;
 impl MemoryProfile for Rp2A03 {
     fn operands(a: &RegisterAnalysis<Self>, index: usize) -> Option<Vec<Operand<'_, Location>>> {
         let item = a.graph.facts().instructions().get(index)?;
-        let op = a.retained_instruction(index)?.mnemonic();
         let read = |r| u8::try_from(a.before(index, &Register(r))?.constant?).ok();
         let mut stack_offset = 0;
         Some(collect(&item.semantics.location_accesses, |access| {
             let Memory(m) = access.location else {
                 return None;
             };
-            let result = resolve(m, op, access.kind, stack_offset, read);
+            let result = resolve(m, access.kind, stack_offset, read);
             if m == Stack {
                 stack_offset += 1;
             }
@@ -34,15 +32,13 @@ impl MemoryProfile for Rp2A03 {
 
 fn resolve(
     memory: MemoryAddress,
-    op: Mnemonic,
     kind: AccessKind,
     stack_offset: u8,
     read: impl Fn(RegisterLocation) -> Option<u8>,
 ) -> Result<Parts, Error> {
     let address = match memory {
         Direct(addr) => addr,
-        // The high byte of these unofficial stores may change.
-        Effective { .. } if matches!(op, Ahx | Shx | Shy | Tas) => return Err(Error::Unsupported),
+        UnstableStore { .. } => return Err(Error::Unsupported),
         Effective { mode, operand } => {
             let reg = match mode {
                 ZeroPageX | AbsoluteX => X,

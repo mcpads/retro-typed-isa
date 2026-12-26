@@ -191,11 +191,20 @@ fn known_indices_are_required_and_unstable_high_byte_stores_stay_unresolved() {
         &[0x9e, 0xff, 0x12],
         &[0x9f, 0xff, 0x12],
         &[0x9b, 0xff, 0x12],
+        &[0x93, 0xff], // AHX ($ff),Y
     ]);
     assert_eq!(view(&a, 0), [(Write, Err(Error::Unresolved))]);
     for i in 3..7 {
         assert_eq!(view(&a, i), [(Write, Err(Error::Unsupported))]);
     }
+    assert_eq!(
+        view(&a, 7),
+        [
+            (Read, Ok((255, 255))),
+            (Read, Ok((0, 0))),
+            (Write, Err(Error::Unsupported)),
+        ]
+    );
 }
 
 #[test]

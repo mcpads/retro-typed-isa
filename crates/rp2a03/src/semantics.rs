@@ -7,6 +7,8 @@ use typed_isa_core::{
 
 use crate::{AddressingMode, CodeLocation, Instruction, Mnemonic, Operand};
 
+mod storage;
+
 /// Statically known rule for a runtime-derived RP2A03 control destination.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IndirectTarget {
@@ -80,6 +82,14 @@ pub enum MemoryAddress {
     /// Runtime-indexed or runtime-dereferenced data address.
     Effective {
         /// Addressing form selecting the address rule.
+        mode: AddressingMode,
+        /// Encoded base or pointer operand.
+        operand: Operand,
+    },
+    /// AHX, SHX, SHY or TAS can alter the high address byte. The
+    /// ordinary indexed address does not establish the destination.
+    UnstableStore {
+        /// Encoded addressing form.
         mode: AddressingMode,
         /// Encoded base or pointer operand.
         operand: Operand,
@@ -538,6 +548,14 @@ fn add_operand_access(
     let address = match (mode, instruction.operand()) {
         (ZeroPage, Operand::Byte(address)) => MemoryAddress::Direct(u16::from(address)),
         (Absolute, Operand::Word(address)) => MemoryAddress::Direct(address),
+        (_, operand)
+            if matches!(
+                instruction.mnemonic(),
+                Mnemonic::Ahx | Mnemonic::Shx | Mnemonic::Shy | Mnemonic::Tas
+            ) =>
+        {
+            MemoryAddress::UnstableStore { mode, operand }
+        }
         _ => MemoryAddress::Effective {
             mode,
             operand: instruction.operand(),
@@ -732,25 +750,11 @@ fn access(
 }
 
 pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRelation {
-    if left == right {
-        return StorageRelation::Same;
-    }
     match (left, right) {
-        (Location::Memory(left), Location::Memory(right)) => memory_relation(*left, *right),
-        (Location::Memory(_), _) | (_, Location::Memory(_)) => StorageRelation::Disjoint,
+        (Location::Memory(left), Location::Memory(right)) => {
+            storage::memory_relation(*left, *right)
+        }
+        _ if left == right => StorageRelation::Same,
         _ => StorageRelation::Disjoint,
-    }
-}
-
-fn memory_relation(left: MemoryAddress, right: MemoryAddress) -> StorageRelation {
-    let bytes = |m| match m {
-        MemoryAddress::Direct(n) => Some([n, n]),
-        _ => m.pointer_bytes(None),
-    };
-    match (bytes(left), bytes(right)) {
-        (Some(a), Some(b)) if a == b => StorageRelation::Same,
-        (Some(a), Some(b)) if a.iter().any(|n| b.contains(n)) => StorageRelation::Overlapping,
-        (Some(_), Some(_)) => StorageRelation::Disjoint,
-        _ => StorageRelation::Unknown,
     }
 }
