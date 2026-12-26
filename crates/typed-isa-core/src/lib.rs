@@ -190,6 +190,47 @@ pub struct ControlFlow<P, I, B> {
     pub delay_slot: Option<DelaySlot<P>>,
 }
 
+impl<P, I, B> ControlFlow<P, I, B> {
+    /// Construct a direct branch with a delay slot. Pass `None` for
+    /// `taken` unless the architecture and operands prove the outcome.
+    /// An annulled slot has no execution point. The supplied fallthrough
+    /// must already account for the slot's size and any preserved context.
+    ///
+    /// A return site belongs to a possible transfer. A link register
+    /// written even on a false condition remains a separate storage fact.
+    pub fn delayed_branch(
+        target: P,
+        return_site: Option<P>,
+        slot: DelaySlot<P>,
+        fallthrough: P,
+        taken: Option<bool>,
+    ) -> Self {
+        let target = ControlTarget::Direct(target);
+        let action = match (taken, return_site) {
+            (Some(false), _) => ControlAction::Continue,
+            (_, Some(return_site)) => ControlAction::LinkedTransfer {
+                target,
+                return_site,
+            },
+            (_, None) => ControlAction::Transfer { target },
+        };
+        let delay_slot = match (taken, slot.execution) {
+            (None, _) => Some(slot),
+            (Some(false), DelaySlotExecution::WhenTransferOccurs)
+            | (Some(true), DelaySlotExecution::WhenFallthroughOccurs) => None,
+            _ => Some(DelaySlot {
+                execution: DelaySlotExecution::Always,
+                ..slot
+            }),
+        };
+        Self {
+            action,
+            fallthrough: (taken != Some(true)).then_some(fallthrough),
+            delay_slot,
+        }
+    }
+}
+
 /// Architectural control action performed by an instruction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ControlAction<P, I, B> {

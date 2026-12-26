@@ -14,6 +14,22 @@ independently of which register an ABI expects. See the
 Other profiles use a fixed return location, stack, or a separate link
 selector. Their transfers do not name a discardable link register.
 
+## Branches with a fixed outcome
+
+Equality comparisons of the same GPR and sign tests of GPR zero determine
+the outcome without register tracking. `ControlFlow::delayed_branch` keeps
+only possible transfers and fallthroughs. A false ordinary branch executes
+the mandatory slot and continues at PC + 8. A false likely branch skips
+the slot entirely, preserving the incoming Allegrex prefixes. Its encoding
+still includes the original branch displacement. Branch-and-link writes
+the link even when no transfer or return edge remains.
+
+See [IDT R30xx, Appendix A](https://cgi.cse.unsw.edu.au/~cs3231/doc/R3000.pdf),
+[NEC VR4300, BGEZAL](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=388),
+[MIPS32 Volume II, BEQL](https://courses.cs.washington.edu/courses/cse378/resources/mips32v2.pdf)
+and the [EE Core manual, BEQL and BLTZALL](https://raw.githubusercontent.com/DarrenRainey/PS2-Programming-Docs/master/EE_Core_Instruction_Set_Manual.pdf).
+For BLTZALL, the operation on p. 42 explicitly nullifies the slot on false.
+
 ## PlayStation R3000A
 
 Crate source for [`psx-r3000a`](../../crates/psx-r3000a/src/lib.rs)

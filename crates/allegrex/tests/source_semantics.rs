@@ -24,14 +24,14 @@ fn semantics(word: u32) -> allegrex::InstructionSemantics {
 
 #[test]
 fn sony_likely_branch_annuls_only_the_not_taken_delay_slot() {
-    let semantics = semantics(0x5000_0001); // beql $zero, $zero, ADDRESS + 8
+    let semantics = semantics(0x5020_0001); // beql $at, $zero, ADDRESS + 8
     assert_eq!(
         semantics.control_flow.delay_slot.unwrap().execution,
         DelaySlotExecution::WhenTransferOccurs
     );
     assert_eq!(
         semantics.control_flow.fallthrough,
-        Some(AnalysisPoint::new(ADDRESS + 8, VfpuPrefixState::unknown()))
+        Some(AnalysisPoint::new(ADDRESS + 8, VfpuPrefixState::inactive()))
     );
     assert!(semantics.static_references.is_empty());
 }
@@ -340,10 +340,10 @@ fn source_prefix_instruction_carries_known_state_to_its_successor() {
         SourcePrefixState::Known([lane; 4])
     );
 
-    // BEQ has a mandatory slot. Both edges see its prefix, even though
+    // BEQ $at, $zero has two possible successors. Both see the slot prefix, though
     // the owner alone cannot claim any post-slot prefix.
     let code = [
-        (ADDRESS, decode_word(0x1000_0003, ADDRESS).unwrap()),
+        (ADDRESS, decode_word(0x1020_0003, ADDRESS).unwrap()),
         (ADDRESS + 4, instruction),
     ];
     let flow = typed_isa_core::FlowGraph::<Allegrex>::propagate_with_slots(

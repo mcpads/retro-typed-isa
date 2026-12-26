@@ -299,18 +299,23 @@ fn control_flow(
         Operands::BranchTwo { target, .. }
         | Operands::BranchOne { target, .. }
         | Operands::Branch { target } => {
-            if is_link_branch(form) {
-                ControlFlow {
-                    action: ControlAction::LinkedTransfer {
-                        target: ControlTarget::Direct(AnalysisPoint::new(*target)),
-                        return_site: after_slot,
-                    },
-                    fallthrough: Some(after_slot),
-                    delay_slot: Some(delay_slot(next, is_likely_branch(form))),
+            use InstructionForm::*;
+            let taken = match instruction.operands() {
+                Operands::BranchTwo { left, right, .. } if left == right => {
+                    Some(matches!(form, Beq | Beql))
                 }
-            } else {
-                branch_flow(*target, is_likely_branch(form), next, after_slot)
-            }
+                Operands::BranchOne { source, .. } if *source == GeneralRegister::ZERO => Some(
+                    matches!(form, Blez | Blezl | Bgez | Bgezl | Bgezal | Bgezall),
+                ),
+                _ => None,
+            };
+            ControlFlow::delayed_branch(
+                AnalysisPoint::new(*target),
+                is_link_branch(form).then_some(after_slot),
+                delay_slot(next, is_likely_branch(form)),
+                after_slot,
+                taken,
+            )
         }
         Operands::Jump { target } => ControlFlow {
             action: if form == InstructionForm::Jal {
@@ -362,21 +367,6 @@ fn control_flow(
             fallthrough: Some(next),
             delay_slot: None,
         },
-    }
-}
-
-fn branch_flow(
-    target: u32,
-    likely: bool,
-    next: AnalysisPoint,
-    after_slot: AnalysisPoint,
-) -> ControlFlow {
-    ControlFlow {
-        action: ControlAction::Transfer {
-            target: ControlTarget::Direct(AnalysisPoint::new(target)),
-        },
-        fallthrough: Some(after_slot),
-        delay_slot: Some(delay_slot(next, likely)),
     }
 }
 

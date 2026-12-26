@@ -18,3 +18,32 @@ fn direct_handlers_and_profile_exits_are_not_ordinary_branches() {
         );
     }
 }
+
+#[test]
+fn a_slot_is_present_exactly_on_the_paths_that_execute_it() {
+    use typed_isa_core::{ControlFlow, DelaySlot, DelaySlotExecution::*};
+    for (execution, yes, no) in [
+        (Always, true, true),
+        (WhenTransferOccurs, true, false),
+        (WhenFallthroughOccurs, false, true),
+    ] {
+        let slot = |execution| DelaySlot {
+            point: 4,
+            execution,
+        };
+        let flow = |taken| {
+            ControlFlow::<_, (), ()>::delayed_branch(20, Some(8), slot(execution), 8, taken)
+        };
+        let either = flow(None);
+        assert_eq!(either.delay_slot, Some(slot(execution)));
+        assert_eq!(either.fallthrough, Some(8));
+        let taken = flow(Some(true));
+        assert_eq!(taken.delay_slot, yes.then_some(slot(Always)));
+        assert_eq!(taken.fallthrough, None);
+        assert_eq!(taken.action, either.action);
+        let skipped = flow(Some(false));
+        assert_eq!(skipped.action, ControlAction::Continue);
+        assert_eq!(skipped.delay_slot, no.then_some(slot(Always)));
+        assert_eq!(skipped.fallthrough, Some(8));
+    }
+}

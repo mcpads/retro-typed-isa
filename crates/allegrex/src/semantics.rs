@@ -445,28 +445,10 @@ fn control_flow(
 ) -> ControlFlow {
     match instruction {
         Instruction::EqualityBranch { likely, target, .. }
-        | Instruction::SignBranch {
-            likely,
-            link: false,
-            target,
-            ..
-        }
+        | Instruction::SignBranch { likely, target, .. }
         | Instruction::FloatingBranch { likely, target, .. } => {
-            branch_flow(*target, *likely, next, after_slot)
+            branch_flow(instruction, *target, *likely, next, after_slot)
         }
-        Instruction::SignBranch {
-            likely,
-            link: true,
-            target,
-            ..
-        } => ControlFlow {
-            action: ControlAction::LinkedTransfer {
-                target: ControlTarget::Direct(with_location(after_slot, *target)),
-                return_site: after_slot,
-            },
-            fallthrough: Some(after_slot),
-            delay_slot: Some(delay_slot(next, *likely)),
-        },
         Instruction::Jump { link, target } => ControlFlow {
             action: if *link {
                 ControlAction::LinkedTransfer {
@@ -519,7 +501,7 @@ fn control_flow(
                 vfpu.form().operation(),
                 VfpuOperation::BranchFalseLikely | VfpuOperation::BranchTrueLikely
             );
-            branch_flow(*target, likely, next, after_slot)
+            branch_flow(instruction, *target, likely, next, after_slot)
         }
         _ => ControlFlow {
             action: ControlAction::Continue,
@@ -541,18 +523,42 @@ fn delay_slot(point: AnalysisPoint, likely: bool) -> DelaySlot<AnalysisPoint> {
 }
 
 fn branch_flow(
+    instruction: &Instruction,
     target: u32,
     likely: bool,
     next: AnalysisPoint,
     after_slot: AnalysisPoint,
 ) -> ControlFlow {
-    ControlFlow {
-        action: ControlAction::Transfer {
-            target: ControlTarget::Direct(with_location(after_slot, target)),
-        },
-        fallthrough: Some(after_slot),
-        delay_slot: Some(delay_slot(next, likely)),
-    }
+    let taken = match *instruction {
+        Instruction::EqualityBranch {
+            left,
+            right,
+            condition,
+            ..
+        } if left == right => Some(condition == crate::EqualityCondition::Equal),
+        Instruction::SignBranch {
+            source, condition, ..
+        } if source == GeneralRegister::ZERO => Some(matches!(
+            condition,
+            crate::SignCondition::GreaterThanOrEqualZero
+                | crate::SignCondition::LessThanOrEqualZero
+        )),
+        _ => None,
+    };
+    let link = matches!(instruction, Instruction::SignBranch { link: true, .. });
+    // On a likely branch only the taken path can consume a prefix.
+    let fallthrough = if likely {
+        with_location(next, after_slot.location)
+    } else {
+        after_slot
+    };
+    ControlFlow::delayed_branch(
+        with_location(after_slot, target),
+        link.then_some(after_slot),
+        delay_slot(next, likely),
+        fallthrough,
+        taken,
+    )
 }
 
 fn trap_flow(kind: Boundary) -> ControlFlow {

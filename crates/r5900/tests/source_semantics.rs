@@ -17,7 +17,7 @@ fn semantics(word: u32) -> r5900::InstructionSemantics {
 
 #[test]
 fn sony_likely_branch_annuls_only_the_not_taken_delay_slot() {
-    let semantics = semantics(0x5000_0001); // beql $zero, $zero, ADDRESS + 8
+    let semantics = semantics(0x5020_0001); // beql $at, $zero, ADDRESS + 8
     assert_eq!(
         semantics.control_flow.delay_slot.unwrap().execution,
         DelaySlotExecution::WhenTransferOccurs

@@ -202,35 +202,10 @@ fn control_flow(
 ) -> ControlFlow {
     match *instruction {
         Instruction::EqualityBranch { likely, target, .. }
-        | Instruction::SignBranch {
-            likely,
-            link: false,
-            target,
-            ..
-        }
+        | Instruction::SignBranch { likely, target, .. }
         | Instruction::CoprocessorBranch { likely, target, .. } => {
-            branch_flow(target, likely, next, after_slot)
+            branch_flow(instruction, target, likely, next, after_slot)
         }
-        Instruction::SignBranch {
-            likely,
-            link: true,
-            target,
-            ..
-        } => ControlFlow {
-            action: ControlAction::LinkedTransfer {
-                target: ControlTarget::Direct(AnalysisPoint::new(target)),
-                return_site: after_slot,
-            },
-            fallthrough: Some(after_slot),
-            delay_slot: Some(DelaySlot {
-                point: next,
-                execution: if likely {
-                    DelaySlotExecution::WhenTransferOccurs
-                } else {
-                    DelaySlotExecution::Always
-                },
-            }),
-        },
         Instruction::Jump { link, target } => ControlFlow {
             action: if link {
                 ControlAction::LinkedTransfer {
@@ -285,25 +260,44 @@ fn control_flow(
 }
 
 fn branch_flow(
+    instruction: &Instruction,
     target: u64,
     likely: bool,
     next: AnalysisPoint,
     after_slot: AnalysisPoint,
 ) -> ControlFlow {
-    ControlFlow {
-        action: ControlAction::Transfer {
-            target: ControlTarget::Direct(AnalysisPoint::new(target)),
-        },
-        fallthrough: Some(after_slot),
-        delay_slot: Some(DelaySlot {
+    let taken = match *instruction {
+        Instruction::EqualityBranch {
+            left,
+            right,
+            condition,
+            ..
+        } if left == right => Some(condition == crate::EqualityCondition::Equal),
+        Instruction::SignBranch {
+            source, condition, ..
+        } if source == GeneralRegister::ZERO => Some(matches!(
+            condition,
+            crate::SignCondition::GreaterThanOrEqualZero
+                | crate::SignCondition::LessThanOrEqualZero
+        )),
+        _ => None,
+    };
+    let link = matches!(instruction, Instruction::SignBranch { link: true, .. });
+
+    ControlFlow::delayed_branch(
+        AnalysisPoint::new(target),
+        link.then_some(after_slot),
+        DelaySlot {
             point: next,
             execution: if likely {
                 DelaySlotExecution::WhenTransferOccurs
             } else {
                 DelaySlotExecution::Always
             },
-        }),
-    }
+        },
+        after_slot,
+        taken,
+    )
 }
 
 fn trap_flow(kind: Boundary, next: AnalysisPoint, conditional: bool) -> ControlFlow {

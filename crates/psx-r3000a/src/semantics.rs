@@ -261,48 +261,46 @@ pub(crate) fn semantics(
 fn control_flow(instruction: &Instruction, at: CodeLocation) -> ControlFlow {
     let slot = at.wrapping_add(4);
     let after_slot = at.wrapping_add(8);
-    let delay_slot = || {
-        Some(DelaySlot {
-            point: slot,
-            execution: DelaySlotExecution::Always,
-        })
+    let delay_slot = || DelaySlot {
+        point: slot,
+        execution: DelaySlotExecution::Always,
     };
     match *instruction {
-        Instruction::Beq { rs, rt, target } if rs == Register::ZERO && rt == Register::ZERO => {
-            ControlFlow {
-                action: ControlAction::Transfer {
-                    target: ControlTarget::Direct(target),
-                },
-                fallthrough: None,
-                delay_slot: delay_slot(),
-            }
-        }
         Instruction::Beq { target, .. }
         | Instruction::Bne { target, .. }
         | Instruction::Blez { target, .. }
         | Instruction::Bgtz { target, .. }
         | Instruction::Bltz { target, .. }
-        | Instruction::Bgez { target, .. } => ControlFlow {
-            action: ControlAction::Transfer {
-                target: ControlTarget::Direct(target),
-            },
-            fallthrough: Some(after_slot),
-            delay_slot: delay_slot(),
-        },
-        Instruction::Bltzal { target, .. } | Instruction::Bgezal { target, .. } => ControlFlow {
-            action: ControlAction::LinkedTransfer {
-                target: ControlTarget::Direct(target),
-                return_site: after_slot,
-            },
-            fallthrough: Some(after_slot),
-            delay_slot: delay_slot(),
-        },
+        | Instruction::Bgez { target, .. }
+        | Instruction::Bltzal { target, .. }
+        | Instruction::Bgezal { target, .. } => {
+            use Instruction::*;
+            let taken = match *instruction {
+                Beq { rs, rt, .. } if rs == rt => Some(true),
+                Bne { rs, rt, .. } if rs == rt => Some(false),
+                Blez { rs, .. } | Bgez { rs, .. } | Bgezal { rs, .. } if rs == Register::ZERO => {
+                    Some(true)
+                }
+                Bgtz { rs, .. } | Bltz { rs, .. } | Bltzal { rs, .. } if rs == Register::ZERO => {
+                    Some(false)
+                }
+                _ => None,
+            };
+            let link = matches!(instruction, Bltzal { .. } | Bgezal { .. });
+            ControlFlow::delayed_branch(
+                target,
+                link.then_some(after_slot),
+                delay_slot(),
+                after_slot,
+                taken,
+            )
+        }
         Instruction::J { target } => ControlFlow {
             action: ControlAction::Transfer {
                 target: ControlTarget::Direct(target),
             },
             fallthrough: None,
-            delay_slot: delay_slot(),
+            delay_slot: Some(delay_slot()),
         },
         Instruction::Jal { target } => ControlFlow {
             action: ControlAction::LinkedTransfer {
@@ -310,7 +308,7 @@ fn control_flow(instruction: &Instruction, at: CodeLocation) -> ControlFlow {
                 return_site: after_slot,
             },
             fallthrough: None,
-            delay_slot: delay_slot(),
+            delay_slot: Some(delay_slot()),
         },
         Instruction::Jr { rs }
         | Instruction::Jalr {
@@ -321,7 +319,7 @@ fn control_flow(instruction: &Instruction, at: CodeLocation) -> ControlFlow {
                 target: ControlTarget::Indirect(IndirectTarget::Register(rs)),
             },
             fallthrough: None,
-            delay_slot: delay_slot(),
+            delay_slot: Some(delay_slot()),
         },
         Instruction::Jalr { rs, .. } => ControlFlow {
             action: ControlAction::LinkedTransfer {
@@ -329,7 +327,7 @@ fn control_flow(instruction: &Instruction, at: CodeLocation) -> ControlFlow {
                 return_site: after_slot,
             },
             fallthrough: None,
-            delay_slot: delay_slot(),
+            delay_slot: Some(delay_slot()),
         },
         Instruction::Syscall { code } | Instruction::Break { code } => ControlFlow {
             action: ControlAction::Boundary(ControlBoundary::Trap {
