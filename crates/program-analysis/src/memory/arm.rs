@@ -1,6 +1,6 @@
-//! ARM7TDMI data operands, including conditional effects. The effective
+//! Pre-v6 ARM data operands, including conditional effects. The effective
 //! address can differ from the word actually accessed. See [ARM DDI 0100I](https://documentation-service.arm.com/static/5f8dacc8f86e16515cdb865a),
-//! sections A2.8, A4, A5 and A7. Assumes normal completion in ARMv4T.
+//! sections A2.8, A4, A5 and A7. Assumes normal completion in ARMv4T and ARMv5TE.
 //! Device mapping, predicate evaluation and IRQ conventions belong to the caller.
 use super::{Error, MemoryProfile};
 use crate::{
@@ -64,33 +64,60 @@ impl Operand {
 enum Instruction<'a> {
     Arm(&'a ArmInstruction),
     Thumb(&'a ThumbInstruction),
+    #[cfg(feature = "arm946e-s")]
+    Doubleword {
+        add: bool,
+    },
+    #[cfg(feature = "arm946e-s")]
+    Extension,
 }
 
-impl Instruction<'_> {
+impl<'a> Instruction<'a> {
+    #[cfg(feature = "arm946e-s")]
+    fn arm946(op: &'a arm946e_s::ArmInstruction) -> Self {
+        use arm946e_s::ArmInstruction::*;
+        match op {
+            Armv4T(shared) => Self::Arm(shared),
+            DoublewordTransfer { address, .. } => Self::Doubleword { add: address.add },
+            _ => Self::Extension,
+        }
+    }
+
+    #[cfg(feature = "arm946e-s")]
+    fn thumb946(op: &'a arm946e_s::ThumbInstruction) -> Self {
+        match op {
+            arm946e_s::ThumbInstruction::Armv4T(shared) => Self::Thumb(shared),
+            _ => Self::Extension,
+        }
+    }
+
     // Literal facts name the actual bytes. Preserve the original offset
     // for rotation and reject wrap in either PC bias or displacement.
-    fn literal(self, pc: u32) -> Result<u32, Error> {
-        match self {
+    fn literal(self, pc: u32, storage: u32) -> Result<u32, Error> {
+        let arm_pc = || pc.checked_add(8).ok_or(Error::Overflow);
+        let (base, address, add) = match self {
             Self::Arm(op) => {
-                let base = pc.checked_add(8).ok_or(Error::Overflow)?;
                 let address = op.pc_relative_address(pc).ok_or(Error::Unsupported)?;
                 let add = match op {
                     ArmInstruction::SingleTransfer { address, .. } => address.add,
                     ArmInstruction::HalfwordTransfer { address, .. } => address.add,
                     _ => return Err(Error::Unsupported),
                 };
-                if (add && address < base) || (!add && address > base) {
-                    return Err(Error::Overflow);
-                }
-                Ok(address)
+                (arm_pc()?, address, add)
             }
-            Self::Thumb(ThumbInstruction::PcRelativeLoad { offset, .. }) => {
-                (pc.checked_add(4).ok_or(Error::Overflow)? & !3)
-                    .checked_add(u32::from(*offset))
-                    .ok_or(Error::Overflow)
-            }
-            _ => Err(Error::Unsupported),
+            Self::Thumb(ThumbInstruction::PcRelativeLoad { .. }) => (
+                pc.checked_add(4).ok_or(Error::Overflow)? & !3,
+                storage,
+                true,
+            ),
+            #[cfg(feature = "arm946e-s")]
+            Self::Doubleword { add } => (arm_pc()?, storage, add),
+            _ => return Err(Error::Unsupported),
+        };
+        if (add && address < base) || (!add && address > base) {
+            return Err(Error::Overflow);
         }
+        Ok(address)
     }
 
     fn resolve(
@@ -106,7 +133,7 @@ impl Instruction<'_> {
         };
         let width = u32::from(len);
         let start = match memory.address {
-            Literal(_) => self.literal(at.location)?,
+            Literal(storage) => self.literal(at.location, storage)?,
             Stack => {
                 let sp = input(at.register_location(Register::SP), read)?;
                 return block(
@@ -123,10 +150,12 @@ impl Instruction<'_> {
             ArmMode2 { .. }
             | ArmMode3 { .. }
             | ThumbRegisterOffset { .. }
-            | ThumbImmediateOffset { .. } => scalar_address(memory.address, Rule::Arm7(at), read)?,
+            | ThumbImmediateOffset { .. } => {
+                scalar_address(memory.address, Rule::Transfer(at), read)?
+            }
             Coprocessor { .. } => return Err(Error::Unsupported),
         };
-        // ARMv4T LDR pc needs an aligned address. A word load into any
+        // Pre-v6 LDR pc needs an aligned address. A word load into any
         // other register can rotate the aligned word. A word store
         // ignores the low address bits for storage.
         let rotates = kind == AccessKind::Read && width == 4;
@@ -142,6 +171,8 @@ impl Instruction<'_> {
             1 | 2 => start,
             4 if loads_pc => start,
             4 => start & !3,
+            #[cfg(feature = "arm946e-s")]
+            8 if matches!(self, Self::Doubleword { .. }) => start,
             _ => return Err(Error::Unsupported),
         };
         Ok(Transfer {
@@ -192,7 +223,7 @@ fn resolve(
 }
 
 macro_rules! profile {
-    ($cpu:ty, $op:ty, $variant:ident, $name:ident) => {
+    ($cpu:ty, $op:ty, $variant:ident, $name:ident, $method:ident) => {
         /// Inspect a placed instruction with pre-instruction register
         /// values. A placement or state error rejects the instruction.
         /// The list is empty only if there are no memory effects.
@@ -214,7 +245,7 @@ macro_rules! profile {
         impl RegisterAnalysis<$cpu> {
             /// Effective addresses, storage bytes and word rotations at
             /// this graph index. Returns None for an absent instruction.
-            pub fn arm7_memory_operands(&self, index: usize) -> Option<Vec<Operand>> {
+            pub fn $method(&self, index: usize) -> Option<Vec<Operand>> {
                 let item = self.graph().facts().instructions().get(index)?;
                 let op = Instruction::$variant(self.retained_instruction(index)?);
                 Some(resolve(
@@ -230,11 +261,11 @@ macro_rules! profile {
             fn operands(
                 a: &RegisterAnalysis<Self>,
                 index: usize,
-            ) -> Option<Vec<super::Operand<'_, Location>>> {
+            ) -> Option<Vec<crate::memory::Operand<'_, Location>>> {
                 let item = a.graph().facts().instructions().get(index)?;
                 let op = Instruction::$variant(a.retained_instruction(index)?);
                 let read = |r| a.before(index, &Location::Register(r))?.constant;
-                Some(super::collect(
+                Some(crate::memory::collect(
                     &item.semantics.location_accesses,
                     |source| {
                         let Location::Memory(m) = source.location else {
@@ -251,5 +282,46 @@ macro_rules! profile {
     };
 }
 
-profile!(Arm7TdmiArm, ArmInstruction, Arm, arm_operands);
-profile!(Arm7TdmiThumb, ThumbInstruction, Thumb, thumb_operands);
+/// ARM7TDMI effective addresses and actual storage on the executed path.
+/// Supply banked register values before the instruction.
+pub mod arm7 {
+    use super::*;
+    pub use super::{Operand, Transfer};
+    profile!(
+        Arm7TdmiArm,
+        ArmInstruction,
+        Arm,
+        arm_operands,
+        arm7_memory_operands
+    );
+    profile!(
+        Arm7TdmiThumb,
+        ThumbInstruction,
+        Thumb,
+        thumb_operands,
+        arm7_memory_operands
+    );
+}
+
+/// ARM946E-S effective addresses on normal completion. Doublewords
+/// require eight-byte alignment. Device-defined widths are unsupported.
+#[cfg(feature = "arm946e-s")]
+pub mod arm946 {
+    use super::*;
+    pub use super::{Operand, Transfer};
+    use arm946e_s::{Arm946EsArm, Arm946EsThumb};
+    profile!(
+        Arm946EsArm,
+        arm946e_s::ArmInstruction,
+        arm946,
+        arm_operands,
+        arm946_memory_operands
+    );
+    profile!(
+        Arm946EsThumb,
+        arm946e_s::ThumbInstruction,
+        thumb946,
+        thumb_operands,
+        arm946_memory_operands
+    );
+}

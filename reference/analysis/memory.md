@@ -26,7 +26,7 @@ that declaration separately. No policy here
 selects a mapper, device model or runtime memory contents.
 
 This is a derived view for the RP2A03, W65C816, SM83, Z80, MC68000, PSX,
-Allegrex, ARM7TDMI, SH-2 and SH-4 register analyses. Existing explicit alignment
+Allegrex, ARM7TDMI, ARM946E-S, SH-2 and SH-4 register analyses. Existing explicit alignment
 and bounds consumers can supply checked spans in the same space.
 Other profiles keep their own address
 and update rules. No width-based default applies to unresolved, banked,
@@ -141,7 +141,7 @@ unresolved operand. The permission check considers every possible write.
 The caller owns the address map, device restrictions and IRQ conventions.
 
 Keep the effective address separate from the storage bytes. For a
-normally completing ARMv4T scalar word transfer use the aligned word.
+normally completing pre-v6 scalar word transfer use the aligned word.
 Record the right rotation on loads. A strict field check additionally
 requires natural alignment at the effective address. A load into PC
 must itself be aligned. Reject odd halfwords, misaligned multi-register
@@ -158,5 +158,13 @@ and block base updates. A conditional base update loses the constant.
 Keep a Thumb multiple-load base unknown when the list also loads it.
 An unknown bank, missing carry input for RRX or coprocessor-defined
 width cannot authorize an access.
-See [ARM DDI 0100I](https://documentation-service.arm.com/static/5f8dacc8f86e16515cdb865a),
-sections A2.8, A4, A5 and A7.
+The same rules apply to inherited ARM946E-S forms. The
+[ARM946E-S profile](../profiles/arm.md#arm946e-s) also resolves
+LDRD and STRD as a single eight-byte operand. Require alignment at the
+effective address, with no rounding or rotation. A post-index transfer
+still uses the incoming base when its update is unknown. PLD is an
+address hint and supplies no data access. No fault handler, alignment
+control or device settings are inferred.
+
+See [ARM DDI 0100I](https://kib.kiev.ua/x86docs/ARM/ARMARMv5/DDI0100I.pdf),
+sections A2.8, A4.1.26, A4.1.102, A5 and A7.

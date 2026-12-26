@@ -194,6 +194,10 @@ name = "arm7_memory"
 required-features = ["arm7tdmi"]
 
 [[test]]
+name = "arm946_memory"
+required-features = ["arm946e-s"]
+
+[[test]]
 name = "arm_offsets"
 required-features = ["arm7tdmi"]
 

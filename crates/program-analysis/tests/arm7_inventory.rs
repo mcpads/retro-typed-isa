@@ -4,7 +4,10 @@ use arm7tdmi::{
     AnalysisPoint, Arm7TdmiThumb, Location, ProcessorMode::Irq, Register, decode_arm_bytes,
     decode_thumb_bytes,
 };
-use program_analysis::{ByteSpan, RegisterAnalysis, memory::arm7};
+use program_analysis::{
+    ByteSpan, RegisterAnalysis,
+    memory::{Operand, arm7},
+};
 use typed_isa_core::{
     AccessKind::{Read, Write},
     AccessOccurrence::{Always, Conditional},
@@ -53,6 +56,8 @@ fn every_thumb_memory_selector_preserves_the_direction_and_byte_range() {
                         decode_thumb_bytes(&(bits as u16).to_le_bytes()),
                         Err(arm7tdmi::DecodeError::UnpredictableEncoding { .. })
                     ));
+                    #[cfg(feature = "arm946e-s")]
+                    assert!(arm946e_s::decode_thumb_bytes(&(bits as u16).to_le_bytes()).is_err());
                     unpredictable_stores += 1;
                     continue;
                 }
@@ -60,7 +65,23 @@ fn every_thumb_memory_selector_preserves_the_direction_and_byte_range() {
             }
             _ => continue,
         };
-        let op = decode_thumb_bytes(&(bits as u16).to_le_bytes()).unwrap();
+        let check = |ops: &[Operand<'_, Location>]| {
+            assert_eq!(ops.len(), 1, "{bits:04x}");
+            let result = ops[0];
+            assert_eq!(result.source.occurrence, Always);
+            assert_eq!(
+                result.source.kind,
+                if read { Read } else { Write },
+                "{bits:04x}"
+            );
+            assert_eq!(
+                result.bytes,
+                Ok(ByteSpan::new(start, n).unwrap()),
+                "{bits:04x}"
+            );
+        };
+        let bytes = (bits as u16).to_le_bytes();
+        let op = decode_thumb_bytes(&bytes).unwrap();
         let a = RegisterAnalysis::<Arm7TdmiThumb>::analyze_with_inputs(
             &[(at.location, op)],
             at,
@@ -68,20 +89,19 @@ fn every_thumb_memory_selector_preserves_the_direction_and_byte_range() {
             &inputs,
         )
         .unwrap();
-        let ops = a.memory_operands(0).unwrap();
-        assert_eq!(ops.len(), 1, "{bits:04x}");
-        let result = ops[0];
-        assert_eq!(result.source.occurrence, Always);
-        assert_eq!(
-            result.source.kind,
-            if read { Read } else { Write },
-            "{bits:04x}"
-        );
-        assert_eq!(
-            result.bytes,
-            Ok(ByteSpan::new(start, n).unwrap()),
-            "{bits:04x}"
-        );
+        check(&a.memory_operands(0).unwrap());
+        #[cfg(feature = "arm946e-s")]
+        {
+            let op = arm946e_s::decode_thumb_bytes(&bytes).unwrap();
+            let a = RegisterAnalysis::<arm946e_s::Arm946EsThumb>::analyze_with_inputs(
+                &[(at.location, op)],
+                at,
+                &regs,
+                &inputs,
+            )
+            .unwrap();
+            check(&a.memory_operands(0).unwrap());
+        }
         total += 1;
     }
     assert_eq!(unpredictable_stores, 769);
@@ -99,11 +119,6 @@ fn all_arm_conditions_and_index_modes_use_the_original_predicate() {
         for flags in 0u32..32 {
             for offset in [0, 1, 4, 4095] {
                 let bits = (cond << 28) | 0x0401_0000 | (flags << 20) | offset;
-                let op = decode_arm_bytes(&bits.to_le_bytes()).unwrap();
-                let placed =
-                    arm7::arm_operands(&op, at, |r| (r == base).then_some(0x2000)).unwrap();
-                assert_eq!(placed.len(), 1);
-                let operand = &placed[0];
                 let addr = if flags & 16 == 0 {
                     0x2000
                 } else if flags & 8 != 0 {
@@ -113,21 +128,37 @@ fn all_arm_conditions_and_index_modes_use_the_original_predicate() {
                 };
                 let byte = flags & 4 != 0;
                 let read = flags & 1 != 0;
-                assert_eq!(
-                    operand.source.occurrence,
-                    if cond == 14 { Always } else { Conditional }
-                );
-                assert_eq!(operand.source.kind, if read { Read } else { Write });
-                let t = operand.transfer.unwrap();
-                assert_eq!(t.effective_address, addr, "{bits:08x}");
-                let expected = if byte {
-                    ByteSpan::new(addr, 1)
-                } else {
-                    ByteSpan::new(addr & !3, 4)
+                let check = |placed: &[arm7::Operand]| {
+                    assert_eq!(placed.len(), 1);
+                    let operand = &placed[0];
+                    assert_eq!(
+                        operand.source.occurrence,
+                        if cond == 14 { Always } else { Conditional }
+                    );
+                    assert_eq!(operand.source.kind, if read { Read } else { Write });
+                    let t = operand.transfer.unwrap();
+                    assert_eq!(t.effective_address, addr, "{bits:08x}");
+                    let expected = if byte {
+                        ByteSpan::new(addr, 1)
+                    } else {
+                        ByteSpan::new(addr & !3, 4)
+                    };
+                    assert_eq!(t.bytes, expected.unwrap(), "{bits:08x}");
+                    let rotation = if read && !byte { 8 * (addr % 4) } else { 0 };
+                    assert_eq!(u32::from(t.rotate_right_bits), rotation);
                 };
-                assert_eq!(t.bytes, expected.unwrap(), "{bits:08x}");
-                let rotation = if read && !byte { 8 * (addr % 4) } else { 0 };
-                assert_eq!(u32::from(t.rotate_right_bits), rotation);
+                let bytes = bits.to_le_bytes();
+                let read_base = |r| (r == base).then_some(0x2000);
+                let op = decode_arm_bytes(&bytes).unwrap();
+                check(&arm7::arm_operands(&op, at, read_base).unwrap());
+                #[cfg(feature = "arm946e-s")]
+                {
+                    let op = arm946e_s::decode_arm_bytes(&bytes).unwrap();
+                    check(
+                        &program_analysis::memory::arm946::arm_operands(&op, at, read_base)
+                            .unwrap(),
+                    );
+                }
             }
         }
     }

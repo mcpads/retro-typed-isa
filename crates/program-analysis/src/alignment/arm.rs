@@ -60,7 +60,7 @@ pub(crate) enum Rule {
     // The existing layout contract admits offset addressing with LSL only.
     Field,
     // Address of the particular transfer, independent of base write-back.
-    Arm7(AnalysisPoint),
+    Transfer(AnalysisPoint),
     // The base update includes the offset even for post-indexing.
     WriteBack,
 }
@@ -84,7 +84,7 @@ pub(crate) fn scalar_address(
     use ImmediateShift::*;
     let get = |r| input(r, &read);
     let get_base = |r| match (&rule, r) {
-        (Rule::Arm7(at), RegisterLocation::ProgramCounter) => {
+        (Rule::Transfer(at), RegisterLocation::ProgramCounter) => {
             at.location.checked_add(8).ok_or(Error::Overflow)
         }
         _ => get(r),
@@ -95,10 +95,10 @@ pub(crate) fn scalar_address(
         match (&rule, index) {
             (_, IndexMode::CoprocessorUnindexed) => return Err(Error::Unsupported),
             (_, IndexMode::Offset)
-            | (Rule::Arm7(_), IndexMode::PreIndexed)
+            | (Rule::Transfer(_), IndexMode::PreIndexed)
             | (Rule::WriteBack, _) => {}
             (Rule::Field, _) => return Err(Error::Unsupported),
-            (Rule::Arm7(_), IndexMode::PostIndexed | IndexMode::PostIndexedUser) => {
+            (Rule::Transfer(_), IndexMode::PostIndexed | IndexMode::PostIndexedUser) => {
                 return get_base(base);
             }
         }

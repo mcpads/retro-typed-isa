@@ -60,7 +60,7 @@ cargo run --locked -p program-analysis --no-default-features --example checked_s
 
 Use [`memory::Policy`](../crates/program-analysis/src/memory/policy.rs) to
 check a reachable graph of SM83, Z80, RP2A03, W65C816, MC68000, PSX,
-Allegrex, ARM7TDMI, SH-2 or SH-4 instructions.
+Allegrex, ARM7TDMI, ARM946E-S, SH-2 or SH-4 instructions.
 Declare the ranges independently of the code. All addresses in a check
 must belong to the same logical CPU space.
 
@@ -93,6 +93,7 @@ must belong to the same logical CPU space.
 | [PSX R3000A](../crates/program-analysis/tests/psx_memory.rs) | Nonzero GPRs | `alignment::verify_psx` checks one placed operand. Ordinary halfwords and words need natural alignment. Merge operations report the transferred lanes. |
 | [Allegrex](../crates/program-analysis/tests/allegrex_memory.rs) | Nonzero base GPRs | Scalar, floating and VFPU transfers select their own bytes. Check SC and branch-likely slots as possible stores. CACHE stays unsupported. |
 | [ARM7TDMI](../crates/program-analysis/tests/arm7_memory.rs) | Physical registers from `at.register_location(r)` | ARM and Thumb preserve conditional effects and banked SP. Inspect the [effective address and rotation](#arm7tdmi-conditional-accesses) for scalar word accesses. |
+| [ARM946E-S](../crates/program-analysis/tests/arm946_memory.rs) | The same physical register lookup as ARM7TDMI | Use `memory::arm946` for ARMv5TE. LDRD and STRD require eight-byte alignment. |
 | [SH-2](../crates/program-analysis/tests/sh2_memory.rs) | `Location::Register(r)` and `Gbr` | Supply the incoming R15 for stack operations. An exception frame stays unsupported. |
 | [SH-4](../crates/program-analysis/tests/sh4_memory.rs) | `Location::General(at.general_register(r))` and `Gbr` | Supply the physical bank and PR/SZ profile. Cache operations cannot pass an ordinary data policy. |
 
@@ -152,9 +153,12 @@ cargo run --locked -p program-analysis --no-default-features --features z80 --ex
 
 For a placed instruction, pass the original instruction, its
 `AnalysisPoint` and a physical register lookup to
-[`memory::arm7::arm_operands` or `thumb_operands`](../crates/program-analysis/src/memory/arm7.rs).
+[`memory::arm7::arm_operands` or `thumb_operands`](../crates/program-analysis/src/memory/arm.rs).
 At a graph index use `facts.arm7_memory_operands(i)` for the same details.
-Use the incoming register values. For IRQ entry, select
+For ARM946E-S, select the `arm946e-s` feature and use
+`memory::arm946::arm_operands`, `memory::arm946::thumb_operands` or
+`facts.arm946_memory_operands(i)`. Both sets of functions use the
+same transfer fields. For IRQ entry, select
 `ProcessorMode::Irq` and bind the IRQ SP returned by
 `at.register_location(Register::SP)`. An unknown bank stays unresolved.
 

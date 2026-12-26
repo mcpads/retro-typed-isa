@@ -1,6 +1,6 @@
 //! ARM DDI 0029E, ARM and Thumb instruction sets, and ARM DDI 0100I,
 //! sections A4 and A5 (data processing and PC-relative word loads).
-//! ARMv5TE-only forms keep their profile effects without additional folding.
+//! ARMv5TE doubleword transfers also use the mode 3 write-back rule.
 use crate::{RegisterProfile, RegisterValue};
 use RegisterValue::{Constant, Unknown};
 use arm7tdmi::{
@@ -152,9 +152,7 @@ fn fold_arm7(
     dest: &Location,
     read: impl Fn(&Location) -> RegisterValue<Location>,
 ) -> RegisterValue<Location> {
-    use crate::alignment::arm::{Rule, scalar_address};
     use arm7tdmi::{AddressingMode2, AddressingMode3, BlockAddressing::*};
-    use typed_isa_core::StaticSemantics;
     let base = match *i {
         A::BlockTransfer {
             condition: Condition::Always,
@@ -182,12 +180,45 @@ fn fold_arm7(
         } if index != IndexMode::Offset => base,
         _ => return fold_arm(i, at, dest, read),
     };
+    indexed_base::<Arm7TdmiArm>(i, at, base, dest, read)
+}
+
+#[cfg(feature = "arm946e-s")]
+fn fold_arm946(
+    i: &ArmV5,
+    at: &AnalysisPoint,
+    dest: &Location,
+    read: impl Fn(&Location) -> RegisterValue<Location>,
+) -> RegisterValue<Location> {
+    match *i {
+        ArmV5::Armv4T(ref shared) => fold_arm7(shared, at, dest, read),
+        ArmV5::DoublewordTransfer {
+            condition: Condition::Always,
+            address,
+            ..
+        } if address.index != IndexMode::Offset => {
+            indexed_base::<Arm946EsArm>(i, at, address.base, dest, read)
+        }
+        _ => Unknown,
+    }
+}
+
+fn indexed_base<
+    S: typed_isa_core::StaticSemantics<AnalysisPoint = AnalysisPoint, Location = Location>,
+>(
+    i: &S::Instruction,
+    at: &AnalysisPoint,
+    base: Register,
+    dest: &Location,
+    read: impl Fn(&Location) -> RegisterValue<Location>,
+) -> RegisterValue<Location> {
+    use crate::alignment::arm::{Rule, scalar_address};
     if *dest != Location::Register(at.register_location(base)) {
         return Unknown;
     }
     // Reuse the profile's physical index register and the checked offset
     // calculation. No access to the previous or new base is implied.
-    let Ok(facts) = Arm7TdmiArm::semantics(i, at) else {
+    let Ok(facts) = S::semantics(i, at) else {
         return Unknown;
     };
     facts
@@ -205,12 +236,16 @@ fn fold_arm7(
         .into()
 }
 
-fn fold_thumb7(
-    i: &I,
+fn fold_thumb(
+    i: &impl Inherited<I>,
     at: &AnalysisPoint,
     dest: &Location,
     read: impl Fn(&Location) -> RegisterValue<Location>,
 ) -> RegisterValue<Location> {
+    use I::*;
+    let Some(i) = i.inherited() else {
+        return Unknown;
+    };
     if let I::MultipleTransfer {
         load,
         base,
@@ -224,19 +259,6 @@ fn fold_thumb7(
         }
         return read(dest).add_signed(4 * registers.bits().count_ones() as i32);
     }
-    fold_thumb(i, at, dest, read)
-}
-
-fn fold_thumb(
-    i: &impl Inherited<I>,
-    at: &AnalysisPoint,
-    dest: &Location,
-    read: impl Fn(&Location) -> RegisterValue<Location>,
-) -> RegisterValue<Location> {
-    use I::*;
-    let Some(i) = i.inherited() else {
-        return Unknown;
-    };
     let reg = |r| read(&Location::Register(at.register_location(r)));
     let low = |r: LowRegister| reg(r.as_register());
     let delta = |subtract, n: i32| if subtract { -n } else { n };
@@ -318,9 +340,9 @@ fn fold_thumb(
 }
 
 macro_rules! arm_profile {
-    ($cpu:ty, $fold:ident, $load:ident, $retain:literal) => {
+    ($cpu:ty, $fold:ident, $load:ident) => {
         impl RegisterProfile for $cpu {
-            const RETAIN_INSTRUCTIONS: bool = $retain;
+            const RETAIN_INSTRUCTIONS: bool = true;
 
             fn tracks(l: &Location) -> bool {
                 tracked(l)
@@ -375,9 +397,9 @@ macro_rules! arm_profile {
     };
 }
 
-arm_profile!(Arm7TdmiArm, fold_arm7, arm_load, true);
+arm_profile!(Arm7TdmiArm, fold_arm7, arm_load);
 #[cfg(feature = "arm946e-s")]
-arm_profile!(Arm946EsArm, fold_arm, arm_load, false);
-arm_profile!(Arm7TdmiThumb, fold_thumb7, thumb_load, true);
+arm_profile!(Arm946EsArm, fold_arm946, arm_load);
+arm_profile!(Arm7TdmiThumb, fold_thumb, thumb_load);
 #[cfg(feature = "arm946e-s")]
-arm_profile!(Arm946EsThumb, fold_thumb, thumb_load, false);
+arm_profile!(Arm946EsThumb, fold_thumb, thumb_load);

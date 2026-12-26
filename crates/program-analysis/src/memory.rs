@@ -14,7 +14,11 @@ use typed_isa_core::AccessKind;
 use typed_isa_core::LocationAccess;
 
 #[cfg(feature = "arm7tdmi")]
-pub mod arm7;
+mod arm;
+#[cfg(feature = "arm7tdmi")]
+pub use arm::arm7;
+#[cfg(feature = "arm946e-s")]
+pub use arm::arm946;
 mod image;
 #[cfg(feature = "m68000")]
 mod m68000;

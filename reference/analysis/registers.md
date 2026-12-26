@@ -111,7 +111,9 @@ A consumer must bind the bank, mapping and restart handlers separately.
 On ARM and Thumb, track physical registers selected by the analysis point. R0–R7
 are available even with an unknown mode. Unresolved bank selectors and
 the program counter are excluded. ARM946E-S extensions retain their own
-access and flow facts. Only shared ARMv4T forms receive value rules.
+access and flow facts. Both cores fold shared ARMv4T forms, including
+unconditional scalar and multiple-transfer base updates. ARM946E-S also
+tracks the updated base of LDRD and STRD. The loaded pair remains unknown.
 ARM-state MOV, ADD, SUB and ORR accept rotated immediates and registers
 with a fixed logical left shift. Conditional writes retain the previous
 definitions and lose the constant. Carry-dependent and register-specified
