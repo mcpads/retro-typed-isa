@@ -71,6 +71,26 @@ impl<L> RegisterValue<L> {
         self.constant().map(|x| x as i16 as i32 as u32).into()
     }
 
+    #[cfg(any(feature = "psx-r3000a", feature = "allegrex", feature = "arm7tdmi"))]
+    fn arithmetic_right(self, amount: u8) -> Self {
+        if amount == 0 {
+            return self;
+        }
+        self.constant()
+            .map(|n| ((n as i32) >> amount.min(31)) as u32)
+            .into()
+    }
+
+    #[cfg(any(feature = "allegrex", feature = "arm7tdmi"))]
+    fn rotate_right(self, amount: u8) -> Self {
+        if amount & 31 == 0 {
+            return self;
+        }
+        self.constant()
+            .map(|n| n.rotate_right(amount.into()))
+            .into()
+    }
+
     pub(crate) fn add_signed(self, delta: i32) -> Self {
         match self {
             Constant(n) => Constant(n.wrapping_add_signed(delta)),
@@ -359,6 +379,18 @@ impl RegisterProfile for p::PsxR3000A {
             Mtlo { rs } if *location == Lo => reg(rs),
             Sll { rt, shift, .. } => reg(rt).left(shift),
             Srl { rt, shift, .. } => reg(rt).right(shift),
+            Sra { rt, shift, .. } => reg(rt).arithmetic_right(shift),
+            Sllv { rt, rs, .. } | Srlv { rt, rs, .. } | Srav { rt, rs, .. } => {
+                let Constant(count) = reg(rs) else {
+                    return Unknown;
+                };
+                let n = (count & 31) as u8;
+                match i {
+                    Sllv { .. } => reg(rt).left(n),
+                    Srlv { .. } => reg(rt).right(n),
+                    _ => reg(rt).arithmetic_right(n),
+                }
+            }
             Jal { .. } | Jalr { .. } | Bltzal { .. } | Bgezal { .. } => {
                 Constant(pc.wrapping_add(8))
             }

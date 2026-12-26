@@ -99,15 +99,8 @@ fn shift(value: RegisterValue<Location>, kind: ShiftKind, amount: u8) -> Registe
         (LogicalLeft | LogicalRight, 32..) => Constant(0),
         (LogicalLeft, _) => value.left(amount),
         (LogicalRight, _) => value.right(amount),
-        (ArithmeticRight, _) => value
-            .constant()
-            .map(|n| ((n as i32) >> amount.min(31)) as u32)
-            .into(),
-        (RotateRight, _) if amount % 32 == 0 => value,
-        (RotateRight, _) => value
-            .constant()
-            .map(|n| n.rotate_right(amount.into()))
-            .into(),
+        (ArithmeticRight, _) => value.arithmetic_right(amount),
+        (RotateRight, _) => value.rotate_right(amount),
     }
 }
 

@@ -3,14 +3,24 @@
 //! No memory or coprocessor contents are inferred.
 use crate::{RegisterProfile, RegisterValue};
 use ::allegrex::{
-    Allegrex, AnalysisPoint, ByteTransformOperation as Transform, ConditionalMoveCondition,
-    GeneralRegister as R, ImmediateArithmeticOperation as Imm, Instruction as I, Location as L,
+    Allegrex, AnalysisPoint, BitFieldOperation, ByteTransformOperation as Transform,
+    ConditionalMoveCondition, GeneralRegister as R, ImmediateArithmeticOperation as Imm,
+    Instruction as I, Location as L,
     Location::{GeneralRegister as G, SpecialRegister as S},
     LogicalImmediateOperation as Logic, MultiplyDivideOperation as Product, ShiftOperation,
     SpecialRegister::{Hi, Lo},
     ThreeRegisterOperation as Op,
 };
 use RegisterValue::{Constant, Unknown};
+
+fn shift(value: RegisterValue<L>, op: ShiftOperation, amount: u8) -> RegisterValue<L> {
+    match op {
+        ShiftOperation::LeftLogical => value.left(amount),
+        ShiftOperation::RightLogical => value.right(amount),
+        ShiftOperation::RightArithmetic => value.arithmetic_right(amount),
+        ShiftOperation::RotateRight => value.rotate_right(amount),
+    }
+}
 
 impl RegisterProfile for Allegrex {
     fn tracks(l: &L) -> bool {
@@ -42,6 +52,7 @@ impl RegisterProfile for Allegrex {
                 | I::MoveToSpecial { .. }
                 | I::ConditionalMove { .. }
                 | I::ByteTransform { .. }
+                | I::BitField { .. }
                 | I::Memory { .. }
         )
     }
@@ -127,11 +138,44 @@ impl RegisterProfile for Allegrex {
                 source,
                 amount,
                 ..
-            } => match operation {
-                ShiftOperation::LeftLogical => reg(source).left(amount),
-                ShiftOperation::RightLogical => reg(source).right(amount),
-                _ => Unknown,
-            },
+            } => shift(reg(source), operation, amount),
+            I::ShiftVariable {
+                operation,
+                source,
+                amount_register,
+                ..
+            } => {
+                let Constant(n) = reg(amount_register) else {
+                    return Unknown;
+                };
+                shift(reg(source), operation, (n & 31) as u8)
+            }
+            I::BitField {
+                operation,
+                destination,
+                source,
+                position,
+                size,
+            } => {
+                // MIPS32 Vol II, EXT and INS. Both use the old source,
+                // including when it also supplies the retained bits.
+                if size == 0 || u16::from(position) + u16::from(size) > 32 {
+                    return Unknown;
+                }
+                if size == 32 {
+                    return reg(source);
+                }
+                let mask = (1u32 << size) - 1;
+                match operation {
+                    BitFieldOperation::Extract => reg(source).right(position).masked(mask),
+                    BitFieldOperation::Insert => {
+                        let (Constant(old), Constant(new)) = (reg(destination), reg(source)) else {
+                            return Unknown;
+                        };
+                        Constant((old & !(mask << position)) | ((new & mask) << position))
+                    }
+                }
+            }
             I::MultiplyDivide {
                 operation,
                 left,

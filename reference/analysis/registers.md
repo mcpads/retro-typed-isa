@@ -41,8 +41,11 @@ the selected general register bank applies to both operands.
 
 On Allegrex, track general registers, HI and LO. The zero register stays
 zero. Selected word operations include ADDU, SUBU, ADDIU, AND, OR, SLTU,
-logical immediates, LUI, immediate logical shifts, SEB, SEH and MOVZ with
-GPR zero as the test register. MULT and MULTU
+logical immediates, LUI, shifts and rotations, SEB, SEH and MOVZ with
+GPR zero as the test register. EXT zero-extends a field. INS retains the
+original destination bits outside the field. Both operations copy the
+source for a 32-bit field. Both Allegrex and PSX use the low five bits
+for variable word shifts. MULT and MULTU
 produce both halves of an exact product. MFHI, MFLO, MTHI and MTLO
 transfer each half independently. Loads and unmodeled results such as
 division invalidate affected values. On PSX and Allegrex, JAL, JALR to

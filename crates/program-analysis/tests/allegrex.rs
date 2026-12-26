@@ -365,3 +365,43 @@ fn narrow_signed_fields_can_reach_a_fixed_move_but_not_a_runtime_predicate() {
     assert_eq!(f.after(2, &G(R::V0)).unwrap().constant, Some(0xffff_ff80));
     assert_eq!(f.after(3, &G(R::V0)).unwrap().constant, None);
 }
+
+// MIPS32 Volume II, EXT and INS. The two rd fields mean width-1 and
+// most significant bit respectively. Only a full replacement ignores rt.
+#[test]
+fn inserts_need_retained_bits_and_extracts_zero_extend() {
+    let t = G(R::T0);
+    let v = G(R::V0);
+    for old in [None, Some(0x1234_5678)] {
+        let ops = code(&[
+            0x7c88_7a04, // INS t0,a0,8,8
+            0x7d02_3a00, // EXT v0,t0,8,8
+            0x7c88_f804, // INS t0,a0,0,32
+            0x7d08_07c0, // EXT t0,t0,31,1
+        ]);
+        let mut inputs = vec![(G(R::A0), 0xf000_00cd)];
+        if let Some(n) = old {
+            inputs.push((t, n));
+        }
+        let f = Facts::analyze_with_inputs(&ops, entry(), &[G(R::A0), t, v], &inputs).unwrap();
+        assert_eq!(f.after(0, &t).unwrap().constant, old.map(|_| 0x1234_cd78));
+        assert_eq!(f.after(1, &v).unwrap().constant, old.map(|_| 0xcd));
+        assert_eq!(f.after(2, &t).unwrap().constant, Some(0xf000_00cd));
+        assert_eq!(f.after(3, &t).unwrap().constant, Some(1));
+    }
+}
+
+#[test]
+fn rotate_counts_use_the_low_five_bits_and_preserve_the_old_count() {
+    // ROTRV a1,a0,a1 / ROTR t0,a1,31
+    let ops = code(&[0x00a4_2846, 0x0025_47c2]);
+    let f = Facts::analyze_with_inputs(
+        &ops,
+        entry(),
+        &[G(R::A0), G(R::A1), G(R::T0)],
+        &[(G(R::A0), 0x8000_0001), (G(R::A1), 0xffff_ffe1)],
+    )
+    .unwrap();
+    assert_eq!(f.after(0, &G(R::A1)).unwrap().constant, Some(0xc000_0000));
+    assert_eq!(f.after(1, &G(R::T0)).unwrap().constant, Some(0x8000_0001));
+}

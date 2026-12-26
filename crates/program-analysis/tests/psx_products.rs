@@ -106,3 +106,30 @@ fn signed_and_unsigned_halves_and_playstation_divide_exceptions() {
         .unwrap();
     }
 }
+
+#[test]
+fn word_shifts_take_the_low_five_count_bits_including_zero() {
+    // SLLV / SRLV / SRAV t0,a0,a1, followed by SRA t1,a0,31
+    let x = 0x8000_0001;
+    for (amount, results) in [
+        (32, [x, x, x]),
+        (33, [2, 0x4000_0000, 0xc000_0000]),
+        (u32::MAX, [0x8000_0000, 1, u32::MAX]),
+    ] {
+        for (op, expected) in [4, 6, 7].into_iter().zip(results) {
+            let code = [
+                (0, psx_r3000a::decode_word(0x00a4_4000 | op, 0).unwrap()),
+                (4, psx_r3000a::decode_word(0x0004_4fc3, 4).unwrap()),
+            ];
+            let f = RegisterAnalysis::<Cpu>::analyze_with_inputs(
+                &code,
+                0,
+                &[Gpr(R::A0), Gpr(R::A1), Gpr(R::T0), Gpr(R::T1)],
+                &[(Gpr(R::A0), x), (Gpr(R::A1), amount)],
+            )
+            .unwrap();
+            assert_eq!(f.after(0, &Gpr(R::T0)).unwrap().constant, Some(expected));
+            assert_eq!(f.after(1, &Gpr(R::T1)).unwrap().constant, Some(u32::MAX));
+        }
+    }
+}
