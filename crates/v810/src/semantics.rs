@@ -1,7 +1,5 @@
 //! Complete static meaning for the NEC V810 profile.
 
-use core::fmt;
-
 use typed_isa_core::{
     AccessKind, AccessOccurrence, ControlAction, ControlBoundary, ControlTarget, LocationAccess,
     ReferenceKind, StaticReference, StorageRelation,
@@ -41,8 +39,6 @@ pub enum PswField {
     Overflow,
     /// Carry flag CY.
     Carry,
-    /// Saturation flag SAT.
-    Saturation,
     /// Floating reserved-operand flag FRO.
     FloatingReservedOperand,
     /// Floating invalid-operation flag FIV.
@@ -61,8 +57,10 @@ pub enum PswField {
     AddressTrapEnable,
     /// Exception-pending flag EP.
     ExceptionPending,
-    /// Duplexed-exception-pending flag NP.
+    /// NMI or duplexed-exception-pending flag NP.
     DuplexedExceptionPending,
+    /// Maskable interrupt level I3..I0 (bits 19..16).
+    InterruptLevel,
 }
 
 /// V810 memory or I/O address space.
@@ -132,30 +130,28 @@ pub enum Reference {
     },
 }
 
+/// Exception-level bits of the PSW on entry to an instruction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ExceptionState {
+    /// Exception pending (PSW bit 14).
+    pub ep: bool,
+    /// NMI or duplexed exception pending (PSW bit 15). Takes priority over EP.
+    pub np: bool,
+}
+
 /// Structural failure to form sound V810 static facts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum SemanticError {
     /// The instruction location is not halfword aligned.
+    #[error("V810 instruction location {location:#010x} is not halfword aligned")]
     UnalignedLocation {
         /// Rejected instruction location.
         location: CodeLocation,
     },
+    /// No V810 encoding exists for the supplied operands.
+    #[error(transparent)]
+    Encoding(#[from] crate::EncodeError),
 }
-
-impl fmt::Display for SemanticError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::UnalignedLocation { location } => {
-                write!(
-                    f,
-                    "V810 instruction location {location:#010x} is not halfword aligned"
-                )
-            }
-        }
-    }
-}
-
-impl std::error::Error for SemanticError {}
 
 /// Shared control-flow result specialized with V810 vocabulary.
 pub type ControlFlow = typed_isa_core::ControlFlow<CodeLocation, IndirectTarget, Boundary>;
@@ -172,22 +168,29 @@ pub type InstructionSemantics = typed_isa_core::InstructionSemantics<
 pub(crate) fn semantics(
     instruction: &Instruction,
     at: CodeLocation,
+    state: Option<ExceptionState>,
 ) -> Result<InstructionSemantics, SemanticError> {
     if at & 1 != 0 {
         return Err(SemanticError::UnalignedLocation { location: at });
     }
+    crate::encode_halfwords(instruction)?;
     let next = at.wrapping_add(instruction.encoded_len() as u32);
     let mut accesses = Vec::new();
     let mut references = Vec::new();
-    add_instruction_accesses(instruction, &mut accesses, &mut references);
+    add_instruction_accesses(instruction, state, &mut accesses, &mut references);
     Ok(InstructionSemantics {
-        control_flow: control_flow(instruction, at, next),
+        control_flow: control_flow(instruction, at, next, state),
         location_accesses: accesses,
         static_references: references,
     })
 }
 
-fn control_flow(instruction: &Instruction, at: u32, next: u32) -> ControlFlow {
+fn control_flow(
+    instruction: &Instruction,
+    at: u32,
+    next: u32,
+    state: Option<ExceptionState>,
+) -> ControlFlow {
     match *instruction {
         Instruction::JumpRegister(register) => ControlFlow {
             action: ControlAction::Transfer {
@@ -221,17 +224,31 @@ fn control_flow(instruction: &Instruction, at: u32, next: u32) -> ControlFlow {
             fallthrough: None,
             delay_slot: None,
         },
-        Instruction::Trap(vector) => ControlFlow {
-            action: ControlAction::Boundary(ControlBoundary::Trap {
-                kind: Boundary::Trap(vector),
-                target: Some(ControlTarget::Direct(
-                    0xffff_ffa0_u32.wrapping_add(u32::from(vector & 0x10)),
-                )),
-                resume: Some(next),
-            }),
-            fallthrough: None,
-            delay_slot: None,
-        },
+        Instruction::Trap(vector) => {
+            let kind = Boundary::Trap(vector);
+            // NEC Table 6-1. Without PSW evidence retain the ordinary
+            // trap edge for sequence and incoming-target checks.
+            let boundary = match state {
+                Some(ExceptionState { np: true, .. }) => ControlBoundary::Stop { kind },
+                Some(ExceptionState { ep: true, .. }) => ControlBoundary::Trap {
+                    kind,
+                    target: Some(ControlTarget::Direct(0xffff_ffd0)),
+                    resume: Some(at),
+                },
+                _ => ControlBoundary::Trap {
+                    kind,
+                    target: Some(ControlTarget::Direct(
+                        0xffff_ffa0 + u32::from(vector & 0x10),
+                    )),
+                    resume: Some(next),
+                },
+            };
+            ControlFlow {
+                action: ControlAction::Boundary(boundary),
+                fallthrough: None,
+                delay_slot: None,
+            }
+        }
         Instruction::ReturnFromInterrupt => ControlFlow {
             action: ControlAction::ExceptionReturn {
                 target: IndirectTarget::ExceptionReturn,
@@ -257,6 +274,7 @@ fn control_flow(instruction: &Instruction, at: u32, next: u32) -> ControlFlow {
 
 fn add_instruction_accesses(
     instruction: &Instruction,
+    state: Option<ExceptionState>,
     accesses: &mut Vec<LocationAccess<Location>>,
     references: &mut Vec<StaticReference<Reference>>,
 ) {
@@ -298,22 +316,10 @@ fn add_instruction_accesses(
             read_condition(accesses, condition);
             write_register(accesses, destination);
         }
-        Instruction::Trap(_) => add_trap_accesses(accesses),
+        Instruction::Trap(_) => add_trap_accesses(accesses, state),
         Instruction::ReturnFromInterrupt => {
-            for register in [
-                SystemRegister::Eipc,
-                SystemRegister::Eipsw,
-                SystemRegister::Fepc,
-                SystemRegister::Fepsw,
-            ] {
-                access(
-                    accesses,
-                    Location::SystemRegister(register),
-                    AccessKind::Read,
-                    AccessOccurrence::Conditional,
-                );
-            }
             read_psw(accesses, PswField::DuplexedExceptionPending);
+            exception_frame(accesses, AccessKind::Read, state.map(|s| s.np));
             write_system(accesses, SystemRegister::Psw);
         }
         Instruction::Halt => read_psw(accesses, PswField::InterruptDisable),
@@ -626,35 +632,64 @@ fn add_floating_accesses(
     }
 }
 
-fn add_trap_accesses(accesses: &mut Vec<LocationAccess<Location>>) {
-    read_psw(accesses, PswField::ExceptionPending);
-    for register in [
-        SystemRegister::Eipc,
-        SystemRegister::Eipsw,
-        SystemRegister::Fepc,
-        SystemRegister::Fepsw,
-    ] {
-        access(
-            accesses,
-            Location::SystemRegister(register),
-            AccessKind::Write,
-            AccessOccurrence::Conditional,
-        );
+fn exception_frame(
+    accesses: &mut Vec<LocationAccess<Location>>,
+    kind: AccessKind,
+    use_fe: Option<bool>,
+) {
+    use SystemRegister::{Eipc, Eipsw, Fepc, Fepsw};
+    for (fe, regs) in [(false, [Eipc, Eipsw]), (true, [Fepc, Fepsw])] {
+        if use_fe.is_some_and(|selected| selected != fe) {
+            continue;
+        }
+        for reg in regs {
+            access(
+                accesses,
+                Location::SystemRegister(reg),
+                kind,
+                if use_fe.is_some() {
+                    AccessOccurrence::Always
+                } else {
+                    AccessOccurrence::Conditional
+                },
+            );
+        }
     }
-    write_system(accesses, SystemRegister::Ecr);
-    for field in [PswField::InterruptDisable, PswField::AddressTrapEnable] {
-        write_psw(accesses, field);
+}
+
+fn add_trap_accesses(accesses: &mut Vec<LocationAccess<Location>>, state: Option<ExceptionState>) {
+    use AccessOccurrence::{Always, Conditional};
+    use PswField::{
+        AddressTrapEnable, DuplexedExceptionPending as Np, ExceptionPending as Ep, InterruptDisable,
+    };
+    // §6.1. Every path uses the PSW, either for the save frame or for
+    // machine-fault acknowledge. The latter is a separate bus cycle, not RAM.
+    read_psw(accesses, Np);
+    read_system(accesses, SystemRegister::Psw);
+    if state.is_some_and(|s| s.np) {
+        return;
     }
-    for field in [
-        PswField::ExceptionPending,
-        PswField::DuplexedExceptionPending,
+    let nonfatal = if state.is_some() { Always } else { Conditional };
+    access(accesses, Location::Psw(Ep), AccessKind::Read, nonfatal);
+    exception_frame(accesses, AccessKind::Write, state.map(|s| s.ep));
+    for loc in [
+        Location::SystemRegister(SystemRegister::Ecr),
+        Location::Psw(InterruptDisable),
+        Location::Psw(AddressTrapEnable),
     ] {
-        access(
-            accesses,
-            Location::Psw(field),
-            AccessKind::Write,
-            AccessOccurrence::Conditional,
-        );
+        access(accesses, loc, AccessKind::Write, nonfatal);
+    }
+    if let Some(s) = state {
+        write_psw(accesses, if s.ep { Np } else { Ep });
+    } else {
+        for field in [Ep, Np] {
+            access(
+                accesses,
+                Location::Psw(field),
+                AccessKind::Write,
+                Conditional,
+            );
+        }
     }
 }
 

@@ -91,7 +91,7 @@ pub enum DecodeError {
 }
 
 /// A fail-closed reason that a typed V810 instruction cannot be lowered.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum EncodeError {
     /// The supplied instruction location is not halfword aligned.
     #[error("V810 code location 0x{location:08X} is not halfword aligned")]

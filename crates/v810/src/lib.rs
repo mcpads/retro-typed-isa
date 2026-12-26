@@ -30,13 +30,28 @@ pub use instruction::{
     ShiftOperation, SystemRegister,
 };
 pub use semantics::{
-    AddressSpace, BitStringMemory, Boundary, ControlFlow, IndirectTarget, InstructionSemantics,
-    Location, MemoryLocation, PswField, Reference, SemanticError,
+    AddressSpace, BitStringMemory, Boundary, ControlFlow, ExceptionState, IndirectTarget,
+    InstructionSemantics, Location, MemoryLocation, PswField, Reference, SemanticError,
 };
 
 /// NEC V810 implementation of the shared static ISA protocol.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct V810;
+
+impl V810 {
+    /// Specialize TRAP and RETI for proven PSW.EP and PSW.NP on entry.
+    /// The other instructions have the same facts at every exception level.
+    /// With no such proof, the shared trait keeps the ordinary TRAP vector
+    /// and resume site and marks level-dependent storage effects conditional.
+    /// Its boundary alone does not cover nested exceptions.
+    pub fn semantics_with_exception_state(
+        instruction: &Instruction,
+        at: CodeLocation,
+        state: ExceptionState,
+    ) -> Result<InstructionSemantics, SemanticError> {
+        semantics::semantics(instruction, at, Some(state))
+    }
+}
 
 impl typed_isa_core::StaticSemantics for V810 {
     type AnalysisPoint = CodeLocation;
@@ -59,7 +74,7 @@ impl typed_isa_core::StaticSemantics for V810 {
         >,
         Self::SemanticError,
     > {
-        semantics::semantics(instruction, *at)
+        semantics::semantics(instruction, *at, None)
     }
 
     fn storage_relation(
