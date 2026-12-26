@@ -37,7 +37,10 @@ Crate source for [`psx-r3000a`](../../crates/psx-r3000a/src/lib.rs)
 **Profile boundary and state.** `PsxR3000A` covers the declared MIPS I integer core,
 PlayStation COP0 forms, COP2 transfers and memory operations, and documented GTE
 commands. It has no implicit decode mode. A direct code location is an aligned
-32-bit virtual address.
+32-bit virtual address. Static semantics validates typed operands and target
+reachability at the supplied PC. Invalid fields return `SemanticError::Encode`.
+The unplaced `written_gpr` query rejects invalid fields with `None` and
+defers displacement and jump-region checks until placement.
 
 **Locations and flow.** Locations cover each GPR, HI, LO, implemented COP0 registers
 and status fields, GTE data and control registers, and symbolic memory. Register

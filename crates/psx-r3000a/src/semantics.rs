@@ -1,13 +1,11 @@
 //! Complete static meaning for the PlayStation R3000A and GTE profile.
 
-use core::fmt;
-
 use typed_isa_core::{
     AccessKind, AccessOccurrence, ControlAction, ControlBoundary, ControlTarget, DelaySlot,
     DelaySlotExecution, LocationAccess, ReferenceKind, StaticReference, StorageRelation,
 };
 
-use crate::{CodeLocation, GteCommand, GteOpcode, Instruction, Register};
+use crate::{CodeLocation, EncodeError, GteCommand, GteOpcode, Instruction, Register};
 
 /// Runtime-derived PlayStation R3000A control destination.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -207,27 +205,18 @@ pub struct Reference {
 }
 
 /// Structural failure to form sound PlayStation R3000A static facts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum SemanticError {
     /// The instruction location is not word aligned.
+    #[error("PlayStation R3000A instruction location {location:#010x} is not word aligned")]
     UnalignedLocation {
         /// Rejected code location.
         location: CodeLocation,
     },
+    /// An operand or target cannot be encoded at this location.
+    #[error(transparent)]
+    Encode(#[from] EncodeError),
 }
-
-impl fmt::Display for SemanticError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::UnalignedLocation { location } => write!(
-                formatter,
-                "PlayStation R3000A instruction location {location:#010x} is not word aligned"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for SemanticError {}
 
 /// Shared control-flow result specialized with R3000A vocabulary.
 pub type ControlFlow = typed_isa_core::ControlFlow<CodeLocation, IndirectTarget, Boundary>;
@@ -248,9 +237,8 @@ pub(crate) fn semantics(
     if at & 3 != 0 {
         return Err(SemanticError::UnalignedLocation { location: at });
     }
-    let mut location_accesses = Vec::new();
     let mut static_references = Vec::new();
-    add_instruction_accesses(instruction, &mut location_accesses, &mut static_references);
+    let location_accesses = checked_accesses(instruction, Some(at), &mut static_references)?;
     Ok(InstructionSemantics {
         control_flow: control_flow(instruction, at),
         location_accesses,
@@ -258,7 +246,7 @@ pub(crate) fn semantics(
     })
 }
 
-fn control_flow(instruction: &Instruction, at: CodeLocation) -> ControlFlow {
+pub(crate) fn control_flow(instruction: &Instruction, at: CodeLocation) -> ControlFlow {
     let slot = at.wrapping_add(4);
     let after_slot = at.wrapping_add(8);
     let delay_slot = || DelaySlot {
@@ -350,6 +338,24 @@ fn control_flow(instruction: &Instruction, at: CodeLocation) -> ControlFlow {
             delay_slot: None,
         },
     }
+}
+
+pub(crate) fn checked_accesses(
+    instruction: &Instruction,
+    at: Option<CodeLocation>,
+    references: &mut Vec<StaticReference<Reference>>,
+) -> Result<Vec<LocationAccess<Location>>, EncodeError> {
+    // Unplaced register queries still require valid fields and aligned
+    // targets. Only reachability from a particular PC must wait for placement.
+    match crate::encode_word(instruction, at.unwrap_or(0)) {
+        Ok(_) => {}
+        Err(EncodeError::BranchOutOfRange { .. } | EncodeError::JumpRegionMismatch { .. })
+            if at.is_none() => {}
+        Err(error) => return Err(error),
+    }
+    let mut accesses = Vec::new();
+    add_instruction_accesses(instruction, &mut accesses, references);
+    Ok(accesses)
 }
 
 fn add_instruction_accesses(

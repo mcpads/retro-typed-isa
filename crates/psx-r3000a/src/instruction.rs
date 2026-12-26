@@ -930,11 +930,7 @@ impl Instruction {
 
     /// Returns whether shared static semantics require a following delay-slot instruction.
     pub fn has_delay_slot(&self) -> bool {
-        crate::semantics::semantics(self, 0)
-            .expect("zero is an aligned R3000A analysis point")
-            .control_flow
-            .delay_slot
-            .is_some()
+        crate::semantics::control_flow(self, 0).delay_slot.is_some()
     }
 
     /// Returns the general-purpose register written by this instruction, when
@@ -942,10 +938,10 @@ impl Instruction {
     ///
     /// Link instructions report `$ra` (or a nonzero `JALR` destination).
     /// BLTZAL and BGEZAL write `$ra` even when the branch falls through.
+    /// Invalid operands return `None`. Target reachability requires placement.
     pub fn written_gpr(&self) -> Option<Register> {
-        let semantics =
-            crate::semantics::semantics(self, 0).expect("zero is an aligned R3000A analysis point");
-        let mut written = semantics.location_accesses.iter().filter_map(|access| {
+        let accesses = crate::semantics::checked_accesses(self, None, &mut Vec::new()).ok()?;
+        let mut written = accesses.iter().filter_map(|access| {
             if access.kind == typed_isa_core::AccessKind::Write
                 && let crate::Location::Gpr(register) = access.location
             {

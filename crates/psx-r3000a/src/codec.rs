@@ -878,7 +878,7 @@ pub enum DecodeError {
 }
 
 /// Failure to encode one instruction or a placed instruction stream.
-#[derive(Debug, Error, Clone, PartialEq, Eq)]
+#[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
 pub enum EncodeError {
     /// An executable code location is not four-byte aligned.
     #[error("code location {location:#010x} is not word-aligned")]
