@@ -464,14 +464,14 @@ pub enum Instruction {
         /// Register shifted in place.
         destination: Register,
     },
-    /// Materialize a status condition as zero or one, with imm5[4] clear.
+    /// Materialize a status condition as zero or one, with `imm5[4]` clear.
     SetFlag {
         /// Condition evaluated against the program status word.
         condition: Condition,
         /// Register receiving zero or one.
         destination: Register,
     },
-    /// SETF with the ignored imm5[4] bit set. Only bits 3..0 select the condition.
+    /// SETF with the ignored `imm5[4]` bit set. Only bits 3..0 select the condition.
     SetFlagWithBit4 {
         /// Condition evaluated against the program status word.
         condition: Condition,
@@ -504,7 +504,7 @@ pub enum Instruction {
     Nop,
     /// Format III condition 13 with a nonzero, ignored displacement.
     NopWithDisplacement {
-        /// Signed count of halfwords in disp9[8:1]. Bit 0 is fixed to zero.
+        /// Signed count of halfwords in `disp9[8:1]`. Bit 0 is fixed to zero.
         halfwords: core::num::NonZeroI8,
     },
     /// Conditional nine-bit PC-relative branch.
