@@ -434,6 +434,37 @@ fn v30_bit_field_memory_updates_preserve_the_length_register() {
 }
 
 #[test]
+fn v30_byte_sign_extension_preserves_the_low_byte_definition() {
+    use v30::{
+        AnalysisPoint, CodeLocation, InterruptState, Location::Register8, Register8 as B, V30,
+    };
+    let pc = |off| CodeLocation { seg: 2, off };
+    let (al, ah) = (Register8(B::AL), Register8(B::AH));
+    for byte in [0, 0x7f, 0x80, 0xff] {
+        let bytes = [0xb0, byte, 0x98, 0x90]; // MOV AL, byte / CVTBW / NOP
+        let code = [0, 2, 3].map(|i| {
+            (
+                pc(i as u16),
+                v30::decode_bytes(&bytes[i..]).unwrap().instruction,
+            )
+        });
+        let analysis = RegisterAnalysis::<V30>::analyze(
+            &code,
+            AnalysisPoint::new(pc(0), InterruptState::Enabled),
+            &[al.clone(), ah.clone()],
+        )
+        .unwrap();
+        let input = analysis.before(2, &al).unwrap();
+        assert_eq!(input.constant, Some(u32::from(byte)));
+        assert_eq!(input.definitions, BTreeSet::from([Write(0)]));
+        assert_eq!(
+            analysis.before(2, &ah).unwrap().definitions,
+            BTreeSet::from([Write(1)])
+        );
+    }
+}
+
+#[test]
 fn v30_lahf_cannot_reuse_parity_after_an_undefined_result() {
     // NEC Table 2-1 and pp. 81, 92, 144, 163. In CMP → op → LAHF,
     // SET1 preserves P. EXT, INS and TEST1 leave it undefined.

@@ -23,6 +23,32 @@ fn facts(bytes: &[u8]) -> InstructionSemantics {
 }
 
 #[test]
+fn sign_extension_writes_only_the_high_half_on_both_processors() {
+    // V Series Manual, CVTBW (p. 66) and CVTWL (p. 68). The low half
+    // supplies the sign and remains intact. MZ retains both opcodes.
+    use v30::{Register8 as B, Register16 as W, V30};
+    let at = AnalysisPoint::new(CodeLocation { seg: 1, off: 0 }, InterruptState::Enabled);
+    for (op, low, high) in [
+        (0x98, L::Register8(B::AL), L::Register8(B::AH)),
+        (0x99, L::Register16(W::AX), L::Register16(W::DX)),
+    ] {
+        let native = V30::decode_with_semantics(&[op], &at).unwrap().1;
+        for f in [native, facts(&[op])] {
+            let accesses = f.location_accesses;
+            assert_eq!(accesses.len(), 2);
+            for (kind, location) in [(Read, &low), (Write, &high)] {
+                assert!(
+                    accesses.iter().any(|a| a.kind == kind
+                        && a.location == *location
+                        && a.occurrence == Always),
+                    "{op:02X} {accesses:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn fpo1_keeps_the_encoding_and_successor_but_has_nop_effects() {
     // V Series pp. 83–84 describe the two forms. MZ pp. 15 and 40
     // explicitly disable the command, including operand addressing.

@@ -903,7 +903,7 @@ fn instruction_accesses(
         Cld | Std => write_flag(accesses, Flag::Direction, occurrence),
         Cbw => {
             read_register8(accesses, Register8::AL, occurrence);
-            write_register16(accesses, Register16::AX, occurrence);
+            write_register8(accesses, Register8::AH, occurrence);
         }
         Cwd => {
             read_register16(accesses, Register16::AX, occurrence);
