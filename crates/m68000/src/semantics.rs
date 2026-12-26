@@ -266,28 +266,37 @@ pub(crate) fn semantics(
     }
     let byte_len = u32::try_from(crate::encode_bytes(instruction)?.len())
         .expect("an MC68000 instruction length fits in u32");
-    let next = successor(instruction, at, address.wrapping_add(byte_len));
+    let privilege_fault = requires_supervisor(instruction)
+        && match at.privilege {
+            PrivilegeMode::Unknown => return Err(SemanticError::UnknownPrivilege),
+            PrivilegeMode::User => true,
+            PrivilegeMode::Supervisor => false,
+        };
     let mut accesses = Vec::new();
     let mut references = Vec::new();
-    if requires_supervisor(instruction) {
-        match at.privilege {
-            PrivilegeMode::Unknown => return Err(SemanticError::UnknownPrivilege),
-            PrivilegeMode::User => {
-                // MC68000UM §6.3.7. The faulting opcode is the saved PC.
-                // No EA read, auto-update or normal instruction effect occurs.
-                exception_accesses(8, AccessOccurrence::Always, &mut accesses, &mut references);
-                return Ok(InstructionSemantics {
-                    control_flow: trap_flow(Boundary::PrivilegeViolation, 8, at, false),
-                    location_accesses: accesses,
-                    static_references: references,
-                });
-            }
-            PrivilegeMode::Supervisor => {}
-        }
+    let control_flow = if privilege_fault {
+        // MC68000UM §6.3.7. No EA read, auto-update or normal effect.
+        trap_flow(Boundary::PrivilegeViolation, 8, at, false)
+    } else {
+        let next = successor(instruction, at, address.wrapping_add(byte_len));
+        instruction_accesses(instruction, at, &mut accesses, &mut references);
+        control_flow(instruction, at, next)
+    };
+    // The frame, vector and normal successor use the same trap condition.
+    if let ControlAction::Boundary(ControlBoundary::Trap {
+        target: Some(ControlTarget::Indirect(IndirectTarget::ExceptionVector { vector, .. })),
+        ..
+    }) = &control_flow.action
+    {
+        let occurrence = if control_flow.fallthrough.is_some() {
+            AccessOccurrence::Conditional
+        } else {
+            AccessOccurrence::Always
+        };
+        exception_accesses(*vector, occurrence, &mut accesses, &mut references);
     }
-    instruction_accesses(instruction, at, &mut accesses, &mut references);
     Ok(InstructionSemantics {
-        control_flow: control_flow(instruction, at, next),
+        control_flow,
         location_accesses: accesses,
         static_references: references,
     })
@@ -341,7 +350,12 @@ fn direct_point(at: AnalysisPoint, address: u32) -> AnalysisPoint {
     }
 }
 
-fn trap_flow(kind: Boundary, vector: u8, next: AnalysisPoint, conditional: bool) -> ControlFlow {
+fn trap_flow(
+    kind: Boundary,
+    vector: u8,
+    saved_pc: AnalysisPoint,
+    conditional: bool,
+) -> ControlFlow {
     ControlFlow {
         action: ControlAction::Boundary(ControlBoundary::Trap {
             kind,
@@ -349,10 +363,18 @@ fn trap_flow(kind: Boundary, vector: u8, next: AnalysisPoint, conditional: bool)
                 vector,
                 table_address: u32::from(vector) * 4,
             })),
-            resume: Some(next),
+            resume: Some(saved_pc),
         }),
-        fallthrough: conditional.then_some(next),
+        fallthrough: conditional.then_some(saved_pc),
         delay_slot: None,
+    }
+}
+
+fn immediate_word(source: EffectiveAddress) -> Option<u16> {
+    if let EffectiveAddress::Immediate(crate::Immediate::Word(word)) = source {
+        Some(word)
+    } else {
+        None
     }
 }
 
@@ -425,9 +447,22 @@ fn control_flow(instruction: &Instruction, at: AnalysisPoint, next: AnalysisPoin
             fallthrough: None,
             delay_slot: None,
         },
-        Instruction::Illegal => trap_flow(Boundary::IllegalInstruction, 4, next, false),
-        Instruction::Divide { .. } => trap_flow(Boundary::DivideByZero, 5, next, true),
-        Instruction::Check { .. } => trap_flow(Boundary::Check, 6, next, true),
+        // Group 1 faults precede execution. Group 2 saves the following PC.
+        Instruction::Illegal => trap_flow(Boundary::IllegalInstruction, 4, at, false),
+        Instruction::Divide { source, .. } => match immediate_word(source) {
+            Some(0) => trap_flow(Boundary::DivideByZero, 5, next, false),
+            Some(_) => ControlFlow {
+                action: ControlAction::Continue,
+                fallthrough: Some(next),
+                delay_slot: None,
+            },
+            None => trap_flow(Boundary::DivideByZero, 5, next, true),
+        },
+        Instruction::Check { source, .. } => {
+            // No signed Dn can be both nonnegative and <= a negative bound.
+            let unconditional = immediate_word(source).is_some_and(|w| (w as i16) < 0);
+            trap_flow(Boundary::Check, 6, next, !unconditional)
+        }
         Instruction::TrapOnOverflow => trap_flow(Boundary::TrapOnOverflow, 7, next, true),
         Instruction::Trap { vector } => trap_flow(Boundary::Trap(vector), 32 + vector, next, false),
         Instruction::Stop { .. } => ControlFlow {
@@ -667,12 +702,9 @@ fn instruction_accesses(
         } => {
             read_ea(source, OperandSize::Word, at, pc_base, accesses, references);
             read_data(accesses, destination, 2, AccessOccurrence::Always);
-            write_with_occurrence(
-                accesses,
-                Location::ConditionCode(ConditionCode::Negative),
-                AccessOccurrence::Conditional,
-            );
-            exception_accesses(6, AccessOccurrence::Conditional, accesses, references);
+            // CHK defines N on an exception and leaves it undefined
+            // otherwise. Z, V and C are undefined on either path.
+            write_arithmetic_flags(accesses, false);
         }
         Clear { size, destination } => {
             write_ea_with_memory_read(destination, size, at, pc_base, accesses, references);
@@ -729,9 +761,12 @@ fn instruction_accesses(
             ..
         } => {
             read_ea(source, OperandSize::Word, at, pc_base, accesses, references);
-            read_write_data(accesses, destination, 4);
+            read_data(accesses, destination, 4, AccessOccurrence::Always);
+            // Division by zero traps. A quotient overflow preserves Dn.
+            if immediate_word(source) != Some(0) {
+                write_data(accesses, destination, 4, AccessOccurrence::Conditional);
+            }
             write_arithmetic_flags(accesses, false);
-            exception_accesses(5, AccessOccurrence::Conditional, accesses, references);
         }
         ExclusiveOr {
             size,
@@ -752,7 +787,7 @@ fn instruction_accesses(
             write_data(accesses, register, width, AccessOccurrence::Always);
             write_logic_flags(accesses);
         }
-        Illegal => exception_accesses(4, AccessOccurrence::Always, accesses, references),
+        Illegal | Trap { .. } => {}
         Jump { target } => address_only(target, at, pc_base, accesses, references, false),
         JumpSubroutine { target } => {
             address_only(target, at, pc_base, accesses, references, false);
@@ -940,13 +975,7 @@ fn instruction_accesses(
             );
             write_logic_flags(accesses);
         }
-        Trap { vector } => {
-            exception_accesses(32 + vector, AccessOccurrence::Always, accesses, references)
-        }
-        TrapOnOverflow => {
-            read_flag(accesses, ConditionCode::Overflow);
-            exception_accesses(7, AccessOccurrence::Conditional, accesses, references);
-        }
+        TrapOnOverflow => read_flag(accesses, ConditionCode::Overflow),
         Test { size, source } => {
             read_ea(source, size, at, pc_base, accesses, references);
             write_logic_flags(accesses);
