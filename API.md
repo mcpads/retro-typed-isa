@@ -17,7 +17,7 @@ See the [protocols](README.md#documentation) for the exact scope of each check.
 | <a name="object-fields-and-superh-routes"></a>[Check object fields and SuperH routes](guides/fields.md#object-fields-and-superh-routes) | <a name="compare-two-superh-loads"></a>[Compare two loads](guides/fields.md#compare-two-superh-loads) · <a name="sh-4-call-setup"></a>[SH-4 call setup](guides/fields.md#sh-4-call-setup) · <a name="sh-4-constant-fields"></a>[SH-4 constant fields](guides/fields.md#sh-4-constant-fields) · <a name="sh-2-longword-choices-and-word-stores"></a>[SH-2 longword choices and word stores](guides/fields.md#sh-2-longword-choices-and-word-stores) |
 | <a name="callbacks-and-jump-tables"></a>[Check dispatch and callbacks](guides/dispatch.md#callbacks-and-jump-tables) | [PSX jump tables](guides/dispatch.md#psx-jump-tables) · [MC68000 tables](guides/dispatch.md#mc68000-indexed-longwords) · [Z80 byte routes](guides/dispatch.md#z80-byte-routes) |
 | <a name="checking-a-patch-before-writing"></a>[Verify a patch before writing](guides/patching.md#checking-a-patch-before-writing) | <a name="inline-replacements-and-call-hooks"></a>[Inline replacements and call hooks](guides/patching.md#inline-replacements-and-call-hooks) · [Final-write contract](reference/writes.md#final-write-boundary) |
-| [Verify an installed image](guides/image.md) | [Compare installed bytes](guides/image.md#compare-the-installed-bytes) · [Storage aliases](guides/image.md#check-storage-aliases) |
+| [Verify an installed image](guides/image.md) | [Compare installed bytes](guides/image.md#compare-the-installed-bytes) · [Storage aliases](guides/image.md#check-storage-aliases) · [Independent entries](guides/image.md#check-independent-entries) |
 
 ## Decode one instruction
 

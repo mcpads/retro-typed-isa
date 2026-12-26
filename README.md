@@ -69,6 +69,10 @@ and the final output. The [V30 replacement](crates/checked-replacement/examples/
 and [PSX hook](crates/checked-trampoline/examples/psx_hook.rs) examples
 show the two stages together.
 
+For code checked with `program-analysis`, [verify the installed image](guides/image.md)
+against the same instructions and literal words. The SH-4 example also
+checks two independent entry points under an explicit storage map.
+
 ## License
 
 MIT License. See [LICENSE](LICENSE).

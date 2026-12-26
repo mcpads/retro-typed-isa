@@ -211,3 +211,41 @@ fn the_full_space_and_last_byte_do_not_require_per_byte_expansion() {
     let mapped = image.map_storage(&[identity], &ALL).unwrap();
     mapped.verify(AT, &[r1()], &[(r1(), end)]).unwrap();
 }
+
+#[test]
+fn every_initial_assignment_is_checked_against_the_same_protections() {
+    use program_analysis::memory::{EntryErrors, ImageEntry};
+    let code = code();
+    let image = Image::<Cpu>::new(&code).prepare().unwrap();
+    let windows = [window(0x100, 4, 0), window(0x200, 8, 0)];
+    let mapped = image.map_storage(&windows, &ALL).unwrap();
+    let tracked = [r1()];
+    let assignments = [0x204, 0x200, 0x100, 0x208].map(|address| [(r1(), address)]);
+    let cases = assignments.each_ref().map(|inputs| ImageEntry {
+        point: AT,
+        locations: &tracked,
+        inputs,
+    });
+    mapped.verify_entries(&cases[..1]).unwrap();
+    let EntryErrors::Failed(failures) = mapped.verify_entries(&cases).unwrap_err() else {
+        panic!("expected failures from the other bindings");
+    };
+    assert!(matches!(
+        failures.as_slice(),
+        [
+            (
+                1,
+                MappedError::Alias {
+                    address: 0x200,
+                    alias: 0x100,
+                    ..
+                }
+            ),
+            (
+                2,
+                MappedError::Image(ImageError::Write { address: 0x100, .. })
+            ),
+            (3, MappedError::Unmapped { address: 0x208, .. })
+        ]
+    ));
+}

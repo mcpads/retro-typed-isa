@@ -59,3 +59,36 @@ cargo run --locked -p program-analysis --no-default-features --features m68000 -
 
 An exception opens only its stated logical range. A write through another
 view of that region fails. Ordinary reads still use the logical read policy.
+
+## Check independent entries
+
+Declare each way a routine can start. In the [SH-4 example](../crates/program-analysis/examples/installed_image.rs),
+execution at `0x8000` loads R1 from the literal at `0x8010`. Starting at
+`0x8002` skips the load, so this second case needs its own incoming R1.
+
+```rust
+let entries = [
+    ImageEntry { point: entry, locations: &[pointer], inputs: &[] },
+    ImageEntry { point: store, locations: &[pointer], inputs: &[(pointer, 0x8024)] },
+];
+let mapped = image.map_storage(&windows, &policy)?;
+let report = mapped.verify_entries(&entries)?;
+```
+
+For a logical-only check, use `image.verify_entries(&entries, &policy)`.
+Repeat the same point to check several sets of initial values. An empty
+list fails. `EntryErrors::Failed` gives every failed case by its index
+in `entries`. The verification returns a report only if all cases pass.
+
+| Question | Report query |
+| --- | --- |
+| Which graph starts with my second set of inputs? | `&report.analyses()[1]` |
+| Which required starting points did I omit? | `report.missing_points(&required)` yields indices into your independent list of full CPU points. Check required register bindings separately. |
+| Which instruction indices did no graph visit? | `report.unreached_inputs()` |
+| Where did propagation stop without a known continuation? | `report.opaque_exits()` |
+| Which known points lie outside the inventory? | `report.external_exits()` |
+
+An exit site names the entry case and the original instruction index.
+After a delay slot, `slot_owner` names the transfer. Use the
+[entry contract](../reference/analysis/image.md#independent-entries)
+to distinguish graph coverage from independent starting conditions.

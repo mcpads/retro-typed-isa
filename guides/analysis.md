@@ -44,6 +44,8 @@ to follow direct control flow from a known entry. It stops at calls,
 indirect transfers and delayed execution. Use `propagate_with_slots` when
 you can supply a policy that validates each mandatory delay slot.
 Inspect `opaque_exits()` before treating the graph as a complete routine.
+For multiple starts or initial states, [check each entry](image.md#check-independent-entries)
+and inspect the combined coverage and exit sites.
 
 ### Query registers by graph index
 

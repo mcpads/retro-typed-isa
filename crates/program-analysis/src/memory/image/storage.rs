@@ -61,6 +61,15 @@ pub enum StorageTarget {
     Protected(usize),
 }
 
+impl std::fmt::Display for StorageTarget {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Image(part) => std::fmt::Display::fmt(part, f),
+            Self::Protected(i) => write!(f, "protected policy range {i}"),
+        }
+    }
+}
+
 /// Failure of either the ordinary logical checks or the storage check.
 #[derive(Debug, thiserror::Error)]
 pub enum MappedError<E: std::error::Error + 'static> {
@@ -79,7 +88,7 @@ pub enum MappedError<E: std::error::Error + 'static> {
     },
     /// A logical permission would allow a write through another view.
     #[error(
-        "input {input}, operand {operand} writes {address:#010x}, alias of {target:?} at {alias:#010x}"
+        "input {input}, operand {operand} writes {address:#010x}, alias of {target} at {alias:#010x}"
     )]
     Alias {
         /// Original instruction index.
@@ -104,7 +113,7 @@ impl<E: std::error::Error + 'static> From<Violation> for MappedError<E> {
 /// An inventory and logical policy under one explicit mapping. Construct
 /// with [PreparedImage::map_storage]. Reuse only while the map is stable.
 pub struct MappedImage<'a, S: MemoryProfile> {
-    image: &'a PreparedImage<'a, S>,
+    pub(super) image: &'a PreparedImage<'a, S>,
     policy: Policy<'a>,
     windows: Windows,
     fixed: Vec<(Piece, ImagePart)>,

@@ -3,7 +3,7 @@
 use expected_write::{FixedImagePlan, TypedSource, WriteSite};
 use program_analysis::{
     ByteSpan,
-    memory::{Image, ImagePart, OutputError, Policy},
+    memory::{ExitSite, Image, ImageEntry, ImagePart, OutputError, Policy, StorageWindow},
 };
 use sh4::{
     AnalysisPoint, FloatBank, GeneralRegisterBank, Instruction as I, Location, Register as R,
@@ -38,11 +38,53 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         protected: &[],
     };
     let pointer = Location::General(entry.general_register(R::R1));
-    let facts = image.verify(entry, &[pointer], &[], &policy)?;
+    let windows = [StorageWindow {
+        logical: ByteSpan::new(0x8000, 0x100).unwrap(),
+        space: 0,
+        offset: 0,
+    }];
+    let mapped = image.map_storage(&windows, &policy)?;
+    let store = AnalysisPoint {
+        location: 0x8002,
+        ..entry
+    };
+    let report = mapped.verify_entries(&[
+        ImageEntry {
+            point: entry,
+            locations: &[pointer],
+            inputs: &[],
+        },
+        // The second entry skips the load. The caller supplies R1.
+        ImageEntry {
+            point: store,
+            locations: &[pointer],
+            inputs: &[(pointer, 0x8024)],
+        },
+    ])?;
+    assert!(report.unreached_inputs().is_empty());
+    assert!(report.opaque_exits().next().is_none());
+    let continuation = AnalysisPoint {
+        location: 0x8004,
+        ..entry
+    };
     assert_eq!(
-        facts.memory_operands(1).unwrap()[0].bytes.unwrap().first(),
-        0x8020
+        report.external_exits().collect::<Vec<_>>(),
+        [0, 1].map(|entry| (
+            ExitSite {
+                entry,
+                input: 1,
+                slot_owner: None,
+            },
+            &continuation
+        ))
     );
+    for (case, index, address) in [(0, 1, 0x8020), (1, 0, 0x8024)] {
+        let facts = &report.analyses()[case];
+        assert_eq!(
+            facts.memory_operands(index).unwrap()[0].bytes,
+            Ok(ByteSpan::new(address, 4).unwrap())
+        );
+    }
 
     let original = [0; 32];
     for destination in [0x8020u32, 0x8024, 0x8000] {

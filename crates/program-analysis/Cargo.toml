@@ -262,6 +262,10 @@ name = "handler_paths"
 required-features = ["arm7tdmi", "sh2", "sh4", "sm83"]
 
 [[test]]
+name = "image_entries"
+required-features = ["sh4"]
+
+[[test]]
 name = "indirect_calls"
 required-features = ["psx-r3000a", "sh2"]
 

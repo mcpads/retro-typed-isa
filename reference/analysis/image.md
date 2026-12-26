@@ -58,3 +58,27 @@ through another view of any instruction, literal, image region or
 policy-protected byte. Region exceptions authorize only the named logical
 range. They never grant access through a mirror. These rules also apply
 to conditional writes and the write side of a read-modify-write operation.
+
+## Independent entries
+
+Supply a nonempty list of `ImageEntry` cases for one fixed inventory and
+policy. Each case has its own full analysis point, tracked locations
+and incoming constants. Check all cases, including repeated PCs and
+identical points with different bindings. Each starts with fresh register
+state and no pending result. No facts or delay-slot context flow between
+entries. A mapped inventory applies the same storage protections to every
+case. Use separate inventories for different decode profiles.
+
+The batch reports every failed case by declaration index and returns
+analyses only on complete success. The report keeps graph order within
+each case. Coverage and exit diagnostics use original inventory indices.
+An instruction reached from another entry is covered by that graph but
+has not necessarily been checked as an independent entry. `missing_points`
+checks an independent list of full starting points, including processor
+context. The caller supplies all relevant initial register assignments.
+
+An opaque exit reports where propagation stopped, including a mandatory
+slot and its owner when present. An external exit reports a known point
+outside the inventory. Neither establishes safety beyond the checked
+graph. The report makes no claim about undeclared entry paths, opaque
+continuations or the behavior of external code.

@@ -6,8 +6,10 @@ use crate::{AnalysisError, ByteSpan, RegisterAnalysis, RegisterProfile, bounds};
 use std::{collections::BTreeMap, hash::Hash};
 use typed_isa_core::LocatedPoint;
 
+mod entries;
 mod output;
 mod storage;
+pub use entries::{EntryErrors, EntryReport, ExitSite, ImageEntry};
 pub use output::OutputError;
 pub use storage::{MappedError, MappedImage, StorageError, StorageTarget, StorageWindow};
 
@@ -111,8 +113,8 @@ pub enum ImageError<E: std::error::Error + 'static> {
 }
 
 /// Typed code and optional protected data for independent entry analyses.
-/// Supply the mapping, aliases, execution boundaries and external effects.
-/// Only writes on this graph are checked.
+/// Each analysis checks the accesses reachable from its declared start.
+/// The caller supplies the mappings and accounts for external effects.
 pub struct Image<'a, S: MemoryProfile> {
     code: &'a [(S::CodeLocation, S::Instruction)],
     literals: &'a [(u32, [u8; 4])],

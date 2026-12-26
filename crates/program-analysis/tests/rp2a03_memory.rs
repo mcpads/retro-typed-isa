@@ -59,6 +59,65 @@ fn x_and_y_address_wrap_depends_on_the_selected_mode() {
 }
 
 #[test]
+fn each_entry_checks_the_write_after_an_indexed_read_wraps() {
+    use program_analysis::memory::{
+        EntryErrors, Image, ImageEntry, MappedError, Policy, StorageTarget, StorageWindow,
+    };
+    let code = program(&[&[0xfe, 0xff, 0xff]]); // INC $FFFF,X
+    let image = Image::<Rp2A03>::new(&code).prepare().unwrap();
+    let tracked = [Register(X)];
+    let inputs = [1, 2].map(|x| [(Register(X), x)]);
+    let entries = inputs.each_ref().map(|inputs| ImageEntry {
+        point: 0x8000,
+        locations: &tracked,
+        inputs,
+    });
+    let low = ByteSpan::new(0, 2).unwrap();
+    let mirror = ByteSpan::new(0x1001, 1).unwrap();
+    let policy = Policy {
+        readable: &[low],
+        writable: &[low],
+        protected: &[mirror],
+    };
+    image.verify_entries(&entries, &policy).unwrap();
+    // Only the second X value reaches the protected byte via its low view.
+    let windows = [
+        StorageWindow {
+            logical: ByteSpan::new(0x8000, 3).unwrap(),
+            space: 1,
+            offset: 0,
+        },
+        StorageWindow {
+            logical: low,
+            space: 0,
+            offset: 0,
+        },
+        StorageWindow {
+            logical: mirror,
+            space: 0,
+            offset: 1,
+        },
+    ];
+    let mapped = image.map_storage(&windows, &policy).unwrap();
+    let EntryErrors::Failed(errors) = mapped.verify_entries(&entries).unwrap_err() else {
+        panic!("expected a write through the protected alias");
+    };
+    assert!(matches!(
+        errors.as_slice(),
+        [(
+            1,
+            MappedError::Alias {
+                input: 0,
+                operand: 1,
+                address: 1,
+                alias: 0x1001,
+                target: StorageTarget::Protected(0),
+            }
+        )]
+    ));
+}
+
+#[test]
 fn pointer_reads_do_not_supply_the_final_address() {
     let a = analyze(&[
         &[0xa2, 2],

@@ -1,6 +1,12 @@
 //! Resolve placed data operands in one logical CPU address space.
 //! All effects come from the reachable graph, before register updates.
-//! No memory is read, no mapping is assumed and no execution is simulated.
+//! No device state is read and no execution is simulated.
+//!
+//! Use [Image::prepare] to share one inventory across entry checks.
+//! [PreparedImage::check_output] compares a supplied snapshot using a
+//! caller-defined file mapping. [PreparedImage::map_storage] adds write
+//! protection across explicit storage aliases. Check each declared start
+//! with [PreparedImage::verify_entries] or [MappedImage::verify_entries].
 
 use crate::{ByteSpan, RegisterAnalysis, RegisterProfile, alignment::Error};
 #[cfg(feature = "sm83")]
@@ -21,8 +27,9 @@ mod w65c816;
 mod z80;
 pub(super) use image::validate_image;
 pub use image::{
-    Image, ImageAddress, ImageError, ImagePart, ImageRegion, MappedError, MappedImage, OutputError,
-    PreparedImage, StorageError, StorageTarget, StorageWindow,
+    EntryErrors, EntryReport, ExitSite, Image, ImageAddress, ImageEntry, ImageError, ImagePart,
+    ImageRegion, MappedError, MappedImage, OutputError, PreparedImage, StorageError, StorageTarget,
+    StorageWindow,
 };
 pub use policy::{Policy, Reason, StridedViolation, Violation};
 
