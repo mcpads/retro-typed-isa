@@ -1,7 +1,7 @@
 //! Forward register analysis over a caller-declared typed inventory.
 //! Only synchronous, normally completing execution is covered. Supply an
-//! independent entry with no pending results. Only the optional `calls`
-//! policy can recover values from declared private stack saves.
+//! independent entry with no pending results. The optional `calls` and
+//! `frames` policies can recover values from declared private stack saves.
 //!
 //! Use [RegisterAnalysis] for reaching writes, [verify_value_paths] to
 //! enforce a condition along paths, [alignment] for effective addresses,
@@ -58,6 +58,8 @@ pub mod calls {
     feature = "z80"
 ))]
 pub mod dispatch;
+#[cfg(feature = "arm7tdmi")]
+pub mod frames;
 pub mod memory;
 mod paths;
 mod profiles;
