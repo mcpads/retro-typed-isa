@@ -177,3 +177,52 @@ fn buslock_only_applies_to_external_transfers() {
     assert!(locked(&[0xf0, 0x89, 0x07]));
     assert!(locked(&[0xf0, 0xe6, 0x80]));
 }
+
+#[test]
+fn prepare_writes_the_saved_bp_and_one_word_per_effective_level() {
+    use v30mz::{OffsetAddress, SegmentRegister, SegmentSelection};
+    for raw in 0..=255 {
+        let f = facts(&[0xc8, 0x34, 0x12, raw]);
+        let mut sizes = Vec::new();
+        for a in &f.location_accesses {
+            if let L::Memory(m) = a.location
+                && a.kind == Write
+            {
+                assert_eq!(a.occurrence, Always);
+                assert_eq!(m.segment, SegmentSelection::Register(SegmentRegister::SS));
+                assert_eq!(m.offset, OffsetAddress::Stack);
+                sizes.push(m.byte_len);
+            }
+        }
+        assert_eq!(sizes, [2 + 2 * (raw % 32)], "level byte {raw}");
+    }
+}
+
+#[test]
+fn pop_r_reads_the_discarded_word_too() {
+    // A13761EJ1V0UM00 p. 15 requires eight memory cycles on this CPU.
+    use v30mz::{MemoryLocation, OffsetAddress, SegmentRegister, SegmentSelection};
+    for b in [&[0x61][..], &[0xf0, 0x61]] {
+        let f = facts(b);
+        let memory: Vec<_> = f
+            .location_accesses
+            .iter()
+            .filter_map(|a| match a.location {
+                L::Memory(m) => Some((a.kind, a.occurrence, m)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            memory,
+            [(
+                Read,
+                Always,
+                MemoryLocation {
+                    segment: SegmentSelection::Register(SegmentRegister::SS),
+                    offset: OffsetAddress::Stack,
+                    byte_len: 16,
+                }
+            )]
+        );
+    }
+}

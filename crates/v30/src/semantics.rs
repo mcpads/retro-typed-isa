@@ -140,8 +140,12 @@ pub enum OffsetAddress {
     Register(Register16),
     /// XLAT offset formed from BX and unsigned AL.
     Xlat,
-    /// Current stack top at SP.
+    /// A pop starts at the incoming SP. A push occupies the bytes
+    /// immediately below the incoming SP.
     Stack,
+    /// First byte at the incoming SP plus a signed byte displacement.
+    /// Used for noncontiguous or multi-region stack transfers.
+    StackRelative(i16),
 }
 
 /// Symbolic native V-series memory storage.
@@ -613,7 +617,13 @@ fn instruction_accesses(
             push_stack(16, occurrence, accesses);
         }
         Popa => {
-            pop_stack(16, occurrence, accesses);
+            // POP R, p. 118. The saved SP word at SS:[SP+6] is skipped.
+            pop_stack(6, occurrence, accesses);
+            read(
+                accesses,
+                stack_memory(OffsetAddress::StackRelative(8), 8),
+                occurrence,
+            );
             for register in [
                 Register16::AX,
                 Register16::CX,
@@ -920,9 +930,15 @@ fn instruction_accesses(
             nesting_level,
         } => enter(*nesting_level, occurrence, accesses),
         Leave => {
+            // DISPOSE assigns SP from BP before reading the saved BP.
             read_register16(accesses, Register16::BP, occurrence);
+            read(
+                accesses,
+                Location::SegmentRegister(SegmentRegister::SS),
+                occurrence,
+            );
+            read(accesses, frame_memory(0, 2), occurrence);
             write_register16(accesses, Register16::SP, occurrence);
-            pop_stack(2, occurrence, accesses);
             write_register16(accesses, Register16::BP, occurrence);
         }
         Esc { operation, operand } => external_processor(
@@ -1410,12 +1426,22 @@ fn read_call_target(
     }
 }
 
-fn stack_memory(byte_len: u8) -> MemoryLocation {
-    MemoryLocation {
+fn stack_memory(offset: OffsetAddress, byte_len: u8) -> Location {
+    Location::Memory(MemoryLocation {
         segment: SegmentSelection::Register(SegmentRegister::SS),
-        offset: OffsetAddress::Stack,
+        offset,
         byte_len,
-    }
+    })
+}
+
+fn frame_memory(displacement: i16, byte_len: u8) -> Location {
+    stack_memory(
+        OffsetAddress::Effective {
+            base: EffectiveAddressBase::Bp,
+            displacement,
+        },
+        byte_len,
+    )
 }
 
 fn push_stack(
@@ -1432,7 +1458,7 @@ fn push_stack(
     write_register16(accesses, Register16::SP, occurrence);
     write(
         accesses,
-        Location::Memory(stack_memory(byte_len)),
+        stack_memory(OffsetAddress::Stack, byte_len),
         occurrence,
     );
 }
@@ -1450,7 +1476,7 @@ fn pop_stack(
     read_register16(accesses, Register16::SP, occurrence);
     read(
         accesses,
-        Location::Memory(stack_memory(byte_len)),
+        stack_memory(OffsetAddress::Stack, byte_len),
         occurrence,
     );
     write_register16(accesses, Register16::SP, occurrence);
@@ -1778,40 +1804,42 @@ fn string_scan(
     write_arithmetic_flags(accesses, occurrence);
 }
 
+// PREPARE can transfer up to 512 bytes. Split only at whole-word
+// boundaries, with every region based on the same incoming BP or SP.
+fn descending_words(mut words: u16, mut emit: impl FnMut(i16, u8)) {
+    let mut displacement = 0;
+    while words != 0 {
+        let count = words.min(u16::from(u8::MAX / 2));
+        let byte_len = (count * 2) as u8;
+        displacement -= i16::from(byte_len);
+        emit(displacement, byte_len);
+        words -= count;
+    }
+}
+
 fn enter(
     nesting_level: u8,
     occurrence: AccessOccurrence,
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
+    // NEC pp. 120–121. Save BP, copy each enclosing pointer, and save
+    // the new frame pointer for any nonzero level. Locals reserve space.
+    let level = u16::from(nesting_level);
     read_register16(accesses, Register16::BP, occurrence);
-    push_stack(2, occurrence, accesses);
-    // PREPARE (NEC pp. 120–121) copies downward from the incoming BP.
-    // Each contiguous range starts at its lowest address. A native imm8
-    // can cover 508 bytes, so split only at whole-word boundaries.
-    let mut remaining = nesting_level.saturating_sub(1);
-    let mut displacement = 0;
-    while remaining != 0 {
-        let words = remaining.min(u8::MAX / 2);
-        let byte_len = words * 2;
-        displacement -= i16::from(byte_len);
-        read(
-            accesses,
-            Location::Memory(MemoryLocation {
-                segment: SegmentSelection::Register(SegmentRegister::SS),
-                offset: OffsetAddress::Effective {
-                    base: EffectiveAddressBase::Bp,
-                    displacement,
-                },
-                byte_len,
-            }),
-            occurrence,
-        );
-        push_stack(byte_len, occurrence, accesses);
-        remaining -= words;
-    }
-    if nesting_level > 0 {
-        push_stack(2, occurrence, accesses);
-    }
+    descending_words(level + 1, |disp, len| {
+        if disp == -i16::from(len) {
+            push_stack(len, occurrence, accesses);
+        } else {
+            write(
+                accesses,
+                stack_memory(OffsetAddress::StackRelative(disp), len),
+                occurrence,
+            );
+        }
+    });
+    descending_words(level.saturating_sub(1), |disp, len| {
+        read(accesses, frame_memory(disp, len), occurrence);
+    });
     write_register16(accesses, Register16::BP, occurrence);
 }
 

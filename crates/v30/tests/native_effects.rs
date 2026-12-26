@@ -269,3 +269,79 @@ fn single_rotates_affect_only_carry_and_overflow() {
         }
     }
 }
+
+// NEC, PREPARE and DISPOSE (pp. 120–121, 74), POP R (p. 118).
+// Table 2-8, p. 179 gives a separate transfer count including both reads
+// and writes. Retain duplicate bytes so overlaps cannot hide missing data.
+fn stack_bytes(f: &InstructionSemantics, kind: AccessKind) -> Vec<i16> {
+    let mut offsets = Vec::new();
+    for a in &f.location_accesses {
+        if let L::Memory(m) = a.location
+            && a.kind == kind
+        {
+            assert_eq!(a.occurrence, Always);
+            assert_eq!(m.segment, Register(S::SS));
+            let len = i16::from(m.byte_len);
+            let start = match m.offset {
+                O::Stack if kind == Write => -len,
+                O::Stack => 0,
+                O::StackRelative(d) => d,
+                _ => panic!("expected an incoming SP-relative location, got {m:?}"),
+            };
+            offsets.extend(start..start + len);
+        }
+    }
+    offsets.sort_unstable();
+    offsets
+}
+
+#[test]
+fn prepare_saves_bp_then_one_word_per_level_without_storing_the_locals() {
+    for raw in 0..=255 {
+        let f = facts(&[0xc8, 0xf0, 0x7f, raw]);
+        let mut expected = vec![-2, -1];
+        for i in 1..=i16::from(raw) {
+            expected.extend([-2 - 2 * i, -1 - 2 * i]);
+        }
+        expected.sort_unstable();
+        assert_eq!(stack_bytes(&f, Write), expected, "level {raw}");
+    }
+}
+
+#[test]
+fn pop_r_skips_the_saved_sp_word_while_push_r_stores_all_eight() {
+    assert_eq!(
+        stack_bytes(&facts(&[0x60]), Write),
+        (-16..0).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        stack_bytes(&facts(&[0x61]), Read),
+        (0..6).chain(8..16).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn dispose_reads_the_saved_word_from_ss_bp_before_assigning_the_new_bp() {
+    let f = facts(&[0xc9]);
+    assert_eq!(access(&f, Read, L::Register16(W::BP)), Some(Always));
+    assert_eq!(access(&f, Read, L::Register16(W::SP)), None);
+    let saved = mem(
+        Register(S::SS),
+        O::Effective {
+            base: Base::Bp,
+            displacement: 0,
+        },
+        2,
+    );
+    assert_eq!(access(&f, Read, saved), Some(Always));
+    assert_eq!(
+        f.location_accesses
+            .iter()
+            .filter(|a| matches!(a.location, L::Memory(_)))
+            .count(),
+        1
+    );
+    for r in [W::BP, W::SP] {
+        assert_eq!(access(&f, Write, L::Register16(r)), Some(Always));
+    }
+}

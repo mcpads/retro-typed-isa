@@ -28,6 +28,22 @@ pub(super) fn analyze(
             facts.location_accesses.clear();
             facts.static_references.clear();
         }
+        Popa => {
+            // POP R reads all eight words on MZ, including the unused
+            // saved SP between the two ranges read by the V30 (p. 15).
+            facts
+                .location_accesses
+                .retain(|a| !matches!(a.location, Location::Memory(_)));
+            facts.location_accesses.push(LocationAccess {
+                location: Location::Memory(crate::MemoryLocation {
+                    segment: crate::SegmentSelection::Register(crate::SegmentRegister::SS),
+                    offset: crate::OffsetAddress::Stack,
+                    byte_len: 16,
+                }),
+                kind: Read,
+                occurrence: Always,
+            });
+        }
         Shl { count, .. } | Shr { count, .. } | Sar { count, .. } => {
             shift_effects(&mut facts, *count, false)
         }
