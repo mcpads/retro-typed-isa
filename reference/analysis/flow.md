@@ -94,10 +94,11 @@ By default calls, delayed transfers, indirect control, boundaries and loss
 of the selected profile stop traversal. `propagate_with_slots` can follow
 a delay slot when the caller certifies its ordinary facts at this placement.
 A mandatory slot leads to all destinations of its owner. On a direct
-[branch likely](../profiles/mips.md#branches-with-a-fixed-outcome), the
-owner leads both to the slot and directly to PC + 8. Only the slot leads
-to the taken target. Both paths remain distinct even if that target is
-also PC + 8. A statically annulled slot contributes no edge.
+[branch-likely instruction](../profiles/mips.md#branches-with-a-fixed-outcome)
+with an unresolved condition, the taken path reaches its target through
+the slot. The other path goes directly to PC + 8. The two paths remain
+distinct even if the taken target is also PC + 8. A statically annulled
+slot contributes no edge.
 
 A call or indirect transfer ends in an opaque exit at its executed slot.
 A likely call retains a separate bypass on the non-calling path.

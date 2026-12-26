@@ -227,3 +227,25 @@ fn mode_three_pairs_use_a_split_byte_offset_and_the_incoming_postindex_base() {
         }
     }
 }
+
+// DDI 0100I A2.4, A7 STR (3). The stack-relative form selects the
+// current physical SP. A missing bank is different from a wrong ISA state.
+#[test]
+fn standalone_thumb_operands_require_the_selected_physical_stack_pointer() {
+    let op = decode_thumb_bytes(&0x9001u16.to_le_bytes()).unwrap(); // STR r0,[sp,#4]
+    let irq = AnalysisPoint::thumb(0x1000, Irq);
+    let system = AnalysisPoint::thumb(0x1000, arm946e_s::ProcessorMode::System);
+    let read = |r| (r == irq.register_location(Register::SP)).then_some(0x3000);
+    let resolved = arm946::thumb_operands(&op, irq, read).unwrap();
+    assert_eq!(resolved.len(), 1);
+    assert_eq!(resolved[0].source.kind, Write);
+    assert_eq!(resolved[0].source.occurrence, Always);
+    assert_eq!(resolved[0].transfer.unwrap().bytes, span(0x3004, 4));
+    let missing = arm946::thumb_operands(&op, system, read).unwrap();
+    assert_eq!(missing.len(), 1);
+    assert_eq!(missing[0].transfer, Err(Error::Unresolved));
+    assert_eq!(
+        arm946::thumb_operands(&op, AT, read),
+        Err(Error::Instruction)
+    );
+}

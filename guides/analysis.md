@@ -57,8 +57,9 @@ instruction during assembly.
 Use [`FlowGraph::propagate`](../reference/analysis/flow.md#entry-propagation-and-liveness)
 to follow direct control flow from a known entry. It stops at calls,
 indirect transfers and delayed execution. Use `propagate_with_slots` when
-you can supply a policy that validates each executed delay slot. On a branch likely,
-inspect both the edge through the slot and the edge that skips it.
+you can supply a policy that validates each executed delay slot. For a
+conditional branch-likely instruction, inspect the edge through the slot
+and the edge that skips it.
 Inspect `opaque_exits()` before treating the graph as a complete routine.
 For multiple starts or initial states, [check each entry](image.md#check-independent-entries)
 and inspect the combined coverage and exit sites.

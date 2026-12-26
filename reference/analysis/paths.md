@@ -31,7 +31,10 @@ can exclude loops by requiring successors later in its ordered inventory.
 The policy explicitly acknowledges the action after each instruction.
 A delayed transfer continues to its slot on each executing arm. An
 annulled arm propagates the owner's state directly to its destination.
-Both arrivals must satisfy the join rule even at a shared destination. An ordinary routine can exit only by an unconditional
+Both arrivals must satisfy the join rule even at a shared destination.
+The [Allegrex path tests](../../crates/program-analysis/tests/likely_paths.rs)
+compare these arrivals with the reachable values in three-branch loops.
+An ordinary routine can exit only by an unconditional
 subroutine return or indirect transfer accepted by the policy.
 The consumer must check the exact return
 form, destination assumptions and restored state, including any pending

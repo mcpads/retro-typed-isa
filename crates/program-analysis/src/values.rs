@@ -313,7 +313,8 @@ where
 /// As [verify_value_paths_with_inputs], with an explicit [PathPolicy].
 /// Edge refinements see only the caller's state. They cannot modify the
 /// register facts or pending results. All successors must be checked,
-/// including both arms of a conditional transfer after its slot.
+/// including the direct bypass of an annulled delay slot. Only executed
+/// slots contribute a register result on the way to a destination.
 ///
 /// For every proposed indirect call, justify the target or external
 /// interface before the slot and check its preconditions after the slot.
