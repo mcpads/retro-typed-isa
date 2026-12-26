@@ -42,8 +42,22 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
             Location::GeneralRegister(_) | Location::GeneralRegisterRange { .. },
             Location::GeneralRegisterRangeSelectedByXer { .. },
         ) => Unknown,
-        (Location::FloatingStatusControl, Location::FloatingStatusField(_))
-        | (Location::FloatingStatusField(_), Location::FloatingStatusControl) => Overlapping,
+        (
+            Location::FloatingStatusControl,
+            Location::FloatingStatusField(_) | Location::FloatingStatusBit(_),
+        )
+        | (
+            Location::FloatingStatusField(_) | Location::FloatingStatusBit(_),
+            Location::FloatingStatusControl,
+        ) => Overlapping,
+        (Location::FloatingStatusField(field), Location::FloatingStatusBit(bit))
+        | (Location::FloatingStatusBit(bit), Location::FloatingStatusField(field)) => {
+            if bit.value() / 4 == *field {
+                Overlapping
+            } else {
+                Disjoint
+            }
+        }
         (
             Location::SpecialPurposeRegister(SpecialPurposeRegister::Xer),
             Location::IntegerExceptionField(_),

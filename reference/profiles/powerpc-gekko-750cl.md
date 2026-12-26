@@ -27,6 +27,16 @@ save registers. Neither trap form nor TLBIE writes its input GPR.
 See the instruction descriptions in the [Gekko manual](https://doc.kodewerx.org/documents/gekko_user_manual.pdf)
 and [750CL manual](https://fail0verflow.com/media/files/ppc_750cl.pdf).
 
+**Status transfers.** `Location::FloatingStatusBit(BitIndex)` uses IBM
+numbering (FX is bit 0). MCRFS reads the selected field and clears its
+exception bits. MTFSB0/1 and MTFSF(I) omit reserved bit 20 and the
+derived FEX and VX bits from direct writes. Changes to their inputs
+can produce conditional summary writes. MTFSB1 may also set FX on a
+0-to-1 exception transition. Rc copies field 0 into CR1 on floating
+forms. Floating arithmetic still reports the whole FPSCR conservatively.
+RFI reads the old MSR to retain bits outside the restore mask.
+See [PowerPC Programming Environments, table 2-4](https://www.nxp.com/docs/en/user-guide/MPCFPE_AD_R1.pdf).
+
 **References and classification.** Direct branch displacements form code targets;
 absolute operands produce static references when the instruction form establishes an
 address. Every word is classified under the selected processor profile, so an SPR

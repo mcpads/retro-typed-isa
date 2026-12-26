@@ -1,5 +1,6 @@
 //! Complete static meaning shared by the Gekko and PowerPC 750CL profiles.
 
+mod fpscr;
 mod memory;
 mod storage;
 pub(crate) use storage::storage_relation;
@@ -169,6 +170,8 @@ pub enum Location {
     FloatingStatusControl,
     /// One FPSCR field selected by a mask or field index.
     FloatingStatusField(u8),
+    /// One FPSCR bit, numbered from the most significant bit (FX = 0).
+    FloatingStatusBit(crate::BitIndex),
     /// One segment register.
     SegmentRegister(SegmentRegister),
     /// One special-purpose register.
@@ -562,48 +565,11 @@ fn non_memory_operand_accesses(
                 AccessOccurrence::Always,
             );
         }
-        InstructionForm::Mtfsf => {
-            read_operand(accesses, instruction.operands()[1]);
-            let Operand::FpscrFieldMask(mask) = instruction.operands()[0] else {
-                unreachable!("validated mtfsf has an FPSCR field mask")
-            };
-            for field in 0..8 {
-                if mask.bits() & (0x80 >> field) != 0 {
-                    write(
-                        accesses,
-                        Location::FloatingStatusField(field),
-                        AccessOccurrence::Always,
-                    );
-                }
-            }
-        }
-        InstructionForm::Mtfsfi => {
-            let Operand::ConditionRegisterField(field) = instruction.operands()[0] else {
-                unreachable!("validated mtfsfi has an FPSCR field selector")
-            };
-            write(
-                accesses,
-                Location::FloatingStatusField(field.value()),
-                AccessOccurrence::Always,
-            );
-        }
-        InstructionForm::Mtfsb0 | InstructionForm::Mtfsb1 => {
-            let Operand::ConditionRegisterBit(bit) = instruction.operands()[0] else {
-                unreachable!("validated mtfsb has an FPSCR bit selector")
-            };
-            write(
-                accesses,
-                Location::FloatingStatusField(bit.value() / 4),
-                AccessOccurrence::Always,
-            );
-        }
-        InstructionForm::Mcrfs => {
-            write_operand(accesses, instruction.operands()[0]);
-            let Operand::ConditionRegisterField(field) = instruction.operands()[1] else {
-                unreachable!("validated mcrfs has an FPSCR field selector")
-            };
-            read_write(accesses, Location::FloatingStatusField(field.value()));
-        }
+        InstructionForm::Mtfsf
+        | InstructionForm::Mtfsfi
+        | InstructionForm::Mtfsb0
+        | InstructionForm::Mtfsb1
+        | InstructionForm::Mcrfs => fpscr::accesses(instruction, accesses),
         InstructionForm::Mcrxr => {
             write_operand(accesses, instruction.operands()[0]);
             for field in [
@@ -716,11 +682,8 @@ fn control_and_system_accesses(
                     AccessOccurrence::Always,
                 );
             }
-            write(
-                accesses,
-                Location::Implicit(ImplicitState::MachineState),
-                AccessOccurrence::Always,
-            );
+            // RFI merges selected SRR1 bits with the current MSR.
+            read_write(accesses, Location::Implicit(ImplicitState::MachineState));
         }
         Isync | Sync | Eieio => write(
             accesses,
@@ -812,7 +775,7 @@ fn modifier_accesses(instruction: &Instruction, accesses: &mut Vec<LocationAcces
         if floating {
             read(
                 accesses,
-                Location::FloatingStatusControl,
+                Location::FloatingStatusField(0),
                 AccessOccurrence::Always,
             );
         } else {
@@ -936,11 +899,29 @@ fn is_floating_compare_form(form: InstructionForm) -> bool {
 }
 
 fn is_floating_form(form: InstructionForm) -> bool {
-    let mnemonic = form.mnemonic();
-    mnemonic.starts_with('f')
-        || mnemonic.starts_with("ps_")
-        || mnemonic.starts_with("mtfs")
-        || mnemonic == "mffs"
+    use InstructionForm::*;
+    updates_floating_status(form)
+        || matches!(
+            form,
+            Fabs | Fmr
+                | Fnabs
+                | Fneg
+                | Fsel
+                | Mffs
+                | Mtfsb0
+                | Mtfsb1
+                | Mtfsf
+                | Mtfsfi
+                | PsAbs
+                | PsMerge00
+                | PsMerge01
+                | PsMerge10
+                | PsMerge11
+                | PsMr
+                | PsNabs
+                | PsNeg
+                | PsSel
+        )
 }
 
 fn updates_floating_status(form: InstructionForm) -> bool {
