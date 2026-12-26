@@ -28,13 +28,18 @@ can still have an unknown bound on nested stack use. The store callback
 grants access outside the verified stack. Start with `|_| false` and
 allow only the writes you can show are separate from protected memory.
 
-#For PSP, use `calls::verify_allegrex(&functions, alignment, allow)`
-with the `allegrex` feature. Supply the alignment in bytes, declare R31
-as a required preserved result only when that is part of the interface,
-and reject unproved non-stack stores with `|_| false`.
-The [scalar Allegrex tests](../crates/program-analysis/tests/allegrex_calls.rs)
-include a 16-byte frame, a saved R31 at SP+12, a JALR through a declared
-target and an exchange of a writable word in a return slot.
+### Allegrex
+
+Enable the `allegrex` feature for PSP. Pass the alignment in bytes to
+`calls::verify_allegrex(&functions, alignment, allow)`. The check requires
+JR to sample the original R31. Add R31 to `Contract::preserves` if its
+value must also survive the return slot.
+
+Use `calls::verify_allegrex_with_words` for LW literals, writable words
+and [guarded callbacks](dispatch.md#guarded-callbacks).
+The [scalar tests](../crates/program-analysis/tests/allegrex_calls.rs)
+show a 16-byte frame, a saved R31 at SP+12, a declared JALR target
+and a word exchange in a return slot.
 
 ## Follow a register through a call
 
@@ -52,8 +57,9 @@ cargo run --locked -p program-analysis --example checked_call_region
    direct calls, slots and return sites. Give the exact external PC that
    follows the last ordinary instruction.
 2. Supply every callee as a checked `Function`. Call `verify_sh4_region`,
-   `verify_sh2_region` or `verify_psx_region` with the immutable words,
-   stack alignment and store policy. SH-4 also requires explicit FPSCR state.
+   `verify_sh2_region`, `verify_psx_region` or `verify_allegrex_region` with
+   the immutable words, stack alignment and store policy. SH-4 also
+   requires explicit FPSCR state.
 3. Look up `proof.operands(pc)` by the caller's execution address. Use
    `get(&location).constant()` for a known register operand. A volatile
    register or disagreeing incoming paths can leave the value unknown.

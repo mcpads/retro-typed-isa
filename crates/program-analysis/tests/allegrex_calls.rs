@@ -253,3 +253,100 @@ fn lw_word_and_literal_values_are_available_without_an_extra_psx_delay() {
         );
     }
 }
+
+// MIPS32 Vol II, LW / BEQ / JALR. Check a word immediately, test the
+// loaded register on both operand sides, then supply the callback argument
+// in the call slot. The callback itself remains an external assumption.
+#[test]
+fn a_guarded_callback_requires_the_tested_nonzero_word_and_slot_contract() {
+    use program_analysis::calls::{Callback, Origin, Permit, verify_allegrex_with_words};
+    const SITE: u32 = 0x1014;
+    const LOAD: u32 = 0x8c08_0400; // LW t0,$400(zero)
+    const CHECK: u32 = 0x1100_0003; // BEQ t0,zero,$101c
+    const CALL: u32 = 0x0100_f809; // JALR ra,t0
+    const ARG: u32 = 0x2404_0007; // ADDIU a0,zero,7
+    const INPUT: L = G(R::A0);
+    let check = |load, branch, guard_slot, call, call_slot| {
+        let body = code(
+            0x1000,
+            &[
+                ALLOC,
+                SAVE | 12,
+                load,
+                branch,
+                guard_slot,
+                call,
+                call_slot,
+                RESTORE | 12,
+                RETURN,
+                FREE,
+            ],
+        );
+        let callbacks = [Callback {
+            site: SITE,
+            word: 0x400,
+            contract: Contract {
+                requires: &[(INPUT, 7..=7)],
+                stack_arguments: 8,
+                ..Default::default()
+            },
+            preserves: &[],
+        }];
+        verify_allegrex_with_words(
+            &[function(&body).with_callbacks(&callbacks)],
+            16,
+            &[],
+            &[0x400, 0x404],
+            |_| Permit::Reject,
+        )
+    };
+    for branch in [CHECK, 0x1008_0003] {
+        let proof = check(LOAD, branch, 0, CALL, ARG).unwrap();
+        assert_eq!(proof.graph.calls(0x1000).unwrap(), &[]);
+        assert_eq!(proof.graph.stack(0x1000).unwrap().bound(), None);
+        let edges = proof.graph.callbacks(0x1000).unwrap();
+        assert_eq!(edges.len(), 1);
+        assert_eq!(
+            (edges[0].site, edges[0].word, edges[0].depth),
+            (SITE, 0x400, 16)
+        );
+        assert_eq!(
+            proof.inputs(SITE).unwrap().origin(&INPUT),
+            Some(Origin::Constant(7))
+        );
+    }
+    for (load, branch, slot, call, arg) in [
+        (LOAD | 4, CHECK, 0, CALL, ARG),       // loaded the other word
+        (LOAD, 0x1120_0003, 0, CALL, ARG),     // BEQ t1,zero
+        (LOAD, 0x1500_0003, 0, CALL, ARG),     // BNE t0,zero
+        (LOAD, 0x1100_0001, 0, CALL, ARG),     // target equals fallthrough
+        (LOAD, 0x5100_0003, 0, CALL, ARG),     // BEQL requires a different slot rule
+        (LOAD, CHECK, 0x3408_0000, CALL, ARG), // clear t0 in the guard slot
+        (LOAD, CHECK, 0, 0x0120_f809, ARG),    // JALR ra,t1
+        (LOAD, CHECK, 0, CALL, ARG - 1),       // wrong argument
+    ] {
+        assert!(
+            check(load, branch, slot, call, arg).is_err(),
+            "{load:x} {branch:x} {slot:x} {call:x} {arg:x}"
+        );
+    }
+}
+
+#[test]
+fn a_merge_store_cannot_be_declared_disjoint_from_its_containing_word() {
+    use program_analysis::calls::{Permit, verify_allegrex_with_words};
+    // SWL and SWR only select bytes in the containing aligned word.
+    for op in [0xa800_0000, 0xb800_0000] {
+        for offset in 0x3fc..0x408 {
+            let ops = code(0x1000, &[RETURN, op | offset]);
+            let proof = verify_allegrex_with_words(&[function(&ops)], 16, &[], &[0x400], |_| {
+                Permit::Disjoint
+            });
+            assert_eq!(
+                proof.is_ok(),
+                offset & !3 != 0x400,
+                "{op:x} {offset:x} {proof:?}"
+            );
+        }
+    }
+}

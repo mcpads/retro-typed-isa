@@ -140,16 +140,13 @@ link positions and writable argument areas. It independently checks
 inclusion of every declared output in the next function's input domain
 and disjointness of the link from all writable bytes.
 
-These policies use the existing word register models and mandatory slot
-checks. V30 and W65C816 call frames use different segmented, width and
-stack rules. They retain their existing register and hook checks. Other
-profiles do not opt into either convention by sharing an opcode or word
-size. No profile instruction, semantic fact, encoding or completeness
-gate changes.
+These policies use word register models and explicit slot checks.
+For a single ARM, Thumb, MC68000, W65C816 or Z80 routine with
+independent callee assumptions see [private stack frames](frames.md).
 
 ## Register operands across calls in a region
 
-The word-stack policies for PSX R3000A, SH-2 and the four SH-4 PR/SZ
+The policies for PSX R3000A, Allegrex, SH-2 and the four SH-4 PR/SZ
 profiles can check a region and all of its callees in one proof. This
 lets a consumer check a prefix of an interrupt routine without giving
 that prefix a subroutine return contract. The region starts with fresh
@@ -187,8 +184,8 @@ assumption. A capture names the pre-call word returned by an exchange.
 Revisiting its site must invalidate old copies before creating a new
 identity. Stack copies follow the existing ownership and scratch rules.
 
-Only exact, unconditional PSX LW/SW or SH-2 register-indirect MOV.L
-accesses can transfer word identities. Reject overlapping partial,
+Only exact, unconditional LW/SW on PSX or Allegrex and register-indirect
+MOV.L on SH-2 can transfer word identities. Reject overlapping partial,
 ambiguous or unsupported writes. When a numeric address interval crosses
 the end of the address space, conservatively include every word in the
 possible overlap check. An unresolved store needs an explicit
@@ -200,8 +197,9 @@ remain consumer obligations. A lost source cannot certify a target.
 
 A guarded callback is a separate, open edge. Require a load from the
 declared word and a zero test on that very register on all incoming
-paths. PSX uses BEQ against zero. SH-2 uses TST of a register with itself
-immediately followed by BT or BT/S. Only the nonzero fallthrough can
+paths. PSX and Allegrex use BEQ against zero. Allegrex excludes BEQL
+from this guard. SH-2 uses TST of a register with itself immediately
+followed by BT or BT/S. Only the nonzero fallthrough can
 carry the guard, after any mandatory slot. No source overwrite, word
 replacement, call or bypass may intervene. Check the register before
 the indirect call slot and the interface after it. Both branch arms
@@ -214,10 +212,9 @@ from calls with a known callee. Any such edge prevents a total stack
 bound. A concrete call through a writable word still requires proof of
 its **exact** value under the ordinary indirect call policy.
 
-This is a consumer of the existing memory, control and register facts.
-The optional external-call classification is profile-independent. Only
-the two word-stack policies implement these word and guard idioms.
-All other profiles retain their existing boundaries. No instruction
-classification, encoding denominator, semantic table or completeness
-gate changes. These checks do not enumerate possible writers outside
-the inventory or establish which callback, if any, will run.
+Use `verify_psx_with_words`, `verify_allegrex_with_words` or
+`verify_sh2_with_words` with the corresponding profile. The
+[Allegrex listing](../../crates/program-analysis/tests/allegrex_calls.rs)
+checks both operand orders of BEQ, a clobber in its slot and the argument
+supplied by the call slot. The caller still owns writers outside the
+inventory and the behavior of each external implementation.

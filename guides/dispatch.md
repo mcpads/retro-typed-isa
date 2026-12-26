@@ -11,6 +11,10 @@ checks a pointer exchange and the argument passed on the nonzero branch.
 It rejects an overwrite in the branch slot. The callback remains an open
 dependency, so the proof gives no total stack bound.
 
+For PSP use [the Allegrex word policy](calls.md#allegrex). A scalar LW
+can feed an ordinary BEQ immediately. Test the same register used by
+JALR and keep its value intact through the branch slot.
+
 ```sh
 cargo run --locked -p program-analysis --example guarded_callback
 ```

@@ -226,7 +226,8 @@ impl<'a, I, L> Function<'a, I, L> {
     }
 
     /// Declare word effects to check in this definition or assume for an
-    /// external. Use `verify_psx_with_words` or `verify_sh2_with_words`.
+    /// external. Use `verify_psx_with_words`, `verify_allegrex_with_words`
+    /// or `verify_sh2_with_words`.
     pub fn with_words(mut self, words: WordContract<'a, L>) -> Self {
         self.words = words;
         self
