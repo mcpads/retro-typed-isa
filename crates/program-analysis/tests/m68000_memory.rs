@@ -435,3 +435,49 @@ fn every_admitted_first_word_preserves_the_architectural_memory_inventory() {
     assert_eq!(odd_fetches, 16 * 128);
     assert_eq!(total + odd_fetches, 45_816);
 }
+
+// M68000PRM §4 MOVEA, Bcc and MOVEP. MOVEA leaves C unchanged.
+// Each selected base gives four separate lanes, never one seven-byte write.
+#[test]
+fn movep_lanes_stay_together_for_each_possible_address_register() {
+    // MOVEA.L #$2000,A0 / BCC.S +6 / MOVEA.L #$2020,A0 / MOVEP.L D0,0(A0)
+    let body = code(&[0x207c, 0, 0x2000, 0x6406, 0x207c, 0, 0x2020, 0x01c8, 0]);
+    let a0 = reg(A::A0);
+    let a = RegisterAnalysis::<Mc68000>::analyze(&body, point(User), &[a0]).unwrap();
+    let i = (0..body.len())
+        .find(|&i| a.graph().input_index(i) == Some(3))
+        .unwrap();
+    let cases = a.memory_cases(i).unwrap();
+    assert!(cases.strided().is_none());
+    assert_eq!(cases.alternatives().len(), 2);
+    let mut lanes = Vec::new();
+    for (ops, base) in cases.alternatives().iter().zip([0x2000, 0x2020]) {
+        assert_eq!(ops.len(), 4);
+        for (op, offset) in ops.iter().zip([0, 2, 4, 6]) {
+            let lane = span(base + offset, 1);
+            assert_eq!(op.source.kind, Write);
+            assert_eq!(op.bytes, Ok(lane));
+            lanes.push(lane);
+        }
+    }
+    for byte in 0x2000..0x2028 {
+        let result = a.verify_memory(&Policy {
+            writable: &lanes,
+            protected: &[span(byte, 1)],
+            ..Policy::default()
+        });
+        let expected = match byte & 31 {
+            lane @ (0 | 2 | 4 | 6) => Err(Violation::Operand {
+                input: 3,
+                operand: (lane / 2) as usize,
+                kind: Write,
+                reason: Reason::Protected {
+                    region: 0,
+                    address: byte,
+                },
+            }),
+            _ => Ok(()),
+        };
+        assert_eq!(result, expected, "{byte:#x}");
+    }
+}

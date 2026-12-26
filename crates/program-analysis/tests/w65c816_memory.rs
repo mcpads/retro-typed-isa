@@ -308,3 +308,70 @@ fn the_code_bank_is_part_of_image_identity_and_an_instruction_cannot_cross_it() 
         Err(ImageError::Analysis(AnalysisError::Encoding(0)))
     ));
 }
+
+// W65C816S §3.5.6 and table 5-7. LDX does not set carry. Only the
+// first alternative crosses the end of the CPU address space.
+#[test]
+fn one_index_choice_wraps_its_word_and_the_other_stays_contiguous() {
+    use program_analysis::{
+        ByteSpan,
+        memory::{Policy, Reason, Violation},
+    };
+    let mode = CpuMode::NATIVE_M16_X8;
+    // LDX #1 / BCC +2 / LDX #5 / STA $FFFFFE,X
+    let ops: [(u16, &[u8]); 4] = [
+        (0x8100, &[0xa2, 1]),
+        (0x8102, &[0x90, 2]),
+        (0x8104, &[0xa2, 5]),
+        (0x8106, &[0x9f, 0xfe, 0xff, 0xff]),
+    ];
+    let ops = ops.map(|(pc, bs)| {
+        (
+            CodeLocation::new(0x91, pc),
+            decode_bytes(bs, mode.widths()).unwrap().instruction,
+        )
+    });
+    let a = RegisterAnalysis::<W65C816M16X8>::analyze(
+        &ops,
+        AnalysisPoint::new(ops[0].0, mode),
+        &[Register(X(Eight))],
+    )
+    .unwrap();
+    let i = (0..ops.len())
+        .find(|&i| a.graph().input_index(i) == Some(3))
+        .unwrap();
+    let cases = a.memory_cases(i).unwrap();
+    assert!(cases.strided().is_none());
+    let spans = cases
+        .alternatives()
+        .iter()
+        .map(|ops| {
+            ops.iter()
+                .map(|op| {
+                    assert_eq!(op.source.kind, Write);
+                    let b = op.bytes.unwrap();
+                    (b.first(), b.last())
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(spans, [vec![(0xffffff, 0xffffff), (0, 0)], vec![(3, 4)]]);
+    let writable = [(0xffffff, 1), (0, 1), (3, 2)].map(|(n, w)| ByteSpan::new(n, w).unwrap());
+    for address in [0xfffffe, 0xffffff, 0, 1, 2, 3, 4, 5] {
+        let result = a.verify_memory(&Policy {
+            writable: &writable,
+            protected: &[ByteSpan::new(address, 1).unwrap()],
+            ..Policy::default()
+        });
+        let expected = match address {
+            0xffffff | 0 | 3 | 4 => Err(Violation::Operand {
+                input: 3,
+                operand: usize::from(address == 0),
+                kind: Write,
+                reason: Reason::Protected { region: 0, address },
+            }),
+            _ => Ok(()),
+        };
+        assert_eq!(result, expected, "{address:#x}");
+    }
+}
