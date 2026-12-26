@@ -3,8 +3,8 @@
 //! No memory or coprocessor contents are inferred.
 use crate::{RegisterProfile, RegisterValue};
 use ::allegrex::{
-    Allegrex, AnalysisPoint, GeneralRegister as R, ImmediateArithmeticOperation as Imm,
-    Instruction as I, Location as L,
+    Allegrex, AnalysisPoint, ByteTransformOperation as Transform, ConditionalMoveCondition,
+    GeneralRegister as R, ImmediateArithmeticOperation as Imm, Instruction as I, Location as L,
     Location::{GeneralRegister as G, SpecialRegister as S},
     LogicalImmediateOperation as Logic, MultiplyDivideOperation as Product, ShiftOperation,
     SpecialRegister::{Hi, Lo},
@@ -41,6 +41,7 @@ impl RegisterProfile for Allegrex {
                 | I::MoveFromSpecial { .. }
                 | I::MoveToSpecial { .. }
                 | I::ConditionalMove { .. }
+                | I::ByteTransform { .. }
                 | I::Memory { .. }
         )
     }
@@ -68,6 +69,19 @@ impl RegisterProfile for Allegrex {
             }
         };
         match *i {
+            I::ByteTransform {
+                operation, source, ..
+            } => match operation {
+                Transform::SignExtendByte => reg(source).signed_byte(),
+                Transform::SignExtendHalfword => reg(source).signed_halfword(),
+                _ => Unknown,
+            },
+            I::ConditionalMove {
+                condition: ConditionalMoveCondition::Zero,
+                condition_register: R::ZERO,
+                source,
+                ..
+            } => reg(source),
             I::ThreeRegister {
                 operation,
                 left,

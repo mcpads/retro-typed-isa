@@ -61,6 +61,16 @@ mod w65c816;
     feature = "m68000"
 ))]
 impl<L> RegisterValue<L> {
+    #[cfg(any(feature = "allegrex", feature = "sh2", feature = "sh4"))]
+    fn signed_byte(self) -> Self {
+        self.constant().map(|x| x as i8 as i32 as u32).into()
+    }
+
+    #[cfg(any(feature = "allegrex", feature = "sh2", feature = "sh4"))]
+    fn signed_halfword(self) -> Self {
+        self.constant().map(|x| x as i16 as i32 as u32).into()
+    }
+
     pub(crate) fn add_signed(self, delta: i32) -> Self {
         match self {
             Constant(n) => Constant(n.wrapping_add_signed(delta)),
@@ -410,6 +420,8 @@ impl RegisterProfile for h::Sh2 {
             StcVbr { .. } => read(&Vbr),
             AddImm { rn, imm } => read(&Register(rn)).add_signed(i32::from(imm)),
             Add { rn, rm } => read(&Register(rn)).plus(read(&Register(rm))),
+            ExtsB { rm, .. } => read(&Register(rm)).signed_byte(),
+            ExtsW { rm, .. } => read(&Register(rm)).signed_halfword(),
             ExtuB { rm, .. } => read(&Register(rm)).masked(0xff),
             ExtuW { rm, .. } => read(&Register(rm)).masked(0xffff),
             AndImm { imm } => read(&Register(h::Register::R0)).masked(u32::from(imm)),

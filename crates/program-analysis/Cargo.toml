@@ -406,6 +406,10 @@ name = "superh_memory"
 required-features = ["sh2", "sh4"]
 
 [[test]]
+name = "superh_registers"
+required-features = ["sh2", "sh4"]
+
+[[test]]
 name = "superh_slots"
 required-features = ["sh2", "sh4"]
 

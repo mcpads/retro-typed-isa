@@ -343,3 +343,25 @@ fn the_annulled_arm_of_a_conditional_link_reaches_pc_plus_eight_without_a_call()
     });
     assert!(matches!(proof, Err(PathError::Unsupported(1))));
 }
+
+// SEB, SEH and an unconditional MOVZ with rt = $zero (MIPS32 Vol. II).
+#[test]
+fn narrow_signed_fields_can_reach_a_fixed_move_but_not_a_runtime_predicate() {
+    let ops = code(&[
+        0x7c04_4420, // SEB t0,a0
+        0x7c04_4e20, // SEH t1,a0
+        0x0100_100a, // MOVZ v0,t0,zero
+        0x0125_100a, // MOVZ v0,t1,a1
+    ]);
+    let f = Facts::analyze_with_inputs(
+        &ops,
+        entry(),
+        &[G(R::A0), G(R::T0), G(R::T1), G(R::V0)],
+        &[(G(R::A0), 0x1234_8f80)],
+    )
+    .unwrap();
+    assert_eq!(f.after(0, &G(R::T0)).unwrap().constant, Some(0xffff_ff80));
+    assert_eq!(f.after(1, &G(R::T1)).unwrap().constant, Some(0xffff_8f80));
+    assert_eq!(f.after(2, &G(R::V0)).unwrap().constant, Some(0xffff_ff80));
+    assert_eq!(f.after(3, &G(R::V0)).unwrap().constant, None);
+}

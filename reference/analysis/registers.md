@@ -30,11 +30,19 @@ reads. An untracked register or nonexistent definition returns `None`.
 A tracked definition with no local reader returns an empty list. External
 consumers can still observe that value.
 
+### SuperH
+
+SH-2 and all four SH-4 profiles extend the low byte or word of a known
+register with EXTS.B/W or EXTU.B/W. A signed extension requires an exact
+source. An unsigned extension can also bound an unknown source. On SH-4
+the selected general register bank applies to both operands.
+
 ### Allegrex
 
 On Allegrex, track general registers, HI and LO. The zero register stays
 zero. Selected word operations include ADDU, SUBU, ADDIU, AND, OR, SLTU,
-logical immediates, LUI and immediate logical shifts. MULT and MULTU
+logical immediates, LUI, immediate logical shifts, SEB, SEH and MOVZ with
+GPR zero as the test register. MULT and MULTU
 produce both halves of an exact product. MFHI, MFLO, MTHI and MTLO
 transfer each half independently. Loads and unmodeled results such as
 division invalidate affected values. On PSX and Allegrex, JAL, JALR to

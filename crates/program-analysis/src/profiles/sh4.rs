@@ -56,6 +56,8 @@ where
         MovReg { rm, .. } => reg(rm),
         AddImm { rn, imm } => reg(rn).add_signed(i32::from(imm)),
         Add { rn, rm } => reg(rn).plus(reg(rm)),
+        ExtsB { rm, .. } => reg(rm).signed_byte(),
+        ExtsW { rm, .. } => reg(rm).signed_halfword(),
         ExtuB { rm, .. } => reg(rm).masked(0xff),
         ExtuW { rm, .. } => reg(rm).masked(0xffff),
         AndImm { imm } => reg(Register::R0).masked(u32::from(imm)),
