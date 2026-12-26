@@ -8,7 +8,7 @@ use std::collections::{HashMap, VecDeque};
 
 mod paths;
 pub use paths::{
-    HandlerExit, IndirectCall, PathAction, PathError, PathPolicy, PathRoutes, PathStep,
+    HandlerExit, IndirectCall, PathAction, PathError, PathPolicy, PathProfile, PathRoutes, PathStep,
 };
 
 // A graph with assumed returns is private to the invariant check. It cannot

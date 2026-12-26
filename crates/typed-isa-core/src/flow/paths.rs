@@ -6,6 +6,10 @@ use crate::{
 };
 use std::{collections::VecDeque, fmt, hash::Hash};
 
+mod profile;
+pub use profile::PathProfile;
+use profile::Selector;
+
 /// Required evidence for a register-indirect linked owner. Neither case
 /// supplies an edge to normal graph or liveness queries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,10 +67,11 @@ pub enum HandlerExit<P> {
     },
 }
 
-enum Paths<'a, P, T> {
-    Routine(PathRoutes<'a, P, T>),
-    Handler(&'a [(usize, HandlerExit<P>)]),
-    Fallthrough(P),
+enum Paths<'a, S: StaticSemantics, T> {
+    Routine(PathRoutes<'a, S::AnalysisPoint, T>),
+    Profiles(&'a Selector<'a, S>),
+    Handler(&'a [(usize, HandlerExit<S::AnalysisPoint>)]),
+    Fallthrough(S::AnalysisPoint),
 }
 
 /// Disposition *after* an instruction. A delayed transfer continues
@@ -353,34 +358,90 @@ where
         )
     }
 
+    /// As [Self::verify_paths_with_join], selecting one exact profile at
+    /// each propagated point. The selector must be deterministic, use only
+    /// explicit point state and return an error for indeterminate widths.
+    /// All profiles must have the same storage and control context rules.
+    /// The selected profile checks both static semantics and encoding.
+    /// Conflicting arrivals still fail. No instruction length is guessed.
+    pub fn verify_paths_with_profiles<T: Clone + Eq, E>(
+        code: &[Input<S>],
+        entry: S::AnalysisPoint,
+        select: impl Fn(&S::AnalysisPoint) -> Result<PathProfile<S>, S::SemanticError>,
+        admits: impl Fn(&S::Instruction, &S::AnalysisPoint) -> bool,
+        initial: T,
+        join: impl Fn(&T, &T) -> Option<T>,
+        visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
+    ) -> Result<(), PathError<S::SemanticError, E>> {
+        Self::check_paths(
+            code,
+            entry,
+            admits,
+            initial,
+            join,
+            Paths::Profiles(&select),
+            visit,
+        )
+    }
+
     fn check_paths<T: Clone + Eq, E>(
         code: &[Input<S>],
         entry: S::AnalysisPoint,
         admits: impl Fn(&S::Instruction, &S::AnalysisPoint) -> bool,
         initial: T,
         join: impl Fn(&T, &T) -> Option<T>,
-        paths: Paths<'_, S::AnalysisPoint, T>,
+        paths: Paths<'_, S, T>,
         visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
     ) -> Result<(), PathError<S::SemanticError, E>> {
+        let mut selector = None;
         let (policy, local_jumps, handler, continuation) = match paths {
+            Paths::Profiles(select) => {
+                selector = Some(select);
+                (PathPolicy::default(), &[][..], None, None)
+            }
             Paths::Routine(routes) => (routes.policy, routes.local_jumps, None, None),
             Paths::Handler(exits) => (PathPolicy::default(), &[][..], Some(exits), None),
             Paths::Fallthrough(end) => (PathPolicy::default(), &[][..], None, Some(end)),
         };
         let resolved = policy.indirect;
+        let unencodable = std::cell::OnceCell::new();
         let graph = Self::build(
             code,
             entry,
-            S::semantics,
+            |op, at| match selector {
+                Some(select) => {
+                    let profile = select(at)?;
+                    let pc = at.code_location();
+                    if profile.encoded_len(op, &pc).is_none() {
+                        unencodable.get_or_init(|| pc);
+                    }
+                    (profile.resolve)(op, at)
+                }
+                None => S::semantics(op, at),
+            },
             Some(&admits),
             Calls::Check {
                 linked: resolved,
                 local: local_jumps,
             },
-        )
-        .map_err(|error| match error.unencodable_input::<S>(code) {
-            Some(index) => PathError::Encoding(index),
-            None => PathError::Flow(error),
+        );
+        if let Some(pc) = unencodable.into_inner() {
+            let i = code
+                .iter()
+                .position(|(location, _)| *location == pc)
+                .expect("reached input");
+            return Err(PathError::Encoding(i));
+        }
+        let graph = graph.map_err(|error| {
+            // In a multi-profile routine the nominal profile cannot
+            // diagnose the encoding at a different width.
+            if selector.is_none()
+                && let Some(index) = error.unencodable_input::<S>(code)
+            {
+                PathError::Encoding(index)
+            } else {
+                PathError::Flow(error)
+            }
         })?;
         if graph.input.len() != code.len() {
             let mut seen = vec![false; code.len()];
@@ -446,7 +507,9 @@ where
             let facts = &graph.facts.instructions()[node];
             let i = graph.input[node];
             let instruction = &code[i].1;
-            S::encode_one(instruction, &code[i].0).map_err(|_| PathError::Encoding(i))?;
+            if selector.is_none() {
+                S::encode_one(instruction, &code[i].0).map_err(|_| PathError::Encoding(i))?;
+            }
             let expected = if graph.exits[node].is_empty() {
                 if continuation.is_some() && graph.opaque[node] {
                     return Err(PathError::Unsupported(i));

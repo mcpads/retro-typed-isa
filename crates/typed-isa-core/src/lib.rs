@@ -16,8 +16,8 @@ mod bytes;
 pub use bytes::{ByteSelection, RelativeBytes};
 mod flow;
 pub use flow::{
-    FlowError, FlowGraph, HandlerExit, IndirectCall, PathAction, PathError, PathPolicy, PathRoutes,
-    PathStep,
+    FlowError, FlowGraph, HandlerExit, IndirectCall, PathAction, PathError, PathPolicy,
+    PathProfile, PathRoutes, PathStep,
 };
 mod query;
 mod sequence;

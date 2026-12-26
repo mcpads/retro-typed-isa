@@ -83,6 +83,16 @@ An incompatible arrival fails the graph. `propagate_with` allows point-based
 selection such as W65C816 native width changes when the point carries every
 varying input. This query assumes known instruction boundaries.
 
+For a closed routine with varying decode state use
+`FlowGraph::verify_paths_with_profiles`. The selector returns one
+`PathProfile::of::<T>()` per full incoming point, or fails if the state
+is insufficient. The same exact profile supplies both encoding and
+semantics there. Compatible profiles share the representation, storage
+relation, slot context transfer and invalidation rules. The ordinary
+entry, call, join and exit obligations still apply. See the
+[W65C816 mode test](../../crates/w65c816/tests/mode_paths.rs).
+Fixed-profile queries keep their original decode state.
+
 Graph queries use discovery order, with entry at index zero. Use
 `input_index` to recover the original inventory index. `successors` and
 `predecessors` link reached instructions, while `external_successors`
