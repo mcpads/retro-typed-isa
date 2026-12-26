@@ -345,7 +345,11 @@ fn control_flow(instruction: &Instruction, at: AnalysisPoint, next: AnalysisPoin
                 delay_slot: None,
             }
         }
-        Instruction::DecrementBranch { displacement, .. } => ControlFlow {
+        Instruction::DecrementBranch {
+            condition,
+            displacement,
+            ..
+        } if condition != Condition::True => ControlFlow {
             action: ControlAction::Transfer {
                 target: ControlTarget::Direct(direct_point(
                     at,
@@ -436,8 +440,7 @@ fn instruction_accesses(
     match *instruction {
         AddDecimal { operands } | SubtractDecimal { operands } => {
             register_pair_read_write(operands, at, 1, accesses, references);
-            read_flag(accesses, ConditionCode::Extend);
-            write_arithmetic_flags(accesses, true);
+            extend_arithmetic_flags(accesses);
         }
         Add {
             size,
@@ -548,8 +551,7 @@ fn instruction_accesses(
         }
         AddExtend { size, operands } | SubtractExtend { size, operands } => {
             register_pair_read_write(operands, at, size_bytes(size), accesses, references);
-            read_flag(accesses, ConditionCode::Extend);
-            write_arithmetic_flags(accesses, true);
+            extend_arithmetic_flags(accesses);
         }
         AndImmediateToConditionCode(_)
         | ExclusiveOrImmediateToConditionCode(_)
@@ -564,14 +566,18 @@ fn instruction_accesses(
             size,
             ..
         } => {
-            if let ShiftCount::DataRegister(register) = count {
-                read_data(accesses, register, 4, AccessOccurrence::Always);
-            }
+            // Register counts use bits 5..0. Only a register can select zero.
+            let update_x = if let ShiftCount::DataRegister(register) = count {
+                read_data(accesses, register, 1, AccessOccurrence::Always);
+                AccessOccurrence::Conditional
+            } else {
+                AccessOccurrence::Always
+            };
             read_write_data(accesses, destination, size_bytes(size));
             if matches!(operation, ShiftOperation::RotateWithExtend) {
                 read_flag(accesses, ConditionCode::Extend);
             }
-            write_shift_flags(accesses, operation);
+            write_shift_flags(accesses, operation, update_x);
         }
         ShiftMemory {
             operation,
@@ -589,7 +595,7 @@ fn instruction_accesses(
             if matches!(operation, ShiftOperation::RotateWithExtend) {
                 read_flag(accesses, ConditionCode::Extend);
             }
-            write_shift_flags(accesses, operation);
+            write_shift_flags(accesses, operation, AccessOccurrence::Always);
         }
         Branch { kind, .. } => {
             if let BranchKind::Conditional(condition) = kind {
@@ -605,7 +611,8 @@ fn instruction_accesses(
             destination,
         } => {
             if let BitNumber::DataRegister(register) = bit_number {
-                read_data(accesses, register, 4, AccessOccurrence::Always);
+                // Bit positions are modulo 32 in Dn and modulo 8 in memory.
+                read_data(accesses, register, 1, AccessOccurrence::Always);
             }
             let size = if matches!(destination, EffectiveAddress::DataRegister(_)) {
                 OperandSize::Long
@@ -672,8 +679,13 @@ fn instruction_accesses(
             ..
         } => {
             read_condition(accesses, condition);
-            read_data(accesses, register, 2, AccessOccurrence::Conditional);
-            write_data(accesses, register, 2, AccessOccurrence::Conditional);
+            let decrement = match condition {
+                Condition::True => return,
+                Condition::False => AccessOccurrence::Always,
+                _ => AccessOccurrence::Conditional,
+            };
+            read_data(accesses, register, 2, decrement);
+            write_data(accesses, register, 2, decrement);
         }
         Divide {
             source,
@@ -700,7 +712,8 @@ fn instruction_accesses(
                 ExtendSize::ByteToWord => 2,
                 ExtendSize::WordToLong => 4,
             };
-            read_write_data(accesses, register, width);
+            read_data(accesses, register, width / 2, AccessOccurrence::Always);
+            write_data(accesses, register, width, AccessOccurrence::Always);
             write_logic_flags(accesses);
         }
         Illegal => exception_accesses(at, 4, AccessOccurrence::Always, accesses),
@@ -819,7 +832,8 @@ fn instruction_accesses(
             ..
         } => {
             read_ea(source, OperandSize::Word, at, pc_base, accesses, references);
-            read_write_data(accesses, destination, 4);
+            read_data(accesses, destination, 2, AccessOccurrence::Always);
+            write_data(accesses, destination, 4, AccessOccurrence::Always);
             write_logic_flags(accesses);
         }
         NegateDecimal { destination } => {
@@ -831,15 +845,15 @@ fn instruction_accesses(
                 accesses,
                 references,
             );
-            read_flag(accesses, ConditionCode::Extend);
-            write_arithmetic_flags(accesses, true);
+            extend_arithmetic_flags(accesses);
         }
         Negate { size, destination } | NegateExtend { size, destination } => {
             read_write_ea(destination, size, at, pc_base, accesses, references);
             if matches!(instruction, NegateExtend { .. }) {
-                read_flag(accesses, ConditionCode::Extend);
+                extend_arithmetic_flags(accesses);
+            } else {
+                write_arithmetic_flags(accesses, true);
             }
-            write_arithmetic_flags(accesses, true);
         }
         Nop => {}
         Not { size, destination } => {
@@ -1091,22 +1105,40 @@ fn write_arithmetic_flags(accesses: &mut Vec<LocationAccess<Location>>, extend: 
     if extend {
         write_flag(accesses, ConditionCode::Extend);
     }
-    for flag in [
-        ConditionCode::Negative,
-        ConditionCode::Zero,
-        ConditionCode::Overflow,
-        ConditionCode::Carry,
-    ] {
-        write_flag(accesses, flag);
-    }
+    write_nzvc(accesses, AccessOccurrence::Always);
+}
+
+fn extend_arithmetic_flags(accesses: &mut Vec<LocationAccess<Location>>) {
+    read_flag(accesses, ConditionCode::Extend);
+    write_flag(accesses, ConditionCode::Extend);
+    // A zero intermediate result leaves the previous Z definition live.
+    write_nzvc(accesses, AccessOccurrence::Conditional);
+}
+
+fn write_nzvc(accesses: &mut Vec<LocationAccess<Location>>, zero: AccessOccurrence) {
+    write_flag(accesses, ConditionCode::Negative);
+    write_with_occurrence(accesses, Location::ConditionCode(ConditionCode::Zero), zero);
+    write_flag(accesses, ConditionCode::Overflow);
+    write_flag(accesses, ConditionCode::Carry);
 }
 
 fn write_logic_flags(accesses: &mut Vec<LocationAccess<Location>>) {
     write_arithmetic_flags(accesses, false);
 }
 
-fn write_shift_flags(accesses: &mut Vec<LocationAccess<Location>>, operation: ShiftOperation) {
-    write_arithmetic_flags(accesses, !matches!(operation, ShiftOperation::Rotate));
+fn write_shift_flags(
+    accesses: &mut Vec<LocationAccess<Location>>,
+    operation: ShiftOperation,
+    update_x: AccessOccurrence,
+) {
+    if operation != ShiftOperation::Rotate {
+        write_with_occurrence(
+            accesses,
+            Location::ConditionCode(ConditionCode::Extend),
+            update_x,
+        );
+    }
+    write_nzvc(accesses, AccessOccurrence::Always);
 }
 
 type SemanticSinks<'a> = (
