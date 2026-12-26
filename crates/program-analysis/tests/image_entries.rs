@@ -241,6 +241,6 @@ fn rts_approval_requires_the_return_action_at_the_actual_slot() {
         AllowedExit::Indirect(ProcedureRegister),
         AllowedExit::ExceptionReturn(ProcedureRegister),
     ] {
-        assert!(matches!(check(wrong),Err(CompletionError::MissingExit(s)) if s==site));
+        assert!(matches!(check(wrong), Err(CompletionError::MissingExit(s)) if s == site));
     }
 }

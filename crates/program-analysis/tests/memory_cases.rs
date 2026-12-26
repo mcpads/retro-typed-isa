@@ -97,7 +97,7 @@ fn arm_scaled_index_keeps_the_original_predicate_and_checks_each_word() {
     let r =
         |n| arm7tdmi::Location::Register(at.register_location(arm7tdmi::Register::new(n).unwrap()));
     macro_rules! verify {
-        ($cpu:ty,$decode:path) => {{
+        ($cpu:ty, $decode:path) => {{
             let ops = [(0x1000, 0xe202_2003u32), (0x1004, 0x1781_0182)]
                 .map(|(pc, word)| (pc, $decode(&word.to_le_bytes()).unwrap()));
             let a = RegisterAnalysis::<$cpu>::analyze_with_inputs(
@@ -160,9 +160,20 @@ fn taken_only_slot_and_bypass_contribute_separate_destinations() {
     };
     a.verify_memory(&p).unwrap();
     for addr in [0x2000, 0x2003, 0x2010, 0x2013] {
-        assert!(
-            matches!(a.verify_memory(&Policy{protected:&[span(addr,1)],..p}),
-            Err(Violation::Operand{input:3,reason:Reason::Protected{address,..},..}) if address==addr)
+        assert_eq!(
+            a.verify_memory(&Policy {
+                protected: &[span(addr, 1)],
+                ..p
+            }),
+            Err(Violation::Operand {
+                input: 3,
+                operand: 0,
+                kind: Write,
+                reason: Reason::Protected {
+                    region: 0,
+                    address: addr
+                },
+            })
         );
     }
 }
@@ -334,7 +345,7 @@ fn thumb_low_register_index_has_the_same_four_fields() {
     let r =
         |n| arm7tdmi::Location::Register(at.register_location(arm7tdmi::Register::new(n).unwrap()));
     macro_rules! verify {
-        ($cpu:ty,$decode:path) => {{
+        ($cpu:ty, $decode:path) => {{
             let ops = [
                 (0x1000, 0x2303u16),
                 (0x1002, 0x401a),
@@ -366,7 +377,7 @@ fn byte_register_join_recombines_h_and_l_for_both_profiles() {
         (0x4007, &[0x77]),
     ];
     macro_rules! verify {
-        ($c:ident, $cpu:ty,$loc:ident) => {{
+        ($c:ident, $cpu:ty, $loc:ident) => {{
             use $c::{ByteRegister::*, Location::$loc as Reg};
             let code = bytes.map(|(pc, b)| (pc, $c::decode_bytes(b).unwrap().into_instruction()));
             let a = RegisterAnalysis::<$cpu>::analyze(&code, 0x4000, &[Reg(H), Reg(L)]).unwrap();

@@ -303,7 +303,7 @@ mod ps1 {
                 },
             )],
         ] {
-            assert!(matches!(check(old),Err(Pending{entry:0,read:r}) if r==read));
+            assert!(matches!(check(old), Err(Pending { entry: 0, read: r }) if r == read));
         }
         check(&[(0, read)]).unwrap();
         assert!(matches!(check(&[(0, read); 2]), Err(UnusedRead(1))));
@@ -347,9 +347,10 @@ mod ps1 {
             input: 3,
             location: Gpr(R::T0),
         };
-        assert!(
-            matches!(i.verify_complete(&[entry],&policy,&strict),Err(Pending{entry:0,read:r}) if r==read)
-        );
+        assert!(matches!(
+            i.verify_complete(&[entry], &policy, &strict),
+            Err(Pending { entry: 0, read: r }) if r == read
+        ));
         for (jump, approved) in [
             (0x03e0_0008, Indirect(I::Register(R::RA))),
             (0x0800_1000, External(0x4000)),
@@ -360,9 +361,10 @@ mod ps1 {
                 exits: &[(CALL, approved)],
                 old_reads: &[],
             };
-            assert!(
-                matches!(inv.verify_complete(&[ENTRY],&policy,&strict),Err(PendingExit{site:CALL,location}) if location==Gpr(R::T0))
-            );
+            assert!(matches!(
+                inv.verify_complete(&[ENTRY], &policy, &strict),
+                Err(PendingExit { site: CALL, location }) if location == Gpr(R::T0)
+            ));
         }
     }
     #[test]

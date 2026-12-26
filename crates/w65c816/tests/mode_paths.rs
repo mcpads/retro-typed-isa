@@ -62,7 +62,7 @@ fn use_the_same_placed_width_for_semantics_and_encoding() {
         let mut bad = code.clone();
         bad[index] = wrong;
         assert!(
-            matches!(verify(&bad),Err(typed_isa_core::PathError::Encoding(i)) if i==index),
+            matches!(verify(&bad), Err(typed_isa_core::PathError::Encoding(i)) if i == index),
             "{index}"
         );
     }

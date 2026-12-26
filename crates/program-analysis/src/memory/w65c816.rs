@@ -199,7 +199,7 @@ macro_rules! profiles {
         index: usize,
         read: impl Fn(&Self::Location) -> Option<u32> + Copy,
     ) -> Option<Vec<Operand<'a, Self::Location>>> {
-                operands(a, index,read)
+                operands(a, index, read)
             }
         }
     )+};

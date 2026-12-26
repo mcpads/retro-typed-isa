@@ -278,29 +278,53 @@ fn thumb<S: StaticSemantics<AnalysisPoint = P, Location = L>>(
     }
 }
 
-macro_rules! profile{
-    ($verify:ident,$cpu:ty,$mode:ident,$i:ident,$step:ident,$frame:ident,$returns:ident,$body:expr)=>{
-        impl Machine for $cpu{
-            type Reg=R;
-            type Kind=Mode;
-            const ALIGN:u32=4;
-            fn domain(entry:P)->Option<Vec<R>>{
-                if entry.mode==ProcessorMode::Unknown || entry.state!=Mode::$mode{return None}
-                Some((0..=14).filter(|&n|n!=13).map(|n|R::new(n).unwrap()).collect())
+macro_rules! profile {
+    ($verify:ident, $cpu:ty, $mode:ident, $i:ident, $step:ident, $frame:ident, $returns:ident, $body:expr) => {
+        impl Machine for $cpu {
+            type Reg = R;
+            type Kind = Mode;
+            const ALIGN: u32 = 4;
+
+            fn domain(entry: P) -> Option<Vec<R>> {
+                if entry.mode == ProcessorMode::Unknown || entry.state != Mode::$mode {
+                    return None;
+                }
+                Some(
+                    (0..=14)
+                        .filter(|&n| n != 13)
+                        .map(|n| R::new(n).unwrap())
+                        .collect(),
+                )
             }
-            fn effect(entry:P,$returns:Mode,$step:&PathStep<'_,Self>,$frame:&mut Frame)->Result{
-                if $step.point.mode!=entry.mode || $step.point.state!=entry.state{return Err(Violation::Unsupported)}
-                let $i=*$step.instruction;
+
+            fn effect(
+                entry: P,
+                $returns: Mode,
+                $step: &PathStep<'_, Self>,
+                $frame: &mut Frame,
+            ) -> Result {
+                if $step.point.mode != entry.mode || $step.point.state != entry.state {
+                    return Err(Violation::Unsupported);
+                }
+                let $i = *$step.instruction;
                 $body
             }
         }
-        #[doc=concat!("Check a ",stringify!($cpu)," body. The contract specifies the caller's execution state, preserved R0-R12 or LR and direct callees. The incoming LR is the original interworking link.")]
-        pub fn $verify(code:&[(u32,<$cpu as typed_isa_core::TypedIsa>::Instruction)],entry:P,
-            contract:&Contract<'_,P,R,Mode>)->std::result::Result<Proof,Error<<$cpu as StaticSemantics>::SemanticError>>{
-            verify::<$cpu>(code,entry,contract)
+
+        #[doc = concat!("Check a ", stringify!($cpu), " body.")]
+        /// The contract specifies the caller's execution state, preserved
+        /// R0-R12 or LR and direct callees. The incoming LR must contain
+        /// the original interworking link.
+        pub fn $verify(
+            code: &[(u32, <$cpu as typed_isa_core::TypedIsa>::Instruction)],
+            entry: P,
+            contract: &Contract<'_, P, R, Mode>,
+        ) -> std::result::Result<Proof, Error<<$cpu as StaticSemantics>::SemanticError>> {
+            verify::<$cpu>(code, entry, contract)
         }
-    }
+    };
 }
+
 profile!(
     verify_arm7,
     arm7tdmi::Arm7TdmiArm,

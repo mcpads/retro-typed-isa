@@ -193,8 +193,12 @@ impl Machine for Allegrex {
         false
     }
     fn branches_on_zero(i: &I, r: L, _: bool) -> bool {
-        matches!(*i,I::EqualityBranch{condition:EqualityCondition::Equal,likely:false,left,right,..}
-            if (left==R::ZERO && r==G(right)) || (right==R::ZERO && r==G(left)))
+        matches!(
+            *i,
+            I::EqualityBranch {
+                condition: EqualityCondition::Equal, likely: false, left, right, ..
+            } if (left == R::ZERO && r == G(right)) || (right == R::ZERO && r == G(left))
+        )
     }
     fn unsigned_load(i: &I) -> Option<(L, u32)> {
         let I::Memory {

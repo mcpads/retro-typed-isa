@@ -292,7 +292,8 @@ where
             } => {
                 let target = after(t);
                 let id = claim(contract.exits, used, |(s, rule)| {
-                    *s == site && matches!(rule, AllowedExit::Call{target:t,..} if t==&target)
+                    *s == site
+                        && matches!(rule, AllowedExit::Call { target: t, .. } if t == &target)
                 })
                 .ok_or(MissingExit(site))?;
                 let rule = &contract.exits[id].1;
