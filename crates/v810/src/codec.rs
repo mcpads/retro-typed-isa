@@ -201,13 +201,17 @@ pub fn decode_halfwords(
     } else {
         match opcode {
             0x12 => {
-                let field = (first & 0x1f) as u8;
-                if field & 0x10 != 0 {
-                    return Err(DecodeError::ReservedField { first, second: 0 });
-                }
-                Instruction::SetFlag {
-                    condition: Condition::from_field(field),
-                    destination: register2,
+                let condition = Condition::from_field((first & 0xf) as u8);
+                if first & 0x10 == 0 {
+                    Instruction::SetFlag {
+                        condition,
+                        destination: register2,
+                    }
+                } else {
+                    Instruction::SetFlagWithBit4 {
+                        condition,
+                        destination: register2,
+                    }
                 }
             }
             0x16 | 0x1b | 0x1e => return Err(DecodeError::ReservedOpcode { first }),
@@ -318,10 +322,10 @@ fn decode_branch(first: u16) -> Result<DecodedInstruction, DecodeError> {
     let condition_field = ((first >> 9) & 0x0f) as u8;
     let raw_displacement = first & 0x01ff;
     let instruction = if condition_field == 0x0d {
-        if raw_displacement != 0 {
-            return Err(DecodeError::ReservedField { first, second: 0 });
+        match core::num::NonZeroI8::new((raw_displacement >> 1) as i8) {
+            Some(halfwords) => Instruction::NopWithDisplacement { halfwords },
+            None => Instruction::Nop,
         }
-        Instruction::Nop
     } else {
         Instruction::Branch {
             condition: Condition::from_field(condition_field),
@@ -401,10 +405,18 @@ pub fn encode_halfwords(instruction: &Instruction) -> Result<(u16, Option<u16>),
         Instruction::SetFlag {
             condition,
             destination,
-        } => (
-            (0x12_u16 << 10) | (u16::from(destination.index()) << 5) | u16::from(condition as u8),
-            None,
-        ),
+        }
+        | Instruction::SetFlagWithBit4 {
+            condition,
+            destination,
+        } => {
+            let high = u16::from(matches!(instruction, Instruction::SetFlagWithBit4 { .. })) << 4;
+            let immediate = high | u16::from(condition as u8);
+            (
+                (0x12_u16 << 10) | (u16::from(destination.index()) << 5) | immediate,
+                None,
+            )
+        }
         Instruction::Trap(vector) => {
             if vector >= 32 {
                 return Err(EncodeError::TrapVectorOutOfRange { value: vector });
@@ -436,6 +448,9 @@ pub fn encode_halfwords(instruction: &Instruction) -> Result<(u16, Option<u16>),
         ),
         Instruction::BitString(operation) => ((0x1f_u16 << 10) | u16::from(operation as u8), None),
         Instruction::Nop => (0x9a00, None),
+        Instruction::NopWithDisplacement { halfwords } => {
+            (0x9a00 | (u16::from(halfwords.get() as u8) << 1), None)
+        }
         Instruction::Branch {
             condition,
             displacement,

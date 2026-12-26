@@ -464,8 +464,15 @@ pub enum Instruction {
         /// Register shifted in place.
         destination: Register,
     },
-    /// Materialize a status condition as zero or one.
+    /// Materialize a status condition as zero or one, with imm5[4] clear.
     SetFlag {
+        /// Condition evaluated against the program status word.
+        condition: Condition,
+        /// Register receiving zero or one.
+        destination: Register,
+    },
+    /// SETF with the ignored imm5[4] bit set. Only bits 3..0 select the condition.
+    SetFlagWithBit4 {
         /// Condition evaluated against the program status word.
         condition: Condition,
         /// Register receiving zero or one.
@@ -493,8 +500,13 @@ pub enum Instruction {
     },
     /// Execute a bit-string search or Boolean operation.
     BitString(BitStringOperation),
-    /// Perform no operation.
+    /// Perform no operation (condition 13 with zero displacement).
     Nop,
+    /// Format III condition 13 with a nonzero, ignored displacement.
+    NopWithDisplacement {
+        /// Signed count of halfwords in disp9[8:1]. Bit 0 is fixed to zero.
+        halfwords: core::num::NonZeroI8,
+    },
     /// Conditional nine-bit PC-relative branch.
     Branch {
         /// Status condition controlling the branch.
@@ -568,7 +580,7 @@ pub enum InstructionForm {
     Immediate(ImmediateOperation),
     /// Form of [`Instruction::ShiftImmediate`].
     ShiftImmediate(ShiftOperation),
-    /// Form of [`Instruction::SetFlag`].
+    /// SETF with either value of the ignored high bit.
     SetFlag,
     /// Form of [`Instruction::Trap`].
     Trap,
@@ -582,7 +594,7 @@ pub enum InstructionForm {
     StoreSystemRegister,
     /// Form of [`Instruction::BitString`].
     BitString(BitStringOperation),
-    /// Form of [`Instruction::Nop`].
+    /// NOP with any encoded displacement.
     Nop,
     /// Branch form preserving the condition selector.
     Branch(Condition),
@@ -610,14 +622,14 @@ impl Instruction {
             Self::JumpRegister(_) => InstructionForm::JumpRegister,
             Self::Immediate { operation, .. } => InstructionForm::Immediate(operation),
             Self::ShiftImmediate { operation, .. } => InstructionForm::ShiftImmediate(operation),
-            Self::SetFlag { .. } => InstructionForm::SetFlag,
+            Self::SetFlag { .. } | Self::SetFlagWithBit4 { .. } => InstructionForm::SetFlag,
             Self::Trap(_) => InstructionForm::Trap,
             Self::ReturnFromInterrupt => InstructionForm::ReturnFromInterrupt,
             Self::Halt => InstructionForm::Halt,
             Self::LoadSystemRegister { .. } => InstructionForm::LoadSystemRegister,
             Self::StoreSystemRegister { .. } => InstructionForm::StoreSystemRegister,
             Self::BitString(operation) => InstructionForm::BitString(operation),
-            Self::Nop => InstructionForm::Nop,
+            Self::Nop | Self::NopWithDisplacement { .. } => InstructionForm::Nop,
             Self::Branch { condition, .. } => InstructionForm::Branch(condition),
             Self::AddImmediate { .. } => InstructionForm::AddImmediate,
             Self::MoveAddress { .. } => InstructionForm::MoveAddress,

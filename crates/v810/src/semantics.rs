@@ -290,6 +290,10 @@ fn add_instruction_accesses(
         Instruction::SetFlag {
             condition,
             destination,
+        }
+        | Instruction::SetFlagWithBit4 {
+            condition,
+            destination,
         } => {
             read_condition(accesses, condition);
             write_register(accesses, destination);
@@ -328,7 +332,9 @@ fn add_instruction_accesses(
             write_register(accesses, destination);
         }
         Instruction::BitString(operation) => add_bit_string_accesses(operation, accesses),
-        Instruction::Nop | Instruction::JumpRelative(_) => {}
+        Instruction::Nop
+        | Instruction::NopWithDisplacement { .. }
+        | Instruction::JumpRelative(_) => {}
         Instruction::JumpAndLink(_) => {
             write_register(
                 accesses,
