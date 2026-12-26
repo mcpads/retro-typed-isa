@@ -202,6 +202,14 @@ impl<S: MemoryProfile> MappedImage<'_, S> {
         Some((address, alias, StorageTarget::Image(part)))
     }
 
+    pub(super) fn external(&self, first: ByteSpan) -> bool {
+        self.windows.project(first).is_ok_and(|parts| {
+            parts
+                .into_iter()
+                .all(|piece| self.fixed_overlap(piece).is_none())
+        })
+    }
+
     fn conflict(&self, piece: Piece) -> Option<(u32, u32, StorageTarget)> {
         self.fixed_overlap(piece).or_else(|| {
             self.protected.iter().find_map(|&(other, target)| {

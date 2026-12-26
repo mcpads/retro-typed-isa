@@ -60,7 +60,7 @@ pub struct ExitSite {
 }
 
 impl ExitSite {
-    fn new<S: MemoryProfile>(graph: &FlowGraph<S>, entry: usize, index: usize) -> Self
+    pub(super) fn new<S: MemoryProfile>(graph: &FlowGraph<S>, entry: usize, index: usize) -> Self
     where
         S::CodeLocation: Hash,
         S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,

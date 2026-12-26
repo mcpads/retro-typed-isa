@@ -82,3 +82,33 @@ slot and its owner when present. An external exit reports a known point
 outside the inventory. Neither establishes safety beyond the checked
 graph. The report makes no claim about undeclared entry paths, opaque
 continuations or the behavior of external code.
+
+## Coverage and readiness
+
+The optional `verify_complete` first applies the ordinary independent
+entry checks. On those graphs, every inventory input must be visited
+by at least one entry. Each known edge leaving the graph requires one
+matching `External` declaration, including the full target point. An
+unconditional return, exception return or unlinked indirect exit requires
+its specific action and destination descriptor. An unconditional direct
+call requires its target and a separate declared entry at the exact
+return point. An executed delay slot determines the exit site and can
+refine the destination and return context. Conditional opaque transfers,
+indirect calls, traps and loss of profile context are unsupported.
+
+A direct external target must start outside all supplied instruction and
+literal spans. A mapped check also requires its first byte to be mapped
+and distinct from fixed storage. It does not decode the target. The caller
+establishes the external code, indirect destinations, normal returns and
+initial values at each restart. Every visited node must have some path
+to a terminal, following paired continuations across calls. This allows
+loops with exits and makes no termination guarantee.
+
+Check delayed results on every incoming edge, including untracked
+locations and slots, under the same forwarding rules as register analysis.
+An intentional read of an old value needs its own entry, producer, reader
+and register. Each exit or read declaration must be consumed exactly
+once. Conflicting writes and pending results at a boundary fail. A join
+may have different incoming pending writes when all uses are safe.
+The [path policy](registers.md#folding-and-delayed-loads) has its own
+requirements for agreement between incoming states.

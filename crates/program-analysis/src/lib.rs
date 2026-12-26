@@ -55,7 +55,7 @@ mod profiles;
 mod superh;
 mod values;
 pub mod writes;
-pub use paths::{ReadyError, ReadyPathError, verify_ready_paths};
+pub use paths::{PendingRead, ReadyError, ReadyPathError, verify_ready_paths};
 #[cfg(feature = "psx-r3000a")]
 pub use profiles::pending_load;
 pub use values::{
@@ -322,6 +322,7 @@ pub struct RegisterAnalysis<S: RegisterProfile> {
     before: Vec<Vec<Tracked>>,
     after: Vec<Vec<Tracked>>,
     delayed: Vec<Option<S::Location>>,
+    pending_reads: Vec<PendingRead<S::Location>>,
 }
 
 impl<S: RegisterProfile<CodeLocation = u32>> RegisterAnalysis<S>
@@ -424,15 +425,23 @@ where
             }
         }
         let mut forwarded = vec![false; items.len()];
+        let mut pending_reads = Vec::new();
         for (i, item) in items.iter().enumerate() {
             for &pred in graph.predecessors(i).unwrap() {
-                if let Some(l) = &delayed[pred]
-                    && item.semantics.may_write::<S>(l)
-                {
-                    if delayed[i].as_ref() != Some(l) || !S::forwards(ins(pred), ins(i)) {
+                let Some(l) = &delayed[pred] else { continue };
+                let bypass = paths::forwards::<S>(l, delayed[i].as_ref(), ins(pred), ins(i));
+                if item.semantics.may_write::<S>(l) {
+                    if !bypass {
                         return Err(AnalysisError::PendingWrite(graph.input_index(i).unwrap()));
                     }
                     forwarded[i] = true;
+                }
+                if !bypass && item.semantics.may_read::<S>(l) {
+                    pending_reads.push(PendingRead {
+                        producer: graph.input_index(pred).unwrap(),
+                        input: graph.input_index(i).unwrap(),
+                        location: l.clone(),
+                    });
                 }
             }
         }
@@ -562,6 +571,7 @@ where
                 .collect(),
             after,
             delayed,
+            pending_reads,
         })
     }
 
@@ -632,6 +642,13 @@ where
     /// hazard over an external successor even when no local user exists.
     pub fn delayed_write(&self, index: usize) -> Option<&S::Location> {
         self.delayed.get(index)?.as_ref()
+    }
+
+    /// All incoming edges on which an instruction can read a previous
+    /// value. Includes untracked registers. Profile-proved forwarding is
+    /// already accounted for. Use [Self::delayed_write] at exits too.
+    pub fn pending_reads(&self) -> &[PendingRead<S::Location>] {
+        &self.pending_reads
     }
 
     /// Loads whose destination may still be pending on arrival here.

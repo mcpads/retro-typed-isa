@@ -33,9 +33,9 @@ mod w65c816;
 mod z80;
 pub(super) use image::validate_image;
 pub use image::{
-    EntryErrors, EntryReport, ExitSite, Image, ImageAddress, ImageEntry, ImageError, ImagePart,
-    ImageRegion, MappedError, MappedImage, OutputError, PreparedImage, StorageError, StorageTarget,
-    StorageWindow,
+    AllowedExit, CompletionError, EntryErrors, EntryReport, ExitSite, Image, ImageAddress,
+    ImageContract, ImageEntry, ImageError, ImagePart, ImageRegion, MappedError, MappedImage,
+    OutputError, PreparedImage, StorageError, StorageTarget, StorageWindow,
 };
 pub use policy::{Policy, Reason, StridedViolation, Violation};
 

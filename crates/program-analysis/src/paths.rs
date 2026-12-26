@@ -7,6 +7,27 @@ use typed_isa_core::{
     StaticSemantics,
 };
 
+/// A non-forwarded read of a delayed result. Both indices refer to
+/// the original instruction inventory, including across slot edges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PendingRead<L> {
+    /// Instruction scheduling the delayed result.
+    pub producer: usize,
+    /// Instruction which can observe the previous value.
+    pub input: usize,
+    /// Destination of the pending write, even if untracked.
+    pub location: L,
+}
+
+pub(crate) fn forwards<S: RegisterProfile>(
+    location: &S::Location,
+    next: Option<&S::Location>,
+    producer: &S::Instruction,
+    consumer: &S::Instruction,
+) -> bool {
+    next == Some(location) && S::forwards(producer, consumer)
+}
+
 /// A delayed register hazard or a failure of the routine's own invariant.
 #[derive(Debug, thiserror::Error)]
 pub enum ReadyError<L, E> {
@@ -124,8 +145,12 @@ where
         for producer in pending.drain(..) {
             let location = destination(producer);
             if (step.semantics.may_read::<S>(&location) || step.semantics.may_write::<S>(&location))
-                && !(next.as_ref() == Some(&location)
-                    && S::forwards(&code[producer].1, step.instruction))
+                && !forwards::<S>(
+                    &location,
+                    next.as_ref(),
+                    &code[producer].1,
+                    step.instruction,
+                )
             {
                 return Err(ReadyError::PendingAccess(location));
             }

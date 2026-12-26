@@ -92,3 +92,37 @@ An exit site names the entry case and the original instruction index.
 After a delay slot, `slot_owner` names the transfer. Use the
 [entry contract](../reference/analysis/image.md#independent-entries)
 to distinguish graph coverage from independent starting conditions.
+
+## Require complete coverage
+
+Use `verify_complete` when no instruction or boundary may be left
+unchecked. Write the expected exits from the independent listing and
+external contracts. For a call at input 0 with its slot at input 1, and
+a separate post-call entry 1 ending in JR s0 at input 3 with slot 4,
+the [Allegrex example](../crates/program-analysis/tests/image_completion.rs)
+uses these rules.
+
+```rust
+use program_analysis::memory::{AllowedExit, ExitSite, ImageContract};
+
+let exits = [
+    (ExitSite { entry: 0, input: 1, slot_owner: Some(0) },
+     AllowedExit::Call { target: callee, resume_entry: 1 }),
+    (ExitSite { entry: 1, input: 4, slot_owner: Some(3) },
+     AllowedExit::Indirect(IndirectTarget::Register(GeneralRegister::S0))),
+];
+let contract = ImageContract { exits: &exits, old_reads: &[] };
+let report = image.verify_complete(&entries, &policy, &contract)?;
+```
+
+Use `mapped.verify_complete(&entries, &contract)` with an explicit storage
+map. Include the first byte of each direct external destination in it.
+You supply guarantees about indirect targets, callee effects and the
+values available at each return entry. A call does not carry constants
+from its caller into the continuation.
+
+On PS1, inspect `facts.pending_reads()` for uses of an older value.
+If that value is required by design, declare the precise entry and
+`PendingRead { producer, input, location }` in `old_reads`. Its address
+must still satisfy the memory policy. See the
+[coverage and readiness contract](../reference/analysis/image.md#coverage-and-readiness).

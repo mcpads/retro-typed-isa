@@ -87,7 +87,8 @@ must belong to the same logical CPU space.
    Both conditional effects and
    both directions of a read-modify-write are checked. Errors identify
    the original input index, the operand and the reason.
-4. Check opaque exits and external effects separately. The library does
+4. Check opaque exits and external effects separately or supply explicit
+   [image boundaries](image.md#require-complete-coverage). The library does
    not select cartridge banks, resolve physical mirrors or model devices.
    Use `Table::check_access` when an instruction must use a specific record.
 

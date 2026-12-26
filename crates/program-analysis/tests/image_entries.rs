@@ -210,3 +210,37 @@ fn a_safe_entry_cannot_hide_invalid_side_entries() {
         ]
     ));
 }
+
+#[test]
+fn rts_approval_requires_the_return_action_at_the_actual_slot() {
+    use program_analysis::memory::{AllowedExit, CompletionError, ImageContract};
+    use sh4::IndirectTarget::ProcedureRegister;
+    let inv = Image::<Cpu>::new(&CODE[..2]).prepare().unwrap();
+    let entry = [ImageEntry {
+        point: point(0x8004),
+        locations: &[],
+        inputs: &[],
+    }];
+    let site = ExitSite {
+        entry: 0,
+        input: 1,
+        slot_owner: Some(0),
+    };
+    let check = |exit| {
+        inv.verify_complete(
+            &entry,
+            &ALL,
+            &ImageContract {
+                exits: &[(site, exit)],
+                old_reads: &[],
+            },
+        )
+    };
+    check(AllowedExit::Return(ProcedureRegister)).unwrap();
+    for wrong in [
+        AllowedExit::Indirect(ProcedureRegister),
+        AllowedExit::ExceptionReturn(ProcedureRegister),
+    ] {
+        assert!(matches!(check(wrong),Err(CompletionError::MissingExit(s)) if s==site));
+    }
+}

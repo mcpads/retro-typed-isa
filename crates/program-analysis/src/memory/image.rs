@@ -6,9 +6,11 @@ use crate::{AnalysisError, ByteSpan, RegisterAnalysis, RegisterProfile, bounds};
 use std::{collections::BTreeMap, hash::Hash};
 use typed_isa_core::LocatedPoint;
 
+mod completion;
 mod entries;
 mod output;
 mod storage;
+pub use completion::{AllowedExit, CompletionError, ImageContract};
 pub use entries::{EntryErrors, EntryReport, ExitSite, ImageEntry};
 pub use output::OutputError;
 pub use storage::{MappedError, MappedImage, StorageError, StorageTarget, StorageWindow};
