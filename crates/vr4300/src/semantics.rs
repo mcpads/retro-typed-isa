@@ -226,8 +226,12 @@ pub(crate) fn semantics(
     let mut accesses = Vec::new();
     let mut references = Vec::new();
     instruction_accesses(instruction, status_fr, &mut accesses, &mut references);
+    let control_flow = control_flow(instruction, next, after_slot);
+    if let Some(occurrence) = control_flow.trap_occurrence() {
+        exception_state(&mut accesses, occurrence);
+    }
     Ok(InstructionSemantics {
-        control_flow: control_flow(instruction, next, after_slot),
+        control_flow,
         location_accesses: accesses,
         static_references: references,
     })
@@ -280,7 +284,14 @@ fn control_flow(
         Instruction::SystemCall { code } => trap_flow(Boundary::SystemCall(code), next, false),
         Instruction::Breakpoint { code } => trap_flow(Boundary::Breakpoint(code), next, false),
         Instruction::TrapRegister { .. } | Instruction::TrapImmediate { .. } => {
-            trap_flow(Boundary::IntegerTrap, next, true)
+            match trap_predicate(instruction) {
+                Some(false) => ControlFlow {
+                    action: ControlAction::Continue,
+                    fallthrough: Some(next),
+                    delay_slot: None,
+                },
+                known => trap_flow(Boundary::IntegerTrap, next, known.is_none()),
+            }
         }
         Instruction::Cp0(Cp0Operation::ReturnFromException) => ControlFlow {
             action: ControlAction::ExceptionReturn {
@@ -336,6 +347,47 @@ fn branch_flow(
         after_slot,
         taken,
     )
+}
+
+fn trap_predicate(instruction: &Instruction) -> Option<bool> {
+    use crate::TrapCondition::*;
+    match *instruction {
+        Instruction::TrapRegister {
+            condition,
+            left,
+            right,
+            ..
+        } if left == right => Some(matches!(
+            condition,
+            Equal | GreaterThanOrEqual | GreaterThanOrEqualUnsigned
+        )),
+        Instruction::TrapRegister {
+            condition,
+            right: GeneralRegister::ZERO,
+            ..
+        }
+        | Instruction::TrapImmediate {
+            condition,
+            immediate: 0,
+            ..
+        } if matches!(condition, GreaterThanOrEqualUnsigned | LessThanUnsigned) => {
+            Some(condition == GreaterThanOrEqualUnsigned)
+        }
+        Instruction::TrapImmediate {
+            condition,
+            source: GeneralRegister::ZERO,
+            immediate,
+        } => {
+            // The signed field is extended before any unsigned comparison.
+            Some(match condition {
+                Equal | GreaterThanOrEqualUnsigned => immediate == 0,
+                NotEqual | LessThanUnsigned => immediate != 0,
+                GreaterThanOrEqual => immediate <= 0,
+                LessThan => immediate > 0,
+            })
+        }
+        _ => None,
+    }
 }
 
 fn trap_flow(kind: Boundary, next: AnalysisPoint, conditional: bool) -> ControlFlow {
@@ -447,9 +499,7 @@ fn instruction_accesses(
                 write_gpr(accesses, destination);
             }
         }
-        SystemCall { .. } | Breakpoint { .. } => {
-            exception_state(accesses, AccessOccurrence::Always)
-        }
+        SystemCall { .. } | Breakpoint { .. } => {}
         Synchronize => write(
             accesses,
             Location::Implicit(ImplicitState::MemoryOrdering),
@@ -457,11 +507,9 @@ fn instruction_accesses(
         ),
         TrapRegister { left, right, .. } => {
             read_gprs(accesses, [left, right]);
-            exception_state(accesses, AccessOccurrence::Conditional);
         }
         TrapImmediate { source, .. } => {
             read_gpr(accesses, source);
-            exception_state(accesses, AccessOccurrence::Conditional);
         }
         MoveFromCp0 {
             destination,

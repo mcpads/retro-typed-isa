@@ -1,9 +1,28 @@
 //! Queries derived exclusively from the shared control and access facts.
 
 use crate::{
-    AccessKind, ControlAction, ControlTarget, DirectControlKind, InstructionSemantics,
-    LocationAccess, StaticSemantics, StorageRelation,
+    AccessKind, AccessOccurrence, ControlAction, ControlBoundary, ControlFlow, ControlTarget,
+    DirectControlKind, InstructionSemantics, LocationAccess, StaticSemantics, StorageRelation,
 };
+
+impl<P, I, B> ControlFlow<P, I, B> {
+    /// Whether this instruction takes its trap whenever it executes.
+    /// Ordinary fallthrough provides a non-trapping path. Resumption
+    /// after an exception handler does not.
+    pub fn trap_occurrence(&self) -> Option<AccessOccurrence> {
+        if !matches!(
+            self.action,
+            ControlAction::Boundary(ControlBoundary::Trap { .. })
+        ) {
+            return None;
+        }
+        Some(if self.fallthrough.is_some() {
+            AccessOccurrence::Conditional
+        } else {
+            AccessOccurrence::Always
+        })
+    }
+}
 
 impl<P, I, B> ControlAction<P, I, B> {
     /// Borrow the target of a direct transfer or call. Trap and exit targets

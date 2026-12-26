@@ -102,6 +102,10 @@ control-flow enums, boolean `conditional` fields, and separate direct/indirect
 variants must be replaced by this result rather than kept as competing public
 models.
 
+`ControlFlow::trap_occurrence` returns `None` when no trap is possible.
+A trap with an ordinary fallthrough is conditional. A handler's saved
+resumption point alone does not provide a non-trapping path.
+
 `Trap` covers instruction forms whose architectural purpose explicitly invokes or
 checks for a synchronous exception, such as software-interrupt, trap-on-condition,
 breakpoint, and illegal-instruction forms accepted by the profile. General data,

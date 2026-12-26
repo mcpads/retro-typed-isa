@@ -734,10 +734,22 @@ fn instruction_accesses(
             destination,
             source,
             condition_register,
-            ..
+            condition,
         } => {
-            read_gprs(accesses, [*source, *condition_register]);
-            write_gpr(accesses, *destination, AccessOccurrence::Conditional);
+            read_gpr(accesses, *condition_register);
+            if *condition_register != GeneralRegister::ZERO
+                || *condition == crate::ConditionalMoveCondition::Zero
+            {
+                let occurrence = if *condition_register == GeneralRegister::ZERO {
+                    AccessOccurrence::Always
+                } else {
+                    AccessOccurrence::Conditional
+                };
+                if source != condition_register && *source != GeneralRegister::ZERO {
+                    read(accesses, Location::GeneralRegister(*source), occurrence);
+                }
+                write_gpr(accesses, *destination, occurrence);
+            }
         }
         BitField {
             operation,

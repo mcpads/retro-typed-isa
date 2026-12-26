@@ -47,3 +47,22 @@ fn a_slot_is_present_exactly_on_the_paths_that_execute_it() {
         assert_eq!(skipped.fallthrough, Some(8));
     }
 }
+
+#[test]
+fn ordinary_fallthrough_and_handler_resume_have_distinct_meanings() {
+    use typed_isa_core::{AccessOccurrence as O, ControlFlow};
+    let mut flow: ControlFlow<u32, (), ()> = ControlFlow {
+        action: ControlAction::Boundary(ControlBoundary::Trap {
+            kind: (),
+            target: None,
+            resume: Some(4),
+        }),
+        fallthrough: None,
+        delay_slot: None,
+    };
+    assert_eq!(flow.trap_occurrence(), Some(O::Always));
+    flow.fallthrough = Some(4);
+    assert_eq!(flow.trap_occurrence(), Some(O::Conditional));
+    flow.action = ControlAction::Continue;
+    assert_eq!(flow.trap_occurrence(), None);
+}

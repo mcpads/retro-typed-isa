@@ -71,6 +71,14 @@ On VR4300, LL and LLD write CP0 LLAddr and set LLbit. SC and SCD test
 LLbit. ERET clears it. Cache invalidations are outside the instruction
 effects. The PSP profile has a separate reservation model.
 
+For integer trap instructions, identical registers, comparisons with
+unsigned zero and immediate comparisons of the zero register can fix
+the result. Unsigned immediate comparisons sign-extend the field first.
+Only a possible trap accesses exception state. R5900 also omits the
+overflow edge for adding zero, subtracting zero or subtracting a
+register from itself. MOVN and MOVZ on PSP and PS2 read the condition
+unconditionally. The move source and destination follow its result.
+
 ## PlayStation R3000A
 
 Crate source for [`psx-r3000a`](../../crates/psx-r3000a/src/lib.rs)

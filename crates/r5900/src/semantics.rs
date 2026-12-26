@@ -320,8 +320,12 @@ pub(crate) fn semantics(
     let mut accesses = Vec::new();
     let mut references = Vec::new();
     instruction_accesses(instruction, &mut accesses, &mut references);
+    let control_flow = control_flow(instruction, next, after_slot);
+    if let Some(occurrence) = control_flow.trap_occurrence() {
+        exception_state(&mut accesses, occurrence);
+    }
     Ok(InstructionSemantics {
-        control_flow: control_flow(instruction, next, after_slot),
+        control_flow,
         location_accesses: accesses,
         static_references: references,
     })
@@ -390,9 +394,16 @@ fn control_flow(
             trap_flow(Boundary::Breakpoint(code.value()), None)
         }
         Operands::TrapGeneral { .. } | Operands::TrapImmediate { .. } => {
-            trap_flow(Boundary::IntegerTrap, Some(next))
+            match trap_predicate(instruction) {
+                Some(false) => ControlFlow {
+                    action: ControlAction::Continue,
+                    fallthrough: Some(next),
+                    delay_slot: None,
+                },
+                known => trap_flow(Boundary::IntegerTrap, known.is_none().then_some(next)),
+            }
         }
-        _ if is_overflow_form(form) => trap_flow(Boundary::IntegerOverflow, Some(next)),
+        _ if may_overflow(instruction) => trap_flow(Boundary::IntegerOverflow, Some(next)),
         _ if form == InstructionForm::Eret => ControlFlow {
             action: ControlAction::ExceptionReturn {
                 target: IndirectTarget::ExceptionReturn,
@@ -439,13 +450,39 @@ fn instruction_accesses(
     references: &mut Vec<StaticReference<Reference>>,
 ) {
     let form = instruction.form();
-    let destination_occurrence = if is_overflow_form(form) || is_conditional_move(form) {
+    let destination_occurrence = if may_overflow(instruction) {
         AccessOccurrence::Conditional
     } else {
         AccessOccurrence::Always
     };
     match instruction.operands() {
         Operands::None => none_accesses(form, accesses),
+        Operands::ThreeGeneral {
+            destination,
+            left,
+            right,
+        } if matches!(form, InstructionForm::Movn | InstructionForm::Movz) => {
+            read_gpr(accesses, *right, 8);
+            if *right != GeneralRegister::ZERO || form == InstructionForm::Movz {
+                let occurrence = if *right == GeneralRegister::ZERO {
+                    AccessOccurrence::Always
+                } else {
+                    AccessOccurrence::Conditional
+                };
+                if left != right && *left != GeneralRegister::ZERO {
+                    read(
+                        accesses,
+                        Location::General(GeneralStorage {
+                            register: *left,
+                            byte_offset: 0,
+                            byte_len: 8,
+                        }),
+                        occurrence,
+                    );
+                }
+                write_gpr(accesses, *destination, 8, occurrence);
+            }
+        }
         Operands::ThreeGeneral {
             destination,
             left,
@@ -635,15 +672,13 @@ fn instruction_accesses(
             Location::Implicit(ImplicitState::MemoryOrdering),
             AccessOccurrence::Always,
         ),
-        Operands::System { .. } => exception_state(accesses, AccessOccurrence::Always),
+        Operands::System { .. } => {}
         Operands::TrapGeneral { left, right, .. } => {
             read_gpr(accesses, *left, 8);
             read_gpr(accesses, *right, 8);
-            exception_state(accesses, AccessOccurrence::Conditional);
         }
         Operands::TrapImmediate { source, .. } => {
             read_gpr(accesses, *source, 8);
-            exception_state(accesses, AccessOccurrence::Conditional);
         }
         Operands::SourceImmediate { source, .. } => {
             read_gpr(accesses, *source, 8);
@@ -1036,10 +1071,6 @@ fn instruction_accesses(
                 },
             );
         }
-    }
-
-    if is_overflow_form(form) {
-        exception_state(accesses, AccessOccurrence::Conditional);
     }
 }
 
@@ -1957,8 +1988,6 @@ fn is_scalar_three_general(form: InstructionForm) -> bool {
             | InstructionForm::Daddu
             | InstructionForm::Dsub
             | InstructionForm::Dsubu
-            | InstructionForm::Movn
-            | InstructionForm::Movz
             | InstructionForm::Nor
             | InstructionForm::Or
             | InstructionForm::Slt
@@ -1969,20 +1998,61 @@ fn is_scalar_three_general(form: InstructionForm) -> bool {
     )
 }
 
-fn is_overflow_form(form: InstructionForm) -> bool {
-    matches!(
-        form,
-        InstructionForm::Add
-            | InstructionForm::Addi
-            | InstructionForm::Dadd
-            | InstructionForm::Daddi
-            | InstructionForm::Dsub
-            | InstructionForm::Sub
-    )
+fn trap_predicate(instruction: &Instruction) -> Option<bool> {
+    use InstructionForm::*;
+    match (instruction.form(), instruction.operands()) {
+        (form, Operands::TrapGeneral { left, right, .. }) if left == right => {
+            Some(matches!(form, Teq | Tge | Tgeu))
+        }
+        (
+            form @ (Tgeu | Tltu),
+            Operands::TrapGeneral {
+                right: GeneralRegister::ZERO,
+                ..
+            },
+        )
+        | (form @ (Tgeiu | Tltiu), Operands::TrapImmediate { immediate: 0, .. }) => {
+            Some(matches!(form, Tgeu | Tgeiu))
+        }
+        (
+            form,
+            Operands::TrapImmediate {
+                source: GeneralRegister::ZERO,
+                immediate,
+            },
+        ) => {
+            // Sign extension preserves zero and makes every negative
+            // immediate strictly positive under unsigned comparison.
+            Some(match form {
+                Teqi | Tgeiu => *immediate == 0,
+                Tnei | Tltiu => *immediate != 0,
+                Tgei => *immediate <= 0,
+                Tlti => *immediate > 0,
+                _ => unreachable!("integer trap immediate"),
+            })
+        }
+        _ => None,
+    }
 }
 
-fn is_conditional_move(form: InstructionForm) -> bool {
-    matches!(form, InstructionForm::Movn | InstructionForm::Movz)
+fn may_overflow(instruction: &Instruction) -> bool {
+    use GeneralRegister as R;
+    use InstructionForm::*;
+    match (instruction.form(), instruction.operands()) {
+        (Add | Dadd, Operands::ThreeGeneral { left, right, .. }) => {
+            *left != R::ZERO && *right != R::ZERO
+        }
+        (Sub | Dsub, Operands::ThreeGeneral { left, right, .. }) => {
+            *right != R::ZERO && left != right
+        }
+        (
+            Addi | Daddi,
+            Operands::SignedImmediate {
+                source, immediate, ..
+            },
+        ) => *source != R::ZERO && *immediate != 0,
+        _ => false,
+    }
 }
 
 fn is_link_branch(form: InstructionForm) -> bool {
