@@ -6,7 +6,7 @@ use typed_isa_core::{
 };
 
 use crate::{
-    Address16Base, AddressSize, BinaryOperation, BitOperation, CodeLocation, CodeMode, Condition,
+    Address16Base, AddressSize, BinaryOperation, BitOperation, CodeLocation, Condition,
     ControlRegister, CoprocessorOperation, DebugRegister, DescriptorOperation, Displacement,
     EffectiveAddress, EncodeError, FarPointer, GeneralRegister, I386Profile, Immediate,
     Instruction, MemoryOperand, MemoryWidth, Operand, OperandSize, Operation, Prefix, Register8,
@@ -278,38 +278,18 @@ pub(crate) fn semantics<Profile: I386Profile<EncodeError = EncodeError>>(
 ) -> Result<InstructionSemantics, SemanticError> {
     // The instruction must fit before calculating a possibly wrapping successor.
     let byte_len = Profile::encode_one(instruction, &at.location)?.len().get();
-    let next = successor(
-        instruction,
-        at,
-        advance(at.location, byte_len, instruction.code_mode()),
-    );
+    let end = successor(instruction, at, byte_len);
     let mut accesses = Vec::new();
     let mut references = Vec::new();
     derive_accesses(instruction, at, &mut accesses, &mut references);
     Ok(InstructionSemantics {
-        control_flow: control_flow(instruction, at, next),
+        control_flow: control_flow(instruction, at, end),
         location_accesses: accesses,
         static_references: references,
     })
 }
 
-fn advance(location: CodeLocation, byte_len: usize, code_mode: CodeMode) -> CodeLocation {
-    let offset = location.offset().wrapping_add(byte_len as u32);
-    CodeLocation::new(
-        location.selector(),
-        if code_mode == CodeMode::Code16 {
-            offset & 0xffff
-        } else {
-            offset
-        },
-    )
-}
-
-fn successor(
-    instruction: &Instruction,
-    mut at: AnalysisPoint,
-    location: CodeLocation,
-) -> AnalysisPoint {
+fn successor(instruction: &Instruction, mut at: AnalysisPoint, byte_len: usize) -> AnalysisPoint {
     let mut state = match at.interrupt_state {
         InterruptState::EnableAfterNextInstruction
         | InterruptState::InhibitedAfterStackSegmentLoad => InterruptState::Enabled,
@@ -329,50 +309,50 @@ fn successor(
         }
         _ => state,
     };
-    at.location = location;
+    // Retain the full end offset until the edge selects IP or EIP.
+    at.location = CodeLocation::new(
+        at.location.selector(),
+        at.location.offset().wrapping_add(byte_len as u32),
+    );
     at.interrupt_state = state;
     at
 }
 
-fn control_flow(instruction: &Instruction, at: AnalysisPoint, next: AnalysisPoint) -> ControlFlow {
+fn relative_point(mut end: AnalysisPoint, size: OperandSize, displacement: i32) -> AnalysisPoint {
+    let offset = end.location.offset().wrapping_add_signed(displacement);
+    let offset = match size {
+        OperandSize::Word => offset & 0xffff,
+        OperandSize::Doubleword => offset,
+        OperandSize::Byte => unreachable!("a short displacement still produces IP or EIP"),
+    };
+    end.location = CodeLocation::new(end.location.selector(), offset);
+    end
+}
+
+fn control_flow(instruction: &Instruction, at: AnalysisPoint, end: AnalysisPoint) -> ControlFlow {
+    // The code default governs sequential placement. The operand-size
+    // attribute governs a taken relative transfer and the saved CALL offset.
+    let next = relative_point(end, instruction.code_mode().default_operand_size(), 0);
     let operation = instruction.operation();
     match operation {
         Operation::Call => ControlFlow {
             action: ControlAction::LinkedTransfer {
-                target: control_target(
-                    instruction.operands().first().unwrap(),
-                    next,
-                    instruction.code_mode(),
-                ),
-                return_site: next,
+                target: control_target(instruction, end),
+                return_site: relative_point(end, effective_operand_size(instruction), 0),
             },
             fallthrough: None,
             delay_slot: None,
         },
-        Operation::Jump => ControlFlow {
+        Operation::Jump
+        | Operation::ConditionalJump(_)
+        | Operation::Loop(_)
+        | Operation::JumpCounterZero => ControlFlow {
             action: ControlAction::Transfer {
-                target: control_target(
-                    instruction.operands().first().unwrap(),
-                    next,
-                    instruction.code_mode(),
-                ),
+                target: control_target(instruction, end),
             },
-            fallthrough: None,
+            fallthrough: (operation != Operation::Jump).then_some(next),
             delay_slot: None,
         },
-        Operation::ConditionalJump(_) | Operation::Loop(_) | Operation::JumpCounterZero => {
-            ControlFlow {
-                action: ControlAction::Transfer {
-                    target: control_target(
-                        instruction.operands().first().unwrap(),
-                        next,
-                        instruction.code_mode(),
-                    ),
-                },
-                fallthrough: Some(next),
-                delay_slot: None,
-            }
-        }
         Operation::ReturnNear => ControlFlow {
             action: ControlAction::Return {
                 target: IndirectTarget::NearReturn(effective_operand_size(instruction)),
@@ -454,25 +434,32 @@ fn trap_flow(
 }
 
 fn control_target(
-    operand: &Operand,
-    next: AnalysisPoint,
-    code_mode: CodeMode,
+    instruction: &Instruction,
+    end: AnalysisPoint,
 ) -> ControlTarget<AnalysisPoint, IndirectTarget> {
-    match operand {
-        Operand::Relative(displacement) => ControlTarget::Direct(AnalysisPoint {
-            location: relative_target(next.location, *displacement, code_mode),
-            ..next
-        }),
+    match &instruction.operands()[0] {
+        Operand::Relative(displacement) => {
+            let signed = match *displacement {
+                RelativeDisplacement::Byte(value) => i32::from(value),
+                RelativeDisplacement::Word(value) => i32::from(value),
+                RelativeDisplacement::Doubleword(value) => value,
+            };
+            ControlTarget::Direct(relative_point(
+                end,
+                effective_operand_size(instruction),
+                signed,
+            ))
+        }
         Operand::FarPointer(FarPointer::Word { offset, segment }) => {
             ControlTarget::Direct(AnalysisPoint {
                 location: CodeLocation::new(*segment, u32::from(*offset)),
-                ..next
+                ..end
             })
         }
         Operand::FarPointer(FarPointer::Doubleword { offset, segment }) => {
             ControlTarget::Direct(AnalysisPoint {
                 location: CodeLocation::new(*segment, *offset),
-                ..next
+                ..end
             })
         }
         Operand::Memory(memory)
@@ -485,27 +472,6 @@ fn control_target(
         }
         operand => ControlTarget::Indirect(IndirectTarget::Near(operand.clone())),
     }
-}
-
-fn relative_target(
-    next: CodeLocation,
-    displacement: RelativeDisplacement,
-    code_mode: CodeMode,
-) -> CodeLocation {
-    let signed = match displacement {
-        RelativeDisplacement::Byte(value) => i32::from(value),
-        RelativeDisplacement::Word(value) => i32::from(value),
-        RelativeDisplacement::Doubleword(value) => value,
-    };
-    let offset = next.offset().wrapping_add_signed(signed);
-    let offset = if matches!(displacement, RelativeDisplacement::Word(_))
-        || matches!(displacement, RelativeDisplacement::Byte(_)) && code_mode == CodeMode::Code16
-    {
-        offset & 0xffff
-    } else {
-        offset
-    };
-    CodeLocation::new(next.selector(), offset)
 }
 
 fn derive_accesses(

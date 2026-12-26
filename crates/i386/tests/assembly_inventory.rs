@@ -246,3 +246,39 @@ fn placed_codecs_check_the_consumed_extent_in_the_selected_profile() {
     assert!(I386Code32::decode_one(&[0x90], &high).is_ok());
     assert!(Assembler::new(CodeMode::Code16).assemble(high).is_err());
 }
+
+#[test]
+fn a_sixteen_bit_jump_in_code32_cannot_wrap_into_local_data() {
+    // JMP, 80386 PRM p. 319. At 0xFFFD the three-byte jump plus one
+    // targets 1, not 0x10001. Byte 1 belongs to the data allocation.
+    let pc = |offset| CodeLocation::new(8, offset);
+    let jump = I386Code32::decode_one(&[0x66, 0xeb, 1], &pc(0xfffd))
+        .unwrap()
+        .into_instruction();
+    let mut asm = Assembler::new(CodeMode::Code32);
+    asm.data(vec![0])
+        .label("data")
+        .data(vec![0; 0xfffc])
+        .emit(jump);
+    let Err(AssemblerError::LocalControl(error)) = asm.assemble(pc(0)) else {
+        panic!("wrapped branch must be checked against the local byte at offset 1")
+    };
+    assert_eq!(
+        error.failure,
+        typed_isa_core::LocalControlFailure::NotInstruction
+    );
+    assert_eq!(error.labels, ["data"]);
+}
+
+#[test]
+fn a_truncated_external_offset_is_not_the_local_byte_after_the_jump() {
+    // With this origin the jump lands at offset 3 outside the output.
+    // Local placement must not mistake that target for the data at 0x10003.
+    let origin = CodeLocation::new(8, 0x10000);
+    let jump = I386Code32::decode_one(&[0x66, 0xeb, 0], &origin)
+        .unwrap()
+        .into_instruction();
+    let mut asm = Assembler::new(CodeMode::Code32);
+    asm.emit(jump).label("data").data(vec![0]);
+    assert!(asm.assemble(origin).is_ok());
+}
