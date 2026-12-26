@@ -25,6 +25,7 @@ use typed_isa_core::{
 
 mod assembler;
 mod expected_write;
+mod semantics;
 
 pub use assembler::{AssembledProgram, Assembler, AssemblerError, InstructionSpan};
 pub use expected_write::ExpectedWriteVerifier;
@@ -199,10 +200,19 @@ pub enum EncodeError {
     BaseProfile(v30::EncodeError),
 }
 
+const MAX_PREFIXES: usize = 7;
+
 /// Decode the first V30MZ instruction in `bytes`.
 pub fn decode_bytes(bytes: &[u8]) -> Result<DecodedInstruction, DecodeError> {
     if bytes.is_empty() {
         return Err(DecodeError::Truncated { needed: 1, got: 0 });
+    }
+    // A13761EJ1V0UM00 p. 15 counts redundant prefixes as well.
+    if bytes
+        .get(..=MAX_PREFIXES)
+        .is_some_and(|prefixes| prefixes.iter().copied().all(is_supported_prefix))
+    {
+        return Err(DecodeError::InvalidEncoding);
     }
     if let Some(opcode) = first_primary_opcode(bytes)
         && is_undefined_primary(opcode)
@@ -260,7 +270,7 @@ fn first_primary_opcode(bytes: &[u8]) -> Option<u8> {
     bytes
         .iter()
         .copied()
-        .take(15)
+        .take(MAX_PREFIXES + 1)
         .find(|byte| !is_supported_prefix(*byte))
 }
 
@@ -324,23 +334,6 @@ impl TypedIsa for V30Mz {
     }
 }
 
-// A13761EJ1V0UM00 p. 15. PREPARE uses only the low five level bits on
-// the MZ. Keep the original byte in the instruction and its encoding.
-fn effective_prepare(instruction: &VSeriesInstruction) -> Option<VSeriesInstruction> {
-    use VSeriesInstruction::{BusLock, Enter};
-    match instruction {
-        Enter {
-            frame_size,
-            nesting_level,
-        } if *nesting_level > 31 => Some(Enter {
-            frame_size: *frame_size,
-            nesting_level: nesting_level & 31,
-        }),
-        BusLock(inner) => effective_prepare(inner).map(|enter| BusLock(Box::new(enter))),
-        _ => None,
-    }
-}
-
 impl typed_isa_core::StaticSemantics for V30Mz {
     type AnalysisPoint = AnalysisPoint;
     type IndirectTarget = IndirectTarget;
@@ -353,12 +346,7 @@ impl typed_isa_core::StaticSemantics for V30Mz {
         instruction: &Self::Instruction,
         at: &Self::AnalysisPoint,
     ) -> Result<InstructionSemantics, Self::SemanticError> {
-        let original = instruction.as_v_series();
-        let effective = effective_prepare(original);
-        <v30::V30 as typed_isa_core::StaticSemantics>::semantics(
-            effective.as_ref().unwrap_or(original),
-            at,
-        )
+        semantics::analyze(instruction.as_v_series(), at)
     }
 
     fn storage_relation(

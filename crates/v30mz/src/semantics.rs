@@ -1,0 +1,123 @@
+//! V30MZ-specific effects from NEC A13761EJ1V0UM00, pp. 15–16, 27–29 and 40.
+
+use crate::{
+    AnalysisPoint, Flag, InstructionSemantics, Location, SemanticError, ShiftCount,
+    VSeriesInstruction,
+};
+use typed_isa_core::{
+    AccessKind::{Read, Write},
+    AccessOccurrence::{Always, Conditional},
+    LocationAccess, ReferenceKind, StaticSemantics,
+};
+
+pub(super) fn analyze(
+    instruction: &VSeriesInstruction,
+    at: &AnalysisPoint,
+) -> Result<InstructionSemantics, SemanticError> {
+    use VSeriesInstruction::*;
+    let effective = effective_prepare(instruction);
+    let mut facts = v30::V30::semantics(effective.as_ref().unwrap_or(instruction), at)?;
+    let op = match instruction {
+        BusLock(inner) => inner.as_ref(),
+        other => other,
+    };
+    match op {
+        // FPO1 retains its full encoding and fallthrough but acts as NOP,
+        // even when its ModR/M byte describes a memory operand.
+        Esc { .. } => {
+            facts.location_accesses.clear();
+            facts.static_references.clear();
+        }
+        Shl { count, .. } | Shr { count, .. } | Sar { count, .. } => {
+            shift_effects(&mut facts, *count, false)
+        }
+        Rol { count, .. } | Ror { count, .. } | Rcl { count, .. } | Rcr { count, .. } => {
+            shift_effects(&mut facts, *count, true)
+        }
+        _ => {}
+    }
+    // BUSLOCK is effective only on memory and I/O transfers (p. 16).
+    if matches!(instruction, BusLock(_))
+        && !facts
+            .location_accesses
+            .iter()
+            .any(|a| matches!(a.location, Location::Memory(_) | Location::Port { .. }))
+    {
+        facts
+            .location_accesses
+            .retain(|a| a.location != Location::BusLock);
+    }
+    Ok(facts)
+}
+
+// MZ always performs memory writeback, including count zero. A shift
+// also updates Z/P/S at zero. Carry transfer requires a bit to move.
+fn shift_effects(facts: &mut InstructionSemantics, count: ShiftCount, rotate: bool) {
+    let active = match count {
+        ShiftCount::Imm8(n) if n & 31 == 0 => None,
+        ShiftCount::Cl => Some(Conditional),
+        ShiftCount::Imm8(_) | ShiftCount::One => Some(Always),
+    };
+    let mut effects = Vec::with_capacity(facts.location_accesses.len());
+    for mut a in facts.location_accesses.drain(..) {
+        let occurrence = match (&a.location, a.kind) {
+            (Location::Flag(_), Write) => None,
+            (Location::Flag(Flag::Carry), Read)
+            | (Location::Register8(_) | Location::Register16(_), Write) => active,
+            // Address inputs are needed for the unconditional read and write.
+            _ => Some(Always),
+        };
+        if let Some(when) = occurrence {
+            a.occurrence = when;
+            if !effects.contains(&a) {
+                effects.push(a);
+            }
+        }
+    }
+    let mut update = |flag, occurrence| {
+        effects.push(LocationAccess {
+            location: Location::Flag(flag),
+            kind: Write,
+            occurrence,
+        })
+    };
+    if let Some(when) = active {
+        // An undefined AC or multi-bit V invalidates its old value.
+        for flag in [Flag::Carry, Flag::AuxiliaryCarry, Flag::Overflow] {
+            update(flag, when);
+        }
+        if rotate {
+            for flag in [Flag::Zero, Flag::Sign] {
+                update(flag, when);
+            }
+        }
+    }
+    if !rotate {
+        for flag in [Flag::Zero, Flag::Parity, Flag::Sign] {
+            update(flag, Always);
+        }
+    }
+    facts.location_accesses = effects;
+    for r in &mut facts.static_references {
+        if r.kind == ReferenceKind::Write {
+            r.occurrence = Always;
+        }
+    }
+}
+
+// A13761EJ1V0UM00 p. 15. PREPARE uses only the low five level bits on
+// the MZ. Keep the original byte in the instruction and its encoding.
+fn effective_prepare(instruction: &VSeriesInstruction) -> Option<VSeriesInstruction> {
+    use VSeriesInstruction::{BusLock, Enter};
+    match instruction {
+        Enter {
+            frame_size,
+            nesting_level,
+        } if *nesting_level > 31 => Some(Enter {
+            frame_size: *frame_size,
+            nesting_level: nesting_level & 31,
+        }),
+        BusLock(inner) => effective_prepare(inner).map(|enter| BusLock(Box::new(enter))),
+        _ => None,
+    }
+}

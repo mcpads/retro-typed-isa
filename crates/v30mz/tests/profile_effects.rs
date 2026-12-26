@@ -1,0 +1,179 @@
+//! NEC V30MZ hardware manual A13761EJ1V0UM00, pp. 15–16, 27–29, 40.
+use typed_isa_core::{
+    AccessKind::{Read, Write},
+    AccessOccurrence::{Always, Conditional},
+    ReferenceKind, StaticSemantics, TypedIsa,
+};
+use v30mz::{
+    AnalysisPoint, CodeLocation, Flag, InstructionSemantics, InterruptState, Location as L,
+    Register8, V30Mz, decode_bytes,
+};
+
+fn facts(bytes: &[u8]) -> InstructionSemantics {
+    let at = AnalysisPoint::new(
+        CodeLocation {
+            seg: 0x3000,
+            off: 0x400,
+        },
+        InterruptState::Enabled,
+    );
+    let d = V30Mz::decode_one(bytes, &at.location).unwrap();
+    assert_eq!(d.source().as_slice(), bytes);
+    V30Mz::semantics(d.instruction(), &at).unwrap()
+}
+
+#[test]
+fn fpo1_keeps_the_encoding_and_successor_but_has_nop_effects() {
+    // V Series pp. 83–84 describe the two forms. MZ pp. 15 and 40
+    // explicitly disable the command, including operand addressing.
+    for opcode in 0xd8..=0xdf {
+        for m in 0..=255 {
+            let len = match (m >> 6, m & 7) {
+                (0, 6) | (2, _) => 4,
+                (1, _) => 3,
+                _ => 2,
+            };
+            let raw = [opcode, m, 1, 2];
+            let bytes = &raw[..len];
+            let f = facts(bytes);
+            assert_eq!(
+                f.control_flow.fallthrough.unwrap().location.off,
+                0x400 + len as u16
+            );
+            assert!(
+                f.location_accesses.is_empty() && f.static_references.is_empty(),
+                "{bytes:02X?}"
+            );
+        }
+    }
+    for b in [&[0x36, 0xd8, 0x04][..], &[0xf0, 0xd8, 0x00]] {
+        assert!(facts(b).location_accesses.is_empty());
+    }
+}
+
+#[test]
+fn shift_counts_use_five_bits_and_memory_writeback_includes_zero() {
+    // p. 15. Count zero still writes memory. Z, P and S still change
+    // for SHL, SHR and SARA. The direct reference and access must agree.
+    for opcode in [0xc0, 0xc1] {
+        for ext in [0, 1, 2, 3, 4, 5, 7] {
+            for count in 0..=u8::MAX {
+                let raw = [opcode, 0x06 + ext * 8, 0x34, 0x12, count];
+                let f = facts(&raw);
+                let base = facts(&[opcode, 0x06 + ext * 8, 0x34, 0x12, count % 32]);
+                assert_eq!(f, base, "{raw:02X?}");
+                for (kind, reference) in
+                    [(Read, ReferenceKind::Read), (Write, ReferenceKind::Write)]
+                {
+                    assert!(
+                        f.location_accesses
+                            .iter()
+                            .any(|a| matches!(a.location, L::Memory(_))
+                                && a.kind == kind
+                                && a.occurrence == Always),
+                        "{raw:02X?}"
+                    );
+                    assert!(
+                        f.static_references
+                            .iter()
+                            .any(|r| r.kind == reference && r.occurrence == Always),
+                        "{raw:02X?}"
+                    );
+                }
+                if ext >= 4 {
+                    for flag in [Flag::Zero, Flag::Parity, Flag::Sign] {
+                        assert!(
+                            f.location_accesses
+                                .iter()
+                                .any(|a| a.location == L::Flag(flag)
+                                    && a.kind == Write
+                                    && a.occurrence == Always)
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn cl_can_select_zero_but_cannot_suppress_a_memory_write() {
+    for opcode in [0xd2, 0xd3] {
+        for ext in [0, 1, 2, 3, 4, 5, 7] {
+            let f = facts(&[opcode, ext * 8 + 6, 0x34, 0x12]);
+            assert!(
+                f.location_accesses
+                    .iter()
+                    .any(|a| a.location == L::Register8(Register8::CL)
+                        && a.kind == Read
+                        && a.occurrence == Always)
+            );
+            assert!(
+                f.location_accesses
+                    .iter()
+                    .any(|a| matches!(a.location, L::Memory(_))
+                        && a.kind == Write
+                        && a.occurrence == Always)
+            );
+            assert!(
+                f.static_references
+                    .iter()
+                    .any(|r| r.kind == ReferenceKind::Write && r.occurrence == Always)
+            );
+            assert!(
+                f.location_accesses
+                    .iter()
+                    .any(|a| a.location == L::Flag(Flag::Carry)
+                        && a.kind == Write
+                        && a.occurrence == Conditional)
+            );
+        }
+    }
+}
+
+#[test]
+fn mz_rotate_flags_follow_the_mz_psw_description() {
+    // p. 28, (d) and (e) explicitly include rotates. P on p. 27 only
+    // lists shifts. No value is assumed for the undefined auxiliary carry.
+    for m in 0xc0..=0xdf {
+        let f = facts(&[0xd0, m]);
+        for flag in [Flag::Zero, Flag::Sign, Flag::Carry, Flag::Overflow] {
+            assert!(
+                f.location_accesses
+                    .iter()
+                    .any(|a| a.location == L::Flag(flag)
+                        && a.kind == Write
+                        && a.occurrence == Always)
+            );
+        }
+        assert!(
+            !f.location_accesses
+                .iter()
+                .any(|a| a.location == L::Flag(Flag::Parity) && a.kind == Write)
+        );
+    }
+}
+
+#[test]
+fn seven_prefixes_are_permitted_even_with_repetition() {
+    let mut bytes = vec![0x36; 7];
+    bytes.push(0xa4);
+    let d = decode_bytes(&bytes).unwrap();
+    assert_eq!(d.prefixes().as_slice().len(), 7);
+    bytes.insert(0, 0x36);
+    assert!(decode_bytes(&bytes).is_err());
+}
+
+#[test]
+fn buslock_only_applies_to_external_transfers() {
+    let locked = |b: &[u8]| {
+        facts(b)
+            .location_accesses
+            .iter()
+            .any(|a| a.location == L::BusLock)
+    };
+    assert!(!locked(&[0xf0, 0x90]));
+    assert!(!locked(&[0xf0, 0x40]));
+    assert!(locked(&[0xf0, 0x89, 0x07]));
+    assert!(locked(&[0xf0, 0xe6, 0x80]));
+}
