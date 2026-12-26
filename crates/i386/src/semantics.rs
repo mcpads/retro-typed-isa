@@ -132,6 +132,14 @@ pub enum SegmentSelection {
 pub enum OffsetAddress {
     /// ModR/M effective address or a BP/EBP-relative implicit frame access.
     Effective(EffectiveAddress),
+    /// A register selects a word or doubleword in a memory bit string.
+    /// For width `w` in bytes, add `w * floor(index / (8 * w))` to the base.
+    BitString {
+        /// Address of the unit containing bit zero.
+        base: EffectiveAddress,
+        /// Signed word or doubleword bit offset.
+        index: GeneralRegister,
+    },
     /// Stack region selected by SS. A read starts at the incoming stack
     /// pointer. A push ends immediately below the incoming stack pointer.
     Stack(AddressSize),
@@ -976,10 +984,32 @@ fn bit_accesses(
         write_flag(accesses, Flag::Zero, AccessOccurrence::Always);
         return;
     }
-    read_operand(left, at, AccessOccurrence::Always, accesses, references);
-    read_operand(right, at, AccessOccurrence::Always, accesses, references);
-    if operation != BitOperation::Test {
-        write_operand(left, at, AccessOccurrence::Always, accesses, references);
+    if let (Operand::Memory(base), Operand::GeneralRegister(index)) = (left, right) {
+        // BT/BTC/BTR/BTS with a register offset can access either side
+        // of the encoded base. Even an absolute base is not a data reference.
+        address_inputs(*base, true, AccessOccurrence::Always, accesses);
+        read(
+            accesses,
+            Location::GeneralRegister(*index),
+            AccessOccurrence::Always,
+        );
+        let unit = Location::Memory(MemoryLocation {
+            offset: OffsetAddress::BitString {
+                base: base.address(),
+                index: *index,
+            },
+            ..memory_location(*base, at)
+        });
+        read(accesses, unit, AccessOccurrence::Always);
+        if operation != BitOperation::Test {
+            write(accesses, unit, AccessOccurrence::Always);
+        }
+    } else {
+        read_operand(left, at, AccessOccurrence::Always, accesses, references);
+        read_operand(right, at, AccessOccurrence::Always, accesses, references);
+        if operation != BitOperation::Test {
+            write_operand(left, at, AccessOccurrence::Always, accesses, references);
+        }
     }
     write_flag(accesses, Flag::Carry, AccessOccurrence::Always);
 }
