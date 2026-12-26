@@ -66,7 +66,9 @@ sections 1, 2 and 4. Unsupported results and undeclared loads lose values.
 
 On Z80, track individual byte registers, SP and documented flags. Use
 `Register16::byte_registers` for BC, DE and HL. Register pairs require
-both halves. The flags byte and an individual flag cannot both act as
+both halves. EX DE,HL, EXX and EX AF,AF′ read the old bytes on both
+sides of the exchange. Track the alternate bytes to follow a second swap.
+The flags byte and an individual flag cannot both act as
 independent sources of truth. A pop or a write to F loses flag constants.
 Conditional control still follows every edge. A separate, forward-only
 byte-route check can partition declared inputs at known conditions. It

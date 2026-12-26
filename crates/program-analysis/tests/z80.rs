@@ -320,3 +320,74 @@ fn daa_preserves_the_definition_of_n_from_the_binary_operation() {
         }
     }
 }
+
+// Zilog UM008011-0816, pp. 124–126. AF and the three pairs have
+// independent bank exchanges. Both directions see the old bank.
+#[test]
+fn exchange_banks_twice_preserves_bytes_but_does_not_invent_flag_inputs() {
+    use R::*;
+    let banks = [
+        (A, AlternateA),
+        (B, AlternateB),
+        (C, AlternateC),
+        (D, AlternateD),
+        (E, AlternateE),
+        (H, AlternateH),
+        (L, AlternateL),
+    ];
+    let mut inputs = vec![];
+    for (i, &(main, other)) in banks.iter().enumerate() {
+        inputs.extend([(Reg(main), 0x10 + i as u32), (Reg(other), 0x80 + i as u32)]);
+    }
+    let carry = Flag(z80::Flag::Carry);
+    let mut locations: Vec<_> = inputs.iter().map(|&(l, _)| l).collect();
+    locations.push(carry);
+    let code = [
+        (0, I::Scf),
+        (1, I::Exx),
+        (2, I::ExAFAF),
+        (3, I::Exx),
+        (4, I::ExAFAF),
+        (5, I::Ret),
+    ];
+    let f = RegisterAnalysis::<Z80>::analyze_with_inputs(&code, 0, &locations, &inputs).unwrap();
+    for (i, &(main, other)) in banks.iter().enumerate() {
+        for step in 1..=4 {
+            let swapped = if i == 0 {
+                step == 2 || step == 3
+            } else {
+                step == 1 || step == 2
+            };
+            let (a, b) = if swapped {
+                (other, main)
+            } else {
+                (main, other)
+            };
+            assert_eq!(
+                f.after(step, &Reg(a)).unwrap().constant,
+                Some(0x10 + i as u32)
+            );
+            assert_eq!(
+                f.after(step, &Reg(b)).unwrap().constant,
+                Some(0x80 + i as u32)
+            );
+        }
+    }
+    assert_eq!(f.after(1, &carry).unwrap().constant, Some(1));
+    assert_eq!(f.after(2, &carry).unwrap().constant, None);
+    assert_eq!(f.after(4, &carry).unwrap().constant, None);
+}
+
+#[test]
+fn exchange_does_not_copy_the_new_value_back_over_an_unknown_byte() {
+    let (a, b) = (Reg(R::H), Reg(R::AlternateH));
+    let f = RegisterAnalysis::<Z80>::analyze_with_inputs(
+        &[(0, I::Exx), (1, I::Ret)],
+        0,
+        &[a, b],
+        &[(a, 0x45)],
+    )
+    .unwrap();
+    assert_eq!(f.before(1, &a).unwrap().constant, None);
+    assert_eq!(f.before(1, &b).unwrap().constant, Some(0x45));
+}

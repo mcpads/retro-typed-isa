@@ -215,15 +215,24 @@ impl RegisterProfile for Z80 {
             }
             Push(_) | PushIx(_) | Call(_) | Rst(_) => part(Sp, word(Sp)?.wrapping_sub(2), dest),
             Pop(_) | PopIx(_) | Ret | Retn | Reti => part(Sp, word(Sp)?.wrapping_add(2), dest),
-            ExDEHL => {
+            ExDEHL | ExAFAF | Exx => {
+                // UM008011 pp. 124–126. F and F' are outside the byte
+                // domain. Writing F invalidates the individual flags.
                 let Reg(r) = *dest else { return None };
-                read(&Reg(match r {
-                    R::D => R::H,
-                    R::E => R::L,
-                    R::H => R::D,
-                    R::L => R::E,
-                    _ => return None,
-                }))
+                let pairs: &[_] = match i {
+                    ExDEHL => &[(R::D, R::H), (R::E, R::L)],
+                    ExAFAF => &[(R::A, R::AlternateA)],
+                    _ => &[
+                        (R::B, R::AlternateB),
+                        (R::C, R::AlternateC),
+                        (R::D, R::AlternateD),
+                        (R::E, R::AlternateE),
+                        (R::H, R::AlternateH),
+                        (R::L, R::AlternateL),
+                    ],
+                };
+                let &(a, b) = pairs.iter().find(|&&(a, b)| r == a || r == b)?;
+                read(&Reg(if r == a { b } else { a }))
             }
             AluR(op @ (Alu::Xor | Alu::Sub | Alu::Cp), Op::A) => result(op, 0, 0),
             AluImm(Alu::And, 0) => result(Alu::And, 0, 0),
