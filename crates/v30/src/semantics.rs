@@ -985,6 +985,8 @@ fn instruction_accesses(
         }
         Ins { .. } | Ext { .. } | InsImm { .. } | ExtImm { .. } => {
             bit_field_accesses(instruction, at, segment_override, occurrence, accesses);
+            // NEC pp. 81 and 92 mark all six results undefined.
+            write_arithmetic_flags(accesses, occurrence);
         }
         Test1 { target, bit }
         | Clr1 { target, bit }
@@ -1011,9 +1013,8 @@ fn instruction_accesses(
                     references,
                 );
             } else {
-                for flag in [Flag::Zero, Flag::Carry, Flag::Overflow] {
-                    write_flag(accesses, flag, occurrence);
-                }
+                // TEST1 updates Z, clears CY/V and leaves AC/P/S undefined.
+                write_arithmetic_flags(accesses, occurrence);
             }
         }
         Unknown { .. } => unreachable!("public static semantics rejects raw bytes during encoding"),

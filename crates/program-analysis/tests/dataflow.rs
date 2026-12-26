@@ -432,3 +432,39 @@ fn v30_bit_field_memory_updates_preserve_the_length_register() {
         assert_eq!(value.definitions, BTreeSet::from([Write(1)]));
     }
 }
+
+#[test]
+fn v30_lahf_cannot_reuse_parity_after_an_undefined_result() {
+    // NEC Table 2-1 and pp. 81, 92, 144, 163. In CMP → op → LAHF,
+    // SET1 preserves P. EXT, INS and TEST1 leave it undefined.
+    use v30::{AnalysisPoint, CodeLocation, Flag, InterruptState, Location, V30};
+    let pc = |off| CodeLocation { seg: 2, off };
+    let parity = Location::Flag(Flag::Parity);
+    for (op, selector, writer) in [
+        (0x14, 0xc2, 0),
+        (0x33, 0xd1, 1),
+        (0x31, 0xd1, 1),
+        (0x10, 0xc2, 1),
+    ] {
+        let bytes = [0x3c, 0, 0x0f, op, selector, 0x9f];
+        let code = [0, 2, 5].map(|i| {
+            (
+                pc(i as u16),
+                v30::decode_bytes(&bytes[i..]).unwrap().instruction,
+            )
+        });
+        let analysis = RegisterAnalysis::<V30>::analyze(
+            &code,
+            AnalysisPoint::new(pc(0), InterruptState::Enabled),
+            std::slice::from_ref(&parity),
+        )
+        .unwrap();
+        let value = analysis.before(2, &parity).unwrap();
+        assert_eq!(
+            value.definitions,
+            BTreeSet::from([Write(writer)]),
+            "{op:02X}"
+        );
+        assert_eq!(analysis.uses(Write(writer), &parity).unwrap(), [2]);
+    }
+}

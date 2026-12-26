@@ -231,21 +231,55 @@ fn extract_honors_source_segment_overrides() {
     }
 }
 
+// NEC Table 2-1 distinguishes a blank (preserved) from U (undefined).
+// A new definition is needed for both modified and undefined results.
+fn check_bit_flags(bytes: &[u8], replaces: bool) {
+    let f = facts(bytes);
+    for flag in [
+        Flag::AuxiliaryCarry,
+        Flag::Carry,
+        Flag::Overflow,
+        Flag::Parity,
+        Flag::Sign,
+        Flag::Zero,
+    ] {
+        assert_eq!(
+            access(&f, Read, L::Flag(flag)),
+            None,
+            "{bytes:02X?} {flag:?}"
+        );
+        assert_eq!(
+            access(&f, Write, L::Flag(flag)),
+            replaces.then_some(Always),
+            "{bytes:02X?} {flag:?}"
+        );
+    }
+}
+
+#[test]
+fn bit_fields_leave_all_six_arithmetic_flags_undefined() {
+    // INS and EXT, pp. 92 and 81. Both operand forms have six U cells.
+    for op in [0x31, 0x33] {
+        for offset in 0..8 {
+            for length in 0..8 {
+                check_bit_flags(&[0x0f, op, 0xc0 | length << 3 | offset], true);
+            }
+            for length in 0..16 {
+                check_bit_flags(&[0x0f, op + 8, 0xc0 | offset, length], true);
+            }
+        }
+    }
+}
+
 #[test]
 fn only_test1_affects_flags_among_the_four_bit_operations() {
-    // pp. 54, 110, 144, 163. TEST1 clears CY/V and updates Z.
+    // pp. 54, 110, 144, 163. TEST1 clears CY/V, updates Z and leaves
+    // AC/P/S undefined. CLR1, SET1 and NOT1 all have blank flag rows.
     for op in 0x10..=0x1f {
         for rm in [0xc2, 0x04] {
             let b = [0x0f, op, rm, 2];
-            let f = facts(&b[..if op < 0x18 { 3 } else { 4 }]);
             let test = matches!(op, 0x10 | 0x11 | 0x18 | 0x19);
-            for flag in [Flag::Zero, Flag::Carry, Flag::Overflow] {
-                assert_eq!(
-                    access(&f, Write, L::Flag(flag)),
-                    test.then_some(Always),
-                    "{b:02X?} {flag:?}"
-                );
-            }
+            check_bit_flags(&b[..if op < 0x18 { 3 } else { 4 }], test);
         }
     }
 }
