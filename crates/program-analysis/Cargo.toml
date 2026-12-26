@@ -302,6 +302,10 @@ name = "m68000"
 required-features = ["m68000"]
 
 [[test]]
+name = "m68000_frames"
+required-features = ["m68000"]
+
+[[test]]
 name = "m68000_memory"
 required-features = ["m68000"]
 

@@ -19,6 +19,8 @@ mod state;
 use state::State;
 #[cfg(feature = "arm7tdmi")]
 pub mod arm;
+#[cfg(feature = "m68000")]
+pub mod m68000;
 
 /// One external callee assumed to return to the architectural continuation,
 /// with the caller's SP, frame bytes and required processor context intact.
@@ -125,10 +127,13 @@ trait Machine:
         step: &PathStep<'_, Self>,
         state: &mut State<Self::Reg>,
     ) -> Result<Effect<Self::Kind>, Violation>;
+    fn address(at: &Self::CodeLocation, width: u32) -> Option<ByteSpan> {
+        at.instruction_bytes(width)
+    }
     fn span(step: &PathStep<'_, Self>) -> Option<ByteSpan> {
         let at = step.point.code_location();
         let bytes = Self::encode_one(step.instruction, &at).ok()?;
-        at.instruction_bytes(u32::try_from(bytes.len().get()).ok()?)
+        Self::address(&at, u32::try_from(bytes.len().get()).ok()?)
     }
 }
 
@@ -240,7 +245,7 @@ fn verify<S: Machine>(
     let order = bounds::disjoint_order(&spans)?;
     let depths = calls.into_inner();
     for (j, c) in contract.calls.iter().enumerate() {
-        let Some(first) = c.target.code_location().instruction_bytes(1) else {
+        let Some(first) = S::address(&c.target.code_location(), 1) else {
             return Err(Error::Declaration(j));
         };
         let pos = order.partition_point(|&i| spans[i].last() < first.first());

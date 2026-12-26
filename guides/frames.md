@@ -34,3 +34,14 @@ The `arm946e-s` feature adds `verify_arm946` and `verify_thumb946`.
 [These examples](../crates/program-analysis/tests/arm_frames.rs)
 include direct BLX in both directions, stack-relative word saves and
 returns through another register.
+
+## MC68000
+
+Use `frames::m68000::verify` with a user or supervisor
+`m68000::AnalysisPoint`, a minimum alignment of 2, and `()` as the
+return convention for the routine and its direct calls. List
+`Register::Data` and `Register::Address` values to preserve. The
+[MC68000 examples](../crates/program-analysis/tests/m68000_frames.rs)
+pair MOVEM with individual MOVE.L instructions. LINK A6 requires the
+callee to preserve A6 if UNLK relies on it. A frame with a saved
+four-byte A6, sixteen local bytes and a JSR has a local peak of 24 bytes.

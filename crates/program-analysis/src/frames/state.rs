@@ -9,9 +9,16 @@ struct Save<R> {
     source: R,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Value<R> {
+    Entry(R),
+    #[cfg(feature = "m68000")]
+    FramePointer(u32),
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct State<R> {
-    registers: Vec<(R, Option<R>)>,
+    registers: Vec<(R, Option<Value<R>>)>,
     saves: BTreeMap<u32, Save<R>>,
     pub depth: u32,
 }
@@ -19,7 +26,7 @@ pub(super) struct State<R> {
 impl<R: Copy + Eq> State<R> {
     pub fn new(domain: &[R]) -> Self {
         Self {
-            registers: domain.iter().map(|&r| (r, Some(r))).collect(),
+            registers: domain.iter().map(|&r| (r, Some(Value::Entry(r)))).collect(),
             saves: BTreeMap::new(),
             depth: 0,
         }
@@ -38,9 +45,29 @@ impl<R: Copy + Eq> State<R> {
         Some(common)
     }
     pub fn get(&self, r: R) -> Option<R> {
-        self.registers.iter().find(|(reg, _)| *reg == r)?.1
+        match self.registers.iter().find(|(reg, _)| *reg == r)?.1? {
+            Value::Entry(src) => Some(src),
+            #[cfg(feature = "m68000")]
+            Value::FramePointer(_) => None,
+        }
     }
     pub fn set(&mut self, r: R, value: Option<R>) {
+        self.write(r, value.map(Value::Entry));
+    }
+    #[cfg(feature = "m68000")]
+    pub fn mark(&mut self, r: R) {
+        self.write(r, Some(Value::FramePointer(self.depth)))
+    }
+    #[cfg(feature = "m68000")]
+    pub fn unwind(&mut self, r: R) -> Result<(), Violation> {
+        let Some((_, Some(Value::FramePointer(depth)))) =
+            self.registers.iter().find(|(reg, _)| *reg == r)
+        else {
+            return Err(Violation::Stack);
+        };
+        self.release(self.depth.checked_sub(*depth).ok_or(Violation::Stack)?)
+    }
+    fn write(&mut self, r: R, value: Option<Value<R>>) {
         if let Some((_, v)) = self.registers.iter_mut().find(|(reg, _)| *reg == r) {
             *v = value
         }

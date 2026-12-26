@@ -48,3 +48,21 @@ Thumb PUSH/POP, selected SP-relative word transfers and immediate SP
 adjustments. Minimum alignment is four bytes. Conditional stack updates,
 unmodeled stores, register-indirect calls, status restores and unknown
 banks are outside the proof.
+
+## MC68000
+
+Supply a known privilege mode selecting A7 and a valid four-byte RTS
+record at entry. Direct JSR and BSR require a matching target and
+privilege and count four outgoing bytes. Check instruction placement and
+direct callee exclusion on the 24-bit bus. Address mirrors beyond this
+projection remain a caller obligation. Unsupported transfers, including
+exception returns, are rejected.
+
+The convention tracks D0–D7 and A0–A6. A7 is implicit and even at each
+step. MOVE.B with predecrement or postincrement of A7 steps by two.
+Only a complete longword can recover an arbitrary register identity.
+MOVEM predecrement writes from A7 toward D0. Postincrement reads in
+the other direction and leaves the updated base in A7 even if A7 is
+selected. Word loads sign extend. LINK with a nonpositive displacement
+establishes a frame pointer. UNLK needs that exact live pointer and a
+complete stack slot. See M68000PRM sections 2.2 and 4.
