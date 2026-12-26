@@ -24,6 +24,10 @@ pub enum IndirectTarget {
 pub enum Boundary {
     /// Encoded software trap.
     Trap(u8),
+    /// DIV or DIVU has a statically zero divisor.
+    ZeroDivision,
+    /// DIVF.S has a zero divisor. The dividend selects FRO, FIV or FZD.
+    FloatingDivision,
     /// HALT wait state.
     Halt,
 }
@@ -177,9 +181,35 @@ pub(crate) fn semantics(
     let next = at.wrapping_add(instruction.encoded_len() as u32);
     let mut accesses = Vec::new();
     let mut references = Vec::new();
-    add_instruction_accesses(instruction, state, &mut accesses, &mut references);
+    let control_flow = match *instruction {
+        Instruction::Register {
+            operation: RegisterOperation::Divide | RegisterOperation::DivideUnsigned,
+            source: Register::ZERO,
+            destination,
+        } => {
+            read_register(&mut accesses, Register::ZERO);
+            read_register(&mut accesses, destination);
+            add_trap_accesses(&mut accesses, state);
+            exception_flow(Boundary::ZeroDivision, 0xffff_ff80, at, at, state)
+        }
+        Instruction::Floating {
+            operation: FloatingOperation::Divide,
+            source: Register::ZERO,
+            destination,
+        } => {
+            read_register(&mut accesses, Register::ZERO);
+            read_register(&mut accesses, destination);
+            floating_division_fault(&mut accesses, destination);
+            add_trap_accesses(&mut accesses, state);
+            exception_flow(Boundary::FloatingDivision, 0xffff_ff60, at, at, state)
+        }
+        _ => {
+            add_instruction_accesses(instruction, state, &mut accesses, &mut references);
+            control_flow(instruction, at, next, state)
+        }
+    };
     Ok(InstructionSemantics {
-        control_flow: control_flow(instruction, at, next, state),
+        control_flow,
         location_accesses: accesses,
         static_references: references,
     })
@@ -194,7 +224,11 @@ fn control_flow(
     match *instruction {
         Instruction::JumpRegister(register) => ControlFlow {
             action: ControlAction::Transfer {
-                target: ControlTarget::Indirect(IndirectTarget::Register(register)),
+                target: if register == Register::ZERO {
+                    ControlTarget::Direct(0)
+                } else {
+                    ControlTarget::Indirect(IndirectTarget::Register(register))
+                },
             },
             fallthrough: None,
             delay_slot: None,
@@ -224,31 +258,13 @@ fn control_flow(
             fallthrough: None,
             delay_slot: None,
         },
-        Instruction::Trap(vector) => {
-            let kind = Boundary::Trap(vector);
-            // NEC Table 6-1. Without PSW evidence retain the ordinary
-            // trap edge for sequence and incoming-target checks.
-            let boundary = match state {
-                Some(ExceptionState { np: true, .. }) => ControlBoundary::Stop { kind },
-                Some(ExceptionState { ep: true, .. }) => ControlBoundary::Trap {
-                    kind,
-                    target: Some(ControlTarget::Direct(0xffff_ffd0)),
-                    resume: Some(at),
-                },
-                _ => ControlBoundary::Trap {
-                    kind,
-                    target: Some(ControlTarget::Direct(
-                        0xffff_ffa0 + u32::from(vector & 0x10),
-                    )),
-                    resume: Some(next),
-                },
-            };
-            ControlFlow {
-                action: ControlAction::Boundary(boundary),
-                fallthrough: None,
-                delay_slot: None,
-            }
-        }
+        Instruction::Trap(vector) => exception_flow(
+            Boundary::Trap(vector),
+            0xffff_ffa0 + u32::from(vector & 0x10),
+            at,
+            next,
+            state,
+        ),
         Instruction::ReturnFromInterrupt => ControlFlow {
             action: ControlAction::ExceptionReturn {
                 target: IndirectTarget::ExceptionReturn,
@@ -629,6 +645,58 @@ fn add_floating_accesses(
             AccessKind::Write,
             AccessOccurrence::Conditional,
         );
+    }
+}
+
+// NEC Table 6-1. An ordinary TRAP saves the next PC. A divide
+// exception and any duplexed exception save the current PC. Without
+// PSW evidence expose the ordinary handler for incoming-edge checks.
+fn exception_flow(
+    kind: Boundary,
+    handler: CodeLocation,
+    at: CodeLocation,
+    resume: CodeLocation,
+    state: Option<ExceptionState>,
+) -> ControlFlow {
+    let boundary = match state {
+        Some(ExceptionState { np: true, .. }) => ControlBoundary::Stop { kind },
+        Some(ExceptionState { ep: true, .. }) => ControlBoundary::Trap {
+            kind,
+            target: Some(ControlTarget::Direct(0xffff_ffd0)),
+            resume: Some(at),
+        },
+        _ => ControlBoundary::Trap {
+            kind,
+            target: Some(ControlTarget::Direct(handler)),
+            resume: Some(resume),
+        },
+    };
+    ControlFlow {
+        action: ControlAction::Boundary(boundary),
+        fallthrough: None,
+        delay_slot: None,
+    }
+}
+
+// DIVF.S, p. 60. A reserved, zero or normal dividend selects a
+// different exception flag, but all three use the same vector.
+fn floating_division_fault(accesses: &mut Vec<LocationAccess<Location>>, dividend: Register) {
+    use PswField::{FloatingDivideByZero, FloatingInvalidOperation, FloatingReservedOperand};
+    if dividend == Register::ZERO {
+        write_psw(accesses, FloatingInvalidOperation);
+    } else {
+        for flag in [
+            FloatingReservedOperand,
+            FloatingInvalidOperation,
+            FloatingDivideByZero,
+        ] {
+            access(
+                accesses,
+                Location::Psw(flag),
+                AccessKind::Write,
+                AccessOccurrence::Conditional,
+            );
+        }
     }
 }
 

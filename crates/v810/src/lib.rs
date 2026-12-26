@@ -39,9 +39,9 @@ pub use semantics::{
 pub struct V810;
 
 impl V810 {
-    /// Specialize TRAP and RETI for proven PSW.EP and PSW.NP on entry.
+    /// Specialize TRAP, fixed division faults and RETI for proven PSW.EP and PSW.NP.
     /// The other instructions have the same facts at every exception level.
-    /// With no such proof, the shared trait keeps the ordinary TRAP vector
+    /// With no such proof, the shared trait keeps the ordinary handler
     /// and resume site and marks level-dependent storage effects conditional.
     /// Its boundary alone does not cover nested exceptions.
     pub fn semantics_with_exception_state(
