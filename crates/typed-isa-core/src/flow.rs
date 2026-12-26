@@ -66,6 +66,26 @@ impl<E: std::fmt::Display> std::fmt::Display for FlowError<E> {
 }
 impl<E: std::error::Error + 'static> std::error::Error for FlowError<E> {}
 
+impl<E> FlowError<E> {
+    /// If a reachable instruction failed semantic analysis, check its
+    /// encoding independently at the original input location. Supply
+    /// the same inventory used to build the graph, in its original order.
+    ///
+    /// Profiles may validate operands while deriving their facts. This
+    /// lets callers distinguish an encoding failure from missing context
+    /// without visiting unrelated or unreachable instructions.
+    pub fn unencodable_input<S: StaticSemantics<SemanticError = E>>(
+        &self,
+        code: &[(S::CodeLocation, S::Instruction)],
+    ) -> Option<usize> {
+        let Self::Semantics(SequenceError::Semantics { index, .. }) = self else {
+            return None;
+        };
+        let (pc, instruction) = code.get(*index)?;
+        S::encode_one(instruction, pc).is_err().then_some(*index)
+    }
+}
+
 type SlotPolicy<'a, S> =
     dyn Fn(&<S as TypedIsa>::Instruction, &<S as StaticSemantics>::AnalysisPoint) -> bool + 'a;
 type Input<S> = (<S as TypedIsa>::CodeLocation, <S as TypedIsa>::Instruction);

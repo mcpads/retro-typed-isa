@@ -354,7 +354,12 @@ where
         }
         let initial =
             values::entry_values::<S>(&entry, locations, inputs).map_err(AnalysisError::Input)?;
-        let graph = FlowGraph::<S>::propagate_with_slots(code, entry, S::slot)?;
+        let graph = FlowGraph::<S>::propagate_with_slots(code, entry, S::slot).map_err(
+            |error| match error.unencodable_input::<S>(code) {
+                Some(index) => AnalysisError::Encoding(index),
+                None => AnalysisError::Flow(error),
+            },
+        )?;
         let items = graph.facts().instructions();
         let ins = |i| &code[graph.input_index(i).unwrap()].1;
         let mut delayed = Vec::with_capacity(items.len());

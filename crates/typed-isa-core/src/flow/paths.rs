@@ -376,7 +376,10 @@ where
                 local: local_jumps,
             },
         )
-        .map_err(PathError::Flow)?;
+        .map_err(|error| match error.unencodable_input::<S>(code) {
+            Some(index) => PathError::Encoding(index),
+            None => PathError::Flow(error),
+        })?;
         if graph.input.len() != code.len() {
             let mut seen = vec![false; code.len()];
             for &i in &graph.input {

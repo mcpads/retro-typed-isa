@@ -352,6 +352,48 @@ fn one_external_branch_arm_or_an_unencodable_word_invalidates_the_routine() {
 }
 
 #[test]
+fn a_rejected_delay_slot_uses_its_input_index_and_the_actual_failure_kind() {
+    use program_analysis::{AnalysisError, RegisterAnalysis};
+    use typed_isa_core::SequenceError;
+
+    let invalid = P::Sll {
+        rd: R::T0,
+        rt: R::T1,
+        shift: 32,
+    };
+    let mut code = [(4, invalid.clone()), (0, P::Jr { rs: R::RA })];
+    let check = |c: &[(u32, P)]| {
+        FlowGraph::<Psx>::verify_paths(c, 0, Psx::slot, (), |_, _| Ok::<_, ()>(Continue))
+    };
+    assert!(matches!(
+        RegisterAnalysis::<Psx>::analyze(&code, 0, &[]),
+        Err(AnalysisError::Encoding(0))
+    ));
+    assert!(matches!(check(&code), Err(PathError::Encoding(0))));
+
+    // JALR with the same source and link has bytes but no defined execution.
+    code[0].1 = P::nop();
+    code[1].1 = P::Jalr {
+        rs: R::RA,
+        rd: R::RA,
+    };
+    assert!(matches!(
+        check(&code),
+        Err(PathError::Flow(FlowError::Semantics(
+            SequenceError::Semantics {
+                index: 1,
+                source: psx_r3000a::SemanticError::AliasedLink { .. }
+            }
+        )))
+    ));
+    // An unrelated malformed input must not preempt reachability diagnostics.
+    code[1].1 = P::Jr { rs: R::RA };
+    let [slot, jump] = code;
+    let dead = [slot, jump, (8, invalid)];
+    assert!(matches!(check(&dead), Err(PathError::Unreachable(2))));
+}
+
+#[test]
 fn an_arrival_with_a_pending_write_cannot_merge_with_a_settled_one() {
     use program_analysis::verify_ready_paths;
     let code = [

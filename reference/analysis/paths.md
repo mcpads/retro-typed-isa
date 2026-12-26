@@ -13,6 +13,13 @@ entries and applicable decode state. Branches keep every possible successor.
 Falling out of the inventory, losing the profile or reaching a synchronous
 boundary fails the check.
 
+If a profile rejects a reachable instruction during propagation,
+`FlowError::unencodable_input` checks the original input's encoding at its
+supplied address. Path checks and register analysis report `Encoding(i)`
+when that check fails. Encodable instructions that require unavailable
+state or have undefined execution retain the profile error. The index
+refers to the input slice, including for a delay slot reached out of order.
+
 The policy transforms a clone of the incoming proof state for each
 instruction. It must be deterministic and include every fact relevant to
 future checks in state equality. Every arrival at an instruction, including
