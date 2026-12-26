@@ -47,7 +47,20 @@ An indirect CALL or [JP](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_
 uses its target register on the taken path. The fixed first byte `B0`
 of `RET cc` encodes no address register.
 
-## Relative address loads
+## Address operands
+
+The [direct address fields](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00124.pdf?did=7765&prodName=TMP95C061BDFG#page=1) denote unsigned
+addresses. In particular, an eight-bit field spans `00h..FFh` regardless of
+placement. Equal byte ranges name the same storage across encoding widths.
+An [LDA](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00121.pdf?did=7761&prodName=TMP95C061BDFG#page=8) produces an address, a JP or CALL
+uses a control target, and a direct memory transfer reports its actual
+read or write range. A read-modify-write reports both directions.
+
+For an indexed address the base register is 32 bits. The `03` extension
+adds a signed byte register and `07` adds a signed word register.
+The index width is independent of the destination width.
+
+### Relative address loads
 
 The [general addressing table](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=4) excludes extension
 `13`. [LDAR](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00121.pdf?did=7761&prodName=TMP95C061BDFG#page=9) has its own five-byte format

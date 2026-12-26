@@ -197,12 +197,11 @@ pub(crate) fn semantics(
         ..at
     };
     let mut accesses = Vec::new();
-    let mut references = Vec::new();
-    instruction_accesses(instruction, at, &mut accesses, &mut references);
+    instruction_accesses(instruction, at, &mut accesses);
     Ok(InstructionSemantics {
         control_flow: control_flow(instruction, at, next),
+        static_references: static_references(instruction, at, &accesses),
         location_accesses: accesses,
-        static_references: references,
     })
 }
 
@@ -396,16 +395,13 @@ fn instruction_accesses(
     instruction: &Instruction,
     at: AnalysisPoint,
     accesses: &mut Vec<LocationAccess<Location>>,
-    references: &mut Vec<StaticReference<Reference>>,
 ) {
     match *instruction {
         Instruction::Main(main) => main_accesses(main, at, accesses),
         Instruction::Register(operation) => register_accesses(operation, at, accesses),
-        Instruction::SourceMemory(operation) => {
-            source_memory_accesses(operation, at, accesses, references)
-        }
+        Instruction::SourceMemory(operation) => source_memory_accesses(operation, at, accesses),
         Instruction::DestinationMemory(operation) => {
-            destination_memory_accesses(operation, at, accesses, references)
+            destination_memory_accesses(operation, at, accesses)
         }
     }
 }
@@ -729,7 +725,6 @@ fn source_memory_accesses(
     operation: SourceMemoryOperation,
     at: AnalysisPoint,
     accesses: &mut Vec<LocationAccess<Location>>,
-    references: &mut Vec<StaticReference<Reference>>,
 ) {
     use SourceMemoryInstruction::*;
     let width = operation.size.byte_len() as u8;
@@ -785,13 +780,6 @@ fn source_memory_accesses(
                 accesses,
                 OperandAddress::Direct16(address),
                 width,
-                AccessOccurrence::Always,
-            );
-            add_memory_reference(
-                references,
-                u32::from(address),
-                width,
-                ReferenceKind::Write,
                 AccessOccurrence::Always,
             );
         }
@@ -865,20 +853,12 @@ fn source_memory_accesses(
             write(accesses, Location::Flags, AccessOccurrence::Always);
         }
     }
-    reference_for_memory(
-        references,
-        operation.source,
-        width,
-        ReferenceKind::Read,
-        AccessOccurrence::Always,
-    );
 }
 
 fn destination_memory_accesses(
     operation: DestinationMemoryOperation,
     at: AnalysisPoint,
     accesses: &mut Vec<LocationAccess<Location>>,
-    references: &mut Vec<StaticReference<Reference>>,
 ) {
     use DestinationMemoryInstruction::*;
     let occurrence = match operation.instruction {
@@ -961,41 +941,6 @@ fn destination_memory_accesses(
         Call(_) => stack_access(accesses, 4, AccessKind::Write, occurrence),
         Return(_) => stack_access(accesses, 4, AccessKind::Read, occurrence),
     }
-
-    match operation.instruction {
-        LoadImmediateByte(_) | PopByte | LoadFromDirect16Byte(_) => reference_for_memory(
-            references,
-            operation.destination,
-            1,
-            ReferenceKind::Write,
-            AccessOccurrence::Always,
-        ),
-        LoadImmediateWord(_) | PopWord | LoadFromDirect16Word(_) => reference_for_memory(
-            references,
-            operation.destination,
-            2,
-            ReferenceKind::Write,
-            AccessOccurrence::Always,
-        ),
-        LoadAddressWord(_) | LoadAddressLong(_) => {
-            let address = match operation.destination {
-                // LDAR uses the end of d16, before the final register byte.
-                OperandAddress::PcRelative(d) => Some(relative(at, 4 + i32::from(d)).location),
-                other => direct_address(other),
-            };
-            if let Some(address) = address {
-                add_reference(
-                    references,
-                    StaticReference {
-                        target: Reference::Address(address),
-                        kind: ReferenceKind::Address,
-                        occurrence: AccessOccurrence::Always,
-                    },
-                );
-            }
-        }
-        _ => {}
-    }
 }
 
 fn register_location(at: AnalysisPoint, register: RegisterEncoding, size: OperandSize) -> Location {
@@ -1039,39 +984,30 @@ fn address_inputs(
     address: OperandAddress,
     occurrence: AccessOccurrence,
 ) {
+    let extended =
+        |register, size| Location::Register(RegisterLocation::Extended { register, size });
     match address {
         OperandAddress::CurrentIndirect(register)
         | OperandAddress::CurrentDisplacement { base: register, .. } => {
             read_current(accesses, at, register, OperandSize::Long, occurrence);
         }
         OperandAddress::Register(register)
-        | OperandAddress::RegisterDisplacement { base: register, .. } => read(
-            accesses,
-            Location::Register(RegisterLocation::Extended {
-                register,
-                size: OperandSize::Long,
-            }),
-            occurrence,
-        ),
+        | OperandAddress::RegisterDisplacement { base: register, .. } => {
+            read(accesses, extended(register, OperandSize::Long), occurrence);
+        }
         OperandAddress::IndexedByte { base, index }
         | OperandAddress::IndexedWord { base, index } => {
-            for register in [base, index] {
-                read(
-                    accesses,
-                    Location::Register(RegisterLocation::Extended {
-                        register,
-                        size: OperandSize::Long,
-                    }),
-                    occurrence,
-                );
-            }
+            let size = if matches!(address, OperandAddress::IndexedByte { .. }) {
+                OperandSize::Byte
+            } else {
+                OperandSize::Word
+            };
+            read(accesses, extended(base, OperandSize::Long), occurrence);
+            read(accesses, extended(index, size), occurrence);
         }
         OperandAddress::PreDecrement { register, .. }
         | OperandAddress::PostIncrement { register, .. } => {
-            let pointer = Location::Register(RegisterLocation::Extended {
-                register,
-                size: OperandSize::Long,
-            });
+            let pointer = extended(register, OperandSize::Long);
             read(accesses, pointer, occurrence);
             write(accesses, pointer, occurrence);
         }
@@ -1218,39 +1154,59 @@ fn read_write(accesses: &mut Vec<LocationAccess<Location>>, location: Location) 
 
 fn direct_address(address: OperandAddress) -> Option<u32> {
     match address {
+        OperandAddress::Direct8(address) => Some(u32::from(address)),
         OperandAddress::Direct16(address) => Some(u32::from(address)),
         OperandAddress::Direct24(address) => Some(address & 0x00ff_ffff),
         _ => None,
     }
 }
 
-fn reference_for_memory(
-    references: &mut Vec<StaticReference<Reference>>,
-    address: OperandAddress,
-    byte_len: u8,
-    kind: ReferenceKind,
-    occurrence: AccessOccurrence,
-) {
-    if let Some(address) = direct_address(address) {
-        add_memory_reference(references, address, byte_len, kind, occurrence);
+fn static_references(
+    instruction: &Instruction,
+    at: AnalysisPoint,
+    accesses: &[LocationAccess<Location>],
+) -> Vec<StaticReference<Reference>> {
+    use DestinationMemoryInstruction::{LoadAddressLong, LoadAddressWord};
+    let mut references = Vec::new();
+    if let Instruction::DestinationMemory(DestinationMemoryOperation {
+        instruction: LoadAddressWord(_) | LoadAddressLong(_),
+        destination,
+    }) = *instruction
+    {
+        let address = match destination {
+            // LDAR uses the end of d16, before the final register byte.
+            OperandAddress::PcRelative(d) => Some(relative(at, 4 + i32::from(d)).location),
+            other => direct_address(other),
+        };
+        if let Some(address) = address {
+            references.push(StaticReference {
+                target: Reference::Address(address),
+                kind: ReferenceKind::Address,
+                occurrence: AccessOccurrence::Always,
+            });
+        }
     }
-}
 
-fn add_memory_reference(
-    references: &mut Vec<StaticReference<Reference>>,
-    address: u32,
-    byte_len: u8,
-    kind: ReferenceKind,
-    occurrence: AccessOccurrence,
-) {
-    add_reference(
-        references,
-        StaticReference {
-            target: Reference::Memory { address, byte_len },
-            kind,
-            occurrence,
-        },
-    );
+    // Both ends of a direct copy and both directions of a read-modify-write
+    // follow from the access facts. Indirect addresses stay symbolic.
+    for access in accesses {
+        if let Location::Memory(MemoryLocation {
+            address: EffectiveAddress::Operand(operand),
+            byte_len,
+        }) = access.location
+            && let Some(address) = direct_address(operand)
+        {
+            references.push(StaticReference {
+                target: Reference::Memory { address, byte_len },
+                kind: match access.kind {
+                    AccessKind::Read => ReferenceKind::Read,
+                    AccessKind::Write => ReferenceKind::Write,
+                },
+                occurrence: access.occurrence,
+            });
+        }
+    }
+    references
 }
 
 fn read(
@@ -1282,15 +1238,6 @@ fn add_access(
     };
     if !accesses.contains(&candidate) {
         accesses.push(candidate);
-    }
-}
-
-fn add_reference(
-    references: &mut Vec<StaticReference<Reference>>,
-    candidate: StaticReference<Reference>,
-) {
-    if !references.contains(&candidate) {
-        references.push(candidate);
     }
 }
 
@@ -1377,6 +1324,9 @@ fn range_relation(
     right_address: u32,
     right_len: u8,
 ) -> StorageRelation {
+    if left_address == right_address && left_len == right_len {
+        return StorageRelation::Same;
+    }
     let overlaps = (0..u32::from(left_len)).any(|left_offset| {
         (0..u32::from(right_len)).any(|right_offset| {
             left_address.wrapping_add(left_offset) == right_address.wrapping_add(right_offset)
