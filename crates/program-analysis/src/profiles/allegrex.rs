@@ -127,8 +127,8 @@ impl RegisterProfile for Allegrex {
                     return Unknown;
                 };
                 let bits = match operation {
-                    Product::Multiply => (i64::from(x as i32) * i64::from(y as i32)) as u64,
-                    Product::MultiplyUnsigned => u64::from(x) * u64::from(y),
+                    Product::Multiply => super::word_product(x, y, true),
+                    Product::MultiplyUnsigned => super::word_product(x, y, false),
                     _ => return Unknown,
                 };
                 match *dest {

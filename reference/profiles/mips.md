@@ -108,6 +108,12 @@ accesses. Flow distinguishes branches, jumps, link-producing transfers, SYSCALL 
 BREAK traps, and their mandatory delay slots. `JR $ra` remains an indirect jump; an
 ABI convention does not turn it into a dedicated return instruction.
 
+**HI and LO.** MTHI and MTLO write their target and may invalidate the
+other word. A move can cancel an unfinished product. The static point
+does not tell whether that happened. See [IDT R30xx, MTHI and MTLO](https://cgi.cse.unsw.edu.au/~cs3231/doc/R3000.pdf#page=261)
+and [PSX-SPX, Multiply/divide](https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/#multiplydivide).
+The profile does not infer a cycle count or an interrupt restart rule.
+
 **References and classification.** Placed branch and jump targets are code targets.
 Base-plus-offset memory operands remain symbolic ISA accesses; a separate
 value-analysis layer may refine them. Every 32-bit word receives an exact profile

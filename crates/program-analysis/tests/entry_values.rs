@@ -55,7 +55,7 @@ fn caller_inputs_apply_only_to_tracked_words_at_entry() {
 }
 
 #[test]
-fn exact_word_expressions_use_unsigned_comparison_and_only_the_low_product() {
+fn exact_word_expressions_use_unsigned_comparison_and_both_product_words() {
     let a = R::A0;
     let b = R::A1;
     let code = [
@@ -77,15 +77,17 @@ fn exact_word_expressions_use_unsigned_comparison_and_only_the_low_product() {
         ),
         (8, P::Mult { rs: a, rt: b }),
         (12, P::Mflo { rd: R::V0 }),
-        (16, P::Multu { rs: a, rt: b }),
-        (20, P::Jr { rs: R::RA }),
-        (24, P::nop()),
+        (16, P::nop()),
+        (20, P::nop()),
+        (24, P::Multu { rs: a, rt: b }),
+        (28, P::Jr { rs: R::RA }),
+        (32, P::nop()),
     ];
     let tracked = [Gpr(a), Gpr(b), Gpr(R::T0), Gpr(R::T1), Gpr(R::V0), Lo, Hi];
-    for (x, y, lt, diff, word) in [
-        (0xffff_ffff, 2, 0, 3, 0xffff_fffe),
-        (0x8000_0000, 0x8000_0000, 0, 0, 0),
-        (5, 7, 1, 2, 35),
+    for (x, y, lt, diff, word, high) in [
+        (0xffff_ffff, 2, 0, 3, 0xffff_fffe, 1),
+        (0x8000_0000, 0x8000_0000, 0, 0, 0, 0x4000_0000),
+        (5, 7, 1, 2, 35, 0),
     ] {
         verify_value_paths_with_inputs::<Psx, _, _>(
             &code,
@@ -94,14 +96,14 @@ fn exact_word_expressions_use_unsigned_comparison_and_only_the_low_product() {
             &[(Gpr(a), x), (Gpr(b), y)],
             (),
             |step, _, _, after| {
-                if step.index != 6 {
+                if step.index != 8 {
                     return Ok(Continue);
                 }
                 assert_eq!(after.get(&Gpr(R::T0)), Constant(lt));
                 assert_eq!(after.get(&Gpr(R::T1)), Constant(diff));
                 assert_eq!(after.get(&Gpr(R::V0)), Constant(word));
                 assert_eq!(after.get(&Lo), Constant(word));
-                assert_eq!(after.get(&Hi), Unknown);
+                assert_eq!(after.get(&Hi), Constant(high));
                 Ok::<_, &str>(Exit)
             },
         )

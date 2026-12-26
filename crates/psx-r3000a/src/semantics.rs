@@ -396,9 +396,13 @@ fn add_instruction_accesses(
             read(accesses, Location::Hi, AccessOccurrence::Always);
             write_gpr(accesses, rd, AccessOccurrence::Always);
         }
+        // IDT Appendix A, MTHI/MTLO and PSX-SPX Multiply/divide.
+        // Cancelling an unfinished operation can leave the companion
+        // word partial. Its completion state is not part of this point.
         Mthi { rs } => {
             read_gpr(accesses, rs);
             write(accesses, Location::Hi, AccessOccurrence::Always);
+            write(accesses, Location::Lo, AccessOccurrence::Conditional);
         }
         Mflo { rd } => {
             read(accesses, Location::Lo, AccessOccurrence::Always);
@@ -407,6 +411,7 @@ fn add_instruction_accesses(
         Mtlo { rs } => {
             read_gpr(accesses, rs);
             write(accesses, Location::Lo, AccessOccurrence::Always);
+            write(accesses, Location::Hi, AccessOccurrence::Conditional);
         }
         Lb { rt, base, offset } | Lbu { rt, base, offset } => {
             add_load(accesses, references, rt, base, offset, 1, None)

@@ -314,6 +314,10 @@ name = "psx_merges"
 required-features = ["psx-r3000a"]
 
 [[test]]
+name = "psx_products"
+required-features = ["psx-r3000a"]
+
+[[test]]
 name = "required_writes"
 required-features = ["sm83"]
 

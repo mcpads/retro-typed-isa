@@ -160,6 +160,36 @@ impl<L> RegisterValue<L> {
     }
 }
 
+#[cfg(any(feature = "psx-r3000a", feature = "allegrex"))]
+fn word_product(x: u32, y: u32, signed: bool) -> u64 {
+    if signed {
+        (i64::from(x as i32) * i64::from(y as i32)) as u64
+    } else {
+        u64::from(x) * u64::from(y)
+    }
+}
+
+// PSX-SPX, CPU specifications, Multiply/divide. The PSX defines both
+// words even for division by zero and signed MIN / -1. Return (HI, LO).
+#[cfg(feature = "psx-r3000a")]
+fn psx_divide(x: u32, y: u32, signed: bool) -> (u32, u32) {
+    if y == 0 {
+        (
+            x,
+            if signed && (x as i32) < 0 {
+                1
+            } else {
+                u32::MAX
+            },
+        )
+    } else if signed {
+        let (x, y) = (x as i32, y as i32);
+        (x.wrapping_rem(y) as u32, x.wrapping_div(y) as u32)
+    } else {
+        (x % y, x / y)
+    }
+}
+
 /// Identify a pending integer GPR after a normally completing PSX load or
 /// coprocessor read. This excludes coprocessor-internal latency and GPR zero.
 /// See the CPU Specifications "Caution - Load Delay" sections at
@@ -250,7 +280,7 @@ impl RegisterProfile for p::PsxR3000A {
     ) -> RegisterValue<p::Location> {
         use p::{
             Instruction::*,
-            Location::{Gpr, Lo},
+            Location::{Gpr, Hi, Lo},
             Register as R,
         };
         let reg = |r| {
@@ -297,11 +327,26 @@ impl RegisterProfile for p::PsxR3000A {
                 Some(n) => Constant(u32::from((n as i32) < i32::from(immediate))),
                 None => UnsignedRange { min: 0, max: 1 },
             },
-            // Signed and unsigned products have the same low word.
-            Mult { rs, rt } | Multu { rs, rt } if *location == Lo => {
-                binary(rs, rt, u32::wrapping_mul)
+            Mult { rs, rt } | Multu { rs, rt } | Div { rs, rt } | Divu { rs, rt } => {
+                let (Constant(x), Constant(y)) = (reg(rs), reg(rt)) else {
+                    return Unknown;
+                };
+                let (hi, lo) = if matches!(i, Mult { .. } | Multu { .. }) {
+                    let bits = word_product(x, y, matches!(i, Mult { .. }));
+                    ((bits >> 32) as u32, bits as u32)
+                } else {
+                    psx_divide(x, y, matches!(i, Div { .. }))
+                };
+                match location {
+                    Hi => Constant(hi),
+                    Lo => Constant(lo),
+                    _ => Unknown,
+                }
             }
+            Mfhi { .. } => read(&Hi),
             Mflo { .. } => read(&Lo),
+            Mthi { rs } if *location == Hi => reg(rs),
+            Mtlo { rs } if *location == Lo => reg(rs),
             Sll { rt, shift, .. } => reg(rt).left(shift),
             Srl { rt, shift, .. } => reg(rt).right(shift),
             Jal { .. } | Jalr { .. } | Bltzal { .. } | Bgezal { .. } => {

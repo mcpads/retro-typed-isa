@@ -508,3 +508,27 @@ fn mvmva_matrix_inputs_are_independent_of_vector_and_translation_selection() {
         }
     }
 }
+
+// IDT R30xx Appendix A, MTHI and MTLO. PSX-SPX also documents the
+// partial companion value when a move cancels an unfinished product.
+#[test]
+fn writing_one_product_register_can_invalidate_the_other() {
+    use AccessOccurrence::{Always, Conditional};
+    use Location::{Hi, Lo};
+    for (ins, hi, lo) in [
+        (Instruction::Mthi { rs: Register::T0 }, Always, Conditional),
+        (Instruction::Mtlo { rs: Register::T0 }, Conditional, Always),
+    ] {
+        let f = PsxR3000A::semantics(&ins, &PC).unwrap();
+        for (r, occurrence) in [(Hi, hi), (Lo, lo)] {
+            let writes: Vec<_> = f
+                .location_accesses
+                .iter()
+                .filter(|a| a.kind == AccessKind::Write && a.location == r)
+                .map(|a| a.occurrence)
+                .collect();
+            assert_eq!(writes, [occurrence], "{ins:?} {r:?}");
+            assert!(!f.may_read::<PsxR3000A>(&r));
+        }
+    }
+}

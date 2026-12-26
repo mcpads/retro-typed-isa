@@ -245,8 +245,12 @@ applies only to the specified inputs. An input cannot override an architectural 
 constrain an undeclared register view or supply a callee result. Each re-entry
 merges with the original assumptions. A consumer checking a finite input
 domain must establish that domain independently and check each member.
-Selected PSX integer comparisons, subtractions and low product words can
-be folded for exact operands. This supplies no multiply timing guarantee.
+Selected PSX integer comparisons, subtractions and both words of MULT,
+MULTU, DIV and DIVU can be folded for exact operands. MFHI and MFLO read
+the corresponding result. MTHI and MTLO set one word and invalidate
+the other even when it might already be settled. See the [PSX rules](../profiles/mips.md#playstation-r3000a)
+and [divide edge cases](../../crates/program-analysis/tests/psx_products.rs).
+This supplies no timing or interrupt restart guarantee.
 
 `RegisterValue::access_span` applies a signed displacement and a byte
 width to a known numeric base or a bounded interval of bases.
