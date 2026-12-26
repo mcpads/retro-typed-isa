@@ -282,6 +282,10 @@ name = "jump_routes"
 required-features = ["psx-r3000a", "sh2", "sm83"]
 
 [[test]]
+name = "likely_paths"
+required-features = ["allegrex"]
+
+[[test]]
 name = "m68000"
 required-features = ["m68000"]
 

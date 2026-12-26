@@ -91,7 +91,10 @@ effects, memory reads, indirect transfers, loops and device behavior.
 `Register8::parent`, `Register8::is_high` and `Register16::byte_registers`
 describe the four split registers in [NEC Appendix A.1](https://www.renesas.com/en/document/mah/16-bit-v-seriestm-instruction#page=198).
 MOV, XCHG, CBW and CWD can use known byte or word inputs. Track both
-halves to retain a common byte across a join of different words. For
+halves when separate writes construct a word. For instance, tracking BX
+alone loses an intermediate BH when BL is still unknown. Tracking BH,
+BL and BX lets a subsequent write to BL complete BX. The same choice
+retains a common byte across a join of different words. For
 example, after AX = $1234 or $1278, AH = $12 on both paths. Writing
 AL = $56 then establishes AX = $1256. An unknown source invalidates
 the destination byte and its word. See [register examples](../../crates/program-analysis/tests/v30.rs).
