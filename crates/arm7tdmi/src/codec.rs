@@ -832,10 +832,14 @@ fn validate_arm_instruction(instruction: &ArmInstruction) -> Result<(), EncodeEr
             if operation.ignores_first_register() && first.index() != 0 {
                 return invalid("MOV and MVN encodings require Rn=R0");
             }
-            if let Operand2::RegisterShift { amount, .. } = second
-                && amount == Register::PC
+            // DDI 0100I A5.1: register-controlled shifts restrict all
+            // four fields, unlike the immediate-shift forms.
+            if let Operand2::RegisterShift {
+                register, amount, ..
+            } = second
+                && [destination, first, register, amount].contains(&Register::PC)
             {
-                return invalid("register-specified shift amount cannot use PC");
+                return invalid("register-specified shifts cannot use PC");
             }
         }
         ArmInstruction::Multiply {
@@ -896,11 +900,14 @@ fn validate_arm_instruction(instruction: &ArmInstruction) -> Result<(), EncodeEr
             address,
             ..
         } => {
-            if load && width == TransferWidth::Byte && register == Register::PC {
-                return invalid("byte load destination cannot use PC");
+            if register == Register::PC
+                && (width == TransferWidth::Byte
+                    || (load && address.index == IndexMode::PostIndexedUser))
+            {
+                return invalid("byte transfers and LDRT cannot use PC as the data register");
             }
-            if load && address.index != IndexMode::Offset && register == address.base {
-                return invalid("load with write-back cannot use the same base and destination");
+            if address.index != IndexMode::Offset && register == address.base {
+                return invalid("write-back base cannot equal the data register");
             }
         }
         ArmInstruction::HalfwordTransfer {
@@ -916,8 +923,8 @@ fn validate_arm_instruction(instruction: &ArmInstruction) -> Result<(), EncodeEr
             if register == Register::PC {
                 return invalid("halfword and signed-transfer register cannot use PC");
             }
-            if load && address.index != IndexMode::Offset && register == address.base {
-                return invalid("load with write-back cannot use the same base and destination");
+            if address.index != IndexMode::Offset && register == address.base {
+                return invalid("write-back base cannot equal the data register");
             }
         }
         ArmInstruction::BlockTransfer {
@@ -925,8 +932,15 @@ fn validate_arm_instruction(instruction: &ArmInstruction) -> Result<(), EncodeEr
             base,
             registers,
             write_back,
+            user_registers,
             ..
         } => {
+            // LDM (2) and STM (2) use the User bank. LDM (3)
+            // restores the SPSR and permits write-back.
+            let exception_return = load && registers.bits() & (1 << Register::PC.index()) != 0;
+            if write_back && user_registers && !exception_return {
+                return invalid("User bank transfer cannot write back");
+            }
             if base == Register::PC {
                 return invalid("block-transfer base cannot use PC");
             }
@@ -978,23 +992,41 @@ fn validate_arm_instruction(instruction: &ArmInstruction) -> Result<(), EncodeEr
     Ok(())
 }
 
+// DDI 0100I A5.2 and A5.3. Before ARMv6, Rn == Rm is
+// unpredictable on both pre-indexed and post-indexed write-back.
+fn validate_index_register(
+    base: Register,
+    index: IndexMode,
+    register: Register,
+) -> Result<(), EncodeError> {
+    if register == Register::PC {
+        return invalid("address offset register cannot use PC");
+    }
+    if index != IndexMode::Offset && base == register {
+        return invalid("write-back base cannot equal the offset register");
+    }
+    Ok(())
+}
+
 fn validate_mode2(address: AddressingMode2) -> Result<(), EncodeError> {
     if let AddressOffset::Immediate(value) = address.offset
         && value > 0xfff
     {
         return field_error("mode 2 immediate offset", value as u32, 0xfff);
     }
-    if matches!(
-        address.index,
-        IndexMode::PreIndexed | IndexMode::PostIndexed | IndexMode::PostIndexedUser
-    ) && address.base == Register::PC
-    {
+    if let AddressOffset::Register { register, .. } = address.offset {
+        validate_index_register(address.base, address.index, register)?;
+    }
+    if address.index != IndexMode::Offset && address.base == Register::PC {
         return invalid("mode 2 write-back or post-index base cannot use PC");
     }
     Ok(())
 }
 
 fn validate_mode3(address: AddressingMode3) -> Result<(), EncodeError> {
+    if let HalfwordOffset::Register(register) = address.offset {
+        validate_index_register(address.base, address.index, register)?;
+    }
     if address.index == IndexMode::PostIndexedUser {
         return invalid("mode 3 has no user-mode post-index encoding");
     }

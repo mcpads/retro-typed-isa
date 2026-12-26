@@ -264,14 +264,16 @@ fn decode_arm_word(word: u32) -> Result<ArmInstruction, DecodeError> {
 fn decode_unconditional_extension(word: u32) -> Result<ArmInstruction, DecodeError> {
     if is_preload_data(word) {
         let offset = decode_address_offset(word)?;
-        return Ok(ArmInstruction::PreloadData {
+        let instruction = ArmInstruction::PreloadData {
             address: AddressingMode2 {
                 base: reg(word >> 16),
                 offset,
                 add: word & (1 << 23) != 0,
                 index: IndexMode::Offset,
             },
-        });
+        };
+        validate_arm_extension(&instruction).map_err(|_| unpredictable_arm(word))?;
+        return Ok(instruction);
     }
     match (word >> 25) & 7 {
         0b110 => Ok(ArmInstruction::CoprocessorDataTransfer2 {
@@ -682,12 +684,19 @@ fn validate_arm_extension(instruction: &ArmInstruction) -> Result<(), EncodeErro
             if address.index != IndexMode::Offset && address.base == Register::PC {
                 return invalid("doubleword write-back or post-index base cannot use PC");
             }
-            if load
-                && address.index != IndexMode::Offset
-                && (address.base.index() == first_register.index()
-                    || address.base.index() == first_register.index() + 1)
-            {
-                return invalid("LDRD write-back base cannot overlap its destination pair");
+            let in_pair =
+                |reg: Register| reg == first_register || reg.index() == first_register.index() + 1;
+            let write_back = address.index != IndexMode::Offset;
+            if write_back && in_pair(address.base) {
+                return invalid("doubleword write-back base cannot overlap the register pair");
+            }
+            if let HalfwordOffset::Register(index) = address.offset {
+                if index == Register::PC || (write_back && index == address.base) {
+                    return invalid("doubleword offset cannot be PC or the write-back base");
+                }
+                if load && in_pair(index) {
+                    return invalid("LDRD offset cannot overlap its destination pair");
+                }
             }
         }
         ArmInstruction::CoprocessorDataOperation2 { info, .. } if info > 7 => {
@@ -716,6 +725,15 @@ fn validate_arm_extension(instruction: &ArmInstruction) -> Result<(), EncodeErro
         ArmInstruction::PreloadData { address } => {
             if address.index != IndexMode::Offset {
                 return invalid("PLD permits only offset addressing without write-back");
+            }
+            if matches!(
+                address.offset,
+                AddressOffset::Register {
+                    register: Register::PC,
+                    ..
+                }
+            ) {
+                return invalid("PLD offset register cannot use PC");
             }
         }
         ArmInstruction::SaturatingArithmetic {
