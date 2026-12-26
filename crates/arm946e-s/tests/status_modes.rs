@@ -147,3 +147,74 @@ fn unresolved_saved_status_can_alias_an_exception_bank() {
         StorageRelation::Disjoint
     );
 }
+
+// A2.4 and A4 MSR. At a handler join the current mode selects both
+// the banked LR and the saved status used by SUBS pc,lr,#4.
+#[test]
+fn handler_return_requires_a_single_mode_with_saved_status_at_the_join() {
+    use typed_isa_core::{
+        FlowError, FlowGraph,
+        HandlerExit::ExceptionReturn,
+        PathAction::{Continue, Exit},
+        PathError,
+    };
+    let modes = [
+        (0x10, User),
+        (0x1f, System),
+        (0x11, Fiq),
+        (0x12, Irq),
+        (0x13, Supervisor),
+        (0x17, Abort),
+        (0x1b, Undefined),
+    ];
+    for (left, a) in modes {
+        for (right, b) in modes {
+            // Conditional branch to the other MSR, then join at a NOP.
+            let words = [
+                0x0a00_0001u32,
+                0xe321_f0c0 | left,
+                0xea00_0000,
+                0xe321_f0c0 | right,
+                0xe1a0_0000,
+                0xe25e_f004,
+            ];
+            macro_rules! check {
+                ($cpu:ty,$decode:path) => {{
+                    let code: Vec<_> = words
+                        .iter()
+                        .enumerate()
+                        .map(|(i, w)| (i as u32 * 4, $decode(&w.to_le_bytes()).unwrap()))
+                        .collect();
+                    let result = FlowGraph::<$cpu>::verify_handler_paths(
+                        &code,
+                        P::arm(0, Irq),
+                        |_, _| false,
+                        (),
+                        &[(5, ExceptionReturn)],
+                        |s, _| {
+                            if s.index >= 4 {
+                                assert_eq!(s.point.mode, a);
+                            }
+                            Ok::<_, ()>(if s.index == 5 { Exit } else { Continue })
+                        },
+                    );
+                    if a != b {
+                        assert!(
+                            matches!(result, Err(PathError::Flow(FlowError::ConflictingEntry(4)))),
+                            "{a:?} {b:?}: {result:?}"
+                        );
+                    } else if matches!(a, User | System) {
+                        assert!(matches!(
+                            result,
+                            Err(PathError::Flow(FlowError::Semantics(_)))
+                        ));
+                    } else {
+                        result.unwrap();
+                    }
+                }};
+            }
+            check!(V4, arm7tdmi::decode_arm_bytes);
+            check!(V5, arm946e_s::decode_arm_bytes);
+        }
+    }
+}

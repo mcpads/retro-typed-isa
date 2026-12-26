@@ -335,3 +335,88 @@ fn source_analysis_propagates_the_missing_fpscr_state() {
         ))
     ));
 }
+
+// SH-4 Software Manual §§9.41–42 (FRCHG and FSCHG) and RTE. One
+// arrival at RTE comes through the BRA slot, the other falls through.
+// The restored SR affects the integer bank at the return slot, not FR.
+#[test]
+fn fp_bank_must_agree_at_rte_and_survive_the_integer_bank_restore() {
+    use sh4::{GeneralRegisterBank as Bank, Instruction as I, Sh4Pr0Sz1};
+    use typed_isa_core::{
+        FlowError, FlowGraph,
+        HandlerExit::ExceptionReturn,
+        PathAction::{Continue, Exit},
+        PathError,
+    };
+    macro_rules! check {
+        ($profile:ty) => {{
+            for (initial, changed) in [
+                (FloatBank::Primary, FloatBank::Alternate),
+                (FloatBank::Alternate, FloatBank::Primary),
+            ] {
+                let at = AnalysisPoint::for_profile::<$profile>(0, Bank::Banked, initial);
+                for left in [I::Nop, I::Frchg] {
+                    for right in [I::Nop, I::Frchg] {
+                        let code = [
+                            (0, I::Bt { disp: 1 }),
+                            (2, I::Bra { disp: 1 }),
+                            (4, left),
+                            (6, right),
+                            (8, I::Rte),
+                            (
+                                10,
+                                I::MovReg {
+                                    rm: Register::R0,
+                                    rn: Register::R8,
+                                },
+                            ),
+                        ];
+                        let result = FlowGraph::<$profile>::verify_handler_paths(
+                            &code,
+                            at,
+                            |i, _| !i.is_illegal_delay_slot(),
+                            (),
+                            &[(4, ExceptionReturn)],
+                            |step, _| {
+                                if step.index >= 4 {
+                                    assert_eq!(
+                                        step.point.float_bank,
+                                        if left == I::Frchg { changed } else { initial }
+                                    );
+                                }
+                                if step.index == 5 {
+                                    assert_eq!(step.slot_owner, Some(4));
+                                    assert_eq!(step.point.general_bank, Bank::Unknown);
+                                    for bank in [Bank::Primary, Bank::Banked] {
+                                        let src = AnalysisPoint {
+                                            general_bank: bank,
+                                            ..at
+                                        }
+                                        .general_register(Register::R0);
+                                        assert!(
+                                            step.semantics
+                                                .may_read::<$profile>(&Location::General(src))
+                                        );
+                                    }
+                                    Ok::<_, ()>(Exit)
+                                } else {
+                                    Ok(Continue)
+                                }
+                            },
+                        );
+                        if left == right {
+                            result.unwrap();
+                        } else {
+                            assert!(matches!(
+                                result,
+                                Err(PathError::Flow(FlowError::ConflictingEntry(4)))
+                            ));
+                        }
+                    }
+                }
+            }
+        }};
+    }
+    check!(Sh4Pr0Sz0);
+    check!(Sh4Pr0Sz1);
+}
