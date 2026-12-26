@@ -29,7 +29,7 @@ pub use semantics::{
     AddressOffsetLocation, AnalysisPoint, Boundary, ControlBit, ControlFlow, ExecutionState, Flag,
     HalfwordOffsetLocation, IndirectTarget, InstructionSemantics, Location, MemoryAddress,
     MemoryLocation, MemoryWidth, ProcessorMode, Reference, RegisterBank, RegisterLocation,
-    SemanticError, StatusField, StatusLocation,
+    SemanticError, StatusField, StatusLayout, StatusLocation,
 };
 
 impl typed_isa_core::StaticSemantics for Arm7TdmiArm {

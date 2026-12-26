@@ -267,35 +267,31 @@ fn decode_arm_word(word: u32) -> Result<ArmInstruction, DecodeError> {
         });
     }
     if word & 0x0fbf_0fff == 0x010f_0000 {
-        return Ok(ArmInstruction::MoveStatusToRegister {
+        let instruction = ArmInstruction::MoveStatusToRegister {
             condition,
             source: status_register(word & (1 << 22) != 0),
             destination: reg(word >> 12),
-        });
+        };
+        validate_arm_instruction(&instruction).map_err(|_| unpredictable_arm(word))?;
+        return Ok(instruction);
     }
-    if word & 0x0fb0_fff0 == 0x0120_f000 {
-        let bits = ((word >> 16) & 0xf) as u8;
-        if bits == 0 {
-            return Err(unpredictable_arm(word));
-        }
-        return Ok(ArmInstruction::MoveToStatusRegister {
+    // DDI 0100I A4.1.39 and DDI 0100E A4-62 give both MSR
+    // operand forms the same four field selectors.
+    if word & 0x0fb0_fff0 == 0x0120_f000 || word & 0x0fb0_f000 == 0x0320_f000 {
+        let mask =
+            StatusMask::new(((word >> 16) & 0xf) as u8).map_err(|_| unpredictable_arm(word))?;
+        let instruction = ArmInstruction::MoveToStatusRegister {
             condition,
             destination: status_register(word & (1 << 22) != 0),
-            mask: StatusMask::from_bits(bits),
-            source: StatusSource::Register(reg(word)),
-        });
-    }
-    if word & 0x0fb0_f000 == 0x0320_f000 {
-        let bits = ((word >> 16) & 0xf) as u8;
-        if bits != StatusMask::FLAGS.bits() {
-            return Err(unpredictable_arm(word));
-        }
-        return Ok(ArmInstruction::MoveToStatusRegister {
-            condition,
-            destination: status_register(word & (1 << 22) != 0),
-            mask: StatusMask::FLAGS,
-            source: StatusSource::Immediate(decode_rotated_immediate(word)),
-        });
+            mask,
+            source: if word & (1 << 25) != 0 {
+                StatusSource::Immediate(decode_rotated_immediate(word))
+            } else {
+                StatusSource::Register(reg(word))
+            },
+        };
+        validate_arm_instruction(&instruction).map_err(|_| unpredictable_arm(word))?;
+        return Ok(instruction);
     }
     if word & 0x0fb0_0ff0 == 0x0100_0090 {
         let instruction = ArmInstruction::Swap {
@@ -959,9 +955,6 @@ fn validate_arm_instruction(instruction: &ArmInstruction) -> Result<(), EncodeEr
         ArmInstruction::MoveToStatusRegister { mask, source, .. } => {
             if mask.bits() == 0 {
                 return invalid("MSR status field mask cannot be empty");
-            }
-            if matches!(source, StatusSource::Immediate(_)) && mask != StatusMask::FLAGS {
-                return invalid("ARMv4T immediate MSR can update only the flags field");
             }
             if matches!(source, StatusSource::Register(Register::PC)) {
                 return invalid("MSR source cannot use PC");

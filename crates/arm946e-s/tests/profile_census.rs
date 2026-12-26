@@ -298,6 +298,7 @@ fn every_thumb_selector_is_fail_closed_or_round_trips_exactly() {
 
 #[test]
 fn arm_structural_selector_lattice_is_fail_closed_or_round_trips_exactly() {
+    // Includes exception-mode forms. System mode has no SPSR (DDI 0100I A2).
     for upper_selector in 0_u32..=0xff {
         for lower_selector in 0_u32..=0xf {
             let word = 0xe001_2304 | (upper_selector << 20) | (lower_selector << 4);
@@ -306,7 +307,7 @@ fn arm_structural_selector_lattice_is_fail_closed_or_round_trips_exactly() {
                     assert_eq!(encode_arm_bytes(&instruction).unwrap(), word.to_le_bytes());
                     Arm946EsArm::semantics(
                         &instruction,
-                        &AnalysisPoint::arm(0x1000, ProcessorMode::System),
+                        &AnalysisPoint::arm(0x1000, ProcessorMode::Irq),
                     )
                     .unwrap();
                 }

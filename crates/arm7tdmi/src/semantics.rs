@@ -1,5 +1,8 @@
 //! Complete static meaning for ARMv4T ARM and Thumb execution states.
 
+mod status;
+pub use status::StatusLayout;
+
 use typed_isa_core::{
     AccessKind, AccessOccurrence, ControlAction, ControlBoundary, ControlTarget, LocationAccess,
     ReferenceKind, StaticReference, StorageRelation,
@@ -349,6 +352,8 @@ pub enum Location {
     Flag(Flag),
     /// One CPSR control bit.
     ControlBit(ControlBit),
+    /// CPSR I, F and mode bits writable by privileged MSR. Excludes T.
+    PrivilegedControl,
     /// Symbolic memory storage.
     Memory(MemoryLocation),
     /// One coprocessor register selector.
@@ -394,6 +399,18 @@ pub enum SemanticError {
         /// Supplied execution state.
         actual: ExecutionState,
     },
+    /// The current mode has no SPSR and cannot transfer the User bank.
+    #[error("instruction requires an exception mode, got {mode:?}")]
+    ExceptionModeRequired {
+        /// Mode in which the instruction cannot execute predictably.
+        mode: ProcessorMode,
+    },
+    /// An MSR immediate requests reserved bits, an invalid mode, or a CPSR state change.
+    #[error("invalid MSR immediate {value:#010x} for the current PSR layout and mode")]
+    InvalidStatusImmediate {
+        /// Expanded 32-bit operand.
+        value: u32,
+    },
     /// The typed instruction is not encodable in ARMv4T.
     #[error(transparent)]
     Encode(#[from] EncodeError),
@@ -411,10 +428,10 @@ pub type InstructionSemantics = typed_isa_core::InstructionSemantics<
     Reference,
 >;
 
-pub(crate) fn arm_semantics(
+fn validate_arm_context(
     instruction: &ArmInstruction,
     at: AnalysisPoint,
-) -> Result<InstructionSemantics, SemanticError> {
+) -> Result<(), SemanticError> {
     if at.state != ExecutionState::Arm {
         return Err(SemanticError::ProfileStateMismatch {
             expected: ExecutionState::Arm,
@@ -422,7 +439,29 @@ pub(crate) fn arm_semantics(
         });
     }
     crate::codec::encode_arm_at(instruction, at.location)?;
-    let next = arm_successor(instruction, at);
+    if matches!(at.mode, ProcessorMode::User | ProcessorMode::System)
+        && status::requires_exception_mode(instruction)
+    {
+        return Err(SemanticError::ExceptionModeRequired { mode: at.mode });
+    }
+    Ok(())
+}
+
+pub(crate) fn arm_semantics(
+    instruction: &ArmInstruction,
+    at: AnalysisPoint,
+) -> Result<InstructionSemantics, SemanticError> {
+    if let ArmInstruction::MoveToStatusRegister {
+        condition,
+        destination,
+        mask,
+        source,
+    } = *instruction
+    {
+        return StatusLayout::Armv4T.msr_semantics(at, condition, destination, mask, source);
+    }
+    validate_arm_context(instruction, at)?;
+    let next = AnalysisPoint::arm(at.location.wrapping_add(4), at.mode);
     let mut accesses = Vec::new();
     let mut references = Vec::new();
     arm_accesses(instruction, at, &mut accesses, &mut references);
@@ -465,25 +504,6 @@ pub(crate) fn thumb_semantics(
         location_accesses: accesses,
         static_references: references,
     })
-}
-
-fn arm_successor(instruction: &ArmInstruction, at: AnalysisPoint) -> AnalysisPoint {
-    let mut next = AnalysisPoint {
-        location: at.location.wrapping_add(4),
-        ..at
-    };
-    if matches!(
-        instruction,
-        ArmInstruction::MoveToStatusRegister {
-            destination: StatusRegister::Current,
-            mask,
-            ..
-        } if mask.bits() & StatusMask::CONTROL.bits() != 0
-    ) {
-        next.state = ExecutionState::Unknown;
-        next.mode = ProcessorMode::Unknown;
-    }
-    next
 }
 
 fn arm_control_flow(
@@ -917,31 +937,7 @@ fn arm_accesses(
             );
             write_register(accesses, at, destination, occurrence);
         }
-        MoveToStatusRegister {
-            destination,
-            mask,
-            source,
-            ..
-        } => {
-            if let StatusSource::Register(register) = source {
-                read_register(accesses, at, register, occurrence);
-            }
-            let status = status_location(destination, at.mode);
-            for (bit, field) in [
-                (StatusMask::CONTROL.bits(), StatusField::Control),
-                (StatusMask::EXTENSION.bits(), StatusField::Extension),
-                (StatusMask::STATUS.bits(), StatusField::Status),
-                (StatusMask::FLAGS.bits(), StatusField::Flags),
-            ] {
-                if mask.bits() & bit != 0 {
-                    write(
-                        accesses,
-                        Location::StatusField { status, field },
-                        occurrence,
-                    );
-                }
-            }
-        }
+        MoveToStatusRegister { .. } => unreachable!("MSR uses the selected status layout"),
         CoprocessorDataOperation {
             coprocessor,
             opcode,
@@ -2011,25 +2007,18 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
     if left == right {
         return Same;
     }
+    if let Some(relation) = status::relation(left, right) {
+        return relation;
+    }
     match (left, right) {
-        (Location::Status(StatusLocation::Current), Location::Flag(_))
-        | (Location::Flag(_), Location::Status(StatusLocation::Current))
-        | (Location::Status(StatusLocation::Current), Location::ControlBit(_))
-        | (Location::ControlBit(_), Location::Status(StatusLocation::Current)) => Overlapping,
         (
-            Location::Status(left_status),
-            Location::StatusField {
-                status: right_status,
-                ..
-            },
+            Location::Status(StatusLocation::Current),
+            Location::Flag(_) | Location::ControlBit(_) | Location::PrivilegedControl,
         )
         | (
-            Location::StatusField {
-                status: right_status,
-                ..
-            },
-            Location::Status(left_status),
-        ) if left_status == right_status => Overlapping,
+            Location::Flag(_) | Location::ControlBit(_) | Location::PrivilegedControl,
+            Location::Status(StatusLocation::Current),
+        ) => Overlapping,
         (
             Location::StatusField {
                 status: StatusLocation::Current,
@@ -2049,10 +2038,10 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
                 status: StatusLocation::Current,
                 field: StatusField::Control,
             },
-            Location::ControlBit(_),
+            Location::ControlBit(_) | Location::PrivilegedControl,
         )
         | (
-            Location::ControlBit(_),
+            Location::ControlBit(_) | Location::PrivilegedControl,
             Location::StatusField {
                 status: StatusLocation::Current,
                 field: StatusField::Control,

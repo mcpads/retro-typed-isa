@@ -118,8 +118,11 @@ following it must check the required destination state and address.
 
 Equal register values can coexist with different status writes. For example,
 MOV and MOVS can produce the same word in R4. Inspect the instruction's
-flag accesses when flags matter. Even a known source for MSR to the CPSR
-control field leaves the next state and mode unknown in these profiles.
+flag accesses when flags matter. MSR to the CPSR control field keeps ARM state on every defined path.
+User mode ignores a control write. An unconditional privileged immediate
+can select a known new mode. The register form leaves the next mode
+unresolved in privileged code, even when a preceding instruction supplies
+a constant. Subsequent banked writes then have multiple possible destinations.
 [ARM tests](../../crates/program-analysis/tests/arm.rs) cover both boundaries.
 
 ### Entry values and immutable words

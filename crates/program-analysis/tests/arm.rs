@@ -2,14 +2,14 @@
 //! A5 (addressing modes 1 and 2). Decode fixed ARM words independently
 //! of the register transfer rules under test.
 use arm7tdmi::{
-    AnalysisPoint, Arm7TdmiArm, ArmInstruction, ExecutionState, Flag, Location, ProcessorMode,
-    Register, decode_arm_bytes,
+    AnalysisPoint, Arm7TdmiArm, ArmInstruction, Flag, Location, ProcessorMode, Register,
+    decode_arm_bytes,
 };
 #[cfg(feature = "arm946e-s")]
 use arm946e_s::{Arm946EsArm, ArmInstruction as V5};
-use program_analysis::{AnalysisError, Definition, RegisterAnalysis, verify_value_paths};
+use program_analysis::{Definition, RegisterAnalysis, verify_value_paths};
 use std::collections::BTreeSet;
-use typed_isa_core::{FlowError, PathAction};
+use typed_isa_core::PathAction;
 
 type Arm = RegisterAnalysis<Arm7TdmiArm>;
 
@@ -219,28 +219,37 @@ fn equal_immediates_can_have_different_flag_effects() {
 }
 
 #[test]
-fn known_status_operand_does_not_prove_the_next_mode_or_state() {
+fn msr_register_preserves_arm_state_without_assuming_a_new_bank() {
+    // DDI 0100I A4.1.39. MSR cannot change T in a defined execution.
+    // The ISA facts for the register form do not use propagated constants.
     // MOV r2, #0xd3 / MSR CPSR_c, r2 / MOV sp, r2
     let p = code(&[0xe3a0_20d3, 0xe121_f002, 0xe1a0_d002]);
     let entry = point(ProcessorMode::System);
-    let next = AnalysisPoint::new(0x108, ExecutionState::Unknown, ProcessorMode::Unknown);
+    let next = AnalysisPoint::arm(0x108, ProcessorMode::Unknown);
     let a = Arm::analyze(&p[..2], entry, &[r(2)]).unwrap();
     assert_eq!(a.before(1, &r(2)).unwrap().constant, Some(0xd3));
     assert_eq!(a.graph().external_successors(1).unwrap(), [next]);
-    assert!(matches!(
-        Arm::analyze(&p, entry, &[r(2)]),
-        Err(AnalysisError::Flow(FlowError::Semantics(_)))
-    ));
+    let banks = [
+        loc(13, ProcessorMode::System),
+        loc(13, ProcessorMode::Supervisor),
+    ];
+    let full = Arm::analyze(&p, entry, &banks).unwrap();
+    assert_eq!(full.graph().facts().instructions()[2].point, next);
+    for reg in &banks {
+        let defs = &full.after(2, reg).unwrap().definitions;
+        assert!(defs.contains(&Definition::Entry) && defs.contains(&Definition::Write(2)));
+    }
     #[cfg(feature = "arm946e-s")]
     {
         let v5: Vec<_> = p.iter().map(|&(pc, i)| (pc, V5::Armv4T(i))).collect();
         let b = RegisterAnalysis::<Arm946EsArm>::analyze(&v5[..2], entry, &[r(2)]).unwrap();
         assert_eq!(b.before(1, &r(2)), a.before(1, &r(2)));
         assert_eq!(b.graph().external_successors(1).unwrap(), [next]);
-        assert!(matches!(
-            RegisterAnalysis::<Arm946EsArm>::analyze(&v5, entry, &[r(2)]),
-            Err(AnalysisError::Flow(FlowError::Semantics(_)))
-        ));
+        let extended = RegisterAnalysis::<Arm946EsArm>::analyze(&v5, entry, &banks).unwrap();
+        assert_eq!(extended.graph().facts().instructions()[2].point, next);
+        for reg in &banks {
+            assert_eq!(extended.after(2, reg), full.after(2, reg));
+        }
     }
 }
 

@@ -51,6 +51,21 @@ pub(crate) fn arm_semantics(
         }));
     }
     if let ArmInstruction::Armv4T(inherited) = instruction {
+        if let arm7tdmi::ArmInstruction::MoveToStatusRegister {
+            condition,
+            destination,
+            mask,
+            source,
+        } = *inherited
+        {
+            return Ok(arm7tdmi::StatusLayout::Armv5Te.msr_semantics(
+                at,
+                condition,
+                destination,
+                mask,
+                source,
+            )?);
+        }
         let mut semantics =
             <arm7tdmi::Arm7TdmiArm as typed_isa_core::StaticSemantics>::semantics(inherited, &at)?;
         if matches!(

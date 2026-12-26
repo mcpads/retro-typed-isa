@@ -578,10 +578,6 @@ impl StatusMask {
     pub const fn bits(self) -> u8 {
         self.0
     }
-
-    pub(crate) const fn from_bits(bits: u8) -> Self {
-        Self(bits)
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

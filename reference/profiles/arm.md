@@ -32,6 +32,25 @@ return restores the CPSR from the SPSR, so only an actual operand or
 predicate, such as RRX or ADC, can require an incoming carry.
 See ARM DDI 0100I A4.1.34–35, A4.1.40, A4.1.76 and A7 Thumb MUL.
 
+**Status and bank selection.** MSR accepts the same nonempty field
+mask for register and immediate operands. The ARM7TDMI summary lists
+the immediate flag form. The full encodings are given in
+[DDI 0100E A4-62](https://git.gnumonks.org/cgit/openpcd/plain/hardware/DDI0100E_ARM_ARM.pdf?id=d60b7ba4bd0284ca3f1919835face2234c63f928)
+and DDI 0100I A4.1.39. Both profiles use
+`arm7tdmi::StatusLayout::msr_semantics` through `StaticSemantics`.
+The allocated flag bits differ by Q. Both skip the unallocated x and s
+bytes. `Location::PrivilegedControl` covers I, F and mode bits, excluding
+T. Defined CPSR writes keep ARM state. User mode ignores control writes.
+A privileged immediate can select a known bank. An uncertain mode
+or predicate keeps alternative outcomes unresolved.
+
+Semantic analysis rejects a known invalid status immediate or a
+requirement for an exception mode in User or System mode. This
+includes SPSR transfers, data-processing exception returns, and
+LDM/STM with the S bit. An unknown mode keeps symbolic saved status,
+which can overlap a known exception bank. See the
+[ARM7TDMI programmer’s model, sections 2.5–2.7](https://documentation-service.arm.com/static/5f4786a179ff4c392c0ff819).
+
 **References and classification.** Branches produce code targets. PC-relative
 references use the architectural PC bias and identify the bytes in storage. A word
 transfer uses the aligned word. The effective address retains the low bits for
