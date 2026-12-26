@@ -138,9 +138,11 @@ access and flow facts. Both cores fold shared ARMv4T forms, including
 unconditional scalar and multiple-transfer base updates. ARM946E-S also
 tracks the updated base of LDRD and STRD. The loaded pair remains unknown.
 ARM-state MOV, ADD, SUB and ORR accept rotated immediates and registers
-with a fixed logical left shift. Conditional writes retain the previous
-definitions and lose the constant. Carry-dependent and register-specified
-shifts supply no value. An exchange address retains bit zero. A consumer
+with LSL, LSR, ASR or ROR. Register counts on both ARM and Thumb use
+the low byte only. A count of zero keeps the input. Immediate right
+shifts encoded with zero select LSR/ASR by 32 or RRX. RRX and unknown
+counts lose the value. Conditional writes retain the previous definitions
+and lose the constant. An exchange address retains bit zero. A consumer
 following it must check the required destination state and address.
 
 Equal register values can coexist with different status writes. For example,

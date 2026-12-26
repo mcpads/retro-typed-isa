@@ -103,9 +103,9 @@ fn conditional_writers_keep_both_origins_and_extensions_cannot_reuse_a_stale_val
 }
 
 #[test]
-fn carry_dynamic_shifts_and_pc_operands_do_not_supply_immediate_values() {
-    for word in [0xe1a0_3062, 0xe1a0_3212, 0xe2a2_3001, 0xe1a0_300f] {
-        // RRX, LSL by register, ADC, MOV from PC
+fn carry_unknown_shift_counts_and_pc_operands_do_not_supply_immediate_values() {
+    for word in [0xe1a0_3062, 0xe1a0_3412, 0xe2a2_3001, 0xe1a0_300f] {
+        // RRX, LSL by unknown r4, ADC, MOV from PC
         let f = Arm::analyze(
             &code(&[0xe3a0_2001, 0xe3a0_3001, word]),
             point(ProcessorMode::Unknown),
@@ -273,4 +273,87 @@ fn stack_adjustment_and_copy_are_relative_to_the_selected_entry_stack() {
         },
     )
     .unwrap();
+}
+
+// ARM DDI 0100I A5.1.5–A5.1.13 and the Thumb register shift group.
+// A register supplies only bits 7:0. Immediate 0 and register 0
+// have distinct meanings for both right shifts and ROR.
+#[test]
+fn shifts_use_the_low_byte_of_the_count_and_distinguish_32_from_zero() {
+    use arm7tdmi::Arm7TdmiThumb;
+    let x = 0x8000_0001;
+    let all = u32::MAX;
+    let expected = [
+        (0, [x, x, x, x]),
+        (1, [2, 0x4000_0000, 0xc000_0000, 0xc000_0000]),
+        (31, [0x8000_0000, 1, all, 3]),
+        (32, [0, 0, all, x]),
+        (33, [0, 0, all, 0xc000_0000]),
+        (255, [0, 0, all, 3]),
+        (256, [x, x, x, x]),
+    ];
+    for (count, results) in expected {
+        for (kind, want) in results.into_iter().enumerate() {
+            let arm = 0xe1a0_2110 | ((kind as u32) << 5); // MOV r2,r0,shift r1
+            let thumb = 0x4008u16 | ([2, 3, 4, 7][kind] << 6); // shift r0,r1
+            let inputs = [(r(0), x), (r(1), count)];
+            let registers = [r(0), r(1), r(2)];
+            macro_rules! check {
+                ($module:ident, $a:ty, $t:ty) => {{
+                    let f = RegisterAnalysis::<$a>::analyze_with_inputs(
+                        &[(
+                            0x100,
+                            $module::decode_arm_bytes(&arm.to_le_bytes()).unwrap(),
+                        )],
+                        point(ProcessorMode::Irq),
+                        &registers,
+                        &inputs,
+                    )
+                    .unwrap();
+                    assert_eq!(
+                        f.after(0, &r(2)).unwrap().constant,
+                        Some(want),
+                        "{arm:x} count {count}"
+                    );
+                    let f = RegisterAnalysis::<$t>::analyze_with_inputs(
+                        &[(
+                            0x100,
+                            $module::decode_thumb_bytes(&thumb.to_le_bytes()).unwrap(),
+                        )],
+                        AnalysisPoint::thumb(0x100, ProcessorMode::Irq),
+                        &registers,
+                        &inputs,
+                    )
+                    .unwrap();
+                    assert_eq!(
+                        f.after(0, &r(0)).unwrap().constant,
+                        Some(want),
+                        "{thumb:x} count {count}"
+                    );
+                }};
+            }
+            check!(arm7tdmi, Arm7TdmiArm, Arm7TdmiThumb);
+            #[cfg(feature = "arm946e-s")]
+            check!(arm946e_s, Arm946EsArm, arm946e_s::Arm946EsThumb);
+        }
+    }
+}
+
+#[test]
+fn immediate_zero_selects_lsr_32_asr_32_or_carry_dependent_rrx() {
+    for (word, want) in [
+        (0xe1a0_2020, Some(0)),
+        (0xe1a0_2040, Some(u32::MAX)),
+        (0xe1a0_2060, None),
+        (0xe1a0_20e0, Some(0xc000_0000)), // ROR #1
+    ] {
+        let f = Arm::analyze_with_inputs(
+            &code(&[word]),
+            point(ProcessorMode::User),
+            &[r(0), r(2)],
+            &[(r(0), 0x8000_0001)],
+        )
+        .unwrap();
+        assert_eq!(f.after(0, &r(2)).unwrap().constant, want, "{word:x}");
+    }
 }

@@ -90,6 +90,41 @@ fn thumb_load(i: &impl Inherited<I>, _pc: u32) -> Option<(Register, u32)> {
     }
 }
 
+// ARM DDI 0100I §A5.1. The decoder already expands the immediate
+// zero encodings. A register-specified shift uses Rs[7:0] literally.
+fn shift(value: RegisterValue<Location>, kind: ShiftKind, amount: u8) -> RegisterValue<Location> {
+    use ShiftKind::*;
+    match (kind, amount) {
+        (_, 0) => value,
+        (LogicalLeft | LogicalRight, 32..) => Constant(0),
+        (LogicalLeft, _) => value.left(amount),
+        (LogicalRight, _) => value.right(amount),
+        (ArithmeticRight, _) => value
+            .constant()
+            .map(|n| ((n as i32) >> amount.min(31)) as u32)
+            .into(),
+        (RotateRight, _) if amount % 32 == 0 => value,
+        (RotateRight, _) => value
+            .constant()
+            .map(|n| n.rotate_right(amount.into()))
+            .into(),
+    }
+}
+
+pub(crate) fn immediate_shift(
+    value: RegisterValue<Location>,
+    op: ImmediateShift,
+) -> RegisterValue<Location> {
+    use ImmediateShift::*;
+    match op {
+        LogicalLeft(n) => shift(value, ShiftKind::LogicalLeft, n),
+        LogicalRight(n) => shift(value, ShiftKind::LogicalRight, n),
+        ArithmeticRight(n) => shift(value, ShiftKind::ArithmeticRight, n),
+        RotateRight(n) => shift(value, ShiftKind::RotateRight, n),
+        RotateRightExtended => Unknown,
+    }
+}
+
 fn fold_arm(
     i: &impl Inherited<A>,
     at: &AnalysisPoint,
@@ -122,11 +157,17 @@ fn fold_arm(
     };
     let rhs = match second {
         Operand2::Immediate(n) => Constant(n.resolved_value()),
-        Operand2::Register {
+        Operand2::Register { register, shift } => immediate_shift(reg(register), shift),
+        Operand2::RegisterShift {
             register,
-            shift: ImmediateShift::LogicalLeft(n),
-        } => reg(register).left(n),
-        _ => return Unknown,
+            kind,
+            amount,
+        } => {
+            let Some(n) = reg(amount).constant() else {
+                return Unknown;
+            };
+            shift(reg(register), kind, n as u8)
+        }
     };
     match operation {
         DataOperation::Move => rhs,
@@ -304,16 +345,25 @@ fn fold_thumb(
             source,
             amount,
             ..
-        } => match kind {
-            ShiftKind::LogicalLeft => low(source).left(amount),
-            ShiftKind::LogicalRight if amount == 32 => Constant(0),
-            ShiftKind::LogicalRight => low(source).right(amount),
-            ShiftKind::ArithmeticRight => low(source)
-                .constant()
-                .map(|n| ((n as i32) >> amount.min(31)) as u32)
-                .into(),
-            ShiftKind::RotateRight => Unknown,
-        },
+        } => shift(low(source), kind, amount),
+        Alu {
+            operation,
+            destination,
+            source,
+        } => {
+            use arm7tdmi::ThumbAluOperation as Op;
+            let kind = match operation {
+                Op::LogicalShiftLeft => ShiftKind::LogicalLeft,
+                Op::LogicalShiftRight => ShiftKind::LogicalRight,
+                Op::ArithmeticShiftRight => ShiftKind::ArithmeticRight,
+                Op::RotateRight => ShiftKind::RotateRight,
+                _ => return Unknown,
+            };
+            let Some(n) = low(source).constant() else {
+                return Unknown;
+            };
+            shift(low(destination), kind, n as u8)
+        }
         LoadAddress {
             from_sp, offset, ..
         } => {

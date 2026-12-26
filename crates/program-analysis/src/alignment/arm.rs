@@ -81,7 +81,7 @@ pub(crate) fn scalar_address(
     rule: Rule,
     read: impl Fn(RegisterLocation) -> Option<u32>,
 ) -> Result<u32, Error> {
-    use ImmediateShift::*;
+    use ImmediateShift::LogicalLeft;
     let get = |r| input(r, &read);
     let get_base = |r| match (&rule, r) {
         (Rule::Transfer(at), RegisterLocation::ProgramCounter) => {
@@ -122,14 +122,10 @@ pub(crate) fn scalar_address(
                     return Err(Error::Unsupported);
                 }
                 AddressOffsetLocation::Register { register, shift } => {
-                    let n = get(register)?;
-                    match shift {
-                        LogicalRight(bits) => n.checked_shr(bits.into()).unwrap_or(0),
-                        ArithmeticRight(bits) => ((n as i32) >> bits.min(31)) as u32,
-                        RotateRight(bits) => n.rotate_right(bits.into()),
-                        RotateRightExtended => return Err(Error::Unresolved),
-                        LogicalLeft(_) => unreachable!(),
-                    }
+                    let value = crate::RegisterValue::Constant(get(register)?);
+                    crate::profiles::arm::immediate_shift(value, shift)
+                        .constant()
+                        .ok_or(Error::Unresolved)?
                 }
             };
             (base, add, amount)

@@ -5,7 +5,7 @@
 #[cfg(feature = "allegrex")]
 mod allegrex;
 #[cfg(feature = "arm7tdmi")]
-mod arm;
+pub(crate) mod arm;
 #[cfg(feature = "m68000")]
 pub(crate) mod m68000;
 #[cfg(feature = "rp2a03")]
