@@ -24,11 +24,42 @@ fn assert_semantics(instruction: &Instruction) {
 #[test]
 fn semantic_form_denominator_is_unique_and_stable() {
     let forms = InstructionForm::all();
-    assert!(!forms.is_empty());
-    for (index, form) in forms.iter().enumerate() {
-        assert!(!forms[..index].contains(form), "duplicate form: {form:?}");
+    use std::collections::HashSet;
+    use v30::SegmentRegister::{CS, DS, ES, SS};
+
+    let mut unique = HashSet::new();
+    for form in forms {
+        assert!(unique.insert(form), "duplicate form: {form:?}");
     }
-    assert_eq!(forms.len(), 21_558);
+
+    // The old census included four EXT forms without a segment prefix.
+    // NEC pp. 47 and 82 allow BUSLOCK and each of four source overrides.
+    let (extract, rest): (Vec<&InstructionForm>, Vec<&InstructionForm>) =
+        forms.iter().partition(|f| f.mnemonic() == Mnemonic::Ext);
+    assert_eq!(rest.len(), 21_558 - 4);
+    let mut expected = HashSet::new();
+    for length in [
+        OperandForm::Register8,
+        OperandForm::BitFieldLengthImmediate4,
+    ] {
+        for segment in [None, Some(ES), Some(CS), Some(SS), Some(DS)] {
+            for locked in [false, true] {
+                let mut prefixes = Vec::new();
+                if locked {
+                    prefixes.push(SemanticPrefix::BusLock);
+                }
+                if let Some(s) = segment {
+                    prefixes.push(SemanticPrefix::Segment(s));
+                }
+                expected.insert((prefixes, vec![OperandForm::Register8, length]));
+            }
+        }
+    }
+    let actual = extract
+        .iter()
+        .map(|f| (f.prefixes().to_vec(), f.operands().to_vec()))
+        .collect::<HashSet<_>>();
+    assert_eq!(actual, expected);
 }
 
 #[test]

@@ -1191,3 +1191,28 @@ pub struct Instruction {
     /// The preserved semantic prefix sequence.
     pub prefixes: Prefixes,
 }
+
+// Segment prefixes on implicit sources must survive decoding and encoding.
+pub(crate) fn has_implicit_segment_source(kind: &InstructionKind) -> bool {
+    match kind {
+        InstructionKind::Movsb
+        | InstructionKind::Movsw
+        | InstructionKind::Cmpsb
+        | InstructionKind::Cmpsw
+        | InstructionKind::Lodsb
+        | InstructionKind::Lodsw
+        | InstructionKind::Xlat
+        | InstructionKind::Outsb
+        | InstructionKind::Outsw
+        | InstructionKind::Ext { .. }
+        | InstructionKind::ExtImm { .. }
+        | InstructionKind::Add4s
+        | InstructionKind::Sub4s
+        | InstructionKind::Cmp4s => true,
+        InstructionKind::Rep(inner)
+        | InstructionKind::Repne(inner)
+        | InstructionKind::Repc(inner)
+        | InstructionKind::Repnc(inner) => has_implicit_segment_source(inner),
+        _ => false,
+    }
+}

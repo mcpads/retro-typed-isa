@@ -561,28 +561,6 @@ fn require_comparison_repeatable(instruction: &InstructionKind) -> Result<(), Em
     }
 }
 
-fn has_implicit_segment_source(instruction: &InstructionKind) -> bool {
-    match instruction {
-        InstructionKind::Movsb
-        | InstructionKind::Movsw
-        | InstructionKind::Cmpsb
-        | InstructionKind::Cmpsw
-        | InstructionKind::Lodsb
-        | InstructionKind::Lodsw
-        | InstructionKind::Xlat
-        | InstructionKind::Outsb
-        | InstructionKind::Outsw
-        | InstructionKind::Add4s
-        | InstructionKind::Sub4s
-        | InstructionKind::Cmp4s => true,
-        InstructionKind::Rep(inner)
-        | InstructionKind::Repne(inner)
-        | InstructionKind::Repc(inner)
-        | InstructionKind::Repnc(inner) => has_implicit_segment_source(inner),
-        _ => false,
-    }
-}
-
 /// Encodes mod, reg, and r/m into one ModR/M byte.
 fn modrm_byte(m: u8, reg: u8, rm: u8) -> u8 {
     ((m & 0b11) << 6) | ((reg & 0b111) << 3) | (rm & 0b111)

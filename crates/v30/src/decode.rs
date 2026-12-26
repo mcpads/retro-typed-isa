@@ -652,28 +652,6 @@ fn inject_seg_override(kind: InstructionKind, seg: Option<Sreg>) -> InstructionK
     }
 }
 
-fn has_implicit_segment_source(kind: &InstructionKind) -> bool {
-    match kind {
-        InstructionKind::Movsb
-        | InstructionKind::Movsw
-        | InstructionKind::Cmpsb
-        | InstructionKind::Cmpsw
-        | InstructionKind::Lodsb
-        | InstructionKind::Lodsw
-        | InstructionKind::Xlat
-        | InstructionKind::Outsb
-        | InstructionKind::Outsw
-        | InstructionKind::Add4s
-        | InstructionKind::Sub4s
-        | InstructionKind::Cmp4s => true,
-        InstructionKind::Rep(inner)
-        | InstructionKind::Repne(inner)
-        | InstructionKind::Repc(inner)
-        | InstructionKind::Repnc(inner) => has_implicit_segment_source(inner),
-        _ => false,
-    }
-}
-
 /// Single-byte instruction group: NOP, HLT, IRET, INT3, INT n, flag instructions
 /// (Intel SDM Volume 2A, Appendix B), sign extension (CBW/CWD), and string instructions.
 /// (MOVSB/MOVSW/CMPSB/CMPSW/STOSB/STOSW/LODSB/LODSW/SCASB/SCASW).

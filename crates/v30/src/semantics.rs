@@ -109,6 +109,8 @@ pub enum Flag {
     Direction,
     /// Overflow flag OF.
     Overflow,
+    /// Native/emulation mode flag MD.
+    Mode,
 }
 
 /// Segment storage selected for a symbolic memory location.
@@ -709,7 +711,15 @@ fn instruction_accesses(
             }
             read_operand(dest, at, segment_override, occurrence, accesses, references);
             write_operand(dest, at, segment_override, effect, accesses, references);
-            write_shift_flags(accesses, effect);
+            if matches!(
+                instruction,
+                Rol { .. } | Ror { .. } | Rcl { .. } | Rcr { .. }
+            ) {
+                write_flag(accesses, Flag::Carry, effect);
+                write_flag(accesses, Flag::Overflow, effect);
+            } else {
+                write_arithmetic_flags(accesses, effect);
+            }
         }
         Jcc { cond, .. } => read_condition(accesses, *cond, occurrence),
         Loop { condition, .. } => {
@@ -806,7 +816,12 @@ fn instruction_accesses(
         Cmpsw => string_compare(2, at, segment_override, occurrence, accesses),
         Scasb => string_scan(1, occurrence, accesses),
         Scasw => string_scan(2, occurrence, accesses),
-        Nop | Hlt | Wait | Brkem { .. } => {}
+        Nop | Hlt | Wait => {}
+        Brkem { vector } => {
+            // NEC p. 44. BRKEM changes MD, without the IF/TF clears of BRK.
+            interrupt_frame(*vector, occurrence, accesses, references);
+            write_flag(accesses, Flag::Mode, occurrence);
+        }
         Xlat => {
             read_register16(accesses, Register16::BX, occurrence);
             read_register8(accesses, Register8::AL, occurrence);
@@ -942,15 +957,8 @@ fn instruction_accesses(
             read_write_register8(accesses, Register8::AL, occurrence);
             read_write_operand(rm, at, segment_override, occurrence, accesses, references);
         }
-        Ins { bit_offset, length } | Ext { bit_offset, length } => {
-            for register in [*bit_offset, *length] {
-                read_write_register8(accesses, register, occurrence);
-            }
-            read_write_register16(accesses, Register16::AX, occurrence);
-        }
-        InsImm { bit_offset, .. } | ExtImm { bit_offset, .. } => {
-            read_write_register8(accesses, *bit_offset, occurrence);
-            read_write_register16(accesses, Register16::AX, occurrence);
+        Ins { .. } | Ext { .. } | InsImm { .. } | ExtImm { .. } => {
+            bit_field_accesses(instruction, at, segment_override, occurrence, accesses);
         }
         Test1 { target, bit }
         | Clr1 { target, bit }
@@ -976,8 +984,11 @@ fn instruction_accesses(
                     accesses,
                     references,
                 );
+            } else {
+                for flag in [Flag::Zero, Flag::Carry, Flag::Overflow] {
+                    write_flag(accesses, flag, occurrence);
+                }
             }
-            write_flag(accesses, Flag::Zero, occurrence);
         }
         Unknown { .. } => unreachable!("public static semantics rejects raw bytes during encoding"),
     }
@@ -1451,6 +1462,18 @@ fn exception_accesses(
     accesses: &mut Vec<LocationAccess<Location>>,
     references: &mut Vec<StaticReference<Reference>>,
 ) {
+    interrupt_frame(vector, occurrence, accesses, references);
+    for flag in [Flag::Trap, Flag::InterruptEnable] {
+        write_flag(accesses, flag, occurrence);
+    }
+}
+
+fn interrupt_frame(
+    vector: u8,
+    occurrence: AccessOccurrence,
+    accesses: &mut Vec<LocationAccess<Location>>,
+    references: &mut Vec<StaticReference<Reference>>,
+) {
     read(accesses, Location::Flags, occurrence);
     read(
         accesses,
@@ -1458,9 +1481,11 @@ fn exception_accesses(
         occurrence,
     );
     push_stack(6, occurrence, accesses);
-    for flag in [Flag::Trap, Flag::InterruptEnable] {
-        write_flag(accesses, flag, occurrence);
-    }
+    write(
+        accesses,
+        Location::SegmentRegister(SegmentRegister::CS),
+        occurrence,
+    );
     let location = MemoryLocation {
         segment: SegmentSelection::Zero,
         offset: OffsetAddress::Direct(u16::from(vector) * 4),
@@ -1526,8 +1551,7 @@ fn string_index(
     occurrence: AccessOccurrence,
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
-    read_register16(accesses, register, occurrence);
-    write_register16(accesses, register, occurrence);
+    read_write_register16(accesses, register, occurrence);
     read_flag(accesses, Flag::Direction, occurrence);
 }
 
@@ -1814,8 +1838,80 @@ fn external_processor(
     );
 }
 
+// NEC pp. 81–82, 92–93 and Table 2-8, pp. 174–175. EXT reads
+// one or two words. INS reads and writes each affected word.
+fn bit_field_accesses(
+    instruction: &Instruction,
+    at: AnalysisPoint,
+    segment_override: Option<SegmentRegister>,
+    occurrence: AccessOccurrence,
+    accesses: &mut Vec<LocationAccess<Location>>,
+) {
+    use Instruction::{Ext, ExtImm, Ins, InsImm};
+    let (offset, bits) = match *instruction {
+        Ins { bit_offset, length } | Ext { bit_offset, length } => {
+            read_register8(accesses, length, occurrence);
+            (bit_offset, None)
+        }
+        InsImm { bit_offset, length } | ExtImm { bit_offset, length } => {
+            (bit_offset, Some(length.bit_count()))
+        }
+        _ => unreachable!("expected INS or EXT"),
+    };
+    let insert = matches!(instruction, Ins { .. } | InsImm { .. });
+    let (segment, index, base) = if insert {
+        read_register16(accesses, Register16::AX, occurrence);
+        (
+            SegmentRegister::ES,
+            Register16::DI,
+            EffectiveAddressBase::Di,
+        )
+    } else {
+        write_register16(accesses, Register16::AX, occurrence);
+        (
+            segment_override.unwrap_or(SegmentRegister::DS),
+            Register16::SI,
+            EffectiveAddressBase::Si,
+        )
+    };
+    read_write_register8(accesses, offset, occurrence);
+    read_register16(accesses, index, occurrence);
+    read(accesses, Location::SegmentRegister(segment), occurrence);
+    let word = |offset| {
+        Location::Memory(MemoryLocation {
+            segment: segment_selection(segment, at),
+            offset,
+            byte_len: 2,
+        })
+    };
+    let mut transfer = |address, when| {
+        read(accesses, word(address), when);
+        if insert {
+            write(accesses, word(address), when);
+        }
+    };
+    transfer(OffsetAddress::Register(index), occurrence);
+    // The next word participates when offset + count > 16. At equality
+    // the pointer already advances, but the transfer fits in one word.
+    if bits != Some(1) {
+        transfer(
+            OffsetAddress::Effective {
+                base,
+                displacement: 2,
+            },
+            AccessOccurrence::Conditional,
+        );
+    }
+    let advance = if bits == Some(16) {
+        occurrence
+    } else {
+        AccessOccurrence::Conditional
+    };
+    write_register16(accesses, index, advance);
+}
+
 fn packed_bcd_string(
-    writes_source: bool,
+    writes_destination: bool,
     at: AnalysisPoint,
     segment_override: Option<SegmentRegister>,
     occurrence: AccessOccurrence,
@@ -1842,13 +1938,15 @@ fn packed_bcd_string(
         Register16::DI,
         1,
     ));
-    read(accesses, source.clone(), occurrence);
-    read(accesses, destination, occurrence);
-    if writes_source {
-        write(accesses, source, occurrence);
+    read(accesses, source, occurrence);
+    read(accesses, destination.clone(), occurrence);
+    if writes_destination {
+        write(accesses, destination, occurrence);
     }
+    // NEC pp. 15, 157. IX and IY supply the starts of the packed
+    // strings. The digit count in CL determines the forward extent.
     for register in [Register16::SI, Register16::DI] {
-        string_index(register, occurrence, accesses);
+        read_register16(accesses, register, occurrence);
     }
     read_register8(accesses, Register8::CL, occurrence);
 }
@@ -1916,10 +2014,6 @@ fn write_inc_dec_flags(accesses: &mut Vec<LocationAccess<Location>>, occurrence:
     ] {
         write_flag(accesses, flag, occurrence);
     }
-}
-
-fn write_shift_flags(accesses: &mut Vec<LocationAccess<Location>>, occurrence: AccessOccurrence) {
-    write_arithmetic_flags(accesses, occurrence);
 }
 
 fn all_register16() -> [Register16; 8] {
@@ -2075,7 +2169,9 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
         }
         (Location::Flags, Location::Flag(_)) | (Location::Flag(_), Location::Flags) => Overlapping,
         (Location::Memory(left), Location::Memory(right)) => memory_relation(*left, *right),
-        (Location::Memory(_), _) | (_, Location::Memory(_)) => Unknown,
+        // A runtime address can alias other memory, never an internal
+        // register, PSW field, or a port in the separate I/O space.
+        (Location::Memory(_), _) | (_, Location::Memory(_)) => Disjoint,
         (
             Location::Port {
                 port: PortLocation::Immediate(left),

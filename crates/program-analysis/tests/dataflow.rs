@@ -405,3 +405,30 @@ fn duplicate_and_unaligned_inputs_fail_even_for_valid_merge_loads() {
         .unwrap();
     assert_eq!(nop.before(1, &zero).unwrap().constant, Some(0));
 }
+
+#[test]
+fn v30_bit_field_memory_updates_preserve_the_length_register() {
+    // NEC pp. 81–82, 92–93. CL is the bit offset, DL is an input only.
+    use v30::{AnalysisPoint, CodeLocation, InterruptState, Location, Register8 as B, V30};
+    let pc = |off| CodeLocation { seg: 2, off };
+    let dl = Location::Register8(B::DL);
+    for op in [0x31, 0x33] {
+        let bytes = [0xb1, 1, 0xb2, 7, 0x0f, op, 0xd1, 0x90];
+        let code = [0, 2, 4, 7].map(|offset| {
+            (
+                pc(offset as u16),
+                v30::decode_bytes(&bytes[offset..]).unwrap().instruction,
+            )
+        });
+        let a = RegisterAnalysis::<V30>::analyze(
+            &code,
+            AnalysisPoint::new(pc(0), InterruptState::Enabled),
+            std::slice::from_ref(&dl),
+        )
+        .unwrap();
+        assert_eq!(a.uses(Write(1), &dl).unwrap(), [2]);
+        let value = a.before(3, &dl).unwrap();
+        assert_eq!(value.constant, Some(7));
+        assert_eq!(value.definitions, BTreeSet::from([Write(1)]));
+    }
+}

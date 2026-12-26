@@ -1,0 +1,271 @@
+//! NEC 16-Bit V Series Instruction User's Manual. IX, IY, DS0, DS1 and
+//! AW correspond to SI, DI, DS, ES and AX in this profile.
+
+use typed_isa_core::{
+    AccessKind::{self, Read, Write},
+    AccessOccurrence::{self, Always, Conditional},
+    ReferenceKind, StaticReference, StaticSemantics, TypedIsa,
+};
+use v30::{
+    AnalysisPoint, CodeLocation, EffectiveAddressBase as Base, Flag, InstructionSemantics,
+    InterruptState, Location as L, MemoryLocation, OffsetAddress as O, Reference, Register8 as B,
+    Register16 as W, SegmentRegister as S,
+    SegmentSelection::{self as Seg, Register},
+    V30,
+};
+
+fn facts(b: &[u8]) -> InstructionSemantics {
+    let at = AnalysisPoint::new(
+        CodeLocation {
+            seg: 0x2200,
+            off: 0x100,
+        },
+        InterruptState::Enabled,
+    );
+    let d = V30::decode_one(b, &at.location).unwrap();
+    assert_eq!(d.source().as_slice(), b);
+    assert_eq!(
+        V30::encode_one(d.instruction(), &at.location)
+            .unwrap()
+            .as_slice(),
+        b
+    );
+    V30::semantics(d.instruction(), &at).unwrap()
+}
+fn access(f: &InstructionSemantics, k: AccessKind, l: L) -> Option<AccessOccurrence> {
+    let mut matches = f
+        .location_accesses
+        .iter()
+        .filter(|a| a.location == l && a.kind == k);
+    let first = matches.next().map(|a| a.occurrence);
+    assert!(
+        matches.next().is_none(),
+        "{l:?} {k:?} has conflicting predicates"
+    );
+    first
+}
+fn mem(segment: Seg, offset: O, byte_len: u8) -> L {
+    L::Memory(MemoryLocation {
+        segment,
+        offset,
+        byte_len,
+    })
+}
+
+#[test]
+fn decimal_strings_only_store_into_the_fixed_destination() {
+    // pp. 15, 157. The source can use a segment override. The destination
+    // always uses DS1. CL selects the length, independently of DIR.
+    let dst = mem(Register(S::ES), O::Register(W::DI), 1);
+    for op in [0x20, 0x22, 0x26] {
+        for (b, segment) in [
+            (&[0x0f, op][..], Register(S::DS)),
+            (&[0x36, 0x0f, op], Register(S::SS)),
+            (&[0x2e, 0x0f, op], Seg::CurrentCode(0x2200)),
+        ] {
+            let f = facts(b);
+            let src = mem(segment, O::Register(W::SI), 1);
+            for l in [
+                src.clone(),
+                dst.clone(),
+                L::Register16(W::SI),
+                L::Register16(W::DI),
+                L::Register8(B::CL),
+            ] {
+                assert_eq!(access(&f, Read, l), Some(Always));
+            }
+            assert_eq!(access(&f, Write, src), None);
+            assert_eq!(
+                access(&f, Write, dst.clone()),
+                (op != 0x26).then_some(Always)
+            );
+            assert_eq!(access(&f, Read, L::Flag(Flag::Direction)), None);
+            for reg in [W::SI, W::DI] {
+                assert_eq!(access(&f, Write, L::Register16(reg)), None);
+            }
+        }
+    }
+}
+
+#[test]
+fn break_for_emulation_saves_the_native_frame_and_fetches_the_vector() {
+    // pp. 43–44. BRKEM saves PSW, PS, PC and changes MD. The IF and TF
+    // clears of an ordinary BRK are absent.
+    for vector in 0..=255 {
+        let f = facts(&[0x0f, 0xff, vector]);
+        let offset = u16::from(vector) * 4;
+        for l in [
+            L::Flags,
+            L::SegmentRegister(S::CS),
+            L::SegmentRegister(S::SS),
+            L::Register16(W::SP),
+            mem(Seg::Zero, O::Direct(offset), 4),
+        ] {
+            assert_eq!(access(&f, Read, l), Some(Always));
+        }
+        assert_eq!(
+            access(&f, Write, mem(Register(S::SS), O::Stack, 6)),
+            Some(Always)
+        );
+        assert_eq!(access(&f, Write, L::Register16(W::SP)), Some(Always));
+        assert_eq!(access(&f, Write, L::Flag(Flag::Mode)), Some(Always));
+        assert_eq!(access(&f, Write, L::SegmentRegister(S::CS)), Some(Always));
+        for flag in [Flag::Trap, Flag::InterruptEnable] {
+            assert_eq!(access(&f, Write, L::Flag(flag)), None);
+        }
+        assert!(f.static_references.contains(&StaticReference {
+            kind: ReferenceKind::Read,
+            occurrence: Always,
+            target: Reference::Memory {
+                segment: Seg::Zero,
+                offset,
+                byte_len: 4
+            },
+        }));
+    }
+}
+
+#[test]
+fn bit_fields_transfer_words_and_advance_only_when_the_next_bit_reaches_sixteen() {
+    // pp. 81–82, 92–93 and table 2-8 pp. 174–175. EXT reads one or two
+    // words. INS performs a read and write for each affected word.
+    for (op, index, base, segment) in [
+        (0x31, W::DI, Base::Di, S::ES),
+        (0x33, W::SI, Base::Si, S::DS),
+    ] {
+        let insert = op == 0x31;
+        let first = mem(Register(segment), O::Register(index), 2);
+        let next = mem(
+            Register(segment),
+            O::Effective {
+                base,
+                displacement: 2,
+            },
+            2,
+        );
+        for selector in 0..=16 {
+            let indirect = selector == 16;
+            let f = if indirect {
+                facts(&[0x0f, op, 0xd1])
+            } else {
+                facts(&[0x0f, op + 8, 0xc1, selector])
+            };
+            for l in [
+                L::Register16(index),
+                L::SegmentRegister(segment),
+                L::Register8(B::CL),
+            ] {
+                assert_eq!(access(&f, Read, l), Some(Always));
+            }
+            assert_eq!(access(&f, Write, L::Register8(B::CL)), Some(Always));
+            assert_eq!(
+                access(&f, Read, L::Register8(B::DL)),
+                indirect.then_some(Always)
+            );
+            assert_eq!(access(&f, Write, L::Register8(B::DL)), None);
+            assert_eq!(
+                access(&f, Read, L::Register16(W::AX)),
+                insert.then_some(Always)
+            );
+            assert_eq!(
+                access(&f, Write, L::Register16(W::AX)),
+                (!insert).then_some(Always)
+            );
+
+            // The possible start offsets are 0..15. A field ending exactly
+            // at bit 15 advances the pointer without touching the next word.
+            let bits = if indirect {
+                1..=16
+            } else {
+                selector + 1..=selector + 1
+            };
+            let ends = bits
+                .flat_map(|n| (0..16).map(move |bit| bit + n))
+                .collect::<Vec<_>>();
+            let carry = if ends.iter().all(|&n| n >= 16) {
+                Always
+            } else {
+                Conditional
+            };
+            assert_eq!(access(&f, Write, L::Register16(index)), Some(carry));
+            let crosses = ends.iter().any(|&n| n > 16);
+            assert_eq!(access(&f, Read, first.clone()), Some(Always));
+            assert_eq!(access(&f, Write, first.clone()), insert.then_some(Always));
+            assert_eq!(
+                access(&f, Read, next.clone()),
+                crosses.then_some(Conditional)
+            );
+            assert_eq!(
+                access(&f, Write, next.clone()),
+                (insert && crosses).then_some(Conditional)
+            );
+        }
+    }
+}
+
+#[test]
+fn extract_honors_source_segment_overrides() {
+    // EXT p. 82 explicitly permits each source segment.
+    for (prefix, s, segment) in [
+        (0x26, S::ES, Register(S::ES)),
+        (0x2e, S::CS, Seg::CurrentCode(0x2200)),
+        (0x36, S::SS, Register(S::SS)),
+        (0x3e, S::DS, Register(S::DS)),
+    ] {
+        for b in [
+            &[prefix, 0x0f, 0x33, 0xd1][..],
+            &[prefix, 0x0f, 0x3b, 0xc1, 7],
+        ] {
+            let f = facts(b);
+            assert_eq!(access(&f, Read, L::SegmentRegister(s)), Some(Always));
+            assert_eq!(
+                access(&f, Read, mem(segment, O::Register(W::SI), 2)),
+                Some(Always)
+            );
+            assert!(
+                f.location_accesses
+                    .iter()
+                    .all(|a| !matches!(a.location,L::Memory(m) if m.segment!=segment))
+            );
+        }
+    }
+}
+
+#[test]
+fn only_test1_affects_flags_among_the_four_bit_operations() {
+    // pp. 54, 110, 144, 163. TEST1 clears CY/V and updates Z.
+    for op in 0x10..=0x1f {
+        for rm in [0xc2, 0x04] {
+            let b = [0x0f, op, rm, 2];
+            let f = facts(&b[..if op < 0x18 { 3 } else { 4 }]);
+            let test = matches!(op, 0x10 | 0x11 | 0x18 | 0x19);
+            for flag in [Flag::Zero, Flag::Carry, Flag::Overflow] {
+                assert_eq!(
+                    access(&f, Write, L::Flag(flag)),
+                    test.then_some(Always),
+                    "{b:02X?} {flag:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn single_rotates_affect_only_carry_and_overflow() {
+    // pp. 134, 137, 139, 142. Only ROLC/RORC consume carry.
+    for opcode in [0xd0, 0xd1] {
+        for m in 0xc0..=0xdf {
+            let f = facts(&[opcode, m]);
+            assert_eq!(
+                access(&f, Read, L::Flag(Flag::Carry)),
+                (m >= 0xd0).then_some(Always)
+            );
+            for flag in [Flag::Carry, Flag::Overflow] {
+                assert_eq!(access(&f, Write, L::Flag(flag)), Some(Always));
+            }
+            for flag in [Flag::Sign, Flag::Zero, Flag::Parity, Flag::AuxiliaryCarry] {
+                assert_eq!(access(&f, Write, L::Flag(flag)), None);
+            }
+        }
+    }
+}
