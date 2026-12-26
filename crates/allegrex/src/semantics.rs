@@ -1,8 +1,9 @@
 //! Complete static meaning for the Sony Allegrex profile.
 
 use typed_isa_core::{
-    AccessKind, AccessOccurrence, ControlAction, ControlBoundary, ControlTarget, DelaySlot,
-    DelaySlotExecution, LocationAccess, ReferenceKind, StaticReference, StorageRelation,
+    AccessKind, AccessOccurrence, ByteSelection, ControlAction, ControlBoundary, ControlTarget,
+    DelaySlot, DelaySlotExecution, LocationAccess, ReferenceKind, RelativeBytes, StaticReference,
+    StorageRelation,
 };
 
 use crate::{
@@ -153,6 +154,43 @@ pub struct MemoryLocation {
     pub address: MemoryAddress,
     /// Transfer width or merge rule.
     pub width: MemoryWidth,
+    /// Which bytes of the containing block are transferred, in address order.
+    pub selection: ByteSelection,
+}
+
+impl MemoryLocation {
+    fn bytes(self) -> RelativeBytes {
+        RelativeBytes {
+            displacement: self.address.offset,
+            width: width_bytes(self.width),
+            selection: self.selection,
+        }
+    }
+
+    /// Resolve the transferred bytes given a base value. Register zero
+    /// ignores the supplied value. Invalid block dimensions return None.
+    pub fn resolve(self, base_value: u32) -> Option<Reference> {
+        let base = if self.address.base == GeneralRegister::ZERO {
+            0
+        } else {
+            base_value
+        };
+        let range = self.bytes().offsets(base as u8)?;
+        Some(Reference::Memory {
+            address: base.wrapping_add_signed(range.start),
+            byte_len: range.len() as u8,
+        })
+    }
+
+    fn relation(self, other: Self) -> StorageRelation {
+        if self.address.base != other.address.base {
+            return StorageRelation::Unknown;
+        }
+        self.bytes().relation(
+            other.bytes(),
+            (self.address.base == GeneralRegister::ZERO).then_some(0),
+        )
+    }
 }
 
 /// Allegrex architectural storage.
@@ -210,7 +248,7 @@ pub enum Reference {
     Memory {
         /// First referenced virtual byte address.
         address: u32,
-        /// Referenced byte count or merge-register width.
+        /// Number of bytes actually transferred.
         byte_len: u8,
     },
     /// Statically formed address without a claimed data transfer.
@@ -957,14 +995,36 @@ fn cpu_memory(
 ) {
     let (load, width, linked, conditional) = cpu_memory_kind(operation);
     read_gpr(accesses, base);
-    let memory = Location::Memory(MemoryLocation {
+    let access = MemoryLocation {
         address: MemoryAddress { base, offset },
         width,
-    });
+        selection: match operation {
+            MemoryOperation::LoadWordLeft | MemoryOperation::StoreWordLeft => {
+                ByteSelection::Through { element_bytes: 1 }
+            }
+            MemoryOperation::LoadWordRight | MemoryOperation::StoreWordRight => {
+                ByteSelection::From { element_bytes: 1 }
+            }
+            _ => ByteSelection::Contiguous,
+        },
+    };
+    let memory = Location::Memory(access);
     if load {
         read(accesses, memory, AccessOccurrence::Always);
-        if matches!(width, MemoryWidth::Merge(_)) {
-            read_gpr(accesses, register);
+        if let MemoryWidth::Merge(size) = width
+            && register != GeneralRegister::ZERO
+            && register != base
+        {
+            let old = Location::GeneralRegister(register);
+            if base != GeneralRegister::ZERO {
+                read(accesses, old, AccessOccurrence::Conditional);
+            } else if access
+                .bytes()
+                .offsets(0)
+                .is_some_and(|r| r.len() < usize::from(size))
+            {
+                read(accesses, old, AccessOccurrence::Always);
+            }
         }
         write_gpr(accesses, register, AccessOccurrence::Always);
     } else {
@@ -1003,9 +1063,7 @@ fn cpu_memory(
     }
     add_memory_reference(
         references,
-        base,
-        offset,
-        width_bytes(width),
+        access,
         if load {
             ReferenceKind::Read
         } else {
@@ -1044,10 +1102,12 @@ fn scalar_floating_memory(
     references: &mut Vec<StaticReference<Reference>>,
 ) {
     read_gpr(accesses, base);
-    let memory = Location::Memory(MemoryLocation {
+    let access = MemoryLocation {
         address: MemoryAddress { base, offset },
         width: MemoryWidth::Known(4),
-    });
+        selection: ByteSelection::Contiguous,
+    };
+    let memory = Location::Memory(access);
     if store {
         read(
             accesses,
@@ -1065,9 +1125,7 @@ fn scalar_floating_memory(
     }
     add_memory_reference(
         references,
-        base,
-        offset,
-        4,
+        access,
         if store {
             ReferenceKind::Write
         } else {
@@ -1126,13 +1184,19 @@ fn vfpu_accesses(
                 MemoryWidth::Known(vector_byte_len(size))
             };
             read_gpr(accesses, *base);
-            let memory = Location::Memory(MemoryLocation {
+            let access = MemoryLocation {
                 address: MemoryAddress {
                     base: *base,
                     offset: offset.value(),
                 },
                 width,
-            });
+                selection: match operation {
+                    VfpuOperation::StoreLeft => ByteSelection::Through { element_bytes: 4 },
+                    VfpuOperation::StoreRight => ByteSelection::From { element_bytes: 4 },
+                    _ => ByteSelection::Contiguous,
+                },
+            };
+            let memory = Location::Memory(access);
             let vector = vfpu_vector(*vector, size);
             let store = matches!(
                 operation,
@@ -1150,9 +1214,7 @@ fn vfpu_accesses(
             }
             add_memory_reference(
                 references,
-                *base,
-                offset.value(),
-                vector_byte_len(size),
+                access,
                 if store {
                     ReferenceKind::Write
                 } else {
@@ -1729,20 +1791,17 @@ fn add_address_reference(
 
 fn add_memory_reference(
     references: &mut Vec<StaticReference<Reference>>,
-    base: GeneralRegister,
-    offset: i16,
-    byte_len: u8,
+    access: MemoryLocation,
     kind: ReferenceKind,
     occurrence: AccessOccurrence,
 ) {
-    if base == GeneralRegister::ZERO {
+    if access.address.base == GeneralRegister::ZERO
+        && let Some(target) = access.resolve(0)
+    {
         add_reference(
             references,
             StaticReference {
-                target: Reference::Memory {
-                    address: offset as i32 as u32,
-                    byte_len,
-                },
+                target,
                 kind,
                 occurrence,
             },
@@ -1824,13 +1883,7 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
         | (Location::VfpuVectorLane { .. }, Location::VfpuMatrix { .. })
         | (Location::VfpuMatrix { .. }, Location::VfpuVectorLane { .. })
         | (Location::VfpuMatrix { .. }, Location::VfpuMatrix { .. }) => Unknown,
-        (Location::Memory(left), Location::Memory(right)) => {
-            if left.address == right.address {
-                Overlapping
-            } else {
-                Unknown
-            }
-        }
+        (Location::Memory(left), Location::Memory(right)) => left.relation(*right),
         _ => Disjoint,
     }
 }

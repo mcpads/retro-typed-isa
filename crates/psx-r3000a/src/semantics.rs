@@ -1,8 +1,9 @@
 //! Complete static meaning for the PlayStation R3000A and GTE profile.
 
 use typed_isa_core::{
-    AccessKind, AccessOccurrence, ControlAction, ControlBoundary, ControlTarget, DelaySlot,
-    DelaySlotExecution, LocationAccess, ReferenceKind, StaticReference, StorageRelation,
+    AccessKind, AccessOccurrence, ByteSelection, ControlAction, ControlBoundary, ControlTarget,
+    DelaySlot, DelaySlotExecution, LocationAccess, ReferenceKind, RelativeBytes, StaticReference,
+    StorageRelation,
 };
 
 use crate::{CodeLocation, EncodeError, GteCommand, GteOpcode, Instruction, Register};
@@ -127,50 +128,44 @@ impl MemoryLocation {
         } else {
             base_value
         };
-        let offset = self.offsets((base & 3) as i32);
+        if self.merge.is_none() {
+            return Reference {
+                address: base.wrapping_add_signed(i32::from(self.displacement)),
+                byte_len: self.byte_len,
+            };
+        }
+        let offset = self
+            .bytes()
+            .offsets(base as u8)
+            .expect("a word merge selects whole bytes of a four-byte block");
         Reference {
             address: base.wrapping_add_signed(offset.start),
-            byte_len: (offset.end - offset.start) as u8,
+            byte_len: offset.len() as u8,
         }
     }
 
-    // Relative to the same base, even across a 32-bit wrap. The displacement
-    // and the possible three-byte correction both fit comfortably in i32.
-    fn offsets(self, low: i32) -> core::ops::Range<i32> {
-        let d = i32::from(self.displacement);
-        let lane = (low + d) & 3;
-        match self.merge {
-            Some(MergeSide::Left) => d - lane..d + 1,
-            Some(MergeSide::Right) => d..d + 4 - lane,
-            None => d..d + i32::from(self.byte_len),
+    fn bytes(self) -> RelativeBytes {
+        RelativeBytes {
+            displacement: self.displacement,
+            width: if self.merge.is_some() {
+                4
+            } else {
+                self.byte_len
+            },
+            selection: match self.merge {
+                Some(MergeSide::Left) => ByteSelection::Through { element_bytes: 1 },
+                Some(MergeSide::Right) => ByteSelection::From { element_bytes: 1 },
+                None => ByteSelection::Contiguous,
+            },
         }
     }
 
     fn relation(self, other: Self) -> StorageRelation {
-        use StorageRelation::*;
         if self.base != other.base {
-            return Unknown;
+            return StorageRelation::Unknown;
         }
-        let compare = |low| {
-            let a = self.offsets(low);
-            let b = other.offsets(low);
-            if a == b {
-                Same
-            } else if a.start < b.end && b.start < a.end {
-                Overlapping
-            } else {
-                Disjoint
-            }
-        };
-        let first = compare(0);
-        if self.base == Register::ZERO
-            || (self.merge.is_none() && other.merge.is_none())
-            || (1..4).all(|low| compare(low) == first)
-        {
-            first
-        } else {
-            Unknown
-        }
+        self.bytes()
+            .relation(other.bytes(), (self.base == Register::ZERO).then_some(0))
     }
 }
 

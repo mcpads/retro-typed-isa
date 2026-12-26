@@ -30,6 +30,30 @@ See [IDT R30xx, Appendix A](https://cgi.cse.unsw.edu.au/~cs3231/doc/R3000.pdf),
 and the [EE Core manual, BEQL and BLTZALL](https://raw.githubusercontent.com/DarrenRainey/PS2-Programming-Docs/master/EE_Core_Instruction_Set_Manual.pdf).
 For BLTZALL, the operation on p. 42 explicitly nullifies the slot on false.
 
+## Partial loads and stores
+
+Use `MemoryLocation::resolve(base)` to obtain the selected byte range.
+GPR zero ignores the supplied value. The three profiles that use
+`MemoryWidth` return `None` for invalid block dimensions. The R3000A
+keeps its existing direct return type. For struct literals on Allegrex,
+R5900 and VR4300, specify `selection` in addition to `address` and
+`width`. A merge width names the containing block. A resolved
+`Reference::Memory` reports the first transferred byte and actual count.
+
+Left transfers select bytes through the addressed byte on little-endian
+PS1, PSP and PS2. The native big-endian VR4300 profiles select bytes
+from it to the block end. Right transfers reverse those choices.
+The VR4300 profiles assume native data byte order, with reverse-endian
+user loads and stores outside their contract (NEC §12.9.2). SC/SCD
+references remain conditional even with a constant address.
+
+[PSP SVL.Q and SVR.Q](https://pspdev.github.io/vfpu-docs/#svlq) select
+whole 32-bit elements. [EE LQ and SQ](https://raw.githubusercontent.com/DarrenRainey/PS2-Programming-Docs/master/EE_Core_Instruction_Set_Manual.pdf)
+clear the low four address bits **after** adding the displacement.
+[VU LQC2 and SQC2](https://raw.githubusercontent.com/DarrenRainey/PS2-Programming-Docs/master/VU_Users_Manual.pdf)
+require alignment and retain the original effective address. This model
+does not dispatch alignment exceptions.
+
 ## PlayStation R3000A
 
 Crate source for [`psx-r3000a`](../../crates/psx-r3000a/src/lib.rs)

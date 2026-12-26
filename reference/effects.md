@@ -161,6 +161,13 @@ and symbolic memory must not be treated as independent merely because they have
 different operand names. The relation is part of the common protocol even though
 each profile owns the location representation.
 
+`RelativeBytes` compares short byte ranges derived from a common base
+in a 32- or 64-bit address space. `ByteSelection` uses increasing memory
+address order. The profile selects the block, element size and direction.
+With unknown base alignment, the helper compares every possible residue
+and returns `Unknown` when the relations differ. It does not establish
+base equality, address translation or device aliasing.
+
 The program counter is represented through control flow rather than duplicated as an
 ordinary storage write. Device registers reached through memory-mapped I/O remain
 memory locations; the device behavior behind them is outside this workspace.

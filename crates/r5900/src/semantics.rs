@@ -1,8 +1,9 @@
 //! Complete static meaning for the Sony/Toshiba R5900 profile.
 
 use typed_isa_core::{
-    AccessKind, AccessOccurrence, ControlAction, ControlBoundary, ControlTarget, DelaySlot,
-    DelaySlotExecution, LocationAccess, ReferenceKind, StaticReference, StorageRelation,
+    AccessKind, AccessOccurrence, ByteSelection, ControlAction, ControlBoundary, ControlTarget,
+    DelaySlot, DelaySlotExecution, LocationAccess, ReferenceKind, RelativeBytes, StaticReference,
+    StorageRelation,
 };
 
 use crate::{
@@ -163,6 +164,43 @@ pub struct MemoryLocation {
     pub address: MemoryAddress,
     /// Transfer width or merge rule.
     pub width: MemoryWidth,
+    /// Which bytes of the containing block are transferred, in address order.
+    pub selection: ByteSelection,
+}
+
+impl MemoryLocation {
+    fn bytes(self) -> RelativeBytes {
+        RelativeBytes {
+            displacement: self.address.offset,
+            width: width_bytes(self.width),
+            selection: self.selection,
+        }
+    }
+
+    /// Resolve the transferred bytes given a base value. Register zero
+    /// ignores the supplied value. Invalid block dimensions return None.
+    pub fn resolve(self, base_value: u32) -> Option<Reference> {
+        let base = if self.address.base == GeneralRegister::ZERO {
+            0
+        } else {
+            base_value
+        };
+        let range = self.bytes().offsets(base as u8)?;
+        Some(Reference::Memory {
+            address: base.wrapping_add_signed(range.start),
+            byte_len: range.len() as u8,
+        })
+    }
+
+    fn relation(self, other: Self) -> StorageRelation {
+        if self.address.base != other.address.base {
+            return StorageRelation::Unknown;
+        }
+        self.bytes().relation(
+            other.bytes(),
+            (self.address.base == GeneralRegister::ZERO).then_some(0),
+        )
+    }
 }
 
 /// Symbolic VU0 local-memory address.
@@ -236,7 +274,7 @@ pub enum Reference {
     Memory {
         /// First referenced virtual byte address.
         address: u32,
-        /// Referenced byte count or merge-register width.
+        /// Number of bytes actually transferred.
         byte_len: u8,
     },
     /// Statically formed main-memory address without a claimed transfer.
@@ -1172,14 +1210,43 @@ fn main_memory_accesses(
         _ => unreachable!(),
     };
     read_gpr(accesses, base, 8);
-    let memory = Location::Memory(MemoryLocation {
+    let access = MemoryLocation {
         address: MemoryAddress { base, offset },
         width,
-    });
+        selection: match form {
+            InstructionForm::Lq | InstructionForm::Sq => ByteSelection::Aligned,
+            InstructionForm::Lwl
+            | InstructionForm::Swl
+            | InstructionForm::Ldl
+            | InstructionForm::Sdl => ByteSelection::Through { element_bytes: 1 },
+            InstructionForm::Lwr
+            | InstructionForm::Swr
+            | InstructionForm::Ldr
+            | InstructionForm::Sdr => ByteSelection::From { element_bytes: 1 },
+            _ => ByteSelection::Contiguous,
+        },
+    };
+    let memory = Location::Memory(access);
     if load {
         read(accesses, memory, AccessOccurrence::Always);
-        if matches!(width, MemoryWidth::Merge(_)) {
-            read_gpr(accesses, register, register_width);
+        if let MemoryWidth::Merge(size) = width
+            && register != GeneralRegister::ZERO
+            && register != base
+        {
+            let old = Location::General(GeneralStorage {
+                register,
+                byte_offset: 0,
+                byte_len: register_width,
+            });
+            if base != GeneralRegister::ZERO {
+                read(accesses, old, AccessOccurrence::Conditional);
+            } else if access
+                .bytes()
+                .offsets(0)
+                .is_some_and(|r| r.len() < usize::from(size))
+            {
+                read(accesses, old, AccessOccurrence::Always);
+            }
         }
         write_gpr(accesses, register, register_width, AccessOccurrence::Always);
     } else {
@@ -1188,9 +1255,7 @@ fn main_memory_accesses(
     }
     add_memory_reference(
         references,
-        base,
-        offset,
-        width_bytes(width),
+        access,
         if load {
             ReferenceKind::Read
         } else {
@@ -1209,10 +1274,12 @@ fn floating_memory_accesses(
 ) {
     let load = form == InstructionForm::Lwc1;
     read_gpr(accesses, base, 8);
-    let memory = Location::Memory(MemoryLocation {
+    let access = MemoryLocation {
         address: MemoryAddress { base, offset },
         width: MemoryWidth::Known(4),
-    });
+        selection: ByteSelection::Contiguous,
+    };
+    let memory = Location::Memory(access);
     if load {
         read(accesses, memory, AccessOccurrence::Always);
         write_floating(accesses, floating);
@@ -1222,9 +1289,7 @@ fn floating_memory_accesses(
     }
     add_memory_reference(
         references,
-        base,
-        offset,
-        4,
+        access,
         if load {
             ReferenceKind::Read
         } else {
@@ -1243,10 +1308,12 @@ fn vector_main_memory_accesses(
 ) {
     let load = form == InstructionForm::Lqc2;
     read_gpr(accesses, base, 8);
-    let memory = Location::Memory(MemoryLocation {
+    let access = MemoryLocation {
         address: MemoryAddress { base, offset },
         width: MemoryWidth::Known(16),
-    });
+        selection: ByteSelection::Contiguous,
+    };
+    let memory = Location::Memory(access);
     if load {
         read(accesses, memory, AccessOccurrence::Always);
         write_vector(accesses, vector, VectorDestinationMask::XYZW);
@@ -1256,9 +1323,7 @@ fn vector_main_memory_accesses(
     }
     add_memory_reference(
         references,
-        base,
-        offset,
-        16,
+        access,
         if load {
             ReferenceKind::Read
         } else {
@@ -1982,19 +2047,16 @@ fn add_address_reference(
 
 fn add_memory_reference(
     references: &mut Vec<StaticReference<Reference>>,
-    base: GeneralRegister,
-    offset: i16,
-    byte_len: u8,
+    access: MemoryLocation,
     kind: ReferenceKind,
 ) {
-    if base == GeneralRegister::ZERO {
+    if access.address.base == GeneralRegister::ZERO
+        && let Some(target) = access.resolve(0)
+    {
         add_reference(
             references,
             StaticReference {
-                target: Reference::Memory {
-                    address: offset as i32 as u32,
-                    byte_len,
-                },
+                target,
                 kind,
                 occurrence: AccessOccurrence::Always,
             },
@@ -2124,13 +2186,7 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
             Location::VectorState(VectorState::ClippingFlags),
             Location::VectorControl(VectorControlRegister::CLIPPING),
         ) => Overlapping,
-        (Location::Memory(left), Location::Memory(right)) => {
-            if left.address == right.address {
-                Overlapping
-            } else {
-                Unknown
-            }
-        }
+        (Location::Memory(left), Location::Memory(right)) => left.relation(*right),
         (Location::VectorMemory(left), Location::VectorMemory(right)) => {
             if left.address == right.address {
                 lane_relation(left.lanes, right.lanes)
