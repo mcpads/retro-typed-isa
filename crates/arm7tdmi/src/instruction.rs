@@ -526,13 +526,13 @@ macro_rules! four_bit_field {
                 }
             }
 
-            /// Returns the unrotated encoded value.
+            /// Returns the four-bit selector.
             pub const fn value(self) -> u8 {
                 self.0
             }
 
             pub(crate) const fn from_field(value: u32) -> Self {
-                Self(value as u8)
+                Self((value & 15) as u8)
             }
         }
     };
