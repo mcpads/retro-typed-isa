@@ -1055,8 +1055,8 @@ define_forms! {
     PsSum1 => ("ps_sum1", 0xfc00003e, 0x10000016, [Fpr21, Fpr16, Fpr6, Fpr11]);
     Mulli => ("mulli", 0xfc000000, 0x1c000000, [Gpr21, Gpr16, Signed16]);
     Subfic => ("subfic", 0xfc000000, 0x20000000, [Gpr21, Gpr16, Signed16]);
-    Cmpli => ("cmpli", 0xfc400000, 0x28000000, [CrField23, Gpr16, Unsigned16]);
-    Cmpi => ("cmpi", 0xfc400000, 0x2c000000, [CrField23, Gpr16, Signed16]);
+    Cmpli => ("cmpli", 0xfc600000, 0x28000000, [CrField23, Gpr16, Unsigned16]);
+    Cmpi => ("cmpi", 0xfc600000, 0x2c000000, [CrField23, Gpr16, Signed16]);
     Addic => ("addic", 0xfc000000, 0x30000000, [Gpr21, Gpr16, Signed16]);
     Addic_ => ("addic.", 0xfc000000, 0x34000000, [Gpr21, Gpr16, Signed16]);
     Addi => ("addi", 0xfc000000, 0x38000000, [Gpr21, Gpr16, Signed16]);
@@ -1093,8 +1093,8 @@ define_forms! {
     Addze => ("addze", 0xfc00fbfe, 0x7c000194, [Gpr21, Gpr16]);
     And => ("and", 0xfc0007fe, 0x7c000038, [Gpr16, Gpr21, Gpr11]);
     Andc => ("andc", 0xfc0007fe, 0x7c000078, [Gpr16, Gpr21, Gpr11]);
-    Cmp => ("cmp", 0xfc4007ff, 0x7c000000, [CrField23, Gpr16, Gpr11]);
-    Cmpl => ("cmpl", 0xfc4007ff, 0x7c000040, [CrField23, Gpr16, Gpr11]);
+    Cmp => ("cmp", 0xfc6007ff, 0x7c000000, [CrField23, Gpr16, Gpr11]);
+    Cmpl => ("cmpl", 0xfc6007ff, 0x7c000040, [CrField23, Gpr16, Gpr11]);
     Cntlzw => ("cntlzw", 0xfc00fffe, 0x7c000034, [Gpr16, Gpr21]);
     Dcbf => ("dcbf", 0xffe007ff, 0x7c0000ac, [Gpr16, Gpr11]);
     Dcbi => ("dcbi", 0xffe007ff, 0x7c0003ac, [Gpr16, Gpr11]);

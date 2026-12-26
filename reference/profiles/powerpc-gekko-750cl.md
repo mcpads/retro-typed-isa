@@ -18,6 +18,15 @@ branches, link-producing transfers, LR/CTR indirect targets, synchronous traps a
 system calls, and dedicated exception returns without delay slots. Return mnemonics
 that alias branch-to-LR forms remain indirect branches at the ISA layer.
 
+**Integer predicates.** The 32-bit processors reject L=1 in integer
+compares. Valid compares copy XER.SO into the selected CR field.
+TW and TWI test the union of signed and unsigned relations in TO.
+The operands, including a sign-extended immediate, can make the trap
+certain or impossible. Only a possible trap accesses the exception
+save registers. Neither trap form nor TLBIE writes its input GPR.
+See the instruction descriptions in the [Gekko manual](https://doc.kodewerx.org/documents/gekko_user_manual.pdf)
+and [750CL manual](https://fail0verflow.com/media/files/ppc_750cl.pdf).
+
 **References and classification.** Direct branch displacements form code targets;
 absolute operands produce static references when the instruction form establishes an
 address. Every word is classified under the selected processor profile, so an SPR

@@ -226,8 +226,12 @@ pub(crate) fn semantics(
     let mut accesses = Vec::new();
     let mut references = Vec::new();
     derive_accesses(instruction, &mut accesses, &mut references);
+    let control_flow = control_flow(instruction, next);
+    if let Some(occurrence) = control_flow.trap_occurrence() {
+        exception_entry(&mut accesses, occurrence);
+    }
     Ok(InstructionSemantics {
-        control_flow: control_flow(instruction, next),
+        control_flow,
         location_accesses: accesses,
         static_references: references,
     })
@@ -287,17 +291,24 @@ fn control_flow(instruction: &Instruction, next: AnalysisPoint) -> ControlFlow {
             fallthrough: None,
             delay_slot: None,
         },
-        InstructionForm::Tw | InstructionForm::Twi => ControlFlow {
-            action: ControlAction::Boundary(ControlBoundary::Trap {
-                kind: Boundary::Trap,
-                target: Some(ControlTarget::Indirect(
-                    IndirectTarget::ProgramExceptionVector,
-                )),
-                resume: None,
-            }),
-            fallthrough: Some(next),
-            delay_slot: None,
-        },
+        InstructionForm::Tw | InstructionForm::Twi => {
+            let taken = trap_predicate(instruction);
+            ControlFlow {
+                action: if taken == Some(false) {
+                    ControlAction::Continue
+                } else {
+                    ControlAction::Boundary(ControlBoundary::Trap {
+                        kind: Boundary::Trap,
+                        target: Some(ControlTarget::Indirect(
+                            IndirectTarget::ProgramExceptionVector,
+                        )),
+                        resume: None,
+                    })
+                },
+                fallthrough: (taken != Some(true)).then_some(next),
+                delay_slot: None,
+            }
+        }
         InstructionForm::Rfi => ControlFlow {
             action: ControlAction::ExceptionReturn {
                 target: IndirectTarget::ReturnFromInterrupt,
@@ -311,6 +322,42 @@ fn control_flow(instruction: &Instruction, next: AnalysisPoint) -> ControlFlow {
             delay_slot: None,
         },
     }
+}
+
+// TO selects a union of signed LT/GT, EQ and unsigned LT/GT. The
+// signed and unsigned orderings disagree exactly when the signs differ.
+// All five outcomes are possible for independent GPRs. A sign-extended
+// immediate can only reach the endpoints 0 and -1 of its own sign group.
+fn trap_predicate(instruction: &Instruction) -> Option<bool> {
+    let [
+        Operand::TrapCondition(to),
+        Operand::GeneralRegister(left),
+        right,
+    ] = instruction.operands()
+    else {
+        unreachable!("validated trap operands")
+    };
+    let (both_less, both_greater, negative_left, negative_right) = match right {
+        Operand::GeneralRegister(r) => {
+            let distinct = left != r;
+            (distinct, distinct, distinct, distinct)
+        }
+        Operand::SignedImmediate(value) => (*value != 0, *value != -1, *value >= 0, *value < 0),
+        _ => unreachable!("validated right operand"),
+    };
+    let hits = |bits| to.value() & bits != 0;
+    let equal = hits(0b00100);
+    for (possible, bits) in [
+        (both_less, 0b10010),
+        (both_greater, 0b01001),
+        (negative_left, 0b10001),
+        (negative_right, 0b01010),
+    ] {
+        if possible && hits(bits) != equal {
+            return None;
+        }
+    }
+    Some(equal)
 }
 
 fn branch_action(
@@ -390,6 +437,23 @@ fn non_memory_operand_accesses(
         | InstructionForm::Sync
         | InstructionForm::Eieio
         | InstructionForm::Tlbsync => {}
+        InstructionForm::Tw | InstructionForm::Twi | InstructionForm::Tlbie => {
+            for operand in instruction.operands() {
+                read_operand(accesses, *operand);
+            }
+        }
+        InstructionForm::Addi | InstructionForm::Addis => {
+            write_operand(accesses, instruction.operands()[0]);
+            if let Operand::GeneralRegister(base) = instruction.operands()[1]
+                && base.value() != 0
+            {
+                read(
+                    accesses,
+                    Location::GeneralRegister(base),
+                    AccessOccurrence::Always,
+                );
+            }
+        }
         InstructionForm::Mfspr => {
             write_operand(accesses, instruction.operands()[0]);
             read_operand(accesses, instruction.operands()[1]);
@@ -540,10 +604,30 @@ fn non_memory_operand_accesses(
             }
             if is_floating_compare_form(form) {
                 read_write(accesses, Location::FloatingStatusControl);
+            } else if matches!(
+                form,
+                InstructionForm::Cmp
+                    | InstructionForm::Cmpl
+                    | InstructionForm::Cmpi
+                    | InstructionForm::Cmpli
+            ) {
+                read(
+                    accesses,
+                    Location::IntegerExceptionField(IntegerExceptionField::SummaryOverflow),
+                    AccessOccurrence::Always,
+                );
             }
         }
         InstructionForm::Rlwimi => {
-            read_operand(accesses, instruction.operands()[0]);
+            let [.., Operand::ShiftOrMaskBit(mb), Operand::ShiftOrMaskBit(me)] =
+                instruction.operands()
+            else {
+                unreachable!("validated rotate mask")
+            };
+            // An inclusive wraparound mask can also replace all 32 bits.
+            if (me.value() + 1) % 32 != mb.value() {
+                read_operand(accesses, instruction.operands()[0]);
+            }
             write_operand(accesses, instruction.operands()[0]);
             for operand in &instruction.operands()[1..] {
                 read_operand(accesses, *operand);
@@ -604,21 +688,6 @@ fn control_and_system_accesses(
                 );
             }
         }
-        Sc | Tw | Twi => {
-            if matches!(form, Tw | Twi) {
-                for operand in instruction.operands() {
-                    read_operand(accesses, *operand);
-                }
-            }
-            exception_entry(
-                accesses,
-                if form == Sc {
-                    AccessOccurrence::Always
-                } else {
-                    AccessOccurrence::Conditional
-                },
-            );
-        }
         Rfi => {
             for register in [
                 SpecialPurposeRegister::SaveRestore0,
@@ -642,9 +711,6 @@ fn control_and_system_accesses(
             AccessOccurrence::Always,
         ),
         Tlbie => {
-            for operand in instruction.operands() {
-                read_operand(accesses, *operand);
-            }
             write(
                 accesses,
                 Location::Implicit(ImplicitState::Tlb),
