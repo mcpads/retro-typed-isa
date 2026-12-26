@@ -202,3 +202,33 @@ fn a7_in_a_movem_list_does_not_override_the_final_postincrement() {
     let wrong = body(&[0x48e7, 0x8001, 0x7001, 0x588f, 0x201f, RTS]);
     assert!(verify(&wrong, entry(M::User), &leaf(&[reg(0)])).is_err());
 }
+
+#[test]
+fn saving_a_link_frame_pointer_protects_it_across_a_volatile_callee() {
+    // LINK a6,#-4 / MOVEM.L a6,-(a7) / JSR $2000.L /
+    // MOVEM.L (a7)+,a6 / UNLK a6 / RTS.
+    let calls = [Call {
+        input: 2,
+        target: P::new(Pc::new(0x2000), M::User),
+        preserves: &[],
+        returns: (),
+    }];
+    let saved = [reg(14)];
+    let c = Contract {
+        calls: &calls,
+        ..leaf(&saved)
+    };
+    for (mask, live) in [(0x0002, true), (0x0004, false)] {
+        let ops = body(&[
+            0x4e56, 0xfffc, 0x48e7, mask, 0x4eb9, 0, 0x2000, 0x4cdf, 0x4000, 0x4e5e, RTS,
+        ]);
+        let r = verify(&ops, entry(M::User), &c);
+        assert_eq!(r.is_ok(), live, "{r:?}");
+        if let Ok(p) = r {
+            assert_eq!(p.peak, 16);
+        }
+    }
+    // A second LINK saves the previous pointer, even with the same An.
+    let nested = body(&[0x4e56, 0, 0x4e56, 0xfffc, 0x4e5e, 0x4e5e, RTS]);
+    verify(&nested, entry(M::User), &leaf(&saved)).unwrap();
+}

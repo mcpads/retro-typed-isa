@@ -12,8 +12,16 @@ use typed_isa_core::{PathStep, StaticSemantics};
 type Result<T = Effect<Mode>> = std::result::Result<T, Violation>;
 type Frame = State<R>;
 
-fn returned(origin: Option<R>, expected: Mode, current: Mode, exchange: bool) -> Result {
-    if origin != Some(R::LINK) || expected == Mode::Unknown || (!exchange && current != expected) {
+fn returned(
+    origin: Option<super::state::Value<R>>,
+    expected: Mode,
+    current: Mode,
+    exchange: bool,
+) -> Result {
+    if origin != Some(super::state::Value::Entry(R::LINK))
+        || expected == Mode::Unknown
+        || (!exchange && current != expected)
+    {
         return Err(Violation::Return);
     }
     Ok(Effect::Return)

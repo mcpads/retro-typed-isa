@@ -64,8 +64,9 @@ Only a complete longword can recover an arbitrary register identity.
 MOVEM predecrement writes from A7 toward D0. Postincrement reads in
 the other direction and leaves the updated base in A7 even if A7 is
 selected. Word loads sign extend. LINK with a nonpositive displacement
-establishes a frame pointer. UNLK needs that exact live pointer and a
-complete stack slot. See M68000PRM sections 2.2 and 4.
+establishes a frame pointer. A complete longword save can preserve
+the frame pointer itself across a call or nested LINK. UNLK needs
+that exact pointer and a complete live stack slot. See M68000PRM sections 2.2 and 4.
 
 ## W65C816
 

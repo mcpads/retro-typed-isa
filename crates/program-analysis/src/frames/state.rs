@@ -6,11 +6,11 @@ use std::collections::BTreeMap;
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Save<R> {
     bytes: u32,
-    source: R,
+    source: Value<R>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Value<R> {
+pub(super) enum Value<R> {
     Entry(R),
     #[cfg(feature = "m68000")]
     FramePointer(u32),
@@ -44,19 +44,12 @@ impl<R: Copy + Eq> State<R> {
         common.saves.retain(|k, v| other.saves.get(k) == Some(v));
         Some(common)
     }
-    pub fn get(&self, r: R) -> Option<R> {
-        match self.registers.iter().find(|(reg, _)| *reg == r)?.1? {
-            Value::Entry(src) => Some(src),
-            #[cfg(feature = "m68000")]
-            Value::FramePointer(_) => None,
-        }
-    }
-    pub fn set(&mut self, r: R, value: Option<R>) {
-        self.write(r, value.map(Value::Entry));
+    pub fn get(&self, r: R) -> Option<Value<R>> {
+        self.registers.iter().find(|(reg, _)| *reg == r)?.1
     }
     #[cfg(feature = "m68000")]
     pub fn mark(&mut self, r: R) {
-        self.write(r, Some(Value::FramePointer(self.depth)))
+        self.set(r, Some(Value::FramePointer(self.depth)))
     }
     #[cfg(feature = "m68000")]
     pub fn unwind(&mut self, r: R) -> Result<(), Violation> {
@@ -67,7 +60,7 @@ impl<R: Copy + Eq> State<R> {
         };
         self.release(self.depth.checked_sub(*depth).ok_or(Violation::Stack)?)
     }
-    fn write(&mut self, r: R, value: Option<Value<R>>) {
+    pub fn set(&mut self, r: R, value: Option<Value<R>>) {
         if let Some((_, v)) = self.registers.iter_mut().find(|(reg, _)| *reg == r) {
             *v = value
         }
@@ -95,7 +88,12 @@ impl<R: Copy + Eq> State<R> {
             .filter(|&k| bytes > 0 && k >= bytes)
             .ok_or(Violation::Stack)
     }
-    pub fn store(&mut self, offset: u32, bytes: u32, source: Option<R>) -> Result<(), Violation> {
+    pub fn store(
+        &mut self,
+        offset: u32,
+        bytes: u32,
+        source: Option<Value<R>>,
+    ) -> Result<(), Violation> {
         let high = self.key(offset, bytes)?;
         let low = high - bytes;
         self.saves.retain(|&k, s| k <= low || k - s.bytes >= high);
@@ -104,7 +102,7 @@ impl<R: Copy + Eq> State<R> {
         }
         Ok(())
     }
-    pub fn load(&self, offset: u32, bytes: u32) -> Result<Option<R>, Violation> {
+    pub fn load(&self, offset: u32, bytes: u32) -> Result<Option<Value<R>>, Violation> {
         let k = self.key(offset, bytes)?;
         Ok(self
             .saves

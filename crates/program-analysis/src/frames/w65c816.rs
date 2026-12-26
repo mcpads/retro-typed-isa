@@ -62,7 +62,9 @@ fn stack(
     }
     if pull {
         let r = dest.ok_or(Violation::Unsupported)?;
-        let original = s.load(0, bytes)?.filter(|&v| v == r && bytes == width(r));
+        let original = s
+            .load(0, bytes)?
+            .filter(|&v| v == super::state::Value::Entry(r) && bytes == width(r));
         s.set(r, original);
         s.release(bytes)?;
     } else {

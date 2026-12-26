@@ -227,7 +227,11 @@ fn verify<S: Machine>(
                 if s.depth != 0 {
                     return Err(Violation::Stack);
                 }
-                if let Some(k) = contract.preserves.iter().position(|&r| s.get(r) != Some(r)) {
+                if let Some(k) = contract
+                    .preserves
+                    .iter()
+                    .position(|&r| s.get(r) != Some(state::Value::Entry(r)))
+                {
                     return Err(Violation::Preserve(k));
                 }
                 exits.borrow_mut()[i] = true;
