@@ -93,8 +93,9 @@ and disjoint from code and literals. All ordinary policy checks and
 other regions remain in force. The result covers this entry and graph.
 Use the [installed byte check](image.md#installed-bytes) to compare
 instructions and words to the output. The caller establishes that those
-bytes are present at entry and accounts for physical aliases, external
-writers, opaque exits, interrupts and device behavior.
+bytes are present at entry. Use the [storage check](image.md#storage-aliases)
+for declared aliases. The caller owns mapping validity, external writers,
+opaque exits, interrupts and device behavior.
 
 ### SuperH address updates
 

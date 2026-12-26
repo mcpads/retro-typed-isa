@@ -21,7 +21,8 @@ mod w65c816;
 mod z80;
 pub(super) use image::validate_image;
 pub use image::{
-    Image, ImageAddress, ImageError, ImagePart, ImageRegion, OutputError, PreparedImage,
+    Image, ImageAddress, ImageError, ImagePart, ImageRegion, MappedError, MappedImage, OutputError,
+    PreparedImage, StorageError, StorageTarget, StorageWindow,
 };
 pub use policy::{Policy, Reason, StridedViolation, Violation};
 

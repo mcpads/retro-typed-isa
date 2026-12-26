@@ -1,0 +1,245 @@
+//! Check write aliases under an explicit, fixed CPU-to-storage map.
+use super::{
+    ByteSpan, ImageError, ImagePart, LocatedPoint, MemoryProfile, Policy, PreparedImage,
+    RegisterAnalysis, Violation,
+};
+use std::hash::Hash;
+
+mod windows;
+use windows::{Piece, Windows};
+
+/// A contiguous logical view of storage. The caller assigns space IDs.
+/// Windows can mirror any portion of the same space in any order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StorageWindow {
+    /// Inclusive CPU byte interval.
+    pub logical: ByteSpan,
+    /// Identity of the underlying storage, shared by all its views.
+    pub space: u32,
+    /// Byte in that space corresponding to `logical.first()`.
+    pub offset: u32,
+}
+
+/// A map cannot establish the identity of all protected bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum StorageError {
+    /// Two windows claim the same logical byte.
+    #[error(transparent)]
+    Windows(#[from] crate::bounds::Error),
+    /// The last storage offset exceeds the 32-bit space.
+    #[error("storage offset overflow in window {0}")]
+    Overflow(usize),
+    /// Code, a literal, a protected range or an exception has a gap.
+    #[error("no storage window for protected byte {0:#010x}")]
+    Unmapped(u32),
+    /// Two bytes of the fixed inventory would occupy the same storage.
+    #[error("fixed bytes {first:#010x} and {second:#010x} alias")]
+    Overlap {
+        /// Logical byte of one instruction or literal.
+        first: u32,
+        /// Distinct logical byte of the same or another item.
+        second: u32,
+    },
+    /// A writable exception aliases code or a literal.
+    #[error("exception {exception} in region {region} aliases fixed byte {address:#010x}")]
+    Exception {
+        /// Original region index.
+        region: usize,
+        /// Index in that region's exceptions.
+        exception: usize,
+        /// Protected logical byte.
+        address: u32,
+    },
+}
+
+/// Source of protection for a write through a different logical address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StorageTarget {
+    /// Instruction, literal or image region.
+    Image(ImagePart),
+    /// Index in [Policy::protected].
+    Protected(usize),
+}
+
+/// Failure of either the ordinary logical checks or the storage check.
+#[derive(Debug, thiserror::Error)]
+pub enum MappedError<E: std::error::Error + 'static> {
+    /// A logical permission, flow or image check failed.
+    #[error(transparent)]
+    Image(#[from] ImageError<E>),
+    /// The caller supplied no storage identity for a written byte.
+    #[error("input {input}, operand {operand} writes unmapped byte {address:#010x}")]
+    Unmapped {
+        /// Original instruction index.
+        input: usize,
+        /// Operand index including split portions.
+        operand: usize,
+        /// First missing logical byte.
+        address: u32,
+    },
+    /// A logical permission would allow a write through another view.
+    #[error(
+        "input {input}, operand {operand} writes {address:#010x}, alias of {target:?} at {alias:#010x}"
+    )]
+    Alias {
+        /// Original instruction index.
+        input: usize,
+        /// Operand index including split portions.
+        operand: usize,
+        /// Logical byte written.
+        address: u32,
+        /// Logical address in the protected view.
+        alias: u32,
+        /// Protection declaration occupying that byte.
+        target: StorageTarget,
+    },
+}
+
+impl<E: std::error::Error + 'static> From<Violation> for MappedError<E> {
+    fn from(value: Violation) -> Self {
+        Self::Image(ImageError::Memory(value))
+    }
+}
+
+/// An inventory and logical policy under one explicit mapping. Construct
+/// with [PreparedImage::map_storage]. Reuse only while the map is stable.
+pub struct MappedImage<'a, S: MemoryProfile> {
+    image: &'a PreparedImage<'a, S>,
+    policy: Policy<'a>,
+    windows: Windows,
+    fixed: Vec<(Piece, ImagePart)>,
+    protected: Vec<(Piece, StorageTarget)>,
+}
+
+impl<S: MemoryProfile> std::fmt::Debug for MappedImage<'_, S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MappedImage")
+            .field("image", &self.image)
+            .field("policy", &self.policy)
+            .field("windows", &self.windows)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<S: MemoryProfile> PreparedImage<'_, S> {
+    /// Project code, literals, image regions and policy protections into
+    /// caller-declared storage. Each protected byte and each reachable
+    /// write needs a mapping. Read permissions remain in logical space.
+    /// Exceptions apply only to writes at their declared logical addresses.
+    pub fn map_storage<'a>(
+        &'a self,
+        windows: &[StorageWindow],
+        policy: &Policy<'a>,
+    ) -> Result<MappedImage<'a, S>, StorageError> {
+        let windows = Windows::new(windows)?;
+        let mut fixed = Vec::with_capacity(self.spans.len());
+        for (i, &span) in self.spans.iter().enumerate() {
+            let parts = windows.project(span).map_err(StorageError::Unmapped)?;
+            fixed.extend(parts.map(|p| (p, self.part(i))));
+        }
+        fixed.sort_by_key(|(p, _)| p.start());
+        for pair in fixed.windows(2) {
+            if let Some((first, second)) = pair[0].0.overlap(pair[1].0) {
+                return Err(StorageError::Overlap { first, second });
+            }
+        }
+        let mut mapped = MappedImage {
+            image: self,
+            policy: *policy,
+            windows,
+            fixed,
+            protected: Vec::new(),
+        };
+        for (region, r) in self.regions.iter().enumerate() {
+            mapped.protect(r.bytes, StorageTarget::Image(ImagePart::Region(region)))?;
+            for (exception, &bytes) in r.exceptions.iter().enumerate() {
+                let parts = mapped
+                    .windows
+                    .project(bytes)
+                    .map_err(StorageError::Unmapped)?;
+                for part in parts {
+                    if let Some((_, address, _)) = mapped.fixed_overlap(part) {
+                        return Err(StorageError::Exception {
+                            region,
+                            exception,
+                            address,
+                        });
+                    }
+                }
+            }
+        }
+        for (i, &span) in policy.protected.iter().enumerate() {
+            mapped.protect(span, StorageTarget::Protected(i))?;
+        }
+        Ok(mapped)
+    }
+}
+
+impl<S: MemoryProfile> MappedImage<'_, S> {
+    fn protect(&mut self, bytes: ByteSpan, target: StorageTarget) -> Result<(), StorageError> {
+        let parts = self
+            .windows
+            .project(bytes)
+            .map_err(StorageError::Unmapped)?;
+        self.protected.extend(parts.map(|p| (p, target)));
+        Ok(())
+    }
+
+    fn fixed_overlap(&self, piece: Piece) -> Option<(u32, u32, StorageTarget)> {
+        // The projected fixed intervals are disjoint, including split spans.
+        let i = self.fixed.partition_point(|(p, _)| p.end() < piece.start());
+        let &(other, part) = self.fixed.get(i)?;
+        let (address, alias) = piece.overlap(other)?;
+        Some((address, alias, StorageTarget::Image(part)))
+    }
+
+    fn conflict(&self, piece: Piece) -> Option<(u32, u32, StorageTarget)> {
+        self.fixed_overlap(piece).or_else(|| {
+            self.protected.iter().find_map(|&(other, target)| {
+                let (address, alias) = piece.overlap(other)?;
+                // This view already passed the logical whole-operand check.
+                (address != alias).then_some((address, alias, target))
+            })
+        })
+    }
+
+    /// Run the same logical verification as [PreparedImage::verify] and
+    /// reject every possible write to a protected alias.
+    pub fn verify(
+        &self,
+        entry: S::AnalysisPoint,
+        locations: &[S::Location],
+        inputs: &[(S::Location, u32)],
+    ) -> Result<RegisterAnalysis<S>, MappedError<S::SemanticError>>
+    where
+        S::CodeLocation: Hash,
+        S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
+    {
+        self.image.verify_with(
+            entry,
+            locations,
+            inputs,
+            &self.policy,
+            |input, operand, bytes| {
+                let mut pieces =
+                    self.windows
+                        .project(bytes)
+                        .map_err(|address| MappedError::Unmapped {
+                            input,
+                            operand,
+                            address,
+                        })?;
+                if let Some((address, alias, target)) = pieces.find_map(|p| self.conflict(p)) {
+                    return Err(MappedError::Alias {
+                        input,
+                        operand,
+                        address,
+                        alias,
+                        target,
+                    });
+                }
+                Ok(())
+            },
+        )
+    }
+}

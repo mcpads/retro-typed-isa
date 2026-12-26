@@ -7,7 +7,9 @@ use std::{collections::BTreeMap, hash::Hash};
 use typed_isa_core::LocatedPoint;
 
 mod output;
+mod storage;
 pub use output::OutputError;
+pub use storage::{MappedError, MappedImage, StorageError, StorageTarget, StorageWindow};
 
 /// A code location in the logical byte space used for data permissions.
 /// Reject an instruction that crosses a boundary in that coordinate system.
@@ -120,7 +122,6 @@ pub struct Image<'a, S: MemoryProfile> {
 /// Validated instructions, immutable words and region boundaries shared by
 /// all checks on the same inventory. Obtain one with [Image::prepare].
 /// Preparation alone checks neither installed bytes nor reachable accesses.
-#[derive(Debug)]
 pub struct PreparedImage<'a, S: MemoryProfile> {
     code: &'a [(S::CodeLocation, S::Instruction)],
     regions: &'a [ImageRegion<'a>],
@@ -130,6 +131,17 @@ pub struct PreparedImage<'a, S: MemoryProfile> {
     // One span per instruction followed by one per literal in address order.
     spans: Vec<ByteSpan>,
     order: Vec<usize>,
+}
+
+impl<S: MemoryProfile> std::fmt::Debug for PreparedImage<'_, S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PreparedImage")
+            .field("profile", &S::PROFILE_ID)
+            .field("instructions", &self.code.len())
+            .field("literals", &self.pool.len())
+            .field("regions", &self.regions)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<'a, S: MemoryProfile> Image<'a, S> {
@@ -277,9 +289,24 @@ where
         inputs: &[(S::Location, u32)],
         policy: &Policy<'_>,
     ) -> Result<RegisterAnalysis<S>, ImageError<S::SemanticError>> {
+        self.verify_with(entry, locations, inputs, policy, |_, _, _| Ok(()))
+    }
+
+    fn verify_with<E>(
+        &self,
+        entry: S::AnalysisPoint,
+        locations: &[S::Location],
+        inputs: &[(S::Location, u32)],
+        policy: &Policy<'_>,
+        check: impl Fn(usize, usize, ByteSpan) -> Result<(), E>,
+    ) -> Result<RegisterAnalysis<S>, E>
+    where
+        E: From<ImageError<S::SemanticError>> + From<Violation>,
+    {
         let facts = RegisterAnalysis::<S>::analyze_with_pool(
             self.code, entry, locations, inputs, &self.pool,
-        )?;
+        )
+        .map_err(ImageError::Analysis)?;
         facts.verify_memory_with(policy, |input, operand, bytes| {
             let write = |part, address| ImageError::Write {
                 input,
@@ -288,17 +315,16 @@ where
                 address,
             };
             if let Some((part, address)) = self.fixed(bytes) {
-                return Err(write(part, address));
+                return Err(write(part, address).into());
             }
             for (i, r) in self.regions.iter().enumerate() {
                 if r.bytes.overlaps(bytes) && !r.exceptions.iter().any(|e| e.contains(bytes)) {
-                    return Err(write(
-                        ImagePart::Region(i),
-                        r.bytes.first().max(bytes.first()),
-                    ));
+                    return Err(
+                        write(ImagePart::Region(i), r.bytes.first().max(bytes.first())).into(),
+                    );
                 }
             }
-            Ok(())
+            check(input, operand, bytes)
         })?;
         Ok(facts)
     }

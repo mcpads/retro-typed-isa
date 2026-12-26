@@ -382,6 +382,10 @@ name = "sm83_write_arms"
 required-features = ["sm83"]
 
 [[test]]
+name = "storage"
+required-features = ["arm7tdmi"]
+
+[[test]]
 name = "superh_memory"
 required-features = ["sh2", "sh4"]
 

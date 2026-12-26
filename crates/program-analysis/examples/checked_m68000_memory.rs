@@ -6,7 +6,7 @@ use m68000::{
 };
 use program_analysis::{
     ByteSpan,
-    memory::{Image, ImageError, ImagePart, ImageRegion, Policy},
+    memory::{Image, ImageError, ImagePart, ImageRegion, MappedError, Policy, StorageWindow},
 };
 
 fn main() {
@@ -45,6 +45,31 @@ fn main() {
         ImageError::Write {
             part: ImagePart::Region(0),
             address: 0x2000,
+            ..
+        }
+    ));
+    println!("{err}");
+
+    // Both logical windows view the same bytes in this fixed mapping.
+    let windows = [0, 0x0100_0000].map(|start| StorageWindow {
+        logical: ByteSpan::new(start, 0x0100_0000).unwrap(),
+        space: 0,
+        offset: CodeLocation::new(start).bus_address(),
+    });
+    let policy = Policy {
+        writable: &[ByteSpan::new(0x0100_0000, 0x0100_0000).unwrap()],
+        ..Policy::default()
+    };
+    let prepared = image.prepare().unwrap();
+    let mapped = prepared.map_storage(&windows, &policy).unwrap();
+    let incoming = &[(base, 0x0100_1000)];
+    prepared.verify(at, &[base], incoming, &policy).unwrap();
+    let err = mapped.verify(at, &[base], incoming).unwrap_err();
+    assert!(matches!(
+        err,
+        MappedError::Alias {
+            address: 0x0100_1000,
+            alias: 0x1000,
             ..
         }
     ));

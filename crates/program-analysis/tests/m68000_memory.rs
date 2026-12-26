@@ -45,6 +45,49 @@ fn facts(words: &[u16], mode: PrivilegeMode, input: &[(L, u32)]) -> RegisterAnal
 }
 
 #[test]
+fn a_mirrored_movep_can_overlap_code_on_just_the_last_lane() {
+    use program_analysis::memory::{Image, ImagePart, MappedError, StorageTarget, StorageWindow};
+
+    let program = code(&[0x01c8, 0]); // MOVEP.L D0,0(A0)
+    let prepared = Image::<Mc68000>::new(&program).prepare().unwrap();
+    let policy = Policy {
+        writable: &[span(0x0100_0000, 0x10000)],
+        // In this view the byte between the first two lanes is protected.
+        protected: &[span(0xffb, 1)],
+        ..Policy::default()
+    };
+    let windows = [0x0100_0000, 0].map(|base| StorageWindow {
+        logical: span(base, 0x10000),
+        space: 0,
+        offset: 0,
+    });
+    let mapped = prepared.map_storage(&windows, &policy).unwrap();
+    let base = reg(A::A0);
+    let verify = |a| mapped.verify(point(Supervisor), &[base], &[(base, a)]);
+    verify(0x0100_0ff8).unwrap();
+    assert!(matches!(
+        verify(0x0100_0ffa),
+        Err(MappedError::Alias {
+            input: 0,
+            operand: 3,
+            address: 0x0100_1000,
+            alias: 0x1000,
+            target: StorageTarget::Image(ImagePart::Instruction(0)),
+        })
+    ));
+    assert!(matches!(
+        verify(0x0100_0ffb),
+        Err(MappedError::Alias {
+            operand: 0,
+            address: 0x0100_0ffb,
+            alias: 0xffb,
+            target: StorageTarget::Protected(0),
+            ..
+        })
+    ));
+}
+
+#[test]
 fn movep_checks_only_the_selected_byte_lanes() {
     for (op, count, kind) in [
         (0x0108, 2, Read),

@@ -33,3 +33,29 @@ applicable. Return `None` for an unknown mapping. Inspect `OutputError` for
 a missing or out-of-range offset, a collision, a byte mismatch or an
 instruction that fails to decode exactly. Repeat [both output checks](../reference/analysis/image.md#installed-bytes)
 on the bytes you will actually distribute if another writer changes them.
+
+## Check storage aliases
+
+Supply a [storage map](../reference/analysis/image.md#storage-aliases) when
+different logical addresses can reach the same byte. For example, the
+[MC68000 example](../crates/program-analysis/examples/checked_m68000_memory.rs)
+declares two views of the same 16 MiB. A MOVEP.L at `0x01001000` writes
+the first byte of code at `0x1000` through the second view.
+
+```sh
+cargo run --locked -p program-analysis --no-default-features --features m68000 --example checked_m68000_memory
+```
+
+1. Give each underlying storage space a stable `space` ID. Declare a
+   `StorageWindow` for each contiguous logical view and the `offset` of its
+   first byte in that space. A bank switch may require another map.
+2. Call `image.map_storage(&windows, &policy)?` on the prepared inventory.
+   Include every protected range, including unused literals and protected
+   policy ranges. Overlapping logical windows are ambiguous.
+3. Use `mapped.verify(entry, &registers, &inputs)?`. Each write still needs
+   logical permission. Supply a mapping for every byte written. A
+   `MappedError::Alias` identifies the instruction, operand, logical write
+   address, protected address and owner of the protected byte.
+
+An exception opens only its stated logical range. A write through another
+view of that region fails. Ordinary reads still use the logical read policy.

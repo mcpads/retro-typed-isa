@@ -32,3 +32,29 @@ checks the original image, ownership, writes and gaps. This comparison
 checks that the output contains the inputs used by the analysis. Run both
 on the same output and repeat the checks after a change. This establishes
 no mapping from file offsets to runtime storage.
+
+## Storage aliases
+
+`PreparedImage::map_storage` takes a logical memory policy and a fixed
+set of `StorageWindow` declarations. A window maps logical address `a`
+to the byte at `offset + (a - logical.first())` in the named storage
+space. The caller assigns the same space and offset to every view of
+the same byte. Equal offsets in different spaces are independent.
+The mapping must remain valid for the entire check. Use separate maps
+for different bank configurations. A dynamic selector with no established
+value cannot be resolved by this check.
+
+Logical windows must be disjoint and their storage offsets must fit in
+32 bits. A span can cross windows. Reject any mapping gap within the
+fixed inventory, image regions, policy protections or a reachable write.
+The map is used for write protection. Ordinary data reads still require
+logical read permission. Projections split at window boundaries without
+enumerating large regions or filling gaps between sparse operands.
+
+Distinct fixed bytes must occupy distinct storage. A writable exception
+must also be disjoint from fixed storage through every view. Apply all
+logical checks first to each complete operand part. Reject a write
+through another view of any instruction, literal, image region or
+policy-protected byte. Region exceptions authorize only the named logical
+range. They never grant access through a mirror. These rules also apply
+to conditional writes and the write side of a read-modify-write operation.
