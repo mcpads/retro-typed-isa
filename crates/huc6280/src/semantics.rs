@@ -1,5 +1,6 @@
 //! Complete static meaning for the Hudson HuC6280 profile.
 
+use std::ops::Range;
 use typed_isa_core::{
     AccessKind, AccessOccurrence, ControlAction, ControlBoundary, ControlTarget, LocationAccess,
     ReferenceKind, StaticReference, StorageRelation,
@@ -1131,40 +1132,57 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
 }
 
 fn memory_relation(left: MemoryLocation, right: MemoryLocation) -> StorageRelation {
-    let Some(left_bytes) = small_known_bytes(left) else {
-        return StorageRelation::Unknown;
+    use StorageRelation::*;
+    let (Some(a), Some(b)) = (logical_ranges(left), logical_ranges(right)) else {
+        return Unknown;
     };
-    let Some(right_bytes) = small_known_bytes(right) else {
-        return StorageRelation::Unknown;
-    };
-    if left_bytes == right_bytes {
-        StorageRelation::Same
-    } else if left_bytes
+    if a == b {
+        Same
+    } else if a
         .iter()
-        .any(|left_byte| right_bytes.contains(left_byte))
+        .any(|l| b.iter().any(|r| l.start < r.end && r.start < l.end))
     {
-        StorageRelation::Overlapping
+        Overlapping
     } else {
-        StorageRelation::Disjoint
+        Disjoint
     }
 }
 
-fn small_known_bytes(memory: MemoryLocation) -> Option<Vec<u16>> {
-    if memory.byte_len > 8 {
+// Each stream visits one contiguous set on its address ring, regardless
+// of transfer order or repeats. Split at wrap and sort the pieces. A
+// transfer covering the entire ring has the same set for every origin.
+fn logical_ranges(memory: MemoryLocation) -> Option<[Range<u32>; 2]> {
+    use AddressPattern::*;
+    let (initial, pattern) = match memory.address {
+        MemoryAddress::Block { initial, pattern } => (initial, pattern),
+        _ => direct_reference(memory)?,
+    };
+    let count = memory.byte_len;
+    if count == 0 {
         return None;
     }
-    let (start, pattern) = direct_reference(memory)?;
-    Some(
-        (0..memory.byte_len)
-            .map(|offset| match pattern {
-                AddressPattern::Increment => start.wrapping_add(offset as u16),
-                AddressPattern::Decrement => start.wrapping_sub(offset as u16),
-                AddressPattern::Alternating => start.wrapping_add((offset & 1) as u16),
-                AddressPattern::Fixed => start,
-                AddressPattern::ZeroPageIncrement => {
-                    0x2000 | u16::from((start as u8).wrapping_add(offset as u8))
-                }
-            })
-            .collect(),
-    )
+    let (base, limit) = match pattern {
+        ZeroPageIncrement if (0x2000..0x2100).contains(&initial) => (0x2000, 0x2100),
+        ZeroPageIncrement => return None,
+        _ => (0, 0x1_0000),
+    };
+    let len = match pattern {
+        Fixed => 1,
+        Alternating => count.min(2),
+        _ => count,
+    };
+    if len >= limit - base {
+        return Some([base..limit, 0..0]);
+    }
+    let start = u32::from(if pattern == Decrement {
+        initial.wrapping_sub((len - 1) as u16)
+    } else {
+        initial
+    });
+    let end = start + len;
+    Some(if end <= limit {
+        [start..end, 0..0]
+    } else {
+        [base..base + (end - limit), start..limit]
+    })
 }
