@@ -550,6 +550,18 @@ fn derive_accesses(
                 accesses,
                 references,
             );
+            // The 80386 specifies undefined arithmetic flags for MOV
+            // to or from a control, debug or test register (PRM p. 347).
+            if instruction.operands().iter().any(|operand| {
+                matches!(
+                    operand,
+                    Operand::ControlRegister(_)
+                        | Operand::DebugRegister(_)
+                        | Operand::TestRegister(_)
+                )
+            }) {
+                write_arithmetic_flags(accesses, AccessOccurrence::Always);
+            }
         }
         Operation::MultiplySigned => {
             for operand in &instruction.operands()[1..] {
@@ -980,14 +992,10 @@ fn bit_accesses(
         BitOperation::ScanForward | BitOperation::ScanReverse
     ) {
         read_operand(right, at, AccessOccurrence::Always, accesses, references);
-        write_operand(
-            left,
-            at,
-            AccessOccurrence::Conditional,
-            accesses,
-            references,
-        );
-        write_flag(accesses, Flag::Zero, AccessOccurrence::Always);
+        // Even a zero source replaces the destination with an undefined
+        // value (BSF and BSR, pp. 265–266). Only ZF has a defined result.
+        write_operand(left, at, AccessOccurrence::Always, accesses, references);
+        write_arithmetic_flags(accesses, AccessOccurrence::Always);
         return;
     }
     if let (Operand::Memory(base), Operand::GeneralRegister(index)) = (left, right) {
@@ -1017,7 +1025,8 @@ fn bit_accesses(
             write_operand(left, at, AccessOccurrence::Always, accesses, references);
         }
     }
-    write_flag(accesses, Flag::Carry, AccessOccurrence::Always);
+    // The test family defines CF and leaves the other five undefined.
+    write_arithmetic_flags(accesses, AccessOccurrence::Always);
 }
 
 fn descriptor_accesses(
