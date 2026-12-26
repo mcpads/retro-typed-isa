@@ -520,56 +520,42 @@ fn add_bit_string_accesses(
     operation: BitStringOperation,
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
-    let first_register = if matches!(
+    use AccessOccurrence::{Always, Conditional};
+    use BitStringOperation::*;
+    let search = matches!(
         operation,
-        BitStringOperation::SearchZeroUp
-            | BitStringOperation::SearchZeroDown
-            | BitStringOperation::SearchOneUp
-            | BitStringOperation::SearchOneDown
-    ) {
-        27
-    } else {
-        26
-    };
-    for index in first_register..=30 {
-        let register = Register::new(index).expect("implicit bit-string register is valid");
-        read_register(accesses, register);
-        write_register(accesses, register);
+        SearchZeroUp | SearchZeroDown | SearchOneUp | SearchOneDown
+    );
+    // A zero-length search still sets Z but leaves r27..r30 alone.
+    // Arithmetic operations also have a zero-length case (Table 5-14).
+    // Their address and offset registers are normalized on entry (§2.1.1).
+    for index in (if search { 27 } else { 26 })..=30 {
+        let reg = Location::Register(Register::new(index).expect("implicit bit-string register"));
+        let read = if search && index != 28 {
+            Conditional
+        } else {
+            Always
+        };
+        let write = if search || index == 28 {
+            Conditional
+        } else {
+            Always
+        };
+        access(accesses, reg, AccessKind::Read, read);
+        access(accesses, reg, AccessKind::Write, write);
     }
     access(
         accesses,
         Location::BitStringMemory(BitStringMemory::Source),
         AccessKind::Read,
-        AccessOccurrence::Always,
+        Conditional,
     );
-    if !matches!(
-        operation,
-        BitStringOperation::SearchZeroUp
-            | BitStringOperation::SearchZeroDown
-            | BitStringOperation::SearchOneUp
-            | BitStringOperation::SearchOneDown
-    ) {
-        access(
-            accesses,
-            Location::BitStringMemory(BitStringMemory::Destination),
-            AccessKind::Read,
-            AccessOccurrence::Always,
-        );
-        access(
-            accesses,
-            Location::BitStringMemory(BitStringMemory::Destination),
-            AccessKind::Write,
-            AccessOccurrence::Always,
-        );
-    }
-    if matches!(
-        operation,
-        BitStringOperation::SearchZeroUp
-            | BitStringOperation::SearchZeroDown
-            | BitStringOperation::SearchOneUp
-            | BitStringOperation::SearchOneDown
-    ) {
+    if search {
         write_psw(accesses, PswField::Zero);
+    } else {
+        let dst = Location::BitStringMemory(BitStringMemory::Destination);
+        access(accesses, dst, AccessKind::Read, Conditional);
+        access(accesses, dst, AccessKind::Write, Conditional);
     }
 }
 
@@ -785,6 +771,12 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
             StorageRelation::Overlapping
         }
         (Location::Memory(left), Location::Memory(right)) => memory_relation(*left, *right),
+        (Location::Memory(mem), Location::BitStringMemory(_))
+        | (Location::BitStringMemory(_), Location::Memory(mem))
+            if mem.space == AddressSpace::Io =>
+        {
+            StorageRelation::Disjoint
+        }
         (Location::Memory(_), Location::BitStringMemory(_))
         | (Location::BitStringMemory(_), Location::Memory(_))
         | (Location::BitStringMemory(_), Location::BitStringMemory(_)) => StorageRelation::Unknown,
@@ -798,11 +790,15 @@ fn memory_relation(left: MemoryLocation, right: MemoryLocation) -> StorageRelati
     if left.space != right.space {
         return StorageRelation::Disjoint;
     }
-    if left.base == Register::ZERO && right.base == Register::ZERO {
+    if left.base == Register::ZERO
+        && right.base == Register::ZERO
+        && matches!(left.byte_len, 1 | 2 | 4)
+        && matches!(right.byte_len, 1 | 2 | 4)
+    {
         range_relation(
-            left.displacement as i32 as u32,
+            aligned_address(left.displacement, left.byte_len),
             left.byte_len,
-            right.displacement as i32 as u32,
+            aligned_address(right.displacement, right.byte_len),
             right.byte_len,
         )
     } else {
