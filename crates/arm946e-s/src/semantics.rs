@@ -386,15 +386,20 @@ fn arm_extension_accesses(
             first,
             second,
         } => {
-            let opcode = CoprocessorOpcode::new(opcode).unwrap();
-            coprocessor_command_inputs(
-                coprocessor,
-                opcode,
-                info,
-                first,
-                second,
-                occurrence,
+            let direction = if load {
+                AccessKind::Read
+            } else {
+                AccessKind::Write
+            };
+            accesses.extend(coprocessor.transfer_selectors(first, second, direction, occurrence));
+            write(
                 accesses,
+                Location::CoprocessorCommand {
+                    coprocessor,
+                    opcode: CoprocessorOpcode::new(opcode).unwrap(),
+                    info,
+                },
+                occurrence,
             );
             if load {
                 if arm_register == Register::PC {
@@ -815,7 +820,7 @@ fn coprocessor_data_operation(
     occurrence: AccessOccurrence,
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
-    coprocessor_command_inputs(
+    coprocessor_data_inputs(
         coprocessor,
         opcode,
         info,
@@ -835,7 +840,7 @@ fn coprocessor_data_operation(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn coprocessor_command_inputs(
+fn coprocessor_data_inputs(
     coprocessor: Coprocessor,
     opcode: CoprocessorOpcode,
     info: u8,
@@ -880,13 +885,17 @@ fn coprocessor_transfer(
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
     read_register(accesses, at, base, occurrence);
-    if index != IndexMode::Offset {
+    if matches!(index, IndexMode::PreIndexed | IndexMode::PostIndexed) {
         write_register(accesses, at, base, occurrence);
     }
     let memory = Location::Memory(MemoryLocation {
         address: MemoryAddress::Coprocessor {
             base: at.register_location(base),
-            offset: u16::from(offset_words) * 4,
+            offset: if index == IndexMode::CoprocessorUnindexed {
+                0
+            } else {
+                u16::from(offset_words) * 4
+            },
             add,
             index,
         },

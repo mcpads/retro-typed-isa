@@ -542,7 +542,7 @@ fn decode_coprocessor_register_transfer(
     word: u32,
     condition: Condition,
 ) -> Result<ArmInstruction, DecodeError> {
-    Ok(ArmInstruction::CoprocessorRegisterTransfer {
+    let instruction = ArmInstruction::CoprocessorRegisterTransfer {
         condition,
         load: word & (1 << 20) != 0,
         coprocessor: Coprocessor::from_field(word >> 8),
@@ -551,7 +551,9 @@ fn decode_coprocessor_register_transfer(
         arm_register: reg(word >> 12),
         first: CoprocessorRegister::from_field(word >> 16),
         second: CoprocessorRegister::from_field(word),
-    })
+    };
+    validate_arm_instruction(&instruction).map_err(|_| unpredictable_arm(word))?;
+    Ok(instruction)
 }
 
 fn decode_index(word: u32, user_allowed: bool) -> Result<IndexMode, DecodeError> {
@@ -569,6 +571,7 @@ fn decode_coprocessor_index(word: u32) -> Result<IndexMode, DecodeError> {
         (true, false) => Ok(IndexMode::Offset),
         (true, true) => Ok(IndexMode::PreIndexed),
         (false, true) => Ok(IndexMode::PostIndexed),
+        (false, false) if word & (1 << 23) != 0 => Ok(IndexMode::CoprocessorUnindexed),
         _ => Err(reserved_arm(word)),
     }
 }
@@ -985,6 +988,23 @@ fn validate_arm_instruction(instruction: &ArmInstruction) -> Result<(), EncodeEr
         ArmInstruction::CoprocessorDataOperation { info, .. } if info > 7 => {
             return field_error("coprocessor information", info as u32, 7);
         }
+        ArmInstruction::CoprocessorDataTransfer {
+            index, base, add, ..
+        } => {
+            if index == IndexMode::CoprocessorUnindexed && !add {
+                return invalid("unindexed LDC/STC requires U=1");
+            }
+            if base == Register::PC
+                && matches!(index, IndexMode::PreIndexed | IndexMode::PostIndexed)
+            {
+                return invalid("coprocessor write-back base cannot use PC");
+            }
+        }
+        ArmInstruction::CoprocessorRegisterTransfer {
+            load: false,
+            arm_register: Register::PC,
+            ..
+        } => return invalid("MCR cannot transfer PC to a coprocessor"),
         ArmInstruction::CoprocessorRegisterTransfer { opcode, info, .. } => {
             if opcode > 7 {
                 return field_error("coprocessor register-transfer opcode", opcode as u32, 7);
@@ -1132,6 +1152,9 @@ fn encode_index(index: IndexMode, user_allowed: bool) -> Result<(bool, bool), En
         IndexMode::Offset => (true, false),
         IndexMode::PreIndexed => (true, true),
         IndexMode::PostIndexed => (false, false),
+        IndexMode::CoprocessorUnindexed => {
+            return invalid("unindexed options require a coprocessor transfer");
+        }
         IndexMode::PostIndexedUser if user_allowed => (false, true),
         IndexMode::PostIndexedUser => {
             return invalid("this addressing mode has no user post-index");
@@ -1144,6 +1167,7 @@ fn encode_coprocessor_index(index: IndexMode) -> Result<(bool, bool), EncodeErro
         IndexMode::Offset => (true, false),
         IndexMode::PreIndexed => (true, true),
         IndexMode::PostIndexed => (false, true),
+        IndexMode::CoprocessorUnindexed => (false, false),
         IndexMode::PostIndexedUser => {
             return invalid("coprocessor transfers have no user-mode post-index");
         }

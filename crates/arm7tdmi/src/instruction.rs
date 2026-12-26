@@ -376,6 +376,9 @@ pub enum IndexMode {
     PostIndexed,
     /// The post indexed user form.
     PostIndexedUser,
+    /// LDC/STC addressing mode 5 with P=0, U=1, W=0. The low
+    /// byte is a coprocessor option and does not affect the address.
+    CoprocessorUnindexed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -766,9 +769,9 @@ pub enum ArmInstruction {
         info: u8,
         /// The ARM register transferred to or from the coprocessor.
         arm_register: Register,
-        /// The first source operand.
+        /// CRn, the primary source for MRC and destination for MCR.
         first: CoprocessorRegister,
-        /// The second source operand.
+        /// CRm, an additional source or destination selected by the coprocessor.
         second: CoprocessorRegister,
     },
     /// The coprocessor data transfer form.
@@ -785,7 +788,7 @@ pub enum ArmInstruction {
         register: CoprocessorRegister,
         /// The base register.
         base: Register,
-        /// The address displacement measured in words.
+        /// Word displacement or raw option for coprocessor unindexed mode.
         offset_words: u8,
         /// Whether the offset is added rather than subtracted.
         add: bool,

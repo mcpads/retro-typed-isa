@@ -69,6 +69,16 @@ and LDR) and A7.1.19. ARM-state words have exact fixed-width classification. Thu
 BL pairs and rejected halfword classes require selector classification unless their
 complete extent is source-proven.
 
+**Generic coprocessor transfers.** MCR writes CRn and cannot use PC.
+MRC reads CRn and can update NZCV via R15. The same rules apply
+to MCR2 and MRC2 on ARM946E-S. `Coprocessor::transfer_selectors` exposes
+both possible roles of CRm as conditional accesses. Device behavior
+and command acceptance remain external.
+`IndexMode::CoprocessorUnindexed` represents P=0, U=1, W=0 on
+LDC/STC and LDC2/STC2. The `offset_words` field preserves the raw
+option byte in this case. The memory offset is zero and the base
+is unchanged. See DDI 0100I A4.1.19, .32, .36, .96 and A5.5.
+
 **Pre-v6 operand limits.** Both profiles reject PC in register-controlled
 shifts, as an address offset register or as the first operand of Thumb
 CMP (3). Thumb MUL needs distinct registers. STM with write-back,

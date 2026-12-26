@@ -113,9 +113,9 @@ pub enum ArmInstruction {
         info: u8,
         /// General register transferred to or from the coprocessor.
         arm_register: Register,
-        /// First coprocessor register selector.
+        /// CRn, the primary source for MRC2 and destination for MCR2.
         first: CoprocessorRegister,
-        /// Second coprocessor register selector.
+        /// CRm, an additional source or destination selected by the coprocessor.
         second: CoprocessorRegister,
     },
     /// Unconditional coprocessor memory transfer (`LDC2` or `STC2`).
@@ -130,7 +130,7 @@ pub enum ArmInstruction {
         register: CoprocessorRegister,
         /// General register used as the address base.
         base: Register,
-        /// Unsigned word-scaled offset field.
+        /// Word displacement or raw option for coprocessor unindexed mode.
         offset_words: u8,
         /// `true` to add the offset and `false` to subtract it.
         add: bool,

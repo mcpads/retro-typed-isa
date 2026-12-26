@@ -93,6 +93,7 @@ pub(crate) fn scalar_address(
     | MemoryAddress::ArmMode3 { base, index, .. } = address
     {
         match (&rule, index) {
+            (_, IndexMode::CoprocessorUnindexed) => return Err(Error::Unsupported),
             (_, IndexMode::Offset)
             | (Rule::Arm7(_), IndexMode::PreIndexed)
             | (Rule::WriteBack, _) => {}

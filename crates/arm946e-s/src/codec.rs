@@ -301,8 +301,8 @@ fn decode_unconditional_extension(word: u32) -> Result<ArmInstruction, DecodeErr
         validate_arm_extension(&instruction).map_err(|_| unpredictable_arm(word))?;
         return Ok(instruction);
     }
-    match (word >> 25) & 7 {
-        0b110 => Ok(ArmInstruction::CoprocessorDataTransfer2 {
+    let instruction = match (word >> 25) & 7 {
+        0b110 => ArmInstruction::CoprocessorDataTransfer2 {
             load: word & (1 << 20) != 0,
             long: word & (1 << 22) != 0,
             coprocessor: coprocessor(word >> 8),
@@ -311,19 +311,19 @@ fn decode_unconditional_extension(word: u32) -> Result<ArmInstruction, DecodeErr
             offset_words: word as u8,
             add: word & (1 << 23) != 0,
             index: decode_coprocessor_index(word)?,
-        }),
+        },
         0b111 if word & (1 << 24) == 0 && word & (1 << 4) == 0 => {
-            Ok(ArmInstruction::CoprocessorDataOperation2 {
+            ArmInstruction::CoprocessorDataOperation2 {
                 coprocessor: coprocessor(word >> 8),
                 opcode: coprocessor_opcode(word >> 20),
                 info: ((word >> 5) & 7) as u8,
                 destination: coprocessor_register(word >> 12),
                 first: coprocessor_register(word >> 16),
                 second: coprocessor_register(word),
-            })
+            }
         }
         0b111 if word & (1 << 24) == 0 && word & (1 << 4) != 0 => {
-            Ok(ArmInstruction::CoprocessorRegisterTransfer2 {
+            ArmInstruction::CoprocessorRegisterTransfer2 {
                 load: word & (1 << 20) != 0,
                 coprocessor: coprocessor(word >> 8),
                 opcode: ((word >> 21) & 7) as u8,
@@ -331,10 +331,12 @@ fn decode_unconditional_extension(word: u32) -> Result<ArmInstruction, DecodeErr
                 arm_register: reg(word >> 12),
                 first: coprocessor_register(word >> 16),
                 second: coprocessor_register(word),
-            })
+            }
         }
-        _ => Err(reserved_arm(word)),
-    }
+        _ => return Err(reserved_arm(word)),
+    };
+    validate_arm_extension(&instruction).map_err(|_| unpredictable_arm(word))?;
+    Ok(instruction)
 }
 
 fn decode_signed_multiply(word: u32, condition: Condition) -> Result<ArmInstruction, DecodeError> {
@@ -764,6 +766,23 @@ fn validate_arm_extension(instruction: &ArmInstruction) -> Result<(), EncodeErro
         ArmInstruction::CoprocessorDataOperation2 { info, .. } if info > 7 => {
             return field_error("coprocessor information", info as u32, 7);
         }
+        ArmInstruction::CoprocessorDataTransfer2 {
+            index, base, add, ..
+        } => {
+            if index == IndexMode::CoprocessorUnindexed && !add {
+                return invalid("unindexed LDC/STC requires U=1");
+            }
+            if base == Register::PC
+                && matches!(index, IndexMode::PreIndexed | IndexMode::PostIndexed)
+            {
+                return invalid("coprocessor write-back base cannot use PC");
+            }
+        }
+        ArmInstruction::CoprocessorRegisterTransfer2 {
+            load: false,
+            arm_register: Register::PC,
+            ..
+        } => return invalid("MCR cannot transfer PC to a coprocessor"),
         ArmInstruction::CoprocessorRegisterTransfer2 { opcode, info, .. } => {
             if opcode > 7 {
                 return field_error("coprocessor register-transfer opcode", opcode as u32, 7);
@@ -942,6 +961,9 @@ fn encode_mode3_index(index: IndexMode) -> Result<(bool, bool), EncodeError> {
         IndexMode::Offset => (true, false),
         IndexMode::PreIndexed => (true, true),
         IndexMode::PostIndexed => (false, false),
+        IndexMode::CoprocessorUnindexed => {
+            return invalid("unindexed options require a coprocessor transfer");
+        }
         IndexMode::PostIndexedUser => {
             return invalid("mode 3 has no user-mode post-index encoding");
         }
@@ -953,6 +975,7 @@ fn decode_coprocessor_index(word: u32) -> Result<IndexMode, DecodeError> {
         (true, false) => Ok(IndexMode::Offset),
         (true, true) => Ok(IndexMode::PreIndexed),
         (false, true) => Ok(IndexMode::PostIndexed),
+        (false, false) if word & (1 << 23) != 0 => Ok(IndexMode::CoprocessorUnindexed),
         _ => Err(reserved_arm(word)),
     }
 }
@@ -962,6 +985,7 @@ fn encode_coprocessor_index(index: IndexMode) -> Result<(bool, bool), EncodeErro
         IndexMode::Offset => (true, false),
         IndexMode::PreIndexed => (true, true),
         IndexMode::PostIndexed => (false, true),
+        IndexMode::CoprocessorUnindexed => (false, false),
         IndexMode::PostIndexedUser => {
             return invalid("coprocessor transfers have no user-mode post-index form");
         }

@@ -404,6 +404,38 @@ pub enum Location {
     },
 }
 
+impl Coprocessor {
+    /// Generic register roles of MRC/MCR and MRC2/MCR2 (DDI 0100I
+    /// A4.1.32, .36). `direction` is relative to the coprocessor.
+    /// CRm can be a source or destination depending on the device.
+    pub fn transfer_selectors(
+        self,
+        crn: CoprocessorRegister,
+        crm: CoprocessorRegister,
+        direction: AccessKind,
+        occurrence: AccessOccurrence,
+    ) -> impl Iterator<Item = LocationAccess<Location>> {
+        let location = move |register| Location::CoprocessorRegister {
+            coprocessor: self,
+            register,
+        };
+        let primary = LocationAccess {
+            location: location(crn),
+            kind: direction,
+            occurrence,
+        };
+        let additional = [AccessKind::Read, AccessKind::Write]
+            .into_iter()
+            .filter(move |&kind| crn != crm || kind != direction)
+            .map(move |kind| LocationAccess {
+                location: location(crm),
+                kind,
+                occurrence: AccessOccurrence::Conditional,
+            });
+        std::iter::once(primary).chain(additional)
+    }
+}
+
 /// Statically resolved non-control ARM-family reference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Reference {
@@ -1021,18 +1053,25 @@ fn arm_accesses(
             arm_register,
             first,
             second,
+            opcode,
+            info,
             ..
         } => {
-            for register in [first, second] {
-                read(
-                    accesses,
-                    Location::CoprocessorRegister {
-                        coprocessor,
-                        register,
-                    },
-                    occurrence,
-                );
-            }
+            let direction = if load {
+                AccessKind::Read
+            } else {
+                AccessKind::Write
+            };
+            accesses.extend(coprocessor.transfer_selectors(first, second, direction, occurrence));
+            write(
+                accesses,
+                Location::CoprocessorCommand {
+                    coprocessor,
+                    opcode: CoprocessorOpcode::new(opcode).unwrap(),
+                    info,
+                },
+                occurrence,
+            );
             if load {
                 if arm_register == Register::PC {
                     write_nzcv(accesses, occurrence);
@@ -1834,13 +1873,17 @@ fn coprocessor_transfer(
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
     read_register(accesses, at, base, occurrence);
-    if index != IndexMode::Offset {
+    if matches!(index, IndexMode::PreIndexed | IndexMode::PostIndexed) {
         write_register(accesses, at, base, occurrence);
     }
     let memory = Location::Memory(MemoryLocation {
         address: MemoryAddress::Coprocessor {
             base: register_location(at.mode, base),
-            offset: u16::from(offset_words) * 4,
+            offset: if index == IndexMode::CoprocessorUnindexed {
+                0
+            } else {
+                u16::from(offset_words) * 4
+            },
             add,
             index,
         },
