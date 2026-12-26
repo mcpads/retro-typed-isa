@@ -107,3 +107,41 @@ fn independent_mpc750_boundary_exposes_the_750cl_extension() {
     assert_eq!(SOURCE_PRIMARY_FORM_COUNTS[60], 1);
     assert_eq!(SOURCE_PRIMARY_FORM_COUNTS[61], 1);
 }
+
+// IBM Gekko and 750CL, Instruction Cache Block Invalidate, X-form.
+// Bit 31 is reserved zero for XO=982 for every rA and rB.
+#[test]
+fn icbi_has_no_record_form() {
+    for ra in 0..32 {
+        for rb in 0..32 {
+            let word = 0x7c00_07ac | ra << 16 | rb << 11;
+            for decode in [decode_750cl_word, powerpc_gekko_750cl::decode_gekko_word] {
+                assert_eq!(decode(word, 0).unwrap().form(), InstructionForm::Icbi);
+                assert!(decode(word | 1, 0).is_err());
+            }
+        }
+    }
+}
+
+// Structural invariant, independent of whether a neighbor is a valid encoding.
+#[test]
+fn accepted_neighbors_of_source_words_keep_every_bit() {
+    let mut words = BTreeSet::new();
+    for w in SOURCE_CANONICAL_WORDS {
+        words.insert(w);
+        for bit in 0..32 {
+            words.insert(w ^ (1 << bit));
+            for other in 0..bit {
+                words.insert(w ^ (1 << bit) ^ (1 << other));
+            }
+        }
+    }
+    for w in words {
+        if let Ok(i) = decode_750cl_word(w, 0x8000) {
+            assert_eq!(encode_750cl_word(&i, 0x8000), Ok(w));
+        }
+        if let Ok(i) = powerpc_gekko_750cl::decode_gekko_word(w, 0x8000) {
+            assert_eq!(powerpc_gekko_750cl::encode_gekko_word(&i, 0x8000), Ok(w));
+        }
+    }
+}

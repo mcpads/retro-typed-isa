@@ -1113,7 +1113,7 @@ define_forms! {
     Eqv => ("eqv", 0xfc0007fe, 0x7c000238, [Gpr16, Gpr21, Gpr11]);
     Extsb => ("extsb", 0xfc00fffe, 0x7c000774, [Gpr16, Gpr21]);
     Extsh => ("extsh", 0xfc00fffe, 0x7c000734, [Gpr16, Gpr21]);
-    Icbi => ("icbi", 0xffe007fe, 0x7c0007ac, [Gpr16, Gpr11]);
+    Icbi => ("icbi", 0xffe007ff, 0x7c0007ac, [Gpr16, Gpr11]);
     Lbzux => ("lbzux", 0xfc0007ff, 0x7c0000ee, [Gpr21, Gpr16, Gpr11]);
     Lbzx => ("lbzx", 0xfc0007ff, 0x7c0000ae, [Gpr21, Gpr16, Gpr11]);
     Lfdux => ("lfdux", 0xfc0007ff, 0x7c0004ee, [Fpr21, Gpr16, Gpr11]);
