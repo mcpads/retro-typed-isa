@@ -104,11 +104,11 @@ pub enum ImplicitState {
     RegisterFilePointer,
     /// Interrupt-priority mask.
     InterruptMask,
-    /// Source pointer used by block/string operations.
+    /// Legacy block source. Accesses name the selected long register.
     StringSource,
-    /// Destination pointer used by block/string operations.
+    /// Legacy block destination. Copies name XDE or XIX.
     StringDestination,
-    /// Counter used by block/string and repeat operations.
+    /// Legacy block counter. Accesses name BC.
     StringCounter,
     /// Legacy accumulator location. MULA names its encoded long register directly.
     MultiplyAccumulator,
@@ -149,7 +149,7 @@ pub enum EffectiveAddress {
     Operand(OperandAddress),
     /// System-stack storage addressed through the architectural stack pointer.
     Stack,
-    /// Destination storage selected by the block/string destination pointer.
+    /// Legacy block destination. Copies use the corresponding current indirect operand.
     StringDestination,
 }
 
@@ -543,8 +543,12 @@ fn register_accesses(
     use RegisterInstruction::*;
     let target = register_location(at, operation.register, operation.size);
     match operation.instruction {
-        LoadImmediate(_) | LoadSmallImmediate(_) | SetCondition(_) => {
+        LoadImmediate(_) | LoadSmallImmediate(_) => {
             write(accesses, target, AccessOccurrence::Always)
+        }
+        SetCondition(condition) => {
+            read_condition(accesses, condition);
+            write(accesses, target, AccessOccurrence::Always);
         }
         Push => {
             read(accesses, target, AccessOccurrence::Always);
@@ -554,24 +558,38 @@ fn register_accesses(
             stack_read(accesses, operation.size.byte_len() as u8);
             write(accesses, target, AccessOccurrence::Always);
         }
-        Complement
-        | Negate
-        | DecimalAdjust
-        | ExtendZero
+        Complement | Negate | DecimalAdjust => {
+            if matches!(operation.instruction, DecimalAdjust) {
+                // CPU900H-68. The correction depends on C, H and N.
+                read(accesses, Location::Flags, AccessOccurrence::Always);
+            }
+            read_write(accesses, target);
+            write(accesses, Location::Flags, AccessOccurrence::Always);
+        }
+        ExtendZero
         | ExtendSign
-        | PointerAdjust
         | Mirror
-        | Increment(_)
-        | Decrement(_)
+        | DecrementJump(_)
         | ModuloIncrement { .. }
-        | ModuloDecrement { .. } => {
-            read_write(accesses, target);
-            write(accesses, Location::Flags, AccessOccurrence::Always);
+        | ModuloDecrement { .. } => read_write(accesses, target),
+        PointerAdjust => {
+            // CPU900H-118. An even pointer is left alone.
+            read(accesses, target, AccessOccurrence::Always);
+            write(accesses, target, AccessOccurrence::Conditional);
         }
-        MultiplyImmediate { .. } | DivideImmediate { .. } => {
+        Increment(_) | Decrement(_) => {
             read_write(accesses, target);
-            write(accesses, Location::Flags, AccessOccurrence::Always);
+            if operation.size == OperandSize::Byte {
+                write(accesses, Location::Flags, AccessOccurrence::Always);
+            }
         }
+        MultiplyImmediate { .. } | DivideImmediate { .. } => multiply_divide(
+            accesses,
+            at,
+            operation.register,
+            operation.size,
+            matches!(operation.instruction, DivideImmediate { .. }),
+        ),
         Link(_) => {
             read_write(accesses, target);
             stack_write(accesses, 4);
@@ -592,6 +610,11 @@ fn register_accesses(
         }
         BitSearchForward | BitSearchBackward => {
             read(accesses, target, AccessOccurrence::Always);
+            write(
+                accesses,
+                Location::Implicit(ImplicitState::Accumulator),
+                AccessOccurrence::Always,
+            );
             write(accesses, Location::Flags, AccessOccurrence::Always);
         }
         MultiplyAccumulate => {
@@ -627,10 +650,6 @@ fn register_accesses(
             );
             write(accesses, Location::Flags, AccessOccurrence::Always);
         }
-        DecrementJump(_) => {
-            read_write(accesses, target);
-            write(accesses, Location::Flags, AccessOccurrence::Always);
-        }
         CarryImmediate { operation, .. } | BitImmediate { operation, .. } => {
             bit_operation(accesses, target, operation)
         }
@@ -658,33 +677,27 @@ fn register_accesses(
             );
             write(accesses, target, AccessOccurrence::Always);
         }
-        MultiplyCurrent { source, .. } | DivideCurrent { source, .. } => {
-            read_write(accesses, target);
-            read_current(
+        MultiplyCurrent { source: pair, .. } | DivideCurrent { source: pair, .. } => {
+            read(accesses, target, AccessOccurrence::Always);
+            multiply_divide(
                 accesses,
                 at,
-                source,
+                RegisterEncoding::Current(pair),
                 operation.size,
-                AccessOccurrence::Always,
+                matches!(operation.instruction, DivideCurrent { .. }),
             );
-            write(accesses, Location::Flags, AccessOccurrence::Always);
         }
         ArithmeticCurrent {
             operation: arithmetic,
             other,
         } => {
             arithmetic_inputs(accesses, arithmetic);
-            read_current(
-                accesses,
-                at,
-                other,
-                operation.size,
-                AccessOccurrence::Always,
-            );
-            if arithmetic == ArithmeticOperation::Compare {
-                read(accesses, target, AccessOccurrence::Always);
-            } else {
-                read_write(accesses, target);
+            // CPU900H-160, -162. The prefix names r, the opcode names R.
+            read(accesses, target, AccessOccurrence::Always);
+            let destination = current_location(at, other, operation.size);
+            read(accesses, destination, AccessOccurrence::Always);
+            if arithmetic != ArithmeticOperation::Compare {
+                write(accesses, destination, AccessOccurrence::Always);
             }
             write(accesses, Location::Flags, AccessOccurrence::Always);
         }
@@ -732,10 +745,54 @@ fn register_accesses(
             operation: shift, ..
         }
         | ShiftAccumulator(shift) => {
+            if matches!(operation.instruction, ShiftAccumulator(_)) {
+                read(
+                    accesses,
+                    Location::Implicit(ImplicitState::Accumulator),
+                    AccessOccurrence::Always,
+                );
+            }
             shift_inputs(accesses, shift);
             read_write(accesses, target);
             write(accesses, Location::Flags, AccessOccurrence::Always);
         }
+    }
+}
+
+// CPU900H-74, -109. For a byte operation, compact codes 1/3/5/7
+// name A/C/E/L as the low half of WA/BC/DE/HL. Extended codes already
+// name the first byte of the result. The codec checks size and alignment.
+fn multiply_divide(
+    accesses: &mut Vec<LocationAccess<Location>>,
+    at: AnalysisPoint,
+    selector: RegisterEncoding,
+    size: OperandSize,
+    divide: bool,
+) {
+    let (pair, width) = match size {
+        OperandSize::Byte => {
+            let pair = match selector {
+                RegisterEncoding::Current(r) => {
+                    RegisterEncoding::Current(CurrentRegister::from_index(r.index() / 2))
+                }
+                RegisterEncoding::Extended(_) => selector,
+            };
+            (pair, OperandSize::Word)
+        }
+        OperandSize::Word => (selector, OperandSize::Long),
+        OperandSize::Long => unreachable!("no long multiply or divide source"),
+    };
+    let result = register_location(at, pair, width);
+    if divide {
+        read_write(accesses, result);
+        write(accesses, Location::Flags, AccessOccurrence::Always);
+    } else {
+        read(
+            accesses,
+            register_location(at, selector, size),
+            AccessOccurrence::Always,
+        );
+        write(accesses, result, AccessOccurrence::Always);
     }
 }
 
@@ -770,9 +827,22 @@ fn source_memory_accesses(
         | CompareDecrement
         | CompareDecrementRepeat => {
             read(accesses, memory, AccessOccurrence::Always);
-            read_write_implicit(accesses, ImplicitState::StringSource);
-            read_write_implicit(accesses, ImplicitState::StringDestination);
-            read_write_implicit(accesses, ImplicitState::StringCounter);
+            // CPU900H-159. All eight forms step their source and decrement BC.
+            let OperandAddress::CurrentIndirect(source) = operation.source else {
+                unreachable!("block instructions require a current pointer")
+            };
+            write_current(
+                accesses,
+                at,
+                source,
+                OperandSize::Long,
+                AccessOccurrence::Always,
+            );
+            read_write(
+                accesses,
+                current_location(at, CurrentRegister::from_index(1), OperandSize::Word),
+            );
+            write(accesses, Location::Flags, AccessOccurrence::Always);
             if matches!(
                 operation.instruction,
                 CompareIncrement
@@ -780,14 +850,26 @@ fn source_memory_accesses(
                     | CompareDecrement
                     | CompareDecrementRepeat
             ) {
-                write(accesses, Location::Flags, AccessOccurrence::Always);
+                let accumulator = if operation.size == OperandSize::Byte {
+                    Location::Implicit(ImplicitState::Accumulator)
+                } else {
+                    current_location(at, CurrentRegister::from_index(0), OperandSize::Word)
+                };
+                read(accesses, accumulator, AccessOccurrence::Always);
             } else {
-                write(
+                let destination = match source.index() {
+                    3 => CurrentRegister::from_index(2), // XHL to XDE
+                    5 => CurrentRegister::from_index(4), // XIY to XIX
+                    _ => unreachable!("invalid block transfer pair"),
+                };
+                read_write(
                     accesses,
-                    Location::Memory(MemoryLocation {
-                        address: EffectiveAddress::StringDestination,
-                        byte_len: width,
-                    }),
+                    current_location(at, destination, OperandSize::Long),
+                );
+                memory_write(
+                    accesses,
+                    OperandAddress::CurrentIndirect(destination),
+                    width,
                     AccessOccurrence::Always,
                 );
             }
@@ -829,8 +911,13 @@ fn source_memory_accesses(
         }
         MultiplyCurrent { destination, .. } | DivideCurrent { destination, .. } => {
             read(accesses, memory, AccessOccurrence::Always);
-            read_write(accesses, current_location(at, destination, operation.size));
-            write(accesses, Location::Flags, AccessOccurrence::Always);
+            multiply_divide(
+                accesses,
+                at,
+                RegisterEncoding::Current(destination),
+                operation.size,
+                matches!(operation.instruction, DivideCurrent { .. }),
+            );
         }
         Increment(_) | Decrement(_) => {
             read_write(accesses, memory);
@@ -938,14 +1025,23 @@ fn destination_memory_accesses(
             },
             AccessOccurrence::Always,
         ),
-        CarryAccumulator(bit) | BitImmediate { operation: bit, .. } => bit_operation(
-            accesses,
-            Location::Memory(MemoryLocation {
-                address: EffectiveAddress::Operand(operation.destination),
-                byte_len: 1,
-            }),
-            bit,
-        ),
+        CarryAccumulator(bit) | BitImmediate { operation: bit, .. } => {
+            if matches!(operation.instruction, CarryAccumulator(_)) {
+                read(
+                    accesses,
+                    Location::Implicit(ImplicitState::Accumulator),
+                    AccessOccurrence::Always,
+                );
+            }
+            bit_operation(
+                accesses,
+                Location::Memory(MemoryLocation {
+                    address: EffectiveAddress::Operand(operation.destination),
+                    byte_len: 1,
+                }),
+                bit,
+            )
+        }
         LoadFromCurrent { size, source } => {
             read_current(accesses, at, source, size, AccessOccurrence::Always);
             memory_write(
@@ -1074,12 +1170,14 @@ fn bit_operation(
             read(accesses, Location::CarryFlag, AccessOccurrence::Always);
             read_write(accesses, target);
         }
-        BitOperation::Reset
-        | BitOperation::Set
-        | BitOperation::Change
-        | BitOperation::TestAndSet => read_write(accesses, target),
-        BitOperation::Test => {
+        BitOperation::Reset | BitOperation::Set | BitOperation::Change => {
+            read_write(accesses, target)
+        }
+        BitOperation::Test | BitOperation::TestAndSet => {
             read(accesses, target, AccessOccurrence::Always);
+            if operation == BitOperation::TestAndSet {
+                write(accesses, target, AccessOccurrence::Always);
+            }
             write(accesses, Location::Flags, AccessOccurrence::Always);
         }
     }

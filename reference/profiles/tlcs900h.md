@@ -48,6 +48,22 @@ read and write RFP, rotating through the four banks. These instructions
 carry the resulting bank into the next analysis point. Restoring SR
 from memory leaves the new bank unknown. Restoring F alone preserves it.
 
+## Register roles and block instructions
+
+In the [two-register arithmetic and logic tables, pp. 160–162](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00124.pdf?did=7765&prodName=TMP95C061BDFG#page=5),
+the prefix selects `r` and the operation byte selects `R`. Thus `CA 81`
+reads A and B and writes A. CP only compares the inputs. For
+[MUL and MULS, pp. 108–112](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00121.pdf?did=7761&prodName=TMP95C061BDFG#page=27), the low half
+of the selected pair is a factor. [DIV and DIVS, pp. 73–76](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=34)
+read the full pair and store the quotient and remainder in it. Both
+families write twice the source width. The register form's `source`
+field carries the pair selector.
+
+[Block operations, p. 159](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00124.pdf?did=7765&prodName=TMP95C061BDFG#page=4) expose BC and the actual
+pointer registers. Copies use XHL and XDE or XIY and XIX. Comparisons
+read A or WA and step just the selected source. Memory effects describe
+one element. The input value of BC determines a repeat's extent.
+
 ## Stack and register operands
 
 The page numbers below refer to Toshiba's TLCS-900/H CPU manual. Widths

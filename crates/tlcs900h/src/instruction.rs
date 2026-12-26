@@ -542,14 +542,14 @@ pub enum RegisterInstruction {
     MultiplyCurrent {
         /// Whether the operation uses signed arithmetic.
         signed: bool,
-        /// Source operand.
+        /// The opcode's RR selector. It supplies the left input and receives the double-width result.
         source: CurrentRegister,
     },
     /// The `DivideCurrent` register-family instruction value.
     DivideCurrent {
         /// Whether the operation uses signed arithmetic.
         signed: bool,
-        /// Source operand.
+        /// The opcode's RR selector. It supplies the left input and receives the double-width result.
         source: CurrentRegister,
     },
     /// The `Increment` register-family instruction value.
@@ -562,7 +562,7 @@ pub enum RegisterInstruction {
     ArithmeticCurrent {
         /// Selected sub-operation.
         operation: ArithmeticOperation,
-        /// Other current-bank register.
+        /// The opcode's R operand, the destination except for CP.
         other: CurrentRegister,
     },
     /// The `LoadFromCurrent` register-family instruction value.
