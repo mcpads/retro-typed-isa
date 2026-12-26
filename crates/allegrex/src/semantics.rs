@@ -260,6 +260,12 @@ pub enum Reference {
 /// Failure to form sound Allegrex static facts.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SemanticError {
+    /// A link would overwrite the register supplying the jump or branch input.
+    #[error("link and source registers coincide at {register:?}")]
+    AliasedLink {
+        /// Register selected for both operands.
+        register: GeneralRegister,
+    },
     /// The typed instruction is not encodable by the exact profile.
     #[error(transparent)]
     Encode(#[from] EncodeError),
@@ -295,6 +301,8 @@ pub(crate) fn semantics(
     at: AnalysisPoint,
 ) -> Result<InstructionSemantics, SemanticError> {
     crate::encode_word(instruction, at.location)?;
+    validate_link(instruction)?;
+
     if let Instruction::Vfpu(instruction) = instruction {
         if matches!(instruction.operands(),
             VfpuOperands::ConditionalMove { condition, .. } if condition.index() == 7
@@ -318,15 +326,33 @@ pub(crate) fn semantics(
     })
 }
 
+fn validate_link(instruction: &Instruction) -> Result<(), SemanticError> {
+    match instruction {
+        Instruction::JumpRegister {
+            source,
+            link: Some(rd),
+        } if source == rd => Err(SemanticError::AliasedLink { register: *source }),
+        Instruction::SignBranch {
+            source: GeneralRegister::RA,
+            link: true,
+            ..
+        } => Err(SemanticError::AliasedLink {
+            register: GeneralRegister::RA,
+        }),
+        _ => Ok(()),
+    }
+}
+
 // Assembly checks only the direct action. Unknown VFPU prefixes cannot prove
 // storage-effect legality for every form, but do not select direct destinations.
 pub(crate) fn assembly_control_action(
     instruction: &Instruction,
     location: crate::CodeLocation,
-) -> ControlAction<AnalysisPoint, IndirectTarget, Boundary> {
+) -> Result<ControlAction<AnalysisPoint, IndirectTarget, Boundary>, SemanticError> {
+    validate_link(instruction)?;
     let next = AnalysisPoint::new(location.wrapping_add(4), VfpuPrefixState::unknown());
     let after_slot = AnalysisPoint::new(location.wrapping_add(8), VfpuPrefixState::unknown());
-    control_flow(instruction, next, after_slot).action
+    Ok(control_flow(instruction, next, after_slot).action)
 }
 
 fn successor(
@@ -497,33 +523,20 @@ fn control_flow(
         | Instruction::FloatingBranch { likely, target, .. } => {
             branch_flow(instruction, *target, *likely, next, after_slot)
         }
-        Instruction::Jump { link, target } => ControlFlow {
-            action: if *link {
-                ControlAction::LinkedTransfer {
-                    target: ControlTarget::Direct(with_location(after_slot, *target)),
-                    return_site: after_slot,
-                }
+        Instruction::Jump { link, target } => ControlFlow::delayed_jump(
+            ControlTarget::Direct(with_location(after_slot, *target)),
+            link.then_some(after_slot),
+            next,
+        ),
+        Instruction::JumpRegister { source, link } => {
+            let target = if *source == GeneralRegister::ZERO {
+                ControlTarget::Direct(with_location(after_slot, 0))
             } else {
-                ControlAction::Transfer {
-                    target: ControlTarget::Direct(with_location(after_slot, *target)),
-                }
-            },
-            fallthrough: None,
-            delay_slot: Some(delay_slot(next, false)),
-        },
-        Instruction::JumpRegister { source, link } => ControlFlow {
-            action: match link {
-                None | Some(GeneralRegister::ZERO) => ControlAction::Transfer {
-                    target: ControlTarget::Indirect(IndirectTarget::Register(*source)),
-                },
-                Some(_) => ControlAction::LinkedTransfer {
-                    target: ControlTarget::Indirect(IndirectTarget::Register(*source)),
-                    return_site: after_slot,
-                },
-            },
-            fallthrough: None,
-            delay_slot: Some(delay_slot(next, false)),
-        },
+                ControlTarget::Indirect(IndirectTarget::Register(*source))
+            };
+            let linked = link.is_some_and(|r| r != GeneralRegister::ZERO);
+            ControlFlow::delayed_jump(target, linked.then_some(after_slot), next)
+        }
         Instruction::SystemCall { code } => trap_flow(Boundary::SystemCall(*code)),
         Instruction::Break { code } => trap_flow(Boundary::Breakpoint(*code)),
         Instruction::ExceptionReturn => ControlFlow {

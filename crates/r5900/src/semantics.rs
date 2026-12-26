@@ -293,6 +293,12 @@ pub enum Reference {
 /// Failure to form sound R5900 static facts.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SemanticError {
+    /// A link would overwrite the register supplying the jump or branch input.
+    #[error("link and source registers coincide at {register:?}")]
+    AliasedLink {
+        /// Register selected for both operands.
+        register: GeneralRegister,
+    },
     /// The typed instruction is not encodable by the exact profile.
     #[error(transparent)]
     Encode(#[from] EncodeError),
@@ -315,6 +321,24 @@ pub(crate) fn semantics(
     at: AnalysisPoint,
 ) -> Result<InstructionSemantics, SemanticError> {
     crate::encode_word(instruction, at.location)?;
+    match instruction.operands() {
+        Operands::JumpRegister {
+            source,
+            link: Some(rd),
+        } if source == rd => {
+            return Err(SemanticError::AliasedLink { register: *source });
+        }
+        Operands::BranchOne {
+            source: GeneralRegister::RA,
+            ..
+        } if is_link_branch(instruction.form()) => {
+            return Err(SemanticError::AliasedLink {
+                register: GeneralRegister::RA,
+            });
+        }
+        _ => {}
+    }
+
     let next = AnalysisPoint::new(at.location.wrapping_add(4));
     let after_slot = AnalysisPoint::new(at.location.wrapping_add(8));
     let mut accesses = Vec::new();
@@ -359,34 +383,20 @@ fn control_flow(
                 taken,
             )
         }
-        Operands::Jump { target } => ControlFlow {
-            action: if form == InstructionForm::Jal {
-                ControlAction::LinkedTransfer {
-                    target: ControlTarget::Direct(AnalysisPoint::new(*target)),
-                    return_site: after_slot,
-                }
+        Operands::Jump { target } => ControlFlow::delayed_jump(
+            ControlTarget::Direct(AnalysisPoint::new(*target)),
+            (form == InstructionForm::Jal).then_some(after_slot),
+            next,
+        ),
+        Operands::JumpRegister { source, link } => {
+            let target = if *source == GeneralRegister::ZERO {
+                ControlTarget::Direct(AnalysisPoint::new(0))
             } else {
-                ControlAction::Transfer {
-                    target: ControlTarget::Direct(AnalysisPoint::new(*target)),
-                }
-            },
-            fallthrough: None,
-            delay_slot: Some(delay_slot(next, false)),
-        },
-        Operands::JumpRegister { source, link } => ControlFlow {
-            action: if link.is_some_and(|rd| rd != GeneralRegister::ZERO) {
-                ControlAction::LinkedTransfer {
-                    target: ControlTarget::Indirect(IndirectTarget::Register(*source)),
-                    return_site: after_slot,
-                }
-            } else {
-                ControlAction::Transfer {
-                    target: ControlTarget::Indirect(IndirectTarget::Register(*source)),
-                }
-            },
-            fallthrough: None,
-            delay_slot: Some(delay_slot(next, false)),
-        },
+                ControlTarget::Indirect(IndirectTarget::Register(*source))
+            };
+            let linked = link.is_some_and(|r| r != GeneralRegister::ZERO);
+            ControlFlow::delayed_jump(target, linked.then_some(after_slot), next)
+        }
         Operands::System { code } if form == InstructionForm::Syscall => {
             trap_flow(Boundary::SystemCall(code.value()), None)
         }

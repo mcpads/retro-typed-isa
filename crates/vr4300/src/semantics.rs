@@ -190,6 +190,12 @@ pub enum Reference {
 /// Failure to form sound VR4300 static facts.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SemanticError {
+    /// A link would overwrite the register supplying the jump or branch input.
+    #[error("link and source registers coincide at {register:?}")]
+    AliasedLink {
+        /// Register selected for both operands.
+        register: GeneralRegister,
+    },
     /// The typed instruction is not encodable in the selected Status.FR profile.
     #[error(transparent)]
     Encode(#[from] EncodeError),
@@ -221,6 +227,15 @@ pub(crate) fn semantics(
     status_fr: StatusFr,
 ) -> Result<InstructionSemantics, SemanticError> {
     crate::encode_word(instruction, at.location, status_fr)?;
+    if let Instruction::JumpRegister {
+        link: Some(rd),
+        target,
+    } = *instruction
+        && rd == target
+    {
+        return Err(SemanticError::AliasedLink { register: target });
+    }
+
     let next = AnalysisPoint::new(at.location.wrapping_add(4));
     let after_slot = AnalysisPoint::new(at.location.wrapping_add(8));
     let mut accesses = Vec::new();
@@ -248,39 +263,23 @@ fn control_flow(
         | Instruction::CoprocessorBranch { likely, target, .. } => {
             branch_flow(instruction, target, likely, next, after_slot)
         }
-        Instruction::Jump { link, target } => ControlFlow {
-            action: if link {
-                ControlAction::LinkedTransfer {
-                    target: ControlTarget::Direct(AnalysisPoint::new(target)),
-                    return_site: after_slot,
-                }
+        Instruction::Jump { link, target } => ControlFlow::delayed_jump(
+            ControlTarget::Direct(AnalysisPoint::new(target)),
+            link.then_some(after_slot),
+            next,
+        ),
+        Instruction::JumpRegister {
+            link,
+            target: source,
+        } => {
+            let target = if source == GeneralRegister::ZERO {
+                ControlTarget::Direct(AnalysisPoint::new(0))
             } else {
-                ControlAction::Transfer {
-                    target: ControlTarget::Direct(AnalysisPoint::new(target)),
-                }
-            },
-            fallthrough: None,
-            delay_slot: Some(DelaySlot {
-                point: next,
-                execution: DelaySlotExecution::Always,
-            }),
-        },
-        Instruction::JumpRegister { link, target } => ControlFlow {
-            action: match link {
-                None | Some(GeneralRegister::ZERO) => ControlAction::Transfer {
-                    target: ControlTarget::Indirect(IndirectTarget::Register(target)),
-                },
-                Some(_) => ControlAction::LinkedTransfer {
-                    target: ControlTarget::Indirect(IndirectTarget::Register(target)),
-                    return_site: after_slot,
-                },
-            },
-            fallthrough: None,
-            delay_slot: Some(DelaySlot {
-                point: next,
-                execution: DelaySlotExecution::Always,
-            }),
-        },
+                ControlTarget::Indirect(IndirectTarget::Register(source))
+            };
+            let linked = link.is_some_and(|r| r != GeneralRegister::ZERO);
+            ControlFlow::delayed_jump(target, linked.then_some(after_slot), next)
+        }
         Instruction::SystemCall { code } => trap_flow(Boundary::SystemCall(code), next, false),
         Instruction::Breakpoint { code } => trap_flow(Boundary::Breakpoint(code), next, false),
         Instruction::TrapRegister { .. } | Instruction::TrapImmediate { .. } => {

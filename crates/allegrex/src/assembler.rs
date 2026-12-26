@@ -249,7 +249,7 @@ impl Assembler {
         resolved_labels.sort_by(|left, right| left.name.cmp(&right.name));
         for span in &instruction_spans {
             let action =
-                crate::semantics::assembly_control_action(&span.instruction, span.location);
+                crate::semantics::assembly_control_action(&span.instruction, span.location)?;
             let Some((&target, kind)) = action.direct_transfer() else {
                 continue;
             };
@@ -402,6 +402,9 @@ pub enum AssemblerError {
     #[error(transparent)]
     /// The encode form.
     Encode(#[from] EncodeError),
+    /// A link would destroy the source register needed for restart.
+    #[error(transparent)]
+    Semantics(#[from] crate::SemanticError),
     #[error(transparent)]
     /// The vfpu form.
     Vfpu(#[from] crate::VfpuConstructionError),

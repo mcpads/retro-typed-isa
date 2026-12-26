@@ -52,8 +52,15 @@ fn appendix_opcode_maps_have_an_independent_selector_denominator() {
             0x00 | 0x02..=0x04 | 0x06..=0x09 | 0x0c..=0x0d | 0x0f..=0x14
                 | 0x16..=0x27 | 0x2a..=0x34 | 0x36 | 0x38 | 0x3a..=0x3c | 0x3e..=0x3f
         );
+        // JALR requires distinct registers. jump_register.rs separately
+        // checks all equal pairs, including the all-zero field encoding.
+        let word = if function == 9 {
+            0x0320_f809
+        } else {
+            u32::from(function)
+        };
         assert_eq!(
-            decode_word(u32::from(function), ADDRESS).is_ok(),
+            decode_word(word, ADDRESS).is_ok(),
             expected,
             "SPECIAL function {function:#04x}"
         );

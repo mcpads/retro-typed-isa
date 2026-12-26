@@ -5,14 +5,16 @@
 ## Register jumps with a discarded link
 
 PSX R3000A, both VR4300 FR profiles, Allegrex and R5900 encode the
-destination register of JALR independently of its source. Writing GPR
-zero discards the link. JALR to zero has the indirect target and slot
-of JR with no return edge. Its form and bytes still identify JALR.
-Every writable destination retains the architectural return site,
-independently of which register an ABI expects. See the
-[VR4300 JALR description](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=437).
-Other profiles use a fixed return location, stack, or a separate link
-selector. Their transfers do not name a discardable link register.
+destination register of JALR independently of its source. JR and JALR
+through GPR zero have a direct target at address zero. Other sources
+produce an indirect target. Both execute the mandatory slot. A writable
+JALR destination retains the return site regardless of ABI. A destination
+of zero discards the link and has no return edge.
+
+Equal JALR source and destination registers, including two zeroes, remain
+encodable. Static semantics reports `SemanticError::AliasedLink` because
+the transfer is undefined. See [IDT R30xx, Appendix A, JALR](https://cgi.cse.unsw.edu.au/~cs3231/doc/R3000.pdf)
+and [VR4300, JALR](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=437).
 
 ## Branches with a fixed outcome
 
@@ -23,6 +25,13 @@ the mandatory slot and continues at PC + 8. A false likely branch skips
 the slot entirely, preserving the incoming Allegrex prefixes. Its encoding
 still includes the original branch displacement. Branch-and-link writes
 the link even when no transfer or return edge remains.
+
+Allegrex follows the shared MIPS32 operand restrictions. It and R5900
+also reject a source of GPR 31 for BLTZAL, BGEZAL and their likely forms
+in static semantics. The Allegrex assembler checks both link restrictions.
+The R3000A and VR4300 profiles model a single execution of the linking
+branches using the old register value. They make no guarantee about
+restarting such a branch after an exception in its slot.
 
 See [IDT R30xx, Appendix A](https://cgi.cse.unsw.edu.au/~cs3231/doc/R3000.pdf),
 [NEC VR4300, BGEZAL](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=388),

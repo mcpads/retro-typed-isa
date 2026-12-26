@@ -44,7 +44,9 @@ const MANUAL_CPU_FORMS: &[(&str, u32)] = &[
     ("eret", 0x4200_0018),
     ("j", 0x0800_0000),
     ("jal", 0x0c00_0000),
-    ("jalr", 0x0000_0009),
+    // Source and link must differ. jump_register.rs also preserves
+    // the all-zero operand word and checks its undefined execution.
+    ("jalr", 0x0320_f809), // JALR $ra,$t9
     ("jr", 0x0000_0008),
     ("lb", 0x8000_0000),
     ("lbu", 0x9000_0000),

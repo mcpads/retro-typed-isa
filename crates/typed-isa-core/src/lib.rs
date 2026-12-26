@@ -193,6 +193,27 @@ pub struct ControlFlow<P, I, B> {
 }
 
 impl<P, I, B> ControlFlow<P, I, B> {
+    /// Construct an unconditional jump with one mandatory slot.
+    /// Use a direct target for a known destination, even when it comes
+    /// from a constant register. Pass no return site for a discarded link.
+    pub fn delayed_jump(target: ControlTarget<P, I>, return_site: Option<P>, slot: P) -> Self {
+        let action = match return_site {
+            Some(return_site) => ControlAction::LinkedTransfer {
+                target,
+                return_site,
+            },
+            None => ControlAction::Transfer { target },
+        };
+        Self {
+            action,
+            fallthrough: None,
+            delay_slot: Some(DelaySlot {
+                point: slot,
+                execution: DelaySlotExecution::Always,
+            }),
+        }
+    }
+
     /// Construct a direct branch with a delay slot. Pass `None` for
     /// `taken` unless the architecture and operands prove the outcome.
     /// An annulled slot has no execution point. The supplied fallthrough

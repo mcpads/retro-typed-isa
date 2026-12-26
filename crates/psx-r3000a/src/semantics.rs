@@ -202,6 +202,12 @@ pub struct Reference {
 /// Structural failure to form sound PlayStation R3000A static facts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum SemanticError {
+    /// A link would overwrite the register supplying the jump or branch input.
+    #[error("link and source registers coincide at {register:?}")]
+    AliasedLink {
+        /// Register selected for both operands.
+        register: Register,
+    },
     /// The instruction location is not word aligned.
     #[error("PlayStation R3000A instruction location {location:#010x} is not word aligned")]
     UnalignedLocation {
@@ -278,40 +284,23 @@ pub(crate) fn control_flow(instruction: &Instruction, at: CodeLocation) -> Contr
                 taken,
             )
         }
-        Instruction::J { target } => ControlFlow {
-            action: ControlAction::Transfer {
-                target: ControlTarget::Direct(target),
-            },
-            fallthrough: None,
-            delay_slot: Some(delay_slot()),
-        },
-        Instruction::Jal { target } => ControlFlow {
-            action: ControlAction::LinkedTransfer {
-                target: ControlTarget::Direct(target),
-                return_site: after_slot,
-            },
-            fallthrough: None,
-            delay_slot: Some(delay_slot()),
-        },
-        Instruction::Jr { rs }
-        | Instruction::Jalr {
-            rs,
-            rd: Register::ZERO,
-        } => ControlFlow {
-            action: ControlAction::Transfer {
-                target: ControlTarget::Indirect(IndirectTarget::Register(rs)),
-            },
-            fallthrough: None,
-            delay_slot: Some(delay_slot()),
-        },
-        Instruction::Jalr { rs, .. } => ControlFlow {
-            action: ControlAction::LinkedTransfer {
-                target: ControlTarget::Indirect(IndirectTarget::Register(rs)),
-                return_site: after_slot,
-            },
-            fallthrough: None,
-            delay_slot: Some(delay_slot()),
-        },
+        Instruction::J { target } | Instruction::Jal { target } => {
+            let link = matches!(instruction, Instruction::Jal { .. });
+            ControlFlow::delayed_jump(
+                ControlTarget::Direct(target),
+                link.then_some(after_slot),
+                slot,
+            )
+        }
+        Instruction::Jr { rs } | Instruction::Jalr { rs, .. } => {
+            let target = if rs == Register::ZERO {
+                ControlTarget::Direct(0)
+            } else {
+                ControlTarget::Indirect(IndirectTarget::Register(rs))
+            };
+            let link = matches!(*instruction, Instruction::Jalr { rd, .. } if rd != Register::ZERO);
+            ControlFlow::delayed_jump(target, link.then_some(after_slot), slot)
+        }
         Instruction::Syscall { code } | Instruction::Break { code } => ControlFlow {
             action: ControlAction::Boundary(ControlBoundary::Trap {
                 kind: if matches!(instruction, Instruction::Syscall { .. }) {
@@ -339,14 +328,19 @@ pub(crate) fn checked_accesses(
     instruction: &Instruction,
     at: Option<CodeLocation>,
     references: &mut Vec<StaticReference<Reference>>,
-) -> Result<Vec<LocationAccess<Location>>, EncodeError> {
+) -> Result<Vec<LocationAccess<Location>>, SemanticError> {
     // Unplaced register queries still require valid fields and aligned
     // targets. Only reachability from a particular PC must wait for placement.
     match crate::encode_word(instruction, at.unwrap_or(0)) {
         Ok(_) => {}
         Err(EncodeError::BranchOutOfRange { .. } | EncodeError::JumpRegionMismatch { .. })
             if at.is_none() => {}
-        Err(error) => return Err(error),
+        Err(error) => return Err(error.into()),
+    }
+    if let Instruction::Jalr { rs, rd } = *instruction
+        && rs == rd
+    {
+        return Err(SemanticError::AliasedLink { register: rs });
     }
     let mut accesses = Vec::new();
     add_instruction_accesses(instruction, &mut accesses, references);
