@@ -23,6 +23,8 @@ pub mod arm;
 pub mod m68000;
 #[cfg(feature = "w65c816")]
 pub mod w65c816;
+#[cfg(feature = "z80")]
+pub mod z80;
 
 /// One external callee assumed to return to the architectural continuation,
 /// with the caller's SP, frame bytes and required processor context intact.

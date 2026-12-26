@@ -57,3 +57,13 @@ M8/X16, request `Accumulator(Low)` and `X(Sixteen)`. A single byte of
 alignment is sufficient unless your interface requires more. The
 [mode and record tests](../crates/program-analysis/tests/w65c816_frames.rs)
 include an X/Y high-byte loss even though the return widths agree.
+
+## Z80
+
+Use `frames::z80::verify` with the entry PC and `z80::ByteRegister`
+names. Set `returns` to `()` for RET and use one byte as the minimum
+alignment. To protect B and C with EXX before a CALL, specify
+`AlternateB` and `AlternateC` in that call's preserved registers,
+then exchange back. The [Z80 examples](../crates/program-analysis/tests/z80_frames.rs)
+check all choices of main or alternate bytes, including the separate
+exchange of AF. List an RST site with its exact vector as the target.

@@ -478,5 +478,9 @@ name = "z80"
 required-features = ["z80"]
 
 [[test]]
+name = "z80_frames"
+required-features = ["z80"]
+
+[[test]]
 name = "z80_memory"
 required-features = ["z80"]

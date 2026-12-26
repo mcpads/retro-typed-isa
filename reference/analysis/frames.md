@@ -85,3 +85,17 @@ have the entry emulation state and M/X widths. The stack must fit without
 wrapping in the native 16-bit space or emulation page one, including the
 incoming and outgoing records. The caller checks the actual S against
 this bound. See WDC W65C816S table 5-5 and sections 2.7 and 7.8.3.
+
+## Z80
+
+Require an intact incoming two-byte RET record. CALL and RST each
+contribute two bytes at the outgoing site. PUSH stores the low byte
+at the new SP and the high byte at SP+1. POP and EX (SP) require
+two private bytes. INC SP and DEC SP release or reserve a single byte.
+
+Track the physical main, alternate and IX/IY bytes. EXX exchanges only
+BC, DE and HL with their counterparts. EX AF,AF′ exchanges A and F.
+A write to a flag can invalidate the F identity. Register copies and
+exchanges preserve the corresponding sources. Reject unmodeled memory,
+port and SP effects, conditional calls or returns, and interrupt returns.
+See Zilog UM008011-0816, pages 115–130 and 281–293.

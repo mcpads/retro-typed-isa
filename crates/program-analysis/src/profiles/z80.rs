@@ -8,7 +8,7 @@ use ::z80::{
 };
 use L::{ByteRegister as Reg, Flag, StackPointer};
 
-fn index_bytes(index: IndexRegister) -> (R, R) {
+pub(crate) fn index_bytes(index: IndexRegister) -> (R, R) {
     match index {
         IndexRegister::Ix => (R::IxHigh, R::IxLow),
         IndexRegister::Iy => (R::IyHigh, R::IyLow),

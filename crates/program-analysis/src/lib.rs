@@ -58,7 +58,12 @@ pub mod calls {
     feature = "z80"
 ))]
 pub mod dispatch;
-#[cfg(any(feature = "arm7tdmi", feature = "m68000", feature = "w65c816"))]
+#[cfg(any(
+    feature = "arm7tdmi",
+    feature = "m68000",
+    feature = "w65c816",
+    feature = "z80"
+))]
 pub mod frames;
 pub mod memory;
 mod paths;
