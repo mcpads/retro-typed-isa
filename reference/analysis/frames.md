@@ -66,3 +66,22 @@ the other direction and leaves the updated base in A7 even if A7 is
 selected. Word loads sign extend. LINK with a nonpositive displacement
 establishes a frame pointer. UNLK needs that exact live pointer and a
 complete stack slot. See M68000PRM sections 2.2 and 4.
+
+## W65C816
+
+Select the encoder and semantics at every full point using
+[point-based profiles](flow.md#entry-propagation-and-liveness). REP and
+SEP can change M and X independently. All arrivals at an instruction
+must agree. The entry selects the preserved view of the accumulator and
+each index. Direct page and data bank also have entry identities.
+A pull recovers an identity only from the same saved register and the
+complete entry width. Clearing an index high byte loses a wide identity.
+An unknown width, PLP, XCE, RTI or unmodeled memory effect fails.
+
+An ordinary JSR record holds two bytes, a JSL record three. Declare the
+matching return convention for each callee. RTS also requires the entry
+program bank. RTL restores it from the incoming record. All returns must
+have the entry emulation state and M/X widths. The stack must fit without
+wrapping in the native 16-bit space or emulation page one, including the
+incoming and outgoing records. The caller checks the actual S against
+this bound. See WDC W65C816S table 5-5 and sections 2.7 and 7.8.3.

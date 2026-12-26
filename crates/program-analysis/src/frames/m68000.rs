@@ -107,7 +107,9 @@ impl Machine for Mc68000 {
     type Kind = ();
     const ALIGN: u32 = 2;
     // The incoming RTS record must fit too.
-    const LIMIT: u32 = 0x0100_0000 - 4;
+    fn limit(_: AnalysisPoint, _: ()) -> u32 {
+        0x0100_0000 - 4
+    }
     fn domain(at: AnalysisPoint) -> Option<Vec<R>> {
         (at.privilege != PrivilegeMode::Unknown).then(|| ordered().take(15).collect())
     }

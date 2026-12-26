@@ -458,6 +458,10 @@ name = "w65c816"
 required-features = ["w65c816"]
 
 [[test]]
+name = "w65c816_frames"
+required-features = ["w65c816"]
+
+[[test]]
 name = "w65c816_memory"
 required-features = ["w65c816"]
 

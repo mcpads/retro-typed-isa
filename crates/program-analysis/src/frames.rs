@@ -12,8 +12,8 @@ use std::{
     hash::Hash,
 };
 use typed_isa_core::{
-    ControlAction, ControlTarget, FlowGraph, LocatedPoint, PathAction, PathError, PathStep,
-    StaticSemantics,
+    ControlAction, ControlTarget, FlowGraph, LocatedPoint, PathAction, PathError, PathProfile,
+    PathStep, StaticSemantics,
 };
 mod state;
 use state::State;
@@ -21,6 +21,8 @@ use state::State;
 pub mod arm;
 #[cfg(feature = "m68000")]
 pub mod m68000;
+#[cfg(feature = "w65c816")]
+pub mod w65c816;
 
 /// One external callee assumed to return to the architectural continuation,
 /// with the caller's SP, frame bytes and required processor context intact.
@@ -119,7 +121,12 @@ trait Machine:
     type Reg: Copy + Eq;
     type Kind: Copy + Eq;
     const ALIGN: u32;
-    const LIMIT: u32;
+    fn limit(_: Self::AnalysisPoint, _: Self::Kind) -> u32 {
+        u32::MAX
+    }
+    fn profile(_: &Self::AnalysisPoint) -> Result<PathProfile<Self>, Self::SemanticError> {
+        Ok(PathProfile::of::<Self>())
+    }
     fn domain(entry: Self::AnalysisPoint) -> Option<Vec<Self::Reg>>;
     fn effect(
         entry: Self::AnalysisPoint,
@@ -132,8 +139,10 @@ trait Machine:
     }
     fn span(step: &PathStep<'_, Self>) -> Option<ByteSpan> {
         let at = step.point.code_location();
-        let bytes = Self::encode_one(step.instruction, &at).ok()?;
-        Self::address(&at, u32::try_from(bytes.len().get()).ok()?)
+        let len = Self::profile(step.point)
+            .ok()?
+            .encoded_len(step.instruction, &at)?;
+        Self::address(&at, u32::try_from(len.get()).ok()?)
     }
 }
 
@@ -163,6 +172,7 @@ fn verify<S: Machine>(
             return Err(Error::Declaration(j));
         }
     }
+    let limit = S::limit(entry, contract.returns);
     let peak = Cell::new(0);
     let calls = RefCell::new(vec![None; code.len()]);
     let exits = RefCell::new(vec![false; code.len()]);
@@ -198,7 +208,7 @@ fn verify<S: Machine>(
                     peak.get().max(
                         s.depth
                             .checked_add(record)
-                            .filter(|&n| n <= S::LIMIT)
+                            .filter(|&n| n <= limit)
                             .ok_or(Violation::Stack)?,
                     ),
                 );
@@ -223,15 +233,16 @@ fn verify<S: Machine>(
             }
             _ => return Err(Violation::Unsupported),
         };
-        if !s.depth.is_multiple_of(S::ALIGN) || s.depth > S::LIMIT {
+        if !s.depth.is_multiple_of(S::ALIGN) || s.depth > limit {
             return Err(Violation::Stack);
         }
         peak.set(peak.get().max(s.depth));
         Ok(action)
     };
-    FlowGraph::<S>::verify_paths_with_join(
+    FlowGraph::<S>::verify_paths_with_profiles(
         code,
         entry,
+        S::profile,
         |_, _| false,
         State::new(&registers),
         State::join,

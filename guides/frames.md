@@ -45,3 +45,15 @@ return convention for the routine and its direct calls. List
 pair MOVEM with individual MOVE.L instructions. LINK A6 requires the
 callee to preserve A6 if UNLK relies on it. A frame with a saved
 four-byte A6, sixteen local bytes and a JSR has a local peak of 24 bytes.
+
+## W65C816
+
+Use `frames::w65c816::verify` with an explicit entry mode and bank.
+Set `returns` to `ReturnAddressRule::Subroutine` for RTS or
+`LongSubroutine` for RTL. Use the corresponding rule independently
+in each JSR or JSL declaration. List `RegisterLocation` views at entry
+width in both the function and call contracts. For example, at native
+M8/X16, request `Accumulator(Low)` and `X(Sixteen)`. A single byte of
+alignment is sufficient unless your interface requires more. The
+[mode and record tests](../crates/program-analysis/tests/w65c816_frames.rs)
+include an X/Y high-byte loss even though the return widths agree.

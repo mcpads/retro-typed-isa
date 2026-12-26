@@ -276,7 +276,6 @@ macro_rules! profile{
             type Reg=R;
             type Kind=Mode;
             const ALIGN:u32=4;
-            const LIMIT:u32=u32::MAX;
             fn domain(entry:P)->Option<Vec<R>>{
                 if entry.mode==ProcessorMode::Unknown || entry.state!=Mode::$mode{return None}
                 Some((0..=14).filter(|&n|n!=13).map(|n|R::new(n).unwrap()).collect())
