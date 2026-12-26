@@ -60,7 +60,7 @@ cargo run --locked -p program-analysis --no-default-features --example checked_s
 
 Use [`memory::Policy`](../crates/program-analysis/src/memory/policy.rs) to
 check a reachable graph of SM83, Z80, RP2A03, W65C816, MC68000, PSX,
-ARM7TDMI, SH-2 or SH-4 instructions.
+Allegrex, ARM7TDMI, SH-2 or SH-4 instructions.
 Declare the ranges independently of the code. All addresses in a check
 must belong to the same logical CPU space.
 
@@ -91,6 +91,7 @@ must belong to the same logical CPU space.
 | [RP2A03](../crates/program-analysis/tests/rp2a03_memory.rs) | X, Y and the eight-bit S | Zero-page indexing wraps in eight bits. Stack addresses stay on page one. An indirect data address needs memory contents. |
 | [W65C816](../crates/program-analysis/tests/w65c816_memory.rs) | DBR, D, S and X/Y at the selected index width | PBR comes from the placed point. In emulation supply S in `$0100..=$01FF`. [Bank and page rules](../reference/analysis/memory.md#resolved-memory-operands) depend on the form. |
 | [PSX R3000A](../crates/program-analysis/tests/psx_memory.rs) | Nonzero GPRs | `alignment::verify_psx` checks one placed operand. Ordinary halfwords and words need natural alignment. Merge operations report the transferred lanes. |
+| [Allegrex](../crates/program-analysis/tests/allegrex_memory.rs) | Nonzero base GPRs | Scalar, floating and VFPU transfers select their own bytes. Check SC and branch-likely slots as possible stores. CACHE stays unsupported. |
 | [ARM7TDMI](../crates/program-analysis/tests/arm7_memory.rs) | Physical registers from `at.register_location(r)` | ARM and Thumb preserve conditional effects and banked SP. Inspect the [effective address and rotation](#arm7tdmi-conditional-accesses) for scalar word accesses. |
 | [SH-2](../crates/program-analysis/tests/sh2_memory.rs) | `Location::Register(r)` and `Gbr` | Supply the incoming R15 for stack operations. An exception frame stays unsupported. |
 | [SH-4](../crates/program-analysis/tests/sh4_memory.rs) | `Location::General(at.general_register(r))` and `Gbr` | Supply the physical bank and PR/SZ profile. Cache operations cannot pass an ordinary data policy. |

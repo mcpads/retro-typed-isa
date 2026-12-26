@@ -205,6 +205,11 @@ cell. A transpose can denote the same cells in a different order. Keep distinct
 unsupported views unresolved. See [YAPSPD §4.5.1](https://uofw.github.io/upspd/docs/hardware/psp_doc.pdf#page=42)
 and the [alias cases](../../crates/allegrex/tests/vfpu_storage.rs).
 
+The documented store forms include SVL.Q and SVR.Q. The profile does
+not decode LVL.Q or LVR.Q. [PSPDEV](https://pspdev.github.io/vfpu-docs/#lvlq)
+also reports model-dependent FPU side effects for these loads. No
+ordinary load or uniform register effect is assumed for those encodings.
+
 Each [operand](../../crates/allegrex/tests/vfpu_views.rs) has its own shape.
 Apply the destination mask to the scalar result of VDOT or the expanded
 result of VH2F. VHDP and VHTFM supply the last coordinate implicitly.

@@ -64,6 +64,7 @@ impl<S: MemoryProfile> RegisterAnalysis<S> {
 }
 
 #[cfg(any(
+    feature = "allegrex",
     feature = "arm7tdmi",
     feature = "psx-r3000a",
     feature = "rp2a03",
@@ -113,6 +114,44 @@ impl MemoryProfile for sm83::Sm83 {
     }
 }
 
+#[cfg(feature = "allegrex")]
+impl MemoryProfile for allegrex::Allegrex {
+    fn operands(
+        a: &RegisterAnalysis<Self>,
+        index: usize,
+    ) -> Option<Vec<Operand<'_, Self::Location>>> {
+        use allegrex::{GeneralRegister as R, ImplicitState, Location::*, MemoryWidth, Reference};
+        let item = a.graph.facts().instructions().get(index)?;
+        Some(collect(&item.semantics.location_accesses, |access| {
+            let m = match access.location {
+                Memory(m) => m,
+                Implicit(ImplicitState::Cache(_)) => return Some(Err(Error::Unsupported)),
+                _ => return None,
+            };
+            let base = m.address.base;
+            let value = if base == R::ZERO {
+                Some(0)
+            } else {
+                a.before(index, &GeneralRegister(base))
+                    .and_then(|v| v.constant)
+            };
+            let bytes = value.ok_or(Error::Unresolved).and_then(|value| {
+                // The profile selects bytes for LWL/LWR and whole words for
+                // SVL.Q/SVR.Q. A merge does not require block alignment.
+                let Some(Reference::Memory { address, byte_len }) = m.resolve(value) else {
+                    return Err(Error::Unsupported);
+                };
+                let alignment = match m.width {
+                    MemoryWidth::Known(n) => u32::from(n),
+                    MemoryWidth::Merge(_) => 1,
+                };
+                crate::alignment::check(address, u32::from(byte_len), alignment)
+            });
+            Some(bytes.map(|span| (span, None)))
+        }))
+    }
+}
+
 #[cfg(feature = "psx-r3000a")]
 impl MemoryProfile for psx_r3000a::PsxR3000A {
     fn operands(
@@ -132,6 +171,7 @@ impl MemoryProfile for psx_r3000a::PsxR3000A {
 }
 
 #[cfg(any(
+    feature = "allegrex",
     feature = "arm7tdmi",
     feature = "psx-r3000a",
     feature = "rp2a03",

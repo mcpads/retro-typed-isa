@@ -26,7 +26,7 @@ that declaration separately. No policy here
 selects a mapper, device model or runtime memory contents.
 
 This is a derived view for the RP2A03, W65C816, SM83, Z80, MC68000, PSX,
-ARM7TDMI, SH-2 and SH-4 register analyses. Existing explicit alignment
+Allegrex, ARM7TDMI, SH-2 and SH-4 register analyses. Existing explicit alignment
 and bounds consumers can supply checked spans in the same space.
 Other profiles keep their own address
 and update rules. No width-based default applies to unresolved, banked,
@@ -76,6 +76,16 @@ check that refining a location preserves the underlying effects.
 * PSX resolves the signed displacement with the visible base GPR,
   including a delayed base. This establishes addressed bytes only.
   Use the [readiness check](registers.md#register-analysis) separately.
+
+* Allegrex uses the incoming base and a signed displacement in a 32-bit
+  virtual address space. Use natural alignment for ordinary integer, FPU
+  and VFPU accesses, including 16 bytes for LV.Q and SV.Q. A
+  [merge](../profiles/mips.md#partial-loads-and-stores) selects integer
+  bytes or VFPU words within an aligned block. SC keeps its conditional
+  write. A store in a likely slot remains subject to the policy whenever
+  that slot can execute. CACHE effects have no ordinary data extent and
+  cannot certify permissions. This covers the forms admitted by the
+  [Allegrex profile](../profiles/mips.md#allegrex).
 
 ### Image protection
 
