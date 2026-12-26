@@ -195,7 +195,7 @@ fn decode_primary(primary: u8, cursor: &mut Cursor<'_>) -> Result<Instruction, D
         0x16 => Some(MainInstruction::ExchangeFlags),
         0x17 => {
             let bank = cursor.read_u8()?;
-            require_at_most("register-file pointer", bank, 7)?;
+            require_at_most("register-file pointer", bank, 3)?;
             Some(MainInstruction::LoadRegisterFilePointer(bank))
         }
         0x18 => Some(MainInstruction::PushFlags),
@@ -852,7 +852,7 @@ fn encode_main(instruction: MainInstruction, bytes: &mut Vec<u8>) -> Result<(), 
         M::PopAccumulator => bytes.push(0x15),
         M::ExchangeFlags => bytes.push(0x16),
         M::LoadRegisterFilePointer(bank) => {
-            require_range("register-file pointer", bank, 0, 7)?;
+            require_range("register-file pointer", bank, 0, 3)?;
             bytes.extend([0x17, bank]);
         }
         M::PushFlags => bytes.push(0x18),

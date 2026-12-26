@@ -30,11 +30,11 @@ impl AnalysisPoint {
         }
     }
 
-    /// Constructs a placed instruction with a known current register bank.
+    /// Takes the two variable RFP bits. The 900/H fixes RFP2 at zero.
     pub const fn with_current_bank(location: crate::CodeLocation, bank: u8) -> Self {
         Self {
             location: location & 0x00ff_ffff,
-            current_bank: CurrentBank::Known(bank & 7),
+            current_bank: CurrentBank::Known(bank & 3),
         }
     }
 }
@@ -42,7 +42,7 @@ impl AnalysisPoint {
 /// Current-register bank selected by the register-file pointer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CurrentBank {
-    /// Statically known three-bit bank number.
+    /// Statically known bank number, from zero through three.
     Known(u8),
     /// Bank cannot be recovered statically.
     Unknown,
@@ -96,7 +96,7 @@ pub enum RegisterLocation {
 /// Stable implicit architectural state used by instruction families.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ImplicitState {
-    /// System stack pointer and its addressed stack storage.
+    /// System stack pointer XSP. Stack accesses also name the memory transferred.
     StackPointer,
     /// Primary accumulator used by dedicated accumulator forms.
     Accumulator,
@@ -194,7 +194,7 @@ pub(crate) fn semantics(
     let bytes = crate::encode_bytes(instruction)?;
     let next = AnalysisPoint {
         location: at.location.wrapping_add(bytes.len() as u32) & 0x00ff_ffff,
-        ..at
+        current_bank: successor_bank(instruction, at.current_bank),
     };
     let mut accesses = Vec::new();
     instruction_accesses(instruction, at, &mut accesses);
@@ -203,6 +203,23 @@ pub(crate) fn semantics(
         static_references: static_references(instruction, at, &accesses),
         location_accesses: accesses,
     })
+}
+
+fn successor_bank(instruction: &Instruction, bank: CurrentBank) -> CurrentBank {
+    use CurrentBank::{Known, Unknown};
+    use MainInstruction as M;
+    // CPU900H-10. INCF and DECF discard the carry or borrow.
+    match (instruction, bank) {
+        (Instruction::Main(M::LoadRegisterFilePointer(n)), _) => Known(*n),
+        (Instruction::Main(M::IncrementRegisterFilePointer), Known(n)) => {
+            Known(n.wrapping_add(1) & 3)
+        }
+        (Instruction::Main(M::DecrementRegisterFilePointer), Known(n)) => {
+            Known(n.wrapping_sub(1) & 3)
+        }
+        (Instruction::Main(M::PopStatus), _) => Unknown,
+        _ => bank,
+    }
 }
 
 fn control_flow(instruction: &Instruction, at: AnalysisPoint, next: AnalysisPoint) -> ControlFlow {
@@ -445,9 +462,10 @@ fn main_accesses(
             AccessOccurrence::Always,
         ),
         PushImmediateWord(_) => stack_write(accesses, 2),
-        IncrementRegisterFilePointer
-        | DecrementRegisterFilePointer
-        | LoadRegisterFilePointer(_) => write(
+        IncrementRegisterFilePointer | DecrementRegisterFilePointer => {
+            read_write_implicit(accesses, ImplicitState::RegisterFilePointer)
+        }
+        LoadRegisterFilePointer(_) => write(
             accesses,
             Location::Implicit(ImplicitState::RegisterFilePointer),
             AccessOccurrence::Always,
@@ -1246,53 +1264,76 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
     if left == right {
         return Same;
     }
+    if let (Some(a), Some(b)) = (register_span(*left), register_span(*right)) {
+        return register_relation(a, b);
+    }
+    use ImplicitState::{InterruptMask, RegisterFilePointer};
     match (left, right) {
         (Location::Status, Location::Flags | Location::CarryFlag)
         | (Location::Flags | Location::CarryFlag, Location::Status)
+        | (Location::Status, Location::Implicit(RegisterFilePointer | InterruptMask))
+        | (Location::Implicit(RegisterFilePointer | InterruptMask), Location::Status)
         | (Location::Flags, Location::CarryFlag)
         | (Location::CarryFlag, Location::Flags) => Overlapping,
-        (Location::Register(left), Location::Register(right)) => register_relation(*left, *right),
         (Location::Memory(left), Location::Memory(right)) => memory_relation(*left, *right),
         _ => Disjoint,
     }
 }
 
-fn register_relation(left: RegisterLocation, right: RegisterLocation) -> StorageRelation {
-    match (left, right) {
-        (
-            RegisterLocation::Extended {
-                register: left,
-                size: left_size,
-            },
-            RegisterLocation::Extended {
-                register: right,
-                size: right_size,
-            },
-        ) => range_relation(
-            u32::from(left.code()),
-            left_size.byte_len() as u8,
-            u32::from(right.code()),
-            right_size.byte_len() as u8,
-        ),
-        (
-            RegisterLocation::Current {
-                bank: left_bank,
-                register: left,
-                size: left_size,
-            },
-            RegisterLocation::Current {
-                bank: right_bank,
-                register: right,
-                size: right_size,
-            },
-        ) if left_bank == right_bank && left == right && left_size == right_size => {
-            StorageRelation::Same
+// CPU900H-42, -45. Express each view as (first extended byte code, byte count).
+fn register_span(location: Location) -> Option<(u8, u8)> {
+    let (code, size) = match location {
+        Location::Implicit(ImplicitState::Accumulator) => (0xe0, OperandSize::Byte),
+        Location::Implicit(ImplicitState::StackPointer) => (0xfc, OperandSize::Long),
+        Location::Register(RegisterLocation::Extended { register, size }) => {
+            (register.code(), size)
         }
-        (RegisterLocation::Current { .. }, RegisterLocation::Current { .. })
-        | (RegisterLocation::Current { .. }, RegisterLocation::Extended { .. })
-        | (RegisterLocation::Extended { .. }, RegisterLocation::Current { .. }) => {
-            StorageRelation::Unknown
+        Location::Register(RegisterLocation::Current {
+            bank,
+            register,
+            size,
+        }) => {
+            let index = register.index();
+            let offset = match size {
+                // W,A then B,C then D,E then H,L, high byte first in each pair.
+                OperandSize::Byte => 4 * (index / 2) + (1 - index % 2),
+                OperandSize::Word | OperandSize::Long => 4 * index,
+            };
+            let code = match bank {
+                CurrentBank::Known(n) if offset < 16 => (n & 3) * 16 + offset,
+                // E0..EF is the current bank. F0..FF is always fixed.
+                _ => 0xe0 + offset,
+            };
+            (code, size)
         }
+        _ => return None,
+    };
+    Some((code, size.byte_len() as u8))
+}
+
+fn register_relation((left, left_len): (u8, u8), (right, right_len): (u8, u8)) -> StorageRelation {
+    // CPU900H-10. D0..DF selects the preceding bank. An unresolved
+    // relative view may or may not coincide with an absolute register.
+    fn resolve(code: u8, bank: u8) -> u32 {
+        u32::from(match code {
+            0xd0..=0xdf => (bank.wrapping_sub(1) & 3) * 16 + (code & 15),
+            0xe0..=0xef => bank * 16 + (code & 15),
+            _ => code,
+        })
+    }
+    let at_bank = |bank| {
+        range_relation(
+            resolve(left, bank),
+            left_len,
+            resolve(right, bank),
+            right_len,
+        )
+    };
+    let first = at_bank(0);
+    if (1..4).all(|bank| at_bank(bank) == first) {
+        first
+    } else {
+        StorageRelation::Unknown
     }
 }
 

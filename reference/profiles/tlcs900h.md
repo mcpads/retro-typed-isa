@@ -26,6 +26,28 @@ each selector map has an independent census.
 cover every size variant, current-register selection, memory extension, condition,
 implicit stack access, and dummy or reserved selector boundary.
 
+## Register banks and aliases
+
+The [900/H register file](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00115.pdf?did=7755&prodName=TMP95C061BDFG#page=5)
+has four banks of XWA, XBC, XDE and XHL. XIX, XIY, XIZ and XSP are
+independent of the bank. The [compact selectors](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=3)
+and [extended map](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=6)
+identify byte ranges in the same registers. For example, A is the low
+byte of WA and XWA. SP is the low word of XSP. Implicit stack and
+accumulator accesses use those same registers. An unbound current or
+previous bank can alias an absolute bank. Where the result depends on
+the bank number, the storage relation is `Unknown`.
+
+The [register file pointer](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00115.pdf?did=7755&prodName=TMP95C061BDFG#page=7)
+and the interrupt mask occupy separate fields in the upper byte of SR.
+Only two RFP bits vary on the 900/H.
+[LDF](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00121.pdf?did=7761&prodName=TMP95C061BDFG#page=14)
+accepts a bank number from zero through three.
+[INCF and DECF](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00115.pdf?did=7755&prodName=TMP95C061BDFG#page=10)
+read and write RFP, rotating through the four banks. These instructions
+carry the resulting bank into the next analysis point. Restoring SR
+from memory leaves the new bank unknown. Restoring F alone preserves it.
+
 ## Stack and register operands
 
 The page numbers below refer to Toshiba's TLCS-900/H CPU manual. Widths
