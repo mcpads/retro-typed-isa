@@ -30,6 +30,21 @@ and [path checks](#check-every-path).
    For example, use the record's allocated length to check a loop count.
    Using the same immediate for both would let a generator error pass.
 
+## Original instruction lengths
+
+Use [`StaticSemantics::decode_with_semantics`](../ISA.md#analyze-source-bytes)
+when inspecting a byte stream. Keep the returned facts with the exact
+bytes in `decoded.source()`. For example, a V30 call through `[BX+0]` can
+consume three bytes and lower to two. Only the source length locates the
+original return site. The [V30MZ example](../crates/v30mz/src/lib.rs)
+shows this distinction.
+
+For a list of known instruction starts, pass the bytes and their points to
+[`SequenceAnalysis::try_analyze`](../crates/v30mz/tests/source_extent.rs)
+with a callback that returns the facts from `decode_with_semantics`.
+Passing just the typed instruction to `analyze_sequence` instead uses the
+lowered length. Keep using the exact round-trip checks for generated code.
+
 ## Control flow and registers
 
 Use `StaticSemantics::analyze_sequence` with each instruction's architectural

@@ -19,6 +19,7 @@ pub use flow::{
 };
 mod query;
 mod sequence;
+mod source;
 pub use assembly::{
     DirectControlKind, EntryModeError, EntryModeFailure, EntryModes, LocalControlError,
     LocalControlFailure, LocalControlSite, validate_local_control_target,
@@ -27,6 +28,7 @@ pub use sequence::{
     AnalyzedInstruction, Destination, EdgeKind, LocatedPoint, ProfileSequence, SequenceAnalysis,
     SequenceEdge, SequenceError,
 };
+pub use source::{DecodedSemanticsResult, SourceSemanticsError};
 
 /// A user-defined label resolved by checked assembly.
 ///
@@ -371,6 +373,34 @@ pub trait StaticSemantics: TypedIsa + Sized {
         instruction: &Self::Instruction,
         at: &Self::AnalysisPoint,
     ) -> ProfileSemanticsResult<Self>;
+
+    /// Decode the first source instruction and analyze it at its exact extent.
+    ///
+    /// Use this when a typed value can lose a redundant prefix or shorten a
+    /// displacement. An instruction that changes length during lowering must
+    /// have profile-specific handling here, or return a length error.
+    /// The remaining input does not contribute to PC-relative calculations.
+    fn decode_with_semantics(
+        source: &[u8],
+        at: &Self::AnalysisPoint,
+    ) -> DecodedSemanticsResult<Self>
+    where
+        Self::AnalysisPoint: LocatedPoint<CodeLocation = Self::CodeLocation>,
+    {
+        let pc = at.code_location();
+        let decoded = Self::decode_one(source, &pc).map_err(SourceSemanticsError::Decode)?;
+        let encoded =
+            Self::encode_one(decoded.instruction(), &pc).map_err(SourceSemanticsError::Encode)?;
+        if decoded.source().len() != encoded.len() {
+            return Err(SourceSemanticsError::LengthMismatch {
+                decoded: decoded.source().len(),
+                encoded: encoded.len(),
+            });
+        }
+        let facts =
+            Self::semantics(decoded.instruction(), at).map_err(SourceSemanticsError::Semantics)?;
+        Ok((decoded, facts))
+    }
 
     /// Analyze an inventory of typed instructions, with each entry context explicit.
     /// Input order determines block layout. This query cannot validate placement,

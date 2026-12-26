@@ -14,9 +14,19 @@ pub(super) fn analyze(
     instruction: &VSeriesInstruction,
     at: &AnalysisPoint,
 ) -> Result<InstructionSemantics, SemanticError> {
+    apply(instruction, at, v30::V30::semantics(instruction, at)?)
+}
+
+pub(super) fn apply(
+    instruction: &VSeriesInstruction,
+    at: &AnalysisPoint,
+    mut facts: InstructionSemantics,
+) -> Result<InstructionSemantics, SemanticError> {
     use VSeriesInstruction::*;
-    let effective = effective_prepare(instruction);
-    let mut facts = v30::V30::semantics(effective.as_ref().unwrap_or(instruction), at)?;
+    // A masked level changes only the transfers, never the source PC.
+    if let Some(effective) = effective_prepare(instruction) {
+        facts.location_accesses = v30::V30::semantics(&effective, at)?.location_accesses;
+    }
     let op = match instruction {
         BusLock(inner) => inner.as_ref(),
         other => other,

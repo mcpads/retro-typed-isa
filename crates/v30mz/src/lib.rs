@@ -12,6 +12,23 @@
 //! coverage oracle. The V30MZ selector census is derived independently from
 //! the NEC manuals.
 //!
+//! To inspect an original instruction, keep its consumed extent. The
+//! zero displacement below takes an extra byte in the source image.
+//!
+//! ```
+//! use typed_isa_core::{ControlAction, StaticSemantics};
+//! use v30mz::{AnalysisPoint, CodeLocation, InterruptState, V30Mz};
+//!
+//! let at = AnalysisPoint::new(CodeLocation { seg: 0x2000, off: 0x100 }, InterruptState::Enabled);
+//! let (decoded, facts) = V30Mz::decode_with_semantics(&[0xff, 0x57, 0, 0x90], &at)?;
+//! assert_eq!(decoded.source().as_slice(), [0xff, 0x57, 0]);
+//! let ControlAction::LinkedTransfer { return_site, .. } = facts.control_flow.action else {
+//!     panic!("expected a call")
+//! };
+//! assert_eq!(return_site.location.off, 0x103);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
 //! Execution, timing, peripherals, and simulation are outside this crate.
 //!
 //! [hardware-manual]: https://www.renesas.com/en/document/lbr/v30mztm-hardware-preliminary
@@ -204,6 +221,22 @@ const MAX_PREFIXES: usize = 7;
 
 /// Decode the first V30MZ instruction in `bytes`.
 pub fn decode_bytes(bytes: &[u8]) -> Result<DecodedInstruction, DecodeError> {
+    check_primary(bytes)?;
+    let decoded = v30::decode_bytes(bytes).map_err(base_decode_error)?;
+    let source_bytes = decoded.source_bytes().to_vec();
+    let instruction =
+        Instruction::new(decoded.instruction).map_err(|_| DecodeError::InvalidEncoding)?;
+    let prefixes = PrefixSequence(parse_prefixes(&source_bytes));
+    Ok(DecodedInstruction {
+        instruction,
+        byte_len: source_bytes.len(),
+        prefixes,
+        source_bytes,
+    })
+}
+
+// Check the original prefix run before the base decoder normalizes it.
+fn check_primary(bytes: &[u8]) -> Result<(), DecodeError> {
     if bytes.is_empty() {
         return Err(DecodeError::Truncated { needed: 1, got: 0 });
     }
@@ -219,30 +252,17 @@ pub fn decode_bytes(bytes: &[u8]) -> Result<DecodedInstruction, DecodeError> {
     {
         return Err(DecodeError::UndefinedPrimaryOpcode { opcode });
     }
+    Ok(())
+}
 
-    let decoded = v30::decode_bytes(bytes).map_err(|error| match error {
+fn base_decode_error(error: v30::DecodeError) -> DecodeError {
+    match error {
         v30::DecodeError::Truncated { needed, got } => DecodeError::Truncated { needed, got },
         v30::DecodeError::ReservedSelector { opcode } => {
             DecodeError::UndefinedPrimaryOpcode { opcode }
         }
         v30::DecodeError::InvalidEncoding => DecodeError::InvalidEncoding,
-    })?;
-    let source_bytes = decoded.source_bytes().to_vec();
-    validate_v30mz_encoding(&source_bytes).map_err(|error| match error {
-        EncodeError::UndefinedPrimaryOpcode { opcode } => {
-            DecodeError::UndefinedPrimaryOpcode { opcode }
-        }
-        EncodeError::BaseProfile(_) => DecodeError::InvalidEncoding,
-    })?;
-    let instruction =
-        Instruction::new(decoded.instruction).map_err(|_| DecodeError::InvalidEncoding)?;
-    let prefixes = PrefixSequence(parse_prefixes(&source_bytes));
-    Ok(DecodedInstruction {
-        instruction,
-        byte_len: source_bytes.len(),
-        prefixes,
-        source_bytes,
-    })
+    }
 }
 
 /// Lower a typed V30MZ instruction to canonical bytes.
@@ -347,6 +367,29 @@ impl typed_isa_core::StaticSemantics for V30Mz {
         at: &Self::AnalysisPoint,
     ) -> Result<InstructionSemantics, Self::SemanticError> {
         semantics::analyze(instruction.as_v_series(), at)
+    }
+
+    fn decode_with_semantics(
+        source: &[u8],
+        at: &AnalysisPoint,
+    ) -> typed_isa_core::DecodedSemanticsResult<Self> {
+        use typed_isa_core::SourceSemanticsError as Error;
+        check_primary(source).map_err(Error::Decode)?;
+        let (base, facts) =
+            v30::V30::decode_with_semantics(source, at).map_err(|error| match error {
+                Error::Decode(e) => Error::Decode(base_decode_error(e)),
+                Error::Encode(e) => Error::Encode(EncodeError::BaseProfile(e)),
+                Error::LengthMismatch { decoded, encoded } => {
+                    Error::LengthMismatch { decoded, encoded }
+                }
+                Error::Semantics(e) => Error::Semantics(e),
+            })?;
+        let bytes = base.source().clone();
+        let instruction = Instruction::new(base.into_instruction())
+            .map_err(|_| Error::Decode(DecodeError::InvalidEncoding))?;
+        let facts =
+            semantics::apply(instruction.as_v_series(), at, facts).map_err(Error::Semantics)?;
+        Ok((ProtocolDecodedInstruction::new(instruction, bytes), facts))
     }
 
     fn storage_relation(

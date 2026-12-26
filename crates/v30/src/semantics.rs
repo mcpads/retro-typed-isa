@@ -260,6 +260,16 @@ pub(crate) fn semantics(
     at: AnalysisPoint,
 ) -> Result<InstructionSemantics, SemanticError> {
     let byte_len = crate::encode_bytes(instruction)?.len();
+    Ok(for_extent(instruction, at, byte_len))
+}
+
+// The decoder and encoder each establish a nonempty instruction extent.
+// Redundant prefixes and wider displacements affect the former only.
+pub(crate) fn for_extent(
+    instruction: &Instruction,
+    at: AnalysisPoint,
+    byte_len: usize,
+) -> InstructionSemantics {
     let next = successor(instruction, at, advance(at.location, byte_len));
     let mut accesses = Vec::new();
     let mut references = Vec::new();
@@ -271,11 +281,11 @@ pub(crate) fn semantics(
         &mut accesses,
         &mut references,
     );
-    Ok(InstructionSemantics {
+    InstructionSemantics {
         control_flow: control_flow(instruction, at, next),
         location_accesses: accesses,
         static_references: references,
-    })
+    }
 }
 
 fn successor(

@@ -363,6 +363,16 @@ impl typed_isa_core::StaticSemantics for V30 {
         semantics::semantics(instruction, *at)
     }
 
+    fn decode_with_semantics(
+        source: &[u8],
+        at: &AnalysisPoint,
+    ) -> typed_isa_core::DecodedSemanticsResult<Self> {
+        let decoded = <Self as typed_isa_core::TypedIsa>::decode_one(source, &at.location)
+            .map_err(typed_isa_core::SourceSemanticsError::Decode)?;
+        let facts = semantics::for_extent(decoded.instruction(), *at, decoded.source().len().get());
+        Ok((decoded, facts))
+    }
+
     fn storage_relation(
         left: &Self::Location,
         right: &Self::Location,

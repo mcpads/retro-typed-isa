@@ -36,6 +36,7 @@ shared methods on a profile such as `sm83::Sm83`.
 
 | Call | What to keep |
 | --- | --- |
+| `Sm83::decode_with_semantics(&window, &pc)?` | The decoded instruction and its [static facts at the original address](ISA.md#analyze-source-bytes). |
 | `Sm83::decode_one(&window, &pc)?` | The typed instruction and the exact prefix it consumed. A slice may contain more instructions. |
 | `Sm83::encode_one(decoded.instruction(), &pc)?` | The encoded bytes. At the original location compare these with `decoded.source()`. |
 | `Sm83::semantics(decoded.instruction(), &pc)?` | The control action, fallthrough, delay slot, location accesses and static references. |

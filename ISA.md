@@ -125,6 +125,24 @@ proves that the typed instruction is executable at the supplied architectural
 location and yields its exact serialized bytes; it does not prove source
 preconditions or authorize a write.
 
+### Analyze source bytes
+
+`StaticSemantics::decode_with_semantics(source, at)` returns the first decoded
+instruction and its static facts together. The decoder owns the consumed
+extent. Trailing input has no effect. Fallthrough, relative destinations,
+return sites and trap resumption use that extent and the profile's PC rules.
+`StaticSemantics::semantics` still describes a placed typed instruction with
+its selected encoding. Extracting the typed value can lose source length.
+
+The common path checks that lowering preserves the decoded length. A
+profile that normalizes operand widths or prefixes must derive source facts
+with the original extent or reject the mismatch. This applies to fixed
+widths, state-selected widths and variable encodings alike. For example,
+[V30 and V30MZ](reference/profiles/x86.md#nec-v30) can omit a zero displacement
+when lowering. Encoding tests check the consumed bytes independently of
+the semantic tests for the resulting addresses. Neither path relaxes
+generated-code round trips, placement or final-write checks.
+
 ## Rejected encoding classification
 
 Lossless rejected-byte classification is separate from strict decoding and is

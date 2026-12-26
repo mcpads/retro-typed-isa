@@ -135,3 +135,35 @@ fn expected_write_pins_one_code16_source_and_a_fresh_audit_resolves_again() {
     ));
     assert_eq!(resolutions.load(Ordering::Relaxed), 2);
 }
+
+#[test]
+fn source_decode_respects_the_external_code_mode_and_placement() {
+    use i386::{AddressSize::Bits32, AnalysisPoint, InterruptState};
+    use typed_isa_core::{SourceSemanticsError::Decode, StaticSemantics};
+    let bytes = [0xb8, 1, 2, 3, 4, 0x90];
+    let at = AnalysisPoint::new(
+        CodeLocation::new(0x10, 0x1000),
+        InterruptState::Enabled,
+        Bits32,
+    );
+    let (d, f) = I386Code16::decode_with_semantics(&bytes, &at).unwrap();
+    assert_eq!(d.source().as_slice(), &bytes[..3]);
+    assert_eq!(
+        f.control_flow.fallthrough.unwrap().location,
+        CodeLocation::new(0x10, 0x1003)
+    );
+    let (d, f) = I386Code32::decode_with_semantics(&bytes, &at).unwrap();
+    assert_eq!(d.source().as_slice(), &bytes[..5]);
+    assert_eq!(
+        f.control_flow.fallthrough.unwrap().location,
+        CodeLocation::new(0x10, 0x1005)
+    );
+    let end = AnalysisPoint {
+        location: CodeLocation::new(0x10, 0xfffe),
+        ..at
+    };
+    assert!(matches!(
+        I386Code16::decode_with_semantics(&bytes, &end),
+        Err(Decode(_))
+    ));
+}

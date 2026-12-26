@@ -322,3 +322,16 @@ fn trapa_saves_the_unbanked_sp_and_dispatches_without_a_table_read() {
     check::<sh4::Sh4Pr1Sz0>();
     check::<sh4::Sh4Pr1Sz1>();
 }
+
+#[test]
+fn source_analysis_propagates_the_missing_fpscr_state() {
+    use typed_isa_core::SourceSemanticsError;
+    let mut at = point(GeneralRegisterBank::Primary, FloatBank::Primary);
+    at.fpscr = None;
+    assert!(matches!(
+        Sh4Pr0Sz0::decode_with_semantics(&[0x09, 0x00], &at),
+        Err(SourceSemanticsError::Semantics(
+            SemanticError::UnavailableDecodeState
+        ))
+    ));
+}
