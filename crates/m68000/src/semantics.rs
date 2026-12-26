@@ -77,6 +77,8 @@ pub enum Boundary {
     Check,
     /// TRAPV exception, vector 7.
     TrapOnOverflow,
+    /// An attempted privileged instruction in user mode, vector 8.
+    PrivilegeViolation,
     /// Encoded TRAP number and its vector 32-47.
     Trap(u8),
     /// STOP wait state.
@@ -234,6 +236,9 @@ pub enum SemanticError {
         /// Rejected logical address.
         location: u32,
     },
+    /// Privilege is required to select instruction execution or exception entry.
+    #[error("MC68000 privileged instruction requires a known SR.S bit")]
+    UnknownPrivilege,
     /// The typed instruction is not encodable in the MC68000 profile.
     #[error(transparent)]
     Encode(#[from] EncodeError),
@@ -264,6 +269,22 @@ pub(crate) fn semantics(
     let next = successor(instruction, at, address.wrapping_add(byte_len));
     let mut accesses = Vec::new();
     let mut references = Vec::new();
+    if requires_supervisor(instruction) {
+        match at.privilege {
+            PrivilegeMode::Unknown => return Err(SemanticError::UnknownPrivilege),
+            PrivilegeMode::User => {
+                // MC68000UM §6.3.7. The faulting opcode is the saved PC.
+                // No EA read, auto-update or normal instruction effect occurs.
+                exception_accesses(8, AccessOccurrence::Always, &mut accesses, &mut references);
+                return Ok(InstructionSemantics {
+                    control_flow: trap_flow(Boundary::PrivilegeViolation, 8, at, false),
+                    location_accesses: accesses,
+                    static_references: references,
+                });
+            }
+            PrivilegeMode::Supervisor => {}
+        }
+    }
     instruction_accesses(instruction, at, &mut accesses, &mut references);
     Ok(InstructionSemantics {
         control_flow: control_flow(instruction, at, next),
@@ -272,27 +293,41 @@ pub(crate) fn semantics(
     })
 }
 
+fn requires_supervisor(instruction: &Instruction) -> bool {
+    use Instruction::*;
+    // MOVE from SR is unprivileged on the original 68000 (§6.1.2).
+    matches!(
+        instruction,
+        AndImmediateToStatus(_)
+            | OrImmediateToStatus(_)
+            | ExclusiveOrImmediateToStatus(_)
+            | MoveToStatus { .. }
+            | MoveUserStackPointer { .. }
+            | Reset
+            | ReturnFromException
+            | Stop { .. }
+    )
+}
+
 fn successor(instruction: &Instruction, mut at: AnalysisPoint, address: u32) -> AnalysisPoint {
     at.location = CodeLocation::new(address);
     at.privilege = match *instruction {
         Instruction::AndImmediateToStatus(mask) if mask & 0x2000 == 0 => PrivilegeMode::User,
-        Instruction::OrImmediateToStatus(mask) if mask & 0x2000 != 0 => PrivilegeMode::Supervisor,
         Instruction::ExclusiveOrImmediateToStatus(mask) if mask & 0x2000 != 0 => {
-            match at.privilege {
-                PrivilegeMode::User => PrivilegeMode::Supervisor,
-                PrivilegeMode::Supervisor => PrivilegeMode::User,
-                PrivilegeMode::Unknown => PrivilegeMode::Unknown,
-            }
+            PrivilegeMode::User
         }
-        Instruction::MoveToStatus { .. } | Instruction::ReturnFromException => {
-            PrivilegeMode::Unknown
+        Instruction::MoveToStatus {
+            source: EffectiveAddress::Immediate(crate::Immediate::Word(status)),
         }
-        Instruction::Stop { status } => {
+        | Instruction::Stop { status } => {
             if status & 0x2000 == 0 {
                 PrivilegeMode::User
             } else {
                 PrivilegeMode::Supervisor
             }
+        }
+        Instruction::MoveToStatus { .. } | Instruction::ReturnFromException => {
+            PrivilegeMode::Unknown
         }
         _ => at.privilege,
     };
@@ -637,7 +672,7 @@ fn instruction_accesses(
                 Location::ConditionCode(ConditionCode::Negative),
                 AccessOccurrence::Conditional,
             );
-            exception_accesses(at, 6, AccessOccurrence::Conditional, accesses);
+            exception_accesses(6, AccessOccurrence::Conditional, accesses, references);
         }
         Clear { size, destination } => {
             write_ea_with_memory_read(destination, size, at, pc_base, accesses, references);
@@ -696,7 +731,7 @@ fn instruction_accesses(
             read_ea(source, OperandSize::Word, at, pc_base, accesses, references);
             read_write_data(accesses, destination, 4);
             write_arithmetic_flags(accesses, false);
-            exception_accesses(at, 5, AccessOccurrence::Conditional, accesses);
+            exception_accesses(5, AccessOccurrence::Conditional, accesses, references);
         }
         ExclusiveOr {
             size,
@@ -717,7 +752,7 @@ fn instruction_accesses(
             write_data(accesses, register, width, AccessOccurrence::Always);
             write_logic_flags(accesses);
         }
-        Illegal => exception_accesses(at, 4, AccessOccurrence::Always, accesses),
+        Illegal => exception_accesses(4, AccessOccurrence::Always, accesses, references),
         Jump { target } => address_only(target, at, pc_base, accesses, references, false),
         JumpSubroutine { target } => {
             address_only(target, at, pc_base, accesses, references, false);
@@ -905,10 +940,12 @@ fn instruction_accesses(
             );
             write_logic_flags(accesses);
         }
-        Trap { vector } => exception_accesses(at, 32 + vector, AccessOccurrence::Always, accesses),
+        Trap { vector } => {
+            exception_accesses(32 + vector, AccessOccurrence::Always, accesses, references)
+        }
         TrapOnOverflow => {
             read_flag(accesses, ConditionCode::Overflow);
-            exception_accesses(at, 7, AccessOccurrence::Conditional, accesses);
+            exception_accesses(7, AccessOccurrence::Conditional, accesses, references);
         }
         Test { size, source } => {
             read_ea(source, size, at, pc_base, accesses, references);
@@ -1629,10 +1666,10 @@ fn pop_stack(
 }
 
 fn exception_accesses(
-    at: AnalysisPoint,
     vector: u8,
     occurrence: AccessOccurrence,
     accesses: &mut Vec<LocationAccess<Location>>,
+    references: &mut Vec<StaticReference<Reference>>,
 ) {
     access(
         accesses,
@@ -1668,7 +1705,17 @@ fn exception_accesses(
         AccessKind::Read,
         occurrence,
     );
-    let _ = at;
+    add_reference(
+        references,
+        StaticReference {
+            target: Reference::Memory {
+                address: u32::from(vector) * 4,
+                byte_len: 4,
+            },
+            kind: ReferenceKind::Read,
+            occurrence,
+        },
+    );
 }
 
 fn add_memory_reference(

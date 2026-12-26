@@ -282,7 +282,10 @@ impl Assembler {
         }
         resolved_labels.sort_by(|left, right| left.name.cmp(&right.name));
         for span in &actual {
-            let point = crate::AnalysisPoint::new(span.location, crate::PrivilegeMode::Unknown);
+            // This pass checks encoded direct targets only. Privileged
+            // forms have no direct local transfer. Inspect the executable
+            // path without assigning a runtime privilege to the program.
+            let point = crate::AnalysisPoint::new(span.location, crate::PrivilegeMode::Supervisor);
             let flow = crate::Mc68000::semantics(&span.instruction, &point)
                 .map_err(AssemblerError::Semantics)?
                 .control_flow;
