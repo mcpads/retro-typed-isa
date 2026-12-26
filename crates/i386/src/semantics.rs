@@ -564,7 +564,12 @@ fn derive_accesses(
             }
         }
         Operation::MultiplySigned => {
-            for operand in &instruction.operands()[1..] {
+            // 0F AF uses the old destination and r/m. For 69 and 6B
+            // the factors are r/m and the immediate (PRM p. 300).
+            let [.., left, right] = instruction.operands() else {
+                unreachable!("explicit-destination IMUL requires two factors")
+            };
+            for operand in [left, right] {
                 read_operand(operand, at, AccessOccurrence::Always, accesses, references);
             }
             write_operand(

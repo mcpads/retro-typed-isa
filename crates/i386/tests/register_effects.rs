@@ -139,3 +139,80 @@ fn special_register_moves_invalidate_flags_in_both_directions() {
         }
     }
 }
+
+fn imul_bytes(code16: bool, word: bool, op: u8, dest: u8, src: Option<u8>) -> Vec<u8> {
+    let mut b = vec![];
+    if word != code16 {
+        b.push(0x66);
+    }
+    if op == 0xaf {
+        b.push(0x0f);
+    }
+    b.push(op);
+    let rm = src.map_or(if code16 { 6 } else { 5 }, |i| 0xc0 | i);
+    b.push(dest << 3 | rm);
+    if src.is_none() {
+        b.extend([0x34, 0x12]);
+        if !code16 {
+            b.extend([0, 0]);
+        }
+    }
+    match op {
+        0x6b => b.push(0x81),
+        0x69 => b.extend(std::iter::repeat_n(0x81, if word { 2 } else { 4 })),
+        0xaf => {}
+        _ => unreachable!(),
+    }
+    b
+}
+
+#[test]
+fn imul_reads_the_old_destination_only_when_it_is_a_factor() {
+    // Intel 80386 PRM p. 300. 0F AF multiplies the destination by r/m.
+    // 69 and 6B use r/m and an immediate instead. Include coincident
+    // registers and a displacement-only address with no register inputs.
+    for code16 in [false, true] {
+        for word in [true, false] {
+            let reg = |i| {
+                L::GeneralRegister(if word {
+                    G::Word(Register16::from_index(i).unwrap())
+                } else {
+                    G::Doubleword(Register32::from_index(i).unwrap())
+                })
+            };
+            for dest in 0..8 {
+                for src in (0..8).map(Some).chain([None]) {
+                    for op in [0xaf, 0x69, 0x6b] {
+                        let b = imul_bytes(code16, word, op, dest, src);
+                        let f = facts(code16, &b);
+                        for i in 0..8 {
+                            let has = |kind| {
+                                f.location_accesses.iter().any(|a| {
+                                    a.location == reg(i) && a.kind == kind && a.occurrence == Always
+                                })
+                            };
+                            assert_eq!(
+                                has(Read),
+                                src == Some(i) || op == 0xaf && dest == i,
+                                "{b:02X?} read {i}"
+                            );
+                            assert_eq!(has(Write), dest == i, "{b:02X?} write {i}");
+                        }
+                        let memory = f
+                            .location_accesses
+                            .iter()
+                            .filter(|a| matches!(a.location, L::Memory(_)))
+                            .map(|a| (a.kind, a.occurrence))
+                            .collect::<Vec<_>>();
+                        assert_eq!(
+                            memory,
+                            src.is_none().then_some((Read, Always)).as_slice(),
+                            "{b:02X?}"
+                        );
+                        arithmetic_flags(&f, true, &b);
+                    }
+                }
+            }
+        }
+    }
+}
