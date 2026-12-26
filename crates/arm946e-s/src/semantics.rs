@@ -53,6 +53,13 @@ pub(crate) fn arm_semantics(
     if let ArmInstruction::Armv4T(inherited) = instruction {
         let mut semantics =
             <arm7tdmi::Arm7TdmiArm as typed_isa_core::StaticSemantics>::semantics(inherited, &at)?;
+        if matches!(
+            inherited,
+            arm7tdmi::ArmInstruction::Multiply { .. }
+                | arm7tdmi::ArmInstruction::MultiplyLong { .. }
+        ) {
+            preserve_multiply_flags(&mut semantics);
+        }
         adapt_armv5t_loaded_pc(inherited, &mut semantics);
         return Ok(semantics);
     }
@@ -85,6 +92,15 @@ pub(crate) fn thumb_semantics(
             <arm7tdmi::Arm7TdmiThumb as typed_isa_core::StaticSemantics>::semantics(
                 inherited, &at,
             )?;
+        if matches!(
+            inherited,
+            arm7tdmi::ThumbInstruction::Alu {
+                operation: arm7tdmi::ThumbAluOperation::Multiply,
+                ..
+            }
+        ) {
+            preserve_multiply_flags(&mut semantics);
+        }
         if matches!(
             inherited,
             arm7tdmi::ThumbInstruction::Pop {
@@ -127,6 +143,20 @@ fn require_state(at: AnalysisPoint, expected: ExecutionState) -> Result<(), Sema
             actual: at.state,
         })
     }
+}
+
+// DDI 0100I, MUL/MLA and long-multiply C and V notes. ARMv5
+// preserves both flags, including when either is the predicate input.
+fn preserve_multiply_flags(semantics: &mut InstructionSemantics) {
+    semantics.location_accesses.retain(|x| {
+        !matches!(
+            (x.kind, x.location),
+            (
+                AccessKind::Write,
+                Location::Flag(Flag::Carry | Flag::Overflow)
+            )
+        )
+    });
 }
 
 fn adapt_armv5t_loaded_pc(

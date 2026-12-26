@@ -754,12 +754,6 @@ fn arm_accesses(
             if !operation.is_test() {
                 write_register(accesses, at, destination, occurrence);
             }
-            if set_flags || operation.is_test() {
-                write_data_processing_flags(accesses, operation, occurrence);
-                if data_operation_is_logical(operation) {
-                    read_preserved_shifter_carry(accesses, second, occurrence);
-                }
-            }
             if destination == Register::PC && set_flags && !operation.is_test() {
                 read(
                     accesses,
@@ -771,6 +765,11 @@ fn arm_accesses(
                     Location::Status(StatusLocation::Current),
                     occurrence,
                 );
+            } else if set_flags || operation.is_test() {
+                write_data_processing_flags(accesses, operation, occurrence);
+                if data_operation_is_logical(operation) {
+                    read_preserved_shifter_carry(accesses, second, occurrence);
+                }
             }
         }
         Multiply {
@@ -790,7 +789,9 @@ fn arm_accesses(
             }
             write_register(accesses, at, destination, occurrence);
             if set_flags {
-                write_nz(accesses, occurrence);
+                // DDI 0100I MUL/MLA: on ARMv4T the value of C is
+                // unpredictable, so the old carry cannot survive as a fact.
+                write_nzc(accesses, occurrence);
             }
         }
         MultiplyLong {
@@ -814,7 +815,8 @@ fn arm_accesses(
                 write_register(accesses, at, register, occurrence);
             }
             if set_flags {
-                write_nz(accesses, occurrence);
+                // The ARMv4T long forms also clobber V.
+                write_nzcv(accesses, occurrence);
             }
         }
         BranchExchange { target, .. } => {
@@ -1129,7 +1131,8 @@ fn thumb_accesses(
                 ThumbAluOperation::LogicalShiftLeft
                 | ThumbAluOperation::LogicalShiftRight
                 | ThumbAluOperation::ArithmeticShiftRight
-                | ThumbAluOperation::RotateRight => write_nzc(accesses, occurrence),
+                | ThumbAluOperation::RotateRight
+                | ThumbAluOperation::Multiply => write_nzc(accesses, occurrence),
                 ThumbAluOperation::AddWithCarry
                 | ThumbAluOperation::SubtractWithCarry
                 | ThumbAluOperation::Negate
@@ -1139,7 +1142,6 @@ fn thumb_accesses(
                 | ThumbAluOperation::ExclusiveOr
                 | ThumbAluOperation::Test
                 | ThumbAluOperation::Or
-                | ThumbAluOperation::Multiply
                 | ThumbAluOperation::BitClear
                 | ThumbAluOperation::MoveNot => write_nz(accesses, occurrence),
             }

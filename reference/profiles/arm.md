@@ -24,6 +24,14 @@ word-aligned read, rejects a loaded low pair of 10 and keeps ARM state. Software
 interrupts are synchronous trap boundaries. Return-looking operand patterns remain
 jumps unless the architecture defines a dedicated return form.
 
+**Flag effects.** A write can invalidate a known flag without supplying
+a new constant. On ARMv4T, flag-setting MUL/MLA and Thumb MUL leave C
+unpredictable. Long multiplies with S set also leave V unpredictable.
+ARMv5TE preserves C and V on those forms. A data-processing exception
+return restores the CPSR from the SPSR, so only an actual operand or
+predicate, such as RRX or ADC, can require an incoming carry.
+See ARM DDI 0100I A4.1.34–35, A4.1.40, A4.1.76 and A7 Thumb MUL.
+
 **References and classification.** Branches produce code targets. PC-relative
 references use the architectural PC bias and identify the bytes in storage. A word
 transfer uses the aligned word. The effective address retains the low bits for
