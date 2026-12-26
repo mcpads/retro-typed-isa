@@ -479,7 +479,18 @@ fn non_memory_operand_accesses(
             read_operand(accesses, instruction.operands()[1]);
         }
         InstructionForm::Mtspr => {
-            write_operand(accesses, instruction.operands()[0]);
+            // Gekko p. 2-7 and 750CL §2.1.1 accept these two writes
+            // during boot without implementing the destination registers.
+            let destination = instruction.operands()[0];
+            if !matches!(
+                destination,
+                Operand::SpecialPurposeRegister(
+                    SpecialPurposeRegister::UserSampledDataAddress
+                        | SpecialPurposeRegister::SampledDataAddress
+                )
+            ) {
+                write_operand(accesses, destination);
+            }
             read_operand(accesses, instruction.operands()[1]);
         }
         InstructionForm::Mfcr

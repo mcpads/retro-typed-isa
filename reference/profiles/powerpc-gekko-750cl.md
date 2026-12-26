@@ -50,6 +50,13 @@ case. The register range is a possible write, so callers cannot assume
 that the old value survives. Read and write SPR selectors for one time-base
 half refer to the same storage. ECIWX and ECOWX read EAR.
 
+UMMCR0–1, UPMC1–4 and USIA read the corresponding supervisor registers.
+Their selectors are distinct but the storage is the same. Writes to SPR
+943 and 959 are accepted for boot compatibility. They read the source
+GPR without writing storage because neither processor implements USDA
+or SDA. See [Gekko p. 2-7](https://doc.kodewerx.org/documents/gekko_user_manual.pdf)
+and [750CL §2.1.1](https://fail0verflow.com/media/files/ppc_750cl.pdf).
+
 `MemoryWidth::Quantized { width, source }` replaces the tuple form.
 `QuantizationSource::Load(gqr)` selects LD_TYPE and
 `QuantizationSource::Store(gqr)` selects ST_TYPE. The storage comparison

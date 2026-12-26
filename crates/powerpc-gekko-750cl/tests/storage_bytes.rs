@@ -137,3 +137,39 @@ fn a_gqr_has_independent_load_and_store_widths() {
     relation(pair, memory(0x80230000), S::Unknown);
     relation(pair, memory(0x80230008), S::Disjoint);
 }
+
+// IBM Gekko p. 2-7 and 750CL §2.1.1, performance monitor registers.
+#[test]
+fn user_monitor_reads_observe_the_corresponding_supervisor_registers() {
+    use Spr::*;
+    let pairs = [
+        (UserMonitorModeControl0, MonitorModeControl0),
+        (UserPerformanceMonitorCounter1, PerformanceMonitorCounter1),
+        (UserPerformanceMonitorCounter2, PerformanceMonitorCounter2),
+        (UserSampledInstructionAddress, SampledInstructionAddress),
+        (UserMonitorModeControl1, MonitorModeControl1),
+        (UserPerformanceMonitorCounter3, PerformanceMonitorCounter3),
+        (UserPerformanceMonitorCounter4, PerformanceMonitorCounter4),
+    ];
+    for (i, (user, _)) in pairs.iter().enumerate() {
+        for (j, (_, supervisor)) in pairs.iter().enumerate() {
+            relation(
+                L::SpecialPurposeRegister(*user),
+                L::SpecialPurposeRegister(*supervisor),
+                if i == j { S::Same } else { S::Disjoint },
+            );
+        }
+    }
+}
+
+#[test]
+fn boot_writes_to_unimplemented_sda_selectors_only_read_the_source() {
+    // mtspr 943,r3 and mtspr 959,r3. Neither profile implements USDA or SDA.
+    for word in [0x7c6f_eba6, 0x7c7f_eba6] {
+        let f = facts(word);
+        assert_eq!(f.location_accesses.len(), 1);
+        let input = &f.location_accesses[0];
+        assert_eq!(input.location, L::GeneralRegister(G::new(3).unwrap()));
+        assert_eq!((input.kind, input.occurrence), (K::Read, O::Always));
+    }
+}

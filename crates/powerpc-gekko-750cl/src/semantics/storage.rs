@@ -20,6 +20,13 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
         };
     }
     match (left, right) {
+        (Location::SpecialPurposeRegister(a), Location::SpecialPurposeRegister(b)) => {
+            if supervisor_view(*a) == supervisor_view(*b) {
+                Same
+            } else {
+                Disjoint
+            }
+        }
         (Location::ConditionRegister, Location::ConditionField(_) | Location::ConditionBit(_))
         | (Location::ConditionField(_) | Location::ConditionBit(_), Location::ConditionRegister) => {
             Overlapping
@@ -80,6 +87,22 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
         }
         (Location::Memory(left), Location::Memory(right)) => memory_relation(*left, *right),
         _ => Disjoint,
+    }
+}
+
+// Gekko p. 2-7 and 750CL §2.1.1. The user selectors give read-only
+// access to these seven registers. Keep the selector in the instruction.
+fn supervisor_view(register: SpecialPurposeRegister) -> SpecialPurposeRegister {
+    use SpecialPurposeRegister::*;
+    match register {
+        UserMonitorModeControl0 => MonitorModeControl0,
+        UserMonitorModeControl1 => MonitorModeControl1,
+        UserPerformanceMonitorCounter1 => PerformanceMonitorCounter1,
+        UserPerformanceMonitorCounter2 => PerformanceMonitorCounter2,
+        UserPerformanceMonitorCounter3 => PerformanceMonitorCounter3,
+        UserPerformanceMonitorCounter4 => PerformanceMonitorCounter4,
+        UserSampledInstructionAddress => SampledInstructionAddress,
+        other => other,
     }
 }
 
