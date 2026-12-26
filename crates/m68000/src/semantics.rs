@@ -160,7 +160,8 @@ pub struct MemoryLocation {
     pub address: MemoryAddress,
     /// Bytes in one transferred element.
     pub element_byte_len: u8,
-    /// Number of transferred elements.
+    /// Number of transferred elements. A zero MOVEM mask retains the
+    /// unresolved operand but has no transferred bytes or writeback.
     pub element_count: u8,
     /// Byte distance between successive element starts.
     pub stride: u8,
@@ -1463,12 +1464,17 @@ fn move_multiple(
 ) {
     let (accesses, references) = sinks;
     let width = address_size_bytes(size);
-    let selected: Vec<_> = DataRegister::ALL
+    let mut selected: Vec<_> = DataRegister::ALL
         .into_iter()
         .map(Register::Data)
         .chain(AddressRegister::ALL.into_iter().map(Register::Address))
         .filter(|register| registers.contains(*register))
         .collect();
+    // The decoder normalizes the mask. Predecrement stores A7 first,
+    // down to D0 (M68000PRM 4-128).
+    if matches!(effective_address, EffectiveAddress::AddressPredecrement(_)) {
+        selected.reverse();
+    }
     match direction {
         MoveMultipleDirection::RegistersToMemory => {
             for register in &selected {
@@ -1477,7 +1483,9 @@ fn move_multiple(
         }
         MoveMultipleDirection::MemoryToRegisters => {}
     }
-    address_inputs(effective_address, at, accesses);
+    if !selected.is_empty() {
+        address_inputs(effective_address, at, accesses);
+    }
     let mut memory = ea_memory(effective_address, at, pc_base, width)
         .expect("MOVEM uses a memory effective address");
     memory.element_count = u8::try_from(selected.len()).expect("MOVEM has at most 16 registers");
@@ -1491,6 +1499,11 @@ fn move_multiple(
         kind,
         AccessOccurrence::Always,
     );
+    // Keep the count-zero operand for memory-policy rejection. There
+    // is no byte span to reference and no base adjustment.
+    if selected.is_empty() {
+        return;
+    }
     add_memory_reference(
         references,
         memory,
@@ -1794,10 +1807,12 @@ fn memory_relation(left: MemoryLocation, right: MemoryLocation) -> StorageRelati
     };
     let left_bytes = memory_bytes(left_address, left);
     let right_bytes = memory_bytes(right_address, right);
-    if left_bytes.iter().any(|byte| right_bytes.contains(byte)) {
-        StorageRelation::Overlapping
-    } else {
+    if left_bytes == right_bytes {
+        StorageRelation::Same
+    } else if left_bytes.is_disjoint(&right_bytes) {
         StorageRelation::Disjoint
+    } else {
+        StorageRelation::Overlapping
     }
 }
 
@@ -1810,11 +1825,12 @@ fn resolved_address(address: MemoryAddress) -> Option<u32> {
     }
 }
 
-fn memory_bytes(start: u32, memory: MemoryLocation) -> Vec<u32> {
+fn memory_bytes(start: u32, memory: MemoryLocation) -> std::collections::BTreeSet<u32> {
     (0..u32::from(memory.element_count))
         .flat_map(|element| {
             let base = start.wrapping_add(element * u32::from(memory.stride));
-            (0..u32::from(memory.element_byte_len)).map(move |offset| base.wrapping_add(offset))
+            (0..u32::from(memory.element_byte_len))
+                .map(move |offset| crate::bus_address(base.wrapping_add(offset)))
         })
         .collect()
 }

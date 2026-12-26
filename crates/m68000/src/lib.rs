@@ -35,6 +35,10 @@ pub const PROFILE_ID: &str = "m68000";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct CodeLocation(u32);
 
+const fn bus_address(logical_address: u32) -> u32 {
+    logical_address & 0x00ff_ffff
+}
+
 impl CodeLocation {
     /// Construct a logical 32-bit program-counter location.
     pub const fn new(logical_address: u32) -> Self {
@@ -48,7 +52,7 @@ impl CodeLocation {
 
     /// Return the 24-bit address projected onto the original MC68000 bus.
     pub const fn bus_address(self) -> u32 {
-        self.0 & 0x00ff_ffff
+        bus_address(self.0)
     }
 }
 
