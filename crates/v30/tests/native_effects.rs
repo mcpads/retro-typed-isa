@@ -345,3 +345,49 @@ fn dispose_reads_the_saved_word_from_ss_bp_before_assigning_the_new_bp() {
         assert_eq!(access(&f, Write, L::Register16(r)), Some(Always));
     }
 }
+
+#[test]
+fn only_far_control_transfers_replace_ps_and_only_far_calls_save_it() {
+    // NEC BR p. 41, CALL pp. 49–50, RET p. 129. PS is CS in this API.
+    for (bytes, saves, replaces) in [
+        (&[0xe8, 0, 0][..], false, false),
+        (&[0xff, 0x10], false, false),
+        (&[0x9a, 0, 1, 0, 2], true, true),
+        (&[0xff, 0x18], true, true),
+        (&[0xe9, 0, 0], false, false),
+        (&[0xff, 0x20], false, false),
+        (&[0xea, 0, 1, 0, 2], false, true),
+        (&[0xff, 0x28], false, true),
+        (&[0xc3], false, false),
+        (&[0xc2, 8, 0], false, false),
+        (&[0xcb], false, true),
+        (&[0xca, 8, 0], false, true),
+    ] {
+        let f = facts(bytes);
+        assert_eq!(
+            access(&f, Read, L::SegmentRegister(S::CS)),
+            saves.then_some(Always),
+            "{bytes:02X?}"
+        );
+        assert_eq!(
+            access(&f, Write, L::SegmentRegister(S::CS)),
+            replaces.then_some(Always),
+            "{bytes:02X?}"
+        );
+        if saves {
+            assert_eq!(stack_bytes(&f, Write), [-4, -3, -2, -1]);
+        }
+        if bytes[0] == 0xff {
+            // [BX+SI] contains an offset or a four-byte segment:offset pair.
+            let m = mem(
+                Register(S::DS),
+                O::Effective {
+                    base: Base::BxSi,
+                    displacement: 0,
+                },
+                if replaces { 4 } else { 2 },
+            );
+            assert_eq!(access(&f, Read, m), Some(Always), "{bytes:02X?}");
+        }
+    }
+}

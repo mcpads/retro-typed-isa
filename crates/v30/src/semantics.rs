@@ -739,14 +739,23 @@ fn instruction_accesses(
                 read_flag(accesses, Flag::Zero, occurrence);
             }
         }
-        Jmp { target } => read_jump_target(
-            target,
-            at,
-            segment_override,
-            occurrence,
-            accesses,
-            references,
-        ),
+        Jmp { target } => {
+            read_jump_target(
+                target,
+                at,
+                segment_override,
+                occurrence,
+                accesses,
+                references,
+            );
+            if matches!(target, JmpTarget::Far { .. } | JmpTarget::IndirectFar(_)) {
+                write(
+                    accesses,
+                    Location::SegmentRegister(SegmentRegister::CS),
+                    occurrence,
+                );
+            }
+        }
         Call { target } => {
             read_call_target(
                 target,
@@ -756,18 +765,31 @@ fn instruction_accesses(
                 accesses,
                 references,
             );
-            push_stack(
-                if matches!(target, CallTarget::Far { .. } | CallTarget::IndirectFar(_)) {
-                    4
-                } else {
-                    2
-                },
-                occurrence,
-                accesses,
-            );
+            if matches!(target, CallTarget::Far { .. } | CallTarget::IndirectFar(_)) {
+                read(
+                    accesses,
+                    Location::SegmentRegister(SegmentRegister::CS),
+                    occurrence,
+                );
+                push_stack(4, occurrence, accesses);
+                write(
+                    accesses,
+                    Location::SegmentRegister(SegmentRegister::CS),
+                    occurrence,
+                );
+            } else {
+                push_stack(2, occurrence, accesses);
+            }
         }
         Ret { .. } => pop_stack(2, occurrence, accesses),
-        Retf { .. } => pop_stack(4, occurrence, accesses),
+        Retf { .. } => {
+            pop_stack(4, occurrence, accesses);
+            write(
+                accesses,
+                Location::SegmentRegister(SegmentRegister::CS),
+                occurrence,
+            );
+        }
         Int { vector } => exception_accesses(*vector, occurrence, accesses, references),
         Into => {
             read_flag(accesses, Flag::Overflow, occurrence);
