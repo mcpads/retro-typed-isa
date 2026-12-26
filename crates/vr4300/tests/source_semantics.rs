@@ -154,7 +154,7 @@ fn nec_unaligned_load_reads_the_old_merge_destination() {
 }
 
 #[test]
-fn nec_store_conditional_reads_and_clears_the_linked_reservation() {
+fn nec_store_conditional_tests_the_linked_reservation() {
     let instruction = Instruction::Memory {
         operation: MemoryOperation::StoreConditional,
         register: GeneralRegister::AT,
@@ -162,12 +162,14 @@ fn nec_store_conditional_reads_and_clears_the_linked_reservation() {
         offset: 0,
     };
     let semantics = Vr4300Fr1::semantics(&instruction, &AnalysisPoint::new(ADDRESS)).unwrap();
-    for kind in [AccessKind::Read, AccessKind::Write] {
-        assert!(semantics.location_accesses.iter().any(|access| {
-            access.location == Location::Implicit(ImplicitState::LoadLinkedReservation)
-                && access.kind == kind
-        }));
-    }
+    // NEC ch. 3 assigns the clear to ERET. SC only tests LLbit.
+    let reservation: Vec<_> = semantics
+        .location_accesses
+        .iter()
+        .filter(|a| a.location == Location::Implicit(ImplicitState::LoadLinkedReservation))
+        .map(|a| (a.kind, a.occurrence))
+        .collect();
+    assert_eq!(reservation, [(AccessKind::Read, AccessOccurrence::Always)]);
     assert!(semantics.location_accesses.iter().any(|access| {
         matches!(access.location, Location::Memory(_))
             && access.kind == AccessKind::Write

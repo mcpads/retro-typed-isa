@@ -1066,7 +1066,7 @@ fn none_accesses(form: InstructionForm, accesses: &mut Vec<LocationAccess<Locati
             read(
                 accesses,
                 Location::SystemControl(SystemControlRegister::ExceptionProgramCounter),
-                AccessOccurrence::Always,
+                AccessOccurrence::Conditional,
             );
             read(
                 accesses,
@@ -1675,13 +1675,15 @@ fn exception_state(accesses: &mut Vec<LocationAccess<Location>>, occurrence: Acc
         Location::SystemControl(SystemControlRegister::Status),
         occurrence,
     );
-    for register in [
-        SystemControlRegister::Status,
-        SystemControlRegister::Cause,
-        SystemControlRegister::ExceptionProgramCounter,
-    ] {
+    for register in [SystemControlRegister::Status, SystemControlRegister::Cause] {
         write(accesses, Location::SystemControl(register), occurrence);
     }
+    // Status.EXL protects the original EPC on nested exceptions.
+    write(
+        accesses,
+        Location::SystemControl(SystemControlRegister::ExceptionProgramCounter),
+        AccessOccurrence::Conditional,
+    );
 }
 
 fn floating_flags(accesses: &mut Vec<LocationAccess<Location>>) {

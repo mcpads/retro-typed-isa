@@ -76,7 +76,7 @@ pub enum ImplicitState {
     Hi,
     /// LO multiply/divide result register.
     Lo,
-    /// LLbit and associated linked-address reservation.
+    /// LLbit, distinct from the diagnostic CP0 LLAddr register.
     LoadLinkedReservation,
     /// Translation lookaside buffer contents.
     Tlb,
@@ -744,17 +744,18 @@ fn cpu_memory(
     if linked {
         write(
             accesses,
+            Location::Cp0(Cp0Register::LoadLinkedAddress),
+            AccessOccurrence::Always,
+        );
+        write(
+            accesses,
             Location::Implicit(ImplicitState::LoadLinkedReservation),
             AccessOccurrence::Always,
         );
     }
     if conditional {
+        // SC/SCD test LLbit. ERET clears it (NEC ch. 3).
         read(
-            accesses,
-            Location::Implicit(ImplicitState::LoadLinkedReservation),
-            AccessOccurrence::Always,
-        );
-        write(
             accesses,
             Location::Implicit(ImplicitState::LoadLinkedReservation),
             AccessOccurrence::Always,
@@ -907,13 +908,26 @@ fn cp0_operation(operation: Cp0Operation, accesses: &mut Vec<LocationAccess<Loca
             );
         }
         ReturnFromException => {
+            read(
+                accesses,
+                Location::Cp0(Cp0Register::Status),
+                AccessOccurrence::Always,
+            );
             for register in [
-                Cp0Register::Status,
                 Cp0Register::ExceptionProgramCounter,
                 Cp0Register::ErrorExceptionProgramCounter,
             ] {
-                read(accesses, Location::Cp0(register), AccessOccurrence::Always);
+                read(
+                    accesses,
+                    Location::Cp0(register),
+                    AccessOccurrence::Conditional,
+                );
             }
+            write(
+                accesses,
+                Location::Implicit(ImplicitState::LoadLinkedReservation),
+                AccessOccurrence::Always,
+            );
             write(
                 accesses,
                 Location::Cp0(Cp0Register::Status),
@@ -925,13 +939,15 @@ fn cp0_operation(operation: Cp0Operation, accesses: &mut Vec<LocationAccess<Loca
 
 fn exception_state(accesses: &mut Vec<LocationAccess<Location>>, occurrence: AccessOccurrence) {
     read(accesses, Location::Cp0(Cp0Register::Status), occurrence);
-    for register in [
-        Cp0Register::Status,
-        Cp0Register::Cause,
-        Cp0Register::ExceptionProgramCounter,
-    ] {
+    for register in [Cp0Register::Status, Cp0Register::Cause] {
         write(accesses, Location::Cp0(register), occurrence);
     }
+    // A nested exception preserves EPC while Status.EXL is set.
+    write(
+        accesses,
+        Location::Cp0(Cp0Register::ExceptionProgramCounter),
+        AccessOccurrence::Conditional,
+    );
 }
 
 fn floating_arithmetic_state(accesses: &mut Vec<LocationAccess<Location>>, reads_rounding: bool) {

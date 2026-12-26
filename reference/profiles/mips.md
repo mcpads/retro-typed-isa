@@ -61,6 +61,16 @@ a partial load preserves bits 63..32. For PSP quadword merges the first
 required component is W on the left and X on the right. An unknown base
 makes the other components conditional.
 
+## Exception state on VR4300 and R5900
+
+Status.ERL selects EPC or ErrorEPC on ERET. Both reads are conditional.
+During exception entry Status.EXL can protect the current EPC even if
+the exception is certain. See [NEC §§5.4.7, 6.3.7 and ERET](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf)
+and [EE Core User's Manual p. 76](https://raw.githubusercontent.com/DarrenRainey/PS2-Programming-Docs/master/EE_Core_Users_Manual.pdf).
+On VR4300, LL and LLD write CP0 LLAddr and set LLbit. SC and SCD test
+LLbit. ERET clears it. Cache invalidations are outside the instruction
+effects. The PSP profile has a separate reservation model.
+
 ## PlayStation R3000A
 
 Crate source for [`psx-r3000a`](../../crates/psx-r3000a/src/lib.rs)
