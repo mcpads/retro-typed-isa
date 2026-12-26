@@ -15,6 +15,7 @@ Read [Design principles](DESIGN.md), the [typed ISA protocol](ISA.md), the commo
 
 - Start from the architecture manual's instruction formats, opcode maps, reserved fields, and byte order.
 - Record public source references in crate-level documentation or source-focused tests.
+- For a correction, derive the expected result from the cited rule before changing the implementation. Reproduce the failure on the old code, then run the same test on the fix. If an existing expectation conflicts with the manual, explain the discrepancy and cover the rejected case explicitly.
 - Treat undocumented hardware behavior as a scoped supplement, not an unmarked replacement for the manual.
 - Use third-party implementations only as manually invoked comparison points. Do not add them as normal or development dependencies, run them as the completeness gate, re-export their semantic types, or use their catalog as the production model.
 
