@@ -492,7 +492,7 @@ fn add_instruction_accesses(
         }
         Brk => {
             add_stack_access(accesses, AccessKind::Write, 3);
-            read_all_status(accesses);
+            read_stacked_status(accesses, Brk);
             write_statuses(
                 accesses,
                 &[StatusLocation::Break, Decimal, InterruptDisable],
@@ -558,7 +558,7 @@ fn add_instruction_accesses(
             add_stack_access(accesses, AccessKind::Write, 1);
         }
         Php => {
-            read_all_status(accesses);
+            read_stacked_status(accesses, Php);
             add_stack_access(accesses, AccessKind::Write, 1);
         }
         Pla | Plx | Ply => {
@@ -639,10 +639,8 @@ fn add_instruction_accesses(
         Bra | Nop | Set => {}
     }
 
-    match instruction.mnemonic() {
-        Set => write_statuses(accesses, &[StatusLocation::MemoryOperation]),
-        Plp | Rti => {}
-        _ => write_statuses(accesses, &[StatusLocation::MemoryOperation]),
+    if !matches!(instruction.mnemonic(), Plp | Rti) {
+        write_statuses(accesses, &[StatusLocation::MemoryOperation]);
     }
 }
 
@@ -1083,8 +1081,12 @@ fn write_status(
     );
 }
 
-fn read_all_status(accesses: &mut Vec<LocationAccess<Location>>) {
+fn read_stacked_status(accesses: &mut Vec<LocationAccess<Location>>, op: Mnemonic) {
     for status in status_locations() {
+        // Hudson S8-30. BRK supplies a literal one in the stacked B bit.
+        if op == Mnemonic::Brk && status == StatusLocation::Break {
+            continue;
+        }
         read_status(accesses, status);
     }
 }
