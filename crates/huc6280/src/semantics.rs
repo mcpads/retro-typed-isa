@@ -533,7 +533,9 @@ fn add_instruction_accesses(
         }
         Jmp => {
             if instruction.addressing_mode() != AddressingMode::Absolute {
-                add_pointer_read(instruction, accesses, references);
+                // The indirect modes fetch a pointer, with X added before
+                // the fetch for $7C. Neither reads data at the destination.
+                add_operand_access(instruction, AccessKind::Read, accesses, references);
             }
         }
         Jsr | Bsr => add_stack_access(accesses, AccessKind::Write, 2),
