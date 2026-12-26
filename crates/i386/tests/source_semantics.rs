@@ -376,3 +376,54 @@ fn escape_register_commands_keep_external_coprocessor_state_opaque() {
             .all(|access| { access.location == Location::Implicit(ImplicitState::Coprocessor) })
     );
 }
+
+#[test]
+fn repeated_comparisons_do_not_depend_on_the_incoming_zero_flag() {
+    // 80386 PRM, p. 70. The count can suppress the comparison.
+    // CMPS or SCAS produces ZF before REPE or REPNE tests it.
+    use i386::Flag::{Direction, Zero};
+    use typed_isa_core::{
+        AccessKind::{Read, Write},
+        AccessOccurrence::{Always, Conditional},
+    };
+    let at = point(0x1000, AddressSize::Bits32);
+    for rep in [0xf2, 0xf3] {
+        for opcode in [0xa6, 0xa7, 0xae, 0xaf] {
+            for addr16 in [true, false] {
+                let mut bytes = vec![rep];
+                if addr16 {
+                    bytes.push(0x67);
+                }
+                bytes.push(opcode);
+                let (_, f) = I386Code32::decode_with_semantics(&bytes, &at).unwrap();
+                let counter = if addr16 {
+                    GeneralRegister::Word(Register16::Cx)
+                } else {
+                    GeneralRegister::Doubleword(Register32::Ecx)
+                };
+                assert!(has_access(
+                    &f,
+                    Location::GeneralRegister(counter),
+                    Read,
+                    Always
+                ));
+                assert!(has_access(
+                    &f,
+                    Location::GeneralRegister(counter),
+                    Write,
+                    Conditional
+                ));
+                assert!(has_access(&f, Location::Flag(Direction), Read, Conditional));
+                assert!(
+                    !f.location_accesses
+                        .iter()
+                        .any(|a| a.kind == Read && a.location == Location::Flag(Zero)),
+                    "{bytes:02x?}"
+                );
+                assert!(has_access(&f, Location::Flag(Zero), Write, Conditional));
+            }
+        }
+    }
+    let (_, f) = I386Code32::decode_with_semantics(&[0xe1, 0], &at).unwrap();
+    assert!(has_access(&f, Location::Flag(Zero), Read, Always));
+}

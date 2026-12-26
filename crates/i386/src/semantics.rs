@@ -762,7 +762,7 @@ fn derive_accesses(
             port_accesses(instruction, at, accesses, references)
         }
         Operation::String { operation, width } => {
-            string_accesses(instruction, operation, width, at, accesses)
+            string_accesses(instruction, operation, width, accesses)
         }
         Operation::SetCondition(condition) => {
             read_condition(accesses, condition, AccessOccurrence::Always);
@@ -1838,10 +1838,10 @@ fn string_accesses(
     instruction: &Instruction,
     operation: StringOperation,
     width: OperandSize,
-    at: AnalysisPoint,
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
     let address_size = effective_address_size(instruction);
+    // REPE and REPNE test ZF only after CMPS or SCAS has produced it.
     let occurrence = if instruction
         .prefixes()
         .as_slice()
@@ -2000,16 +2000,6 @@ fn string_accesses(
             );
         }
     }
-    if matches!(operation, StringOperation::Compare | StringOperation::Scan)
-        && instruction
-            .prefixes()
-            .as_slice()
-            .iter()
-            .any(|prefix| matches!(prefix, Prefix::Repeat | Prefix::RepeatNotEqual))
-    {
-        read_flag(accesses, Flag::Zero, AccessOccurrence::Always);
-    }
-    let _ = at;
 }
 
 fn string_index(size: AddressSize, source: bool) -> GeneralRegister {

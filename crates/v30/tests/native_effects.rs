@@ -391,3 +391,33 @@ fn only_far_control_transfers_replace_ps_and_only_far_calls_save_it() {
         }
     }
 }
+
+#[test]
+fn repeat_tests_the_current_comparison_result_after_the_count_guard() {
+    // NEC, pp. 124 and 126–128. CW is tested before the comparison.
+    // The repeat predicate uses the Z or CY produced by that comparison.
+    for prefix in [0xf3, 0xf2, 0x65, 0x64] {
+        for op in [0xa6, 0xa7, 0xae, 0xaf] {
+            let f = facts(&[prefix, op]);
+            assert_eq!(access(&f, Read, L::Register16(W::CX)), Some(Always));
+            assert_eq!(access(&f, Write, L::Register16(W::CX)), Some(Conditional));
+            assert_eq!(
+                access(&f, Read, L::Flag(Flag::Direction)),
+                Some(Conditional)
+            );
+            for flag in [Flag::Zero, Flag::Carry] {
+                assert_eq!(
+                    access(&f, Read, L::Flag(flag)),
+                    None,
+                    "{prefix:02x} {op:02x}"
+                );
+                assert_eq!(access(&f, Write, L::Flag(flag)), Some(Conditional));
+            }
+        }
+    }
+    // A LOOPZ tests the incoming Z flag directly.
+    assert_eq!(
+        access(&facts(&[0xe1, 0]), Read, L::Flag(Flag::Zero)),
+        Some(Always)
+    );
+}

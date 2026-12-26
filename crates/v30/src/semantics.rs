@@ -540,38 +540,20 @@ fn instruction_accesses(
                 references,
             );
         }
-        Rep(instruction) => repeat_accesses(
-            instruction,
-            RepeatCondition::ZeroSetForCompare,
-            at,
-            segment_override,
-            accesses,
-            references,
-        ),
-        Repne(instruction) => repeat_accesses(
-            instruction,
-            RepeatCondition::ZeroClear,
-            at,
-            segment_override,
-            accesses,
-            references,
-        ),
-        Repc(instruction) => repeat_accesses(
-            instruction,
-            RepeatCondition::CarrySet,
-            at,
-            segment_override,
-            accesses,
-            references,
-        ),
-        Repnc(instruction) => repeat_accesses(
-            instruction,
-            RepeatCondition::CarryClear,
-            at,
-            segment_override,
-            accesses,
-            references,
-        ),
+        Rep(inner) | Repne(inner) | Repc(inner) | Repnc(inner) => {
+            // The initial count guards the first iteration. A comparison
+            // produces the Z or CY used to decide whether to repeat.
+            read_register16(accesses, Register16::CX, AccessOccurrence::Always);
+            write_register16(accesses, Register16::CX, AccessOccurrence::Conditional);
+            instruction_accesses(
+                inner,
+                at,
+                segment_override,
+                AccessOccurrence::Conditional,
+                accesses,
+                references,
+            );
+        }
         Mov { dest, src } => {
             read_operand(src, at, segment_override, occurrence, accesses, references);
             write_operand(dest, at, segment_override, occurrence, accesses, references);
@@ -1040,51 +1022,6 @@ fn instruction_accesses(
         }
         Unknown { .. } => unreachable!("public static semantics rejects raw bytes during encoding"),
     }
-}
-
-#[derive(Clone, Copy)]
-enum RepeatCondition {
-    ZeroSetForCompare,
-    ZeroClear,
-    CarrySet,
-    CarryClear,
-}
-
-fn repeat_accesses(
-    instruction: &Instruction,
-    condition: RepeatCondition,
-    at: AnalysisPoint,
-    segment_override: Option<SegmentRegister>,
-    accesses: &mut Vec<LocationAccess<Location>>,
-    references: &mut Vec<StaticReference<Reference>>,
-) {
-    read_register16(accesses, Register16::CX, AccessOccurrence::Always);
-    write_register16(accesses, Register16::CX, AccessOccurrence::Conditional);
-    match condition {
-        RepeatCondition::ZeroSetForCompare
-            if matches!(
-                instruction,
-                Instruction::Cmpsb | Instruction::Cmpsw | Instruction::Scasb | Instruction::Scasw
-            ) =>
-        {
-            read_flag(accesses, Flag::Zero, AccessOccurrence::Always);
-        }
-        RepeatCondition::ZeroClear => {
-            read_flag(accesses, Flag::Zero, AccessOccurrence::Always);
-        }
-        RepeatCondition::CarrySet | RepeatCondition::CarryClear => {
-            read_flag(accesses, Flag::Carry, AccessOccurrence::Always);
-        }
-        RepeatCondition::ZeroSetForCompare => {}
-    }
-    instruction_accesses(
-        instruction,
-        at,
-        segment_override,
-        AccessOccurrence::Conditional,
-        accesses,
-        references,
-    );
 }
 
 fn operand_size(operand: &Operand) -> Option<u8> {
