@@ -25,8 +25,9 @@ pub struct PathPolicy<'a, P, T> {
     /// Each indirect linked owner can have one policy, by input index.
     pub indirect: &'a [(usize, IndirectCall<P>)],
     /// Refine an independent state for each (source, destination) pair
-    /// before its join. Both are original input indices. A branch with
-    /// a mandatory slot reaches its destinations from the slot. This
+    /// before its join. Both are original input indices. A skipped slot
+    /// gives a direct edge from owner to destination. An executed slot
+    /// has its own outgoing edge to each destination it serves. This
     /// transfer must be monotone, deterministic and valid for every
     /// represented path. It cannot suppress a successor.
     pub refine: Option<&'a EdgeRefinement<'a, T>>,
@@ -68,8 +69,9 @@ enum Paths<'a, P, T> {
     Fallthrough(P),
 }
 
-/// Disposition *after* an instruction. For a delayed transfer the owner
-/// must continue to its slot. The slot acknowledges the resulting action.
+/// Disposition *after* an instruction. A delayed transfer continues
+/// to its slot and directly to any destination that skips it. The slot
+/// acknowledges the action on the path where it executes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PathAction {
     /// All ordinary successors, including both arms of a conditional branch.

@@ -1,8 +1,8 @@
 //! Propagate explicit entry contexts and compute conservative register liveness.
 
 use crate::{
-    AccessKind, AccessOccurrence, ControlAction, ControlTarget, LocatedPoint, ProfileSequence,
-    SequenceError, StaticSemantics, StorageRelation, TypedIsa,
+    AccessKind, AccessOccurrence, ControlAction, ControlTarget, DelaySlotExecution, LocatedPoint,
+    ProfileSequence, SequenceError, StaticSemantics, StorageRelation, TypedIsa,
 };
 use std::collections::{HashMap, VecDeque};
 
@@ -116,12 +116,13 @@ where
         Self::build(code, entry, semantics, None, Calls::Opaque)
     }
 
-    /// Follow mandatory delay slots before taking either successor. Supply an
+    /// Follow each delay slot on the paths where it executes. Supply an
     /// architecture policy that certifies the slot's standalone facts apply at
     /// this placement, including PC-relative behavior. The slot must be an
     /// ordinary instruction with a known context, with no independent arrival
-    /// on any reached path. Other slot conditions and missing slots fail.
-    /// A call or indirect transfer ends at its slot with an opaque exit.
+    /// on any reached path. An annulled arm of a direct branch bypasses
+    /// the slot. A call ends at its executed slot with an opaque exit.
+    /// Missing slots and ambiguous conditional destinations fail.
     pub fn propagate_with_slots(
         code: &[Input<S>],
         entry: S::AnalysisPoint,
@@ -248,9 +249,32 @@ where
                 }
             } else if let Some(slot) = &flow.delay_slot {
                 if admits.is_some() {
-                    if lost || slot.execution != crate::DelaySlotExecution::Always {
+                    if lost {
                         return Err(FlowError::UnsafeSlot(i));
                     }
+                    // Split by *outcome*, even when both addresses coincide.
+                    // Only the executed arm inherits slot effects and context.
+                    // A conditional link is opaque on the calling arm alone.
+                    let destinations = match slot.execution {
+                        DelaySlotExecution::Always => std::mem::take(&mut next),
+                        condition => {
+                            let (Some(fall), Some((taken, _))) =
+                                (&flow.fallthrough, flow.action.direct_transfer())
+                            else {
+                                return Err(FlowError::UnsafeSlot(i));
+                            };
+                            let (through, bypass) = match condition {
+                                DelaySlotExecution::WhenTransferOccurs => (taken, fall),
+                                DelaySlotExecution::WhenFallthroughOccurs if !blocked => {
+                                    (fall, taken)
+                                }
+                                _ => return Err(FlowError::UnsafeSlot(i)),
+                            };
+                            next.clear();
+                            next.push(bypass.clone());
+                            vec![through.clone()]
+                        }
+                    };
                     let target = *indices
                         .get(&slot.point.code_location())
                         .ok_or(FlowError::MissingSlot(i))?;
@@ -258,7 +282,7 @@ where
                     queue.push_back((
                         target,
                         slot.point.clone(),
-                        Some((id, blocked, std::mem::take(&mut next))),
+                        Some((id, blocked, destinations)),
                     ));
                     blocked = false;
                 } else {
@@ -327,7 +351,8 @@ where
     }
 
     /// Actual reachable successors within this graph. With composition enabled
-    /// a transfer leads to its slot and the slot leads to the destinations.
+    /// an executing arm leads to its slot, then its destinations. An
+    /// annulled arm leads directly to its destination from the owner.
     pub fn successors(&self, index: usize) -> Option<&[usize]> {
         self.successors.get(index).map(Vec::as_slice)
     }

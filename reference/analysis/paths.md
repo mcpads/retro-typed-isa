@@ -6,7 +6,7 @@
 
 `FlowGraph::verify_paths` checks a closed instruction inventory and an
 explicit entry against a consumer's invariant. It uses the same profile
-facts, point propagation and mandatory slot checks as `propagate_with_slots`.
+facts, point propagation and delay slot checks as `propagate_with_slots`.
 All inputs must be reachable and encodable at their supplied locations.
 The caller establishes instruction boundaries, physical aliases, independent
 entries and applicable decode state. Branches keep every possible successor.
@@ -29,8 +29,9 @@ instruction to an approved exit. It does not prove termination. A consumer
 can exclude loops by requiring successors later in its ordered inventory.
 
 The policy explicitly acknowledges the action after each instruction.
-For a delayed transfer the owner continues to its slot. The slot completes
-the transfer. An ordinary routine can exit only by an unconditional
+A delayed transfer continues to its slot on each executing arm. An
+annulled arm propagates the owner's state directly to its destination.
+Both arrivals must satisfy the join rule even at a shared destination. An ordinary routine can exit only by an unconditional
 subroutine return or indirect transfer accepted by the policy.
 The consumer must check the exact return
 form, destination assumptions and restored state, including any pending

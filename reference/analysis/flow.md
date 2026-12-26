@@ -92,16 +92,22 @@ index.
 
 By default calls, delayed transfers, indirect control, boundaries and loss
 of the selected profile stop traversal. `propagate_with_slots` can follow
-an always-executed slot when a caller-supplied policy certifies that its
-ordinary facts apply at this placement. A delayed branch leads to its slot,
-then the slot leads to the branch destinations. A call or indirect transfer
-ends in an opaque exit at its slot. `slot_owner` identifies that transfer.
-Missing slots, conditional slot execution, nested transfers, lost context
+a delay slot when the caller certifies its ordinary facts at this placement.
+A mandatory slot leads to all destinations of its owner. On a direct
+[branch likely](../profiles/mips.md#branches-with-a-fixed-outcome), the
+owner leads both to the slot and directly to PC + 8. Only the slot leads
+to the taken target. Both paths remain distinct even if that target is
+also PC + 8. A statically annulled slot contributes no edge.
+
+A call or indirect transfer ends in an opaque exit at its executed slot.
+A likely call retains a separate bypass on the non-calling path.
+`slot_owner` identifies the governing transfer. Missing required slots,
+nested transfers, loss of profile context, unsupported conditional targets
 and simultaneous slot and ordinary entry at one instruction are errors.
 `facts()` still describes the ISA's original edges, including named targets
 on opaque exits. Use the graph queries for execution order.
 
-For an admitted mandatory slot, `StaticSemantics::after_delay_slot` combines
+For each executed slot, `StaticSemantics::after_delay_slot` combines
 each destination's **location** with context proved by the slot's ordinary
 fallthrough. The default preserves the destination. SH-4 carries the slot's
 general bank, floating bank and FPSCR selection. Allegrex carries its VFPU

@@ -151,7 +151,8 @@ fn branch_join_and_unsafe_slots_are_distinct() {
     for words in [
         &[0x1080_0002][..],
         &[0x1080_0002, 0x03e0_0008],
-        &[0x5080_0002, 0],
+        &[0x5080_0002],
+        &[0x5080_0002, 0x03e0_0008],
     ] {
         assert!(matches!(
             Facts::analyze(&code(words), entry(), &[t]),
@@ -252,4 +253,93 @@ fn register_mask_aligns_words_and_uses_target_width_on_overflow() {
         let unknown = Facts::analyze(&p, entry(), &regs).unwrap();
         assert_eq!(unknown.after(4, &G(R::A2)).unwrap().constant, None);
     }
+}
+
+// MIPS32 Vol. II, BEQ, BEQL and BNEL. Split before ADDIU on a likely
+// branch. Each target must see only the definitions on its own paths.
+#[test]
+fn a_likely_branch_merges_the_slot_value_with_the_unmodified_path() {
+    let t = G(R::T0);
+    for (op, slot, skipped, joined) in [
+        (0x1080_0002, true, Some(1), Some(1)),  // BEQ a0,zero
+        (0x5080_0002, true, Some(0), None),     // BEQL a0,zero
+        (0x5000_0002, true, None, Some(1)),     // BEQL zero,zero
+        (0x5400_0002, false, Some(0), Some(0)), // BNEL zero,zero
+    ] {
+        let mut p = code(&[op, 0x2508_0001, 0, 0]);
+        // Input order and discovery order need not agree.
+        p.reverse();
+        let f = Facts::analyze_with_inputs(&p, entry(), &[t], &[(t, 0)]).unwrap();
+        let index = |i: usize| (0..4).find(|&n| f.graph().input_index(n) == Some(3 - i));
+        assert_eq!(index(1).is_some(), slot);
+        assert_eq!(
+            index(2).map(|n| f.before(n, &t).unwrap().constant),
+            skipped.map(Some)
+        );
+        let end = f.before(index(3).unwrap(), &t).unwrap();
+        assert_eq!(end.constant, joined);
+        if joined.is_none() {
+            let n = index(1).unwrap();
+            assert_eq!(
+                end.definitions,
+                [Definition::Entry, Definition::Write(n)].into()
+            );
+            assert_eq!(f.graph().slot_owner(n), Some(0));
+        }
+    }
+}
+
+#[test]
+fn a_skipped_slot_cannot_kill_a_live_register_or_satisfy_a_path_obligation() {
+    use program_analysis::RegisterProfile;
+    use typed_isa_core::{FlowGraph, PathError};
+    // BEQL a0,zero,ret / ORI t0,zero,1 / JR ra / NOP.
+    // Both executions visit JR. Exactly one reaches it through ORI.
+    let p = code(&[0x5080_0001, 0x3408_0001, 0x03e0_0008, 0]);
+    let g = FlowGraph::<Allegrex>::propagate_with_slots(&p, entry(), Allegrex::slot).unwrap();
+    let live = g.live_in(&G(R::T0), |_| false);
+    assert!(live[0]);
+    assert!(!live[1]);
+    let proof = |track| {
+        FlowGraph::<Allegrex>::verify_paths(&p, entry(), Allegrex::slot, false, |s, bit| {
+            if track && s.index == 1 {
+                *bit = true;
+            }
+            Ok::<_, ()>(if s.slot_owner == Some(2) {
+                PathAction::Exit
+            } else {
+                PathAction::Continue
+            })
+        })
+    };
+    proof(false).unwrap();
+    assert!(matches!(proof(true), Err(PathError::Conflict(2))));
+}
+
+#[test]
+fn the_annulled_arm_of_a_conditional_link_reaches_pc_plus_eight_without_a_call() {
+    // MIPS32 BLTZALL writes RA before testing the branch. The taken
+    // path is opaque after its slot. No callee summary applies to either arm.
+    let p = code(&[0x0492_0004, 0x3408_0001, 0x0200_0008, 0]);
+    let t = G(R::T0);
+    let ra = G(R::RA);
+    let f = Facts::analyze_with_inputs(&p, entry(), &[t, ra], &[(t, 0)]).unwrap();
+    assert_eq!(f.graph().slot_owner(1), Some(0));
+    assert!(f.graph().opaque_exits().eq([1, 3]));
+    assert_eq!(f.graph().predecessors(2).unwrap(), [0]);
+    assert_eq!(f.before(2, &t).unwrap().constant, Some(0));
+    for n in [1, 2] {
+        assert_eq!(f.before(n, &ra).unwrap().constant, Some(BASE + 8));
+    }
+    // A local JR s0 on the bypass must not summarize a possible call.
+    use program_analysis::RegisterProfile;
+    use typed_isa_core::{FlowGraph, PathError};
+    let proof = FlowGraph::<Allegrex>::verify_paths(&p, entry(), Allegrex::slot, (), |s, _| {
+        Ok::<_, ()>(if s.slot_owner.is_some() {
+            PathAction::Exit
+        } else {
+            PathAction::Continue
+        })
+    });
+    assert!(matches!(proof, Err(PathError::Unsupported(1))));
 }

@@ -491,8 +491,9 @@ pub trait StaticSemantics: TypedIsa + Sized {
         false
     }
 
-    /// Refine a destination using the ordinary fallthrough of its actual,
-    /// always-executed delay slot. Preserve the destination's code location.
+    /// Refine a destination using the ordinary fallthrough of an executed
+    /// delay slot. A bypass keeps its original context. Preserve the
+    /// destination's code location.
     /// The default applies when the slot cannot refine any context.
     /// A summarized callee must preserve any context required on resumption.
     fn after_delay_slot(

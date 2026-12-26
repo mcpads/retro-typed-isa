@@ -26,8 +26,8 @@ impl RegisterProfile for Allegrex {
     }
 
     fn slot(i: &I, _: &AnalysisPoint) -> bool {
-        // The graph also requires ordinary fallthrough and an always-executed
-        // slot. Keep this policy within the scalar integer subset.
+        // The graph checks ordinary fallthrough whenever the slot executes.
+        // Keep this policy within the scalar integer subset.
         matches!(
             i,
             I::Nop

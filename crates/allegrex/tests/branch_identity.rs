@@ -38,3 +38,38 @@ fn the_likely_fallthrough_bypasses_the_slot_and_retains_prefix_state() {
         DelaySlotExecution::WhenTransferOccurs
     );
 }
+
+#[test]
+fn only_the_taken_edge_observes_a_prefix_written_in_a_likely_slot() {
+    use allegrex::{SourcePrefixState, decode_word};
+    use typed_isa_core::{FlowError, FlowGraph};
+
+    // BEQL at,zero,dest / VPFXS. Give the graph the two possible
+    // destinations as external edges so both contexts can be inspected.
+    let at = P::new(0x1000, VfpuPrefixState::inactive());
+    let ins = |pc, word| (pc, decode_word(word, pc).unwrap());
+    let seq = [ins(0x1000, 0x5020_0002), ins(0x1004, 0xdc0a_cad8)];
+    let g = FlowGraph::<Allegrex>::propagate_with_slots(&seq, at, |_, _| true).unwrap();
+    assert_eq!(
+        g.external_successors(0).unwrap(),
+        [P::new(0x1008, at.prefixes)]
+    );
+    assert_eq!(g.slot_owner(1), Some(0));
+    let [taken] = g.external_successors(1).unwrap() else {
+        panic!()
+    };
+    assert_eq!(taken.location, 0x100c);
+    assert!(matches!(taken.prefixes.source, SourcePrefixState::Known(_)));
+
+    // Both paths now reach 0x100c. The two contexts must not coalesce.
+    let joined = [
+        seq[0].clone(),
+        seq[1].clone(),
+        ins(0x1008, 0),
+        ins(0x100c, 0),
+    ];
+    assert!(matches!(
+        FlowGraph::<Allegrex>::propagate_with_slots(&joined, at, |_, _| true),
+        Err(FlowError::ConflictingEntry(3))
+    ));
+}

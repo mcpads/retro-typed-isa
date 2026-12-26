@@ -12,7 +12,7 @@ profiles.
 Supply exact instruction starts, matching decode context, a list of distinct tracked
 registers or flags, and no pending input. Include every source register
 needed for folding. All reachable instructions must encode. The consumer
-uses the graph's mandatory-slot policy and excludes SH-2 PC-relative
+uses the graph's slot policy and excludes SH-2 PC-relative
 operands in slots.
 
 `RegisterAnalysis::before` returns the definitions visible at a read.
@@ -41,7 +41,9 @@ division invalidate affected values. On PSX and Allegrex, JAL, JALR to
 a writable register, BLTZAL and BGEZAL write PC + 8 before the mandatory
 slot. Only control depends on the sign test. Inspect arguments after the slot. The
 [tests](../../crates/program-analysis/tests/allegrex.rs) also exercise a
-conditional write, a rejected likely slot and a call boundary. The
+conditional write, the two paths of a likely branch and a call boundary.
+A likely link writes the return address on both arms. Only the calling
+arm reaches the slot and stops there. The
 analysis supplies no memory values, preserved registers or VFPU results.
 
 ### MC68000

@@ -32,3 +32,40 @@ fn an_annulled_slot_cannot_change_the_fr_profile_or_introduce_a_call() {
         );
     }
 }
+
+#[test]
+fn likely_branches_split_before_the_slot_in_both_fr_modes() {
+    use typed_isa_core::{FlowError, FlowGraph};
+    use vr4300::{StatusFr, decode_word};
+    // NEC ch. 16 BNEL. Only the branch path can execute PC+4.
+    fn check<C>(fr: StatusFr)
+    where
+        C: StaticSemantics<
+                AnalysisPoint = P,
+                CodeLocation = u64,
+                Instruction = vr4300::Instruction,
+            >,
+    {
+        let at = P::new(0x8000_0000);
+        let ins = |offset, word| {
+            let pc = at.location + offset;
+            (pc, decode_word(word, pc, fr).unwrap())
+        };
+        let branch = ins(0, 0x5420_0003);
+        let code = [branch, ins(4, 0)];
+        let g = FlowGraph::<C>::propagate_with_slots(&code, at, |_, _| true).unwrap();
+        assert_eq!(g.external_successors(0).unwrap(), [P::new(at.location + 8)]);
+        assert_eq!(
+            g.external_successors(1).unwrap(),
+            [P::new(at.location + 16)]
+        );
+        // A possible Status write can invalidate FR, even on just one arm.
+        let status = [branch, ins(4, 0x4081_6000)];
+        assert!(matches!(
+            FlowGraph::<C>::propagate_with_slots(&status, at, |_, _| true),
+            Err(FlowError::UnsafeSlot(1))
+        ));
+    }
+    check::<Vr4300Fr0>(StatusFr::Zero);
+    check::<Vr4300Fr1>(StatusFr::One);
+}

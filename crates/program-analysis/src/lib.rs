@@ -82,7 +82,7 @@ pub trait RegisterProfile: StaticSemantics {
     fn initial(_location: &Self::Location) -> Option<u32> {
         None
     }
-    /// Whether a mandatory slot can use its ordinary static facts here.
+    /// Whether an executed slot can use its ordinary static facts here.
     fn slot(_ins: &Self::Instruction, _point: &Self::AnalysisPoint) -> bool {
         false
     }
