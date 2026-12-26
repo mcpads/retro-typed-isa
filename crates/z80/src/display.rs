@@ -135,55 +135,55 @@ impl fmt::Display for Instruction {
             // ----------------------------------------------------------------
             // 8-bit loads
             // ----------------------------------------------------------------
-            Instruction::LdRR(dst, src) => write!(f, "LD {}, {}", dst, src),
-            Instruction::LdRImm(dst, n) => write!(f, "LD {}, ${:02X}", dst, n),
-            Instruction::LdAddrA(nn) => write!(f, "LD (${:04X}), A", nn),
-            Instruction::LdAAddr(nn) => write!(f, "LD A, (${:04X})", nn),
+            Instruction::LdRR(dst, src) => write!(f, "LD {dst}, {src}"),
+            Instruction::LdRImm(dst, n) => write!(f, "LD {dst}, ${n:02X}"),
+            Instruction::LdAddrA(nn) => write!(f, "LD (${nn:04X}), A"),
+            Instruction::LdAAddr(nn) => write!(f, "LD A, (${nn:04X})"),
             Instruction::LdBCA => write!(f, "LD (BC), A"),
             Instruction::LdDEA => write!(f, "LD (DE), A"),
             Instruction::LdABC => write!(f, "LD A, (BC)"),
             Instruction::LdADE => write!(f, "LD A, (DE)"),
-            Instruction::LdAddrHL(nn) => write!(f, "LD (${:04X}), HL", nn),
-            Instruction::LdHLAddr(nn) => write!(f, "LD HL, (${:04X})", nn),
+            Instruction::LdAddrHL(nn) => write!(f, "LD (${nn:04X}), HL"),
+            Instruction::LdHLAddr(nn) => write!(f, "LD HL, (${nn:04X})"),
 
             // ----------------------------------------------------------------
             // 16-bit loads
             // ----------------------------------------------------------------
-            Instruction::LdRRImm(rr, nn) => write!(f, "LD {}, ${:04X}", rr, nn),
+            Instruction::LdRRImm(rr, nn) => write!(f, "LD {rr}, ${nn:04X}"),
             Instruction::LdSPHL => write!(f, "LD SP, HL"),
-            Instruction::Push(rr) => write!(f, "PUSH {}", rr),
-            Instruction::Pop(rr) => write!(f, "POP {}", rr),
+            Instruction::Push(rr) => write!(f, "PUSH {rr}"),
+            Instruction::Pop(rr) => write!(f, "POP {rr}"),
 
             // ----------------------------------------------------------------
             // 8-bit arithmetic / logic
             // ----------------------------------------------------------------
             Instruction::AluR(op, r) => match op {
                 AluOperation::Add | AluOperation::Adc | AluOperation::Sbc => {
-                    write!(f, "{} A, {}", op, r)
+                    write!(f, "{op} A, {r}")
                 }
-                _ => write!(f, "{} {}", op, r),
+                _ => write!(f, "{op} {r}"),
             },
             Instruction::AluImm(op, n) => match op {
                 AluOperation::Add | AluOperation::Adc | AluOperation::Sbc => {
-                    write!(f, "{} A, ${:02X}", op, n)
+                    write!(f, "{op} A, ${n:02X}")
                 }
-                _ => write!(f, "{} ${:02X}", op, n),
+                _ => write!(f, "{op} ${n:02X}"),
             },
-            Instruction::IncR(r) => write!(f, "INC {}", r),
-            Instruction::DecR(r) => write!(f, "DEC {}", r),
+            Instruction::IncR(r) => write!(f, "INC {r}"),
+            Instruction::DecR(r) => write!(f, "DEC {r}"),
 
             // ----------------------------------------------------------------
             // 16-bit arithmetic
             // ----------------------------------------------------------------
-            Instruction::IncRR(rr) => write!(f, "INC {}", rr),
-            Instruction::DecRR(rr) => write!(f, "DEC {}", rr),
-            Instruction::AddHLRR(rr) => write!(f, "ADD HL, {}", rr),
+            Instruction::IncRR(rr) => write!(f, "INC {rr}"),
+            Instruction::DecRR(rr) => write!(f, "DEC {rr}"),
+            Instruction::AddHLRR(rr) => write!(f, "ADD HL, {rr}"),
 
             // ----------------------------------------------------------------
             // Jumps
             // ----------------------------------------------------------------
-            Instruction::Jp(nn) => write!(f, "JP ${:04X}", nn),
-            Instruction::JpCond(cc, nn) => write!(f, "JP {}, ${:04X}", cc, nn),
+            Instruction::Jp(nn) => write!(f, "JP ${nn:04X}"),
+            Instruction::JpCond(cc, nn) => write!(f, "JP {cc}, ${nn:04X}"),
             Instruction::JpHL => write!(f, "JP (HL)"),
             // JR/DJNZ: show raw displacement byte as hex
             Instruction::Jr(d) => write!(f, "JR ${:02X}", *d as u8),
@@ -193,13 +193,13 @@ impl fmt::Display for Instruction {
             // ----------------------------------------------------------------
             // Calls / returns
             // ----------------------------------------------------------------
-            Instruction::Call(nn) => write!(f, "CALL ${:04X}", nn),
-            Instruction::CallCond(cc, nn) => write!(f, "CALL {}, ${:04X}", cc, nn),
+            Instruction::Call(nn) => write!(f, "CALL ${nn:04X}"),
+            Instruction::CallCond(cc, nn) => write!(f, "CALL {cc}, ${nn:04X}"),
             Instruction::Ret => write!(f, "RET"),
-            Instruction::RetCond(cc) => write!(f, "RET {}", cc),
+            Instruction::RetCond(cc) => write!(f, "RET {cc}"),
             Instruction::Reti => write!(f, "RETI"),
             Instruction::Retn => write!(f, "RETN"),
-            Instruction::Rst(p) => write!(f, "RST ${:02X}", p),
+            Instruction::Rst(p) => write!(f, "RST ${p:02X}"),
 
             // ----------------------------------------------------------------
             // Accumulator rotates
@@ -225,10 +225,10 @@ impl fmt::Display for Instruction {
             // ----------------------------------------------------------------
             // I/O
             // ----------------------------------------------------------------
-            Instruction::InAPort(n) => write!(f, "IN A, (${:02X})", n),
-            Instruction::OutPortA(n) => write!(f, "OUT (${:02X}), A", n),
-            Instruction::InRC(r) => write!(f, "IN {}, (C)", r),
-            Instruction::OutCR(r) => write!(f, "OUT (C), {}", r),
+            Instruction::InAPort(n) => write!(f, "IN A, (${n:02X})"),
+            Instruction::OutPortA(n) => write!(f, "OUT (${n:02X}), A"),
+            Instruction::InRC(r) => write!(f, "IN {r}, (C)"),
+            Instruction::OutCR(r) => write!(f, "OUT (C), {r}"),
 
             // ----------------------------------------------------------------
             // Block I/O
@@ -257,18 +257,18 @@ impl fmt::Display for Instruction {
             // ----------------------------------------------------------------
             // CB prefix: bit operations
             // ----------------------------------------------------------------
-            Instruction::Rot(op, r) => write!(f, "{} {}", op, r),
-            Instruction::Bit(b, r) => write!(f, "BIT {}, {}", b, r),
-            Instruction::Res(b, r) => write!(f, "RES {}, {}", b, r),
-            Instruction::Set(b, r) => write!(f, "SET {}, {}", b, r),
+            Instruction::Rot(op, r) => write!(f, "{op} {r}"),
+            Instruction::Bit(b, r) => write!(f, "BIT {b}, {r}"),
+            Instruction::Res(b, r) => write!(f, "RES {b}, {r}"),
+            Instruction::Set(b, r) => write!(f, "SET {b}, {r}"),
 
             // ----------------------------------------------------------------
             // ED prefix: 16-bit arithmetic
             // ----------------------------------------------------------------
-            Instruction::SbcHLRR(rr) => write!(f, "SBC HL, {}", rr),
-            Instruction::AdcHLRR(rr) => write!(f, "ADC HL, {}", rr),
-            Instruction::LdAddrRR(nn, rr) => write!(f, "LD (${:04X}), {}", nn, rr),
-            Instruction::LdRRAddr(rr, nn) => write!(f, "LD {}, (${:04X})", rr, nn),
+            Instruction::SbcHLRR(rr) => write!(f, "SBC HL, {rr}"),
+            Instruction::AdcHLRR(rr) => write!(f, "ADC HL, {rr}"),
+            Instruction::LdAddrRR(nn, rr) => write!(f, "LD (${nn:04X}), {rr}"),
+            Instruction::LdRRAddr(rr, nn) => write!(f, "LD {rr}, (${nn:04X})"),
 
             // ----------------------------------------------------------------
             // ED prefix: I/R register transfers
@@ -287,39 +287,39 @@ impl fmt::Display for Instruction {
             // ----------------------------------------------------------------
             // ED prefix: interrupt mode
             // ----------------------------------------------------------------
-            Instruction::Im(mode) => write!(f, "IM {}", mode),
+            Instruction::Im(mode) => write!(f, "IM {mode}"),
 
             // ----------------------------------------------------------------
             // DD/FD prefix: Ix/Iy whole-register ops
             // ----------------------------------------------------------------
-            Instruction::LdIxImm(reg, nn) => write!(f, "LD {}, ${:04X}", reg, nn),
-            Instruction::LdIxAddr(reg, nn) => write!(f, "LD {}, (${:04X})", reg, nn),
-            Instruction::LdAddrIx(nn, reg) => write!(f, "LD (${:04X}), {}", nn, reg),
-            Instruction::PushIx(reg) => write!(f, "PUSH {}", reg),
-            Instruction::PopIx(reg) => write!(f, "POP {}", reg),
-            Instruction::IncIx(reg) => write!(f, "INC {}", reg),
-            Instruction::DecIx(reg) => write!(f, "DEC {}", reg),
-            Instruction::AddIxRR(reg, rr) => write!(f, "ADD {}, {}", reg, rr),
-            Instruction::LdSpIx(reg) => write!(f, "LD SP, {}", reg),
-            Instruction::JpIx(reg) => write!(f, "JP ({})", reg),
-            Instruction::ExSpIx(reg) => write!(f, "EX (SP), {}", reg),
+            Instruction::LdIxImm(reg, nn) => write!(f, "LD {reg}, ${nn:04X}"),
+            Instruction::LdIxAddr(reg, nn) => write!(f, "LD {reg}, (${nn:04X})"),
+            Instruction::LdAddrIx(nn, reg) => write!(f, "LD (${nn:04X}), {reg}"),
+            Instruction::PushIx(reg) => write!(f, "PUSH {reg}"),
+            Instruction::PopIx(reg) => write!(f, "POP {reg}"),
+            Instruction::IncIx(reg) => write!(f, "INC {reg}"),
+            Instruction::DecIx(reg) => write!(f, "DEC {reg}"),
+            Instruction::AddIxRR(reg, rr) => write!(f, "ADD {reg}, {rr}"),
+            Instruction::LdSpIx(reg) => write!(f, "LD SP, {reg}"),
+            Instruction::JpIx(reg) => write!(f, "JP ({reg})"),
+            Instruction::ExSpIx(reg) => write!(f, "EX (SP), {reg}"),
 
             // ----------------------------------------------------------------
             // DD/FD prefix: Ix/Iy + displacement
             // ----------------------------------------------------------------
             Instruction::LdRIxDisp(r, reg, d) => {
-                write!(f, "LD {}, ", r)?;
+                write!(f, "LD {r}, ")?;
                 fmt_ix_disp(f, *reg, *d)
             }
             Instruction::LdIxDispR(reg, d, r) => {
                 write!(f, "LD ")?;
                 fmt_ix_disp(f, *reg, *d)?;
-                write!(f, ", {}", r)
+                write!(f, ", {r}")
             }
             Instruction::LdIxDispImm(reg, d, n) => {
                 write!(f, "LD ")?;
                 fmt_ix_disp(f, *reg, *d)?;
-                write!(f, ", ${:02X}", n)
+                write!(f, ", ${n:02X}")
             }
             Instruction::IncIxDisp(reg, d) => {
                 write!(f, "INC ")?;
@@ -331,11 +331,11 @@ impl fmt::Display for Instruction {
             }
             Instruction::AluIxDisp(op, reg, d) => match op {
                 AluOperation::Add | AluOperation::Adc | AluOperation::Sbc => {
-                    write!(f, "{} A, ", op)?;
+                    write!(f, "{op} A, ")?;
                     fmt_ix_disp(f, *reg, *d)
                 }
                 _ => {
-                    write!(f, "{} ", op)?;
+                    write!(f, "{op} ")?;
                     fmt_ix_disp(f, *reg, *d)
                 }
             },
@@ -344,19 +344,19 @@ impl fmt::Display for Instruction {
             // DDCB/FDCB prefix: indexed bit ops
             // ----------------------------------------------------------------
             Instruction::RotIxDisp(op, reg, d) => {
-                write!(f, "{} ", op)?;
+                write!(f, "{op} ")?;
                 fmt_ix_disp(f, *reg, *d)
             }
             Instruction::BitIxDisp(b, reg, d) => {
-                write!(f, "BIT {}, ", b)?;
+                write!(f, "BIT {b}, ")?;
                 fmt_ix_disp(f, *reg, *d)
             }
             Instruction::ResIxDisp(b, reg, d) => {
-                write!(f, "RES {}, ", b)?;
+                write!(f, "RES {b}, ")?;
                 fmt_ix_disp(f, *reg, *d)
             }
             Instruction::SetIxDisp(b, reg, d) => {
-                write!(f, "SET {}, ", b)?;
+                write!(f, "SET {b}, ")?;
                 fmt_ix_disp(f, *reg, *d)
             }
         }

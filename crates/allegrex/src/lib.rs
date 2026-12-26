@@ -47,7 +47,7 @@ pub use vfpu::*;
 
 /// Formats one typed instruction using a stable debug-oriented representation.
 pub fn format_instruction(instruction: &Instruction) -> String {
-    format!("{:?}", instruction)
+    format!("{instruction:?}")
 }
 
 impl typed_isa_core::LocatedPoint for AnalysisPoint {

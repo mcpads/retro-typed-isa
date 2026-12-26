@@ -193,7 +193,7 @@ pub enum Mnemonic {
 
 impl fmt::Display for Mnemonic {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:?}", self).map(|_| ())
+        write!(f, "{self:?}").map(|_| ())
     }
 }
 

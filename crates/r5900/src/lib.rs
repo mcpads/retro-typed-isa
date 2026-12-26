@@ -49,7 +49,7 @@ pub use typed_isa_core::InstructionSpan;
 /// This is intended for Expected Write audit records, not as a source-language
 /// assembler syntax.
 pub fn format_instruction(instruction: &Instruction) -> String {
-    format!("{:?}", instruction)
+    format!("{instruction:?}")
 }
 
 impl typed_isa_core::LocatedPoint for AnalysisPoint {
