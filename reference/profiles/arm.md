@@ -90,7 +90,11 @@ instruction-set-state transition, and BKPT is a synchronous trap boundary.
 **References and classification.** ARM words use exact classification and Thumb uses
 selector classification under the same rules as ARM7TDMI. An encoding inherited from
 the base implementation remains rejected if it is outside the exact ARM946E-S
-profile.
+profile. Placed decode, encode and static analysis share inherited
+alignment checks, including Thumb BX PC and ARM LDR pc. A known
+PC-relative LDRD or STRD address must be eight-byte aligned on this
+pre-v6 processor (DDI 0100I A4.1.26 and .102). Register-dependent
+addresses remain symbolic.
 
 **Semantic gate.** ARMv4T entries are revalidated against the ARM946E-S boundary,
 and the ARMv5TE extension denominator is independently source-derived. Shared code

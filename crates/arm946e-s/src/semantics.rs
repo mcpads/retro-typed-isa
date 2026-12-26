@@ -79,6 +79,7 @@ pub(crate) fn arm_semantics(
         return Ok(semantics);
     }
 
+    crate::codec::validate_arm_placement(instruction, at.location)?;
     let next = AnalysisPoint::arm(at.location.wrapping_add(4), at.mode);
     let mut accesses = Vec::new();
     let mut references = Vec::new();
@@ -727,7 +728,7 @@ fn pc_relative_mode2(at: AnalysisPoint, address: AddressingMode2) -> Option<u32>
     })
 }
 
-fn pc_relative_mode3(at: AnalysisPoint, address: AddressingMode3) -> Option<u32> {
+pub(crate) fn pc_relative_mode3(pc: u32, address: AddressingMode3) -> Option<u32> {
     if address.base != Register::PC
         || matches!(
             address.index,
@@ -739,7 +740,7 @@ fn pc_relative_mode3(at: AnalysisPoint, address: AddressingMode3) -> Option<u32>
     let HalfwordOffset::Immediate(offset) = address.offset else {
         return None;
     };
-    let base = at.location.wrapping_add(8);
+    let base = pc.wrapping_add(8);
     Some(if address.add {
         base.wrapping_add(u32::from(offset))
     } else {
@@ -758,7 +759,7 @@ fn doubleword_transfer(
     references: &mut Vec<StaticReference<Reference>>,
 ) {
     address_inputs_mode3(accesses, at, address, occurrence);
-    let resolved = pc_relative_mode3(at, address);
+    let resolved = pc_relative_mode3(at.location, address);
     let memory = Location::Memory(MemoryLocation {
         address: resolved.map_or_else(|| mode3_address(at, address), MemoryAddress::Literal),
         width: MemoryWidth::Known(8),

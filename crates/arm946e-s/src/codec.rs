@@ -117,7 +117,9 @@ impl TypedIsa for Arm946EsArm {
         at: &Self::CodeLocation,
     ) -> Result<DecodedInstruction<Self::Instruction>, Self::DecodeError> {
         require_decode_alignment(*at, 4)?;
-        let instruction = decode_arm_bytes(source)?;
+        let instruction = decode_arm(source, Some(*at))?;
+        validate_arm_placement(&instruction, *at)
+            .map_err(|_| unpredictable_arm(u32::from_le_bytes(source[..4].try_into().unwrap())))?;
         let bytes = InstructionBytes::new(source[..4].to_vec()).expect("four bytes are non-empty");
         Ok(DecodedInstruction::new(instruction, bytes))
     }
@@ -127,6 +129,10 @@ impl TypedIsa for Arm946EsArm {
         at: &Self::CodeLocation,
     ) -> Result<InstructionBytes, Self::EncodeError> {
         require_encode_alignment(*at, 4)?;
+        if let ArmInstruction::Armv4T(base) = instruction {
+            return Ok(arm7tdmi::Arm7TdmiArm::encode_one(base, at)?);
+        }
+        validate_arm_placement(instruction, *at)?;
         Ok(
             InstructionBytes::new(encode_arm_bytes(instruction)?.to_vec())
                 .expect("four bytes are non-empty"),
@@ -152,7 +158,7 @@ impl TypedIsa for Arm946EsThumb {
         at: &Self::CodeLocation,
     ) -> Result<DecodedInstruction<Self::Instruction>, Self::DecodeError> {
         require_decode_alignment(*at, 2)?;
-        let instruction = decode_thumb_bytes(source)?;
+        let instruction = decode_thumb(source, Some(*at))?;
         let len = instruction.encoded_len();
         let bytes =
             InstructionBytes::new(source[..len].to_vec()).expect("instruction is non-empty");
@@ -164,6 +170,9 @@ impl TypedIsa for Arm946EsThumb {
         at: &Self::CodeLocation,
     ) -> Result<InstructionBytes, Self::EncodeError> {
         require_encode_alignment(*at, 2)?;
+        if let ThumbInstruction::Armv4T(base) = instruction {
+            return Ok(arm7tdmi::Arm7TdmiThumb::encode_one(base, at)?);
+        }
         Ok(InstructionBytes::new(encode_thumb_bytes(instruction)?)
             .expect("instruction is non-empty"))
     }
@@ -171,6 +180,10 @@ impl TypedIsa for Arm946EsThumb {
 
 /// Decode one little-endian 32-bit ARM-state instruction from `source`.
 pub fn decode_arm_bytes(source: &[u8]) -> Result<ArmInstruction, DecodeError> {
+    decode_arm(source, None)
+}
+
+fn decode_arm(source: &[u8], pc: Option<u32>) -> Result<ArmInstruction, DecodeError> {
     let bytes: [u8; 4] = source
         .get(..4)
         .ok_or(DecodeError::UnexpectedEnd {
@@ -179,7 +192,7 @@ pub fn decode_arm_bytes(source: &[u8]) -> Result<ArmInstruction, DecodeError> {
         })?
         .try_into()
         .expect("slice length was checked");
-    decode_arm_word(u32::from_le_bytes(bytes))
+    decode_arm_word(u32::from_le_bytes(bytes), pc)
 }
 
 /// Lower one typed ARM-state instruction to a little-endian 32-bit word.
@@ -187,7 +200,7 @@ pub fn encode_arm_bytes(instruction: &ArmInstruction) -> Result<[u8; 4], EncodeE
     Ok(encode_arm_word(instruction)?.to_le_bytes())
 }
 
-fn decode_arm_word(word: u32) -> Result<ArmInstruction, DecodeError> {
+fn decode_arm_word(word: u32, pc: Option<u32>) -> Result<ArmInstruction, DecodeError> {
     if word & 0xfff0_00f0 == 0xe120_0070 {
         return Ok(ArmInstruction::Breakpoint {
             comment: (((word >> 8) & 0xfff) << 4 | (word & 0xf)) as u16,
@@ -256,9 +269,11 @@ fn decode_arm_word(word: u32) -> Result<ArmInstruction, DecodeError> {
         return decode_doubleword_transfer(word, condition);
     }
 
-    arm7tdmi::decode_arm_bytes(&word.to_le_bytes())
-        .map(ArmInstruction::Armv4T)
-        .map_err(DecodeError::Armv4T)
+    let bytes = word.to_le_bytes();
+    Ok(ArmInstruction::Armv4T(match pc {
+        Some(at) => arm7tdmi::Arm7TdmiArm::decode_one(&bytes, &at)?.into_instruction(),
+        None => arm7tdmi::decode_arm_bytes(&bytes)?,
+    }))
 }
 
 fn decode_unconditional_extension(word: u32) -> Result<ArmInstruction, DecodeError> {
@@ -656,6 +671,21 @@ fn encode_signed_multiply(
         | u32::from(first.index())
 }
 
+// DDI 0100I A4.1.26 and .102. Pre-v6 doubleword transfers
+// require a 64-bit aligned address. A dynamic base remains unresolved.
+pub(crate) fn validate_arm_placement(
+    instruction: &ArmInstruction,
+    pc: u32,
+) -> Result<(), EncodeError> {
+    if let ArmInstruction::DoublewordTransfer { address, .. } = *instruction
+        && let Some(literal) = crate::semantics::pc_relative_mode3(pc, address)
+        && literal & 7 != 0
+    {
+        return invalid("LDRD and STRD require an eight-byte aligned address");
+    }
+    Ok(())
+}
+
 fn validate_arm_extension(instruction: &ArmInstruction) -> Result<(), EncodeError> {
     match *instruction {
         ArmInstruction::Armv4T(_) | ArmInstruction::Breakpoint { .. } => {}
@@ -918,6 +948,10 @@ fn encode_halfword_offset(offset: HalfwordOffset) -> (bool, u32) {
 
 /// Decode one little-endian Thumb-state instruction from `source`.
 pub fn decode_thumb_bytes(source: &[u8]) -> Result<ThumbInstruction, DecodeError> {
+    decode_thumb(source, None)
+}
+
+fn decode_thumb(source: &[u8], pc: Option<u32>) -> Result<ThumbInstruction, DecodeError> {
     let first = read_thumb_halfword(source, 0)?;
     if first & 0xff00 == 0xbe00 {
         return Ok(ThumbInstruction::Breakpoint {
@@ -940,9 +974,10 @@ pub fn decode_thumb_bytes(source: &[u8]) -> Result<ThumbInstruction, DecodeError
             });
         }
     }
-    arm7tdmi::decode_thumb_bytes(source)
-        .map(ThumbInstruction::Armv4T)
-        .map_err(DecodeError::Armv4T)
+    Ok(ThumbInstruction::Armv4T(match pc {
+        Some(at) => arm7tdmi::Arm7TdmiThumb::decode_one(source, &at)?.into_instruction(),
+        None => arm7tdmi::decode_thumb_bytes(source)?,
+    }))
 }
 
 /// Lower one typed Thumb-state instruction to two or four little-endian bytes.
