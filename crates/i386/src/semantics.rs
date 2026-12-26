@@ -130,9 +130,10 @@ pub enum SegmentSelection {
 /// Symbolic offset rule within a selected segment.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OffsetAddress {
-    /// Explicit ModR/M effective address.
+    /// ModR/M effective address or a BP/EBP-relative implicit frame access.
     Effective(EffectiveAddress),
-    /// Current stack top selected by the SS descriptor.
+    /// Stack region selected by SS. A read starts at the incoming stack
+    /// pointer. A push ends immediately below the incoming stack pointer.
     Stack(AddressSize),
     /// Source index selected by the instruction address size.
     StringSource(AddressSize),
@@ -686,23 +687,23 @@ fn derive_accesses(
             );
             write_flag(accesses, Flag::Zero, AccessOccurrence::Always);
         }
-        Operation::Call => {
-            read_control_operand(
-                instruction.operands().first().unwrap(),
-                at,
-                accesses,
-                references,
-            );
-            let far = is_far_control_operand(instruction.operands().first().unwrap());
-            stack_transfer(at, effective_operand_size(instruction), far, true, accesses);
-        }
-        Operation::Jump => {
-            read_control_operand(
-                instruction.operands().first().unwrap(),
-                at,
-                accesses,
-                references,
-            );
+        Operation::Call | Operation::Jump => {
+            let operand = &instruction.operands()[0];
+            read_control_operand(operand, at, accesses, references);
+            let far = is_far_control_operand(operand);
+            let cs = Location::SegmentRegister(SegmentRegister::Cs);
+            if instruction.operation() == Operation::Call {
+                let size = effective_operand_size(instruction);
+                if far {
+                    read(accesses, cs, AccessOccurrence::Always);
+                    far_procedure_frame(at, size, AccessKind::Write, accesses);
+                } else {
+                    push_stack(at, size, AccessOccurrence::Always, accesses);
+                }
+            }
+            if far {
+                write(accesses, cs, AccessOccurrence::Always);
+            }
         }
         Operation::ConditionalJump(condition) => {
             read_condition(accesses, condition, AccessOccurrence::Always);
@@ -717,13 +718,19 @@ fn derive_accesses(
             AccessOccurrence::Always,
             accesses,
         ),
-        Operation::ReturnFar => stack_transfer(
-            at,
-            effective_operand_size(instruction),
-            true,
-            false,
-            accesses,
-        ),
+        Operation::ReturnFar => {
+            far_procedure_frame(
+                at,
+                effective_operand_size(instruction),
+                AccessKind::Read,
+                accesses,
+            );
+            write(
+                accesses,
+                Location::SegmentRegister(SegmentRegister::Cs),
+                AccessOccurrence::Always,
+            );
+        }
         Operation::Enter => enter_accesses(instruction, at, accesses),
         Operation::Leave => leave_accesses(instruction, at, accesses),
         Operation::Interrupt => {
@@ -737,9 +744,10 @@ fn derive_accesses(
         }
         Operation::InterruptReturn => {
             let size = effective_operand_size(instruction);
-            pop_stack_bytes(
+            stack_access(
                 at,
-                (size.byte_len() * 3) as u8,
+                MemoryExtent::KnownBytes((size.byte_len() * 3) as u8),
+                AccessKind::Read,
                 AccessOccurrence::Always,
                 accesses,
             );
@@ -1381,12 +1389,29 @@ fn stack_pointer(at: AnalysisPoint) -> GeneralRegister {
     }
 }
 
-fn stack_memory(at: AnalysisPoint, width: MemoryWidth) -> Location {
-    Location::Memory(MemoryLocation {
+fn stack_access(
+    at: AnalysisPoint,
+    extent: MemoryExtent,
+    kind: AccessKind,
+    occurrence: AccessOccurrence,
+    accesses: &mut Vec<LocationAccess<Location>>,
+) {
+    read_write_occurrence(
+        accesses,
+        Location::GeneralRegister(stack_pointer(at)),
+        occurrence,
+    );
+    read(
+        accesses,
+        Location::SegmentRegister(SegmentRegister::Ss),
+        occurrence,
+    );
+    let region = MemoryLocation {
         segment: SegmentSelection::Register(SegmentRegister::Ss),
         offset: OffsetAddress::Stack(at.stack_address_size),
-        extent: MemoryExtent::Operand(width),
-    })
+        extent,
+    };
+    access(accesses, Location::Memory(region), kind, occurrence);
 }
 
 fn push_stack(
@@ -1395,57 +1420,12 @@ fn push_stack(
     occurrence: AccessOccurrence,
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
-    read(
-        accesses,
-        Location::GeneralRegister(stack_pointer(at)),
+    stack_access(
+        at,
+        MemoryExtent::Operand(size.into()),
+        AccessKind::Write,
         occurrence,
-    );
-    write(
         accesses,
-        Location::GeneralRegister(stack_pointer(at)),
-        occurrence,
-    );
-    read(
-        accesses,
-        Location::SegmentRegister(SegmentRegister::Ss),
-        occurrence,
-    );
-    write(
-        accesses,
-        stack_memory(at, MemoryWidth::from(size)),
-        occurrence,
-    );
-}
-
-fn push_stack_bytes(
-    at: AnalysisPoint,
-    byte_len: u8,
-    occurrence: AccessOccurrence,
-    accesses: &mut Vec<LocationAccess<Location>>,
-) {
-    read(
-        accesses,
-        Location::GeneralRegister(stack_pointer(at)),
-        occurrence,
-    );
-    write(
-        accesses,
-        Location::GeneralRegister(stack_pointer(at)),
-        occurrence,
-    );
-    read(
-        accesses,
-        Location::SegmentRegister(SegmentRegister::Ss),
-        occurrence,
-    );
-    write(
-        accesses,
-        Location::Memory(MemoryLocation {
-            segment: SegmentSelection::Register(SegmentRegister::Ss),
-            offset: OffsetAddress::Stack(at.stack_address_size),
-            extent: MemoryExtent::KnownBytes(byte_len),
-        }),
-        occurrence,
     );
 }
 
@@ -1455,75 +1435,30 @@ fn pop_stack(
     occurrence: AccessOccurrence,
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
-    read(
-        accesses,
-        Location::GeneralRegister(stack_pointer(at)),
+    stack_access(
+        at,
+        MemoryExtent::Operand(size.into()),
+        AccessKind::Read,
         occurrence,
-    );
-    write(
         accesses,
-        Location::GeneralRegister(stack_pointer(at)),
-        occurrence,
-    );
-    read(
-        accesses,
-        Location::SegmentRegister(SegmentRegister::Ss),
-        occurrence,
-    );
-    read(
-        accesses,
-        stack_memory(at, MemoryWidth::from(size)),
-        occurrence,
     );
 }
 
-fn pop_stack_bytes(
-    at: AnalysisPoint,
-    byte_len: u8,
-    occurrence: AccessOccurrence,
-    accesses: &mut Vec<LocationAccess<Location>>,
-) {
-    read(
-        accesses,
-        Location::GeneralRegister(stack_pointer(at)),
-        occurrence,
-    );
-    write(
-        accesses,
-        Location::GeneralRegister(stack_pointer(at)),
-        occurrence,
-    );
-    read(
-        accesses,
-        Location::SegmentRegister(SegmentRegister::Ss),
-        occurrence,
-    );
-    read(
-        accesses,
-        Location::Memory(MemoryLocation {
-            segment: SegmentSelection::Register(SegmentRegister::Ss),
-            offset: OffsetAddress::Stack(at.stack_address_size),
-            extent: MemoryExtent::KnownBytes(byte_len),
-        }),
-        occurrence,
-    );
-}
-
-fn stack_transfer(
+// A far CALL or RET transfers one slot for CS and one for the return offset.
+// Privilege transitions and gate-specific frames require descriptor state.
+fn far_procedure_frame(
     at: AnalysisPoint,
     size: OperandSize,
-    far: bool,
-    push: bool,
+    kind: AccessKind,
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
-    let count = if far { 2 } else { 1 };
-    for _ in 0..count {
-        if push {
-            push_stack(at, size, AccessOccurrence::Always, accesses);
-        } else {
-            pop_stack(at, size, AccessOccurrence::Always, accesses);
-        }
-    }
+    stack_access(
+        at,
+        MemoryExtent::KnownBytes((2 * size.byte_len()) as u8),
+        kind,
+        AccessOccurrence::Always,
+        accesses,
+    );
 }
 
 fn push_all(
@@ -1539,9 +1474,13 @@ fn push_all(
             AccessOccurrence::Always,
         );
     }
-    for _ in 0..8 {
-        push_stack(at, size, AccessOccurrence::Always, accesses);
-    }
+    stack_access(
+        at,
+        MemoryExtent::KnownBytes((8 * size.byte_len()) as u8),
+        AccessKind::Write,
+        AccessOccurrence::Always,
+        accesses,
+    );
 }
 
 fn pop_all(
@@ -1550,9 +1489,13 @@ fn pop_all(
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
     let size = effective_operand_size(instruction);
-    for _ in 0..8 {
-        pop_stack(at, size, AccessOccurrence::Always, accesses);
-    }
+    stack_access(
+        at,
+        MemoryExtent::KnownBytes((8 * size.byte_len()) as u8),
+        AccessKind::Read,
+        AccessOccurrence::Always,
+        accesses,
+    );
     for index in [0, 1, 2, 3, 5, 6, 7] {
         write(
             accesses,
@@ -1696,34 +1639,60 @@ fn write_counter(
     );
 }
 
+fn frame_source(base: AddressSize, displacement: i8, byte_len: u8) -> Location {
+    let displacement = Displacement::Byte(displacement);
+    let address = match base {
+        AddressSize::Bits16 => EffectiveAddress::Bits16 {
+            base: Address16Base::Bp,
+            displacement,
+        },
+        AddressSize::Bits32 => EffectiveAddress::Bits32 {
+            base: Some(Register32::Ebp),
+            index: None,
+            displacement,
+            uses_sib: false,
+        },
+    };
+    Location::Memory(MemoryLocation {
+        segment: SegmentSelection::Register(SegmentRegister::Ss),
+        offset: OffsetAddress::Effective(address),
+        extent: MemoryExtent::KnownBytes(byte_len),
+    })
+}
+
 fn enter_accesses(
     instruction: &Instruction,
     at: AnalysisPoint,
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
+    // 80386 PRM, ENTER. The operand size selects the parent frame pointer.
+    // SS.B independently selects the stack used for all pushes.
     let size = effective_operand_size(instruction);
-    let bp = register_for_size(5, size);
-    read(
+    let width = size.byte_len() as u8;
+    let level = immediate_byte(instruction).expect("ENTER has a nesting level") & 31;
+    read_write(
         accesses,
-        Location::GeneralRegister(bp),
-        AccessOccurrence::Always,
+        Location::GeneralRegister(register_for_size(5, size)),
     );
-    push_stack(at, size, AccessOccurrence::Always, accesses);
-    write(
+    stack_access(
+        at,
+        MemoryExtent::KnownBytes(width * (level + 1)),
+        AccessKind::Write,
+        AccessOccurrence::Always,
         accesses,
-        Location::GeneralRegister(bp),
-        AccessOccurrence::Always,
     );
-    if immediate_byte(instruction).is_some_and(|level| level & 0x1f != 0) {
+    if level > 1 {
+        let base = match size {
+            OperandSize::Word => AddressSize::Bits16,
+            OperandSize::Doubleword => AddressSize::Bits32,
+            OperandSize::Byte => unreachable!("ENTER has no byte form"),
+        };
+        // Up to 30 parent slots occupy [BP - bytes, BP).
+        let bytes = width * (level - 1);
         read(
             accesses,
-            stack_memory(at, MemoryWidth::from(size)),
-            AccessOccurrence::Conditional,
-        );
-        write(
-            accesses,
-            stack_memory(at, MemoryWidth::from(size)),
-            AccessOccurrence::Conditional,
+            frame_source(base, -(bytes as i8), bytes),
+            AccessOccurrence::Always,
         );
     }
 }
@@ -1733,11 +1702,25 @@ fn leave_accesses(
     at: AnalysisPoint,
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
+    // LEAVE assigns SP/ESP from BP/EBP before doing the operand-sized pop.
+    let source = match at.stack_address_size {
+        AddressSize::Bits16 => GeneralRegister::Word(Register16::Bp),
+        AddressSize::Bits32 => GeneralRegister::Doubleword(Register32::Ebp),
+    };
     let size = effective_operand_size(instruction);
-    let bp = register_for_size(5, size);
     read(
         accesses,
-        Location::GeneralRegister(bp),
+        Location::GeneralRegister(source),
+        AccessOccurrence::Always,
+    );
+    read(
+        accesses,
+        Location::SegmentRegister(SegmentRegister::Ss),
+        AccessOccurrence::Always,
+    );
+    read(
+        accesses,
+        frame_source(at.stack_address_size, 0, size.byte_len() as u8),
         AccessOccurrence::Always,
     );
     write(
@@ -1745,10 +1728,9 @@ fn leave_accesses(
         Location::GeneralRegister(stack_pointer(at)),
         AccessOccurrence::Always,
     );
-    pop_stack(at, size, AccessOccurrence::Always, accesses);
     write(
         accesses,
-        Location::GeneralRegister(bp),
+        Location::GeneralRegister(register_for_size(5, size)),
         AccessOccurrence::Always,
     );
 }
@@ -1769,7 +1751,7 @@ fn immediate_byte(instruction: &Instruction) -> Option<u8> {
 
 fn exception_entry(occurrence: AccessOccurrence, accesses: &mut Vec<LocationAccess<Location>>) {
     read(accesses, Location::Flags, occurrence);
-    read(
+    read_write_occurrence(
         accesses,
         Location::SegmentRegister(SegmentRegister::Cs),
         occurrence,
@@ -1790,7 +1772,13 @@ fn push_interrupt_frame(
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
     let size = effective_operand_size(instruction);
-    push_stack_bytes(at, (size.byte_len() * 3) as u8, occurrence, accesses);
+    stack_access(
+        at,
+        MemoryExtent::KnownBytes((size.byte_len() * 3) as u8),
+        AccessKind::Write,
+        occurrence,
+        accesses,
+    );
 }
 
 fn port_accesses(
