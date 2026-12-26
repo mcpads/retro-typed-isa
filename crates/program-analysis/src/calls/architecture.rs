@@ -25,7 +25,7 @@ pub(super) enum Action<L> {
     Push(L),
     Pop(L),
     Word(L),
-    #[cfg(feature = "psx-r3000a")]
+    #[cfg(any(feature = "psx-r3000a", feature = "allegrex"))]
     Part,
 }
 
@@ -43,6 +43,9 @@ pub(super) trait Machine:
     >
 {
     fn point(pc: u32) -> Self::AnalysisPoint;
+    fn admits(_i: &Self::Instruction, _at: &Self::AnalysisPoint) -> bool {
+        true
+    }
     fn jump_register(i: &Self::Instruction) -> Option<Self::Location>;
     const SP: Self::Location;
     const LINK: Self::Location;
@@ -442,7 +445,7 @@ pub(super) fn superh_span<L: Clone + Eq>(
     }
 }
 
-fn span<L>(base: RegisterValue<L>, offset: i32, width: u8) -> Option<ByteSpan> {
+pub(super) fn span<L>(base: RegisterValue<L>, offset: i32, width: u8) -> Option<ByteSpan> {
     indexed_span(base, RegisterValue::Constant(offset as u32), width)
 }
 

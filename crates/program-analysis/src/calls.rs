@@ -14,6 +14,10 @@
 //! valid and disjoint code and stack placement, aligned entry SP, the
 //! external contracts and the caller's non-stack store policy.
 
+#[cfg(feature = "allegrex")]
+mod allegrex;
+#[cfg(feature = "allegrex")]
+pub use allegrex::{verify_allegrex, verify_allegrex_with_words};
 mod architecture;
 mod comparison;
 mod contract;
@@ -37,6 +41,8 @@ mod words;
 pub use contract::Contract;
 pub use fields::{FieldRead, FieldUpdate};
 pub use graph::{Call, CallbackCall, Proof, StackUsage};
+#[cfg(feature = "allegrex")]
+pub use region::verify_allegrex_region;
 #[cfg(feature = "psx-r3000a")]
 pub use region::verify_psx_region;
 #[cfg(feature = "sh2")]

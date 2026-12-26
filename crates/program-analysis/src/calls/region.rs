@@ -42,6 +42,20 @@ impl<L> RegionProof<L> {
 
 type Checked<F, L> = Result<RegionProof<L>, Error<F, L>>;
 
+/// Apply the [super::verify_allegrex] scalar convention to a caller
+/// region with a declared fallthrough and a closed set of callees.
+/// LW at a declared absolute literal imports a little-endian word.
+#[cfg(feature = "allegrex")]
+pub fn verify_allegrex_region(
+    region: Region<'_, ::allegrex::Instruction>,
+    callees: &[Function<'_, ::allegrex::Instruction, ::allegrex::Location>],
+    alignment: u32,
+    literals: &[(u32, [u8; 4])],
+    allow: impl Fn(Store<'_, ::allegrex::Location>) -> bool,
+) -> Checked<::allegrex::SemanticError, ::allegrex::Location> {
+    verify::<::allegrex::Allegrex>(region, callees, alignment, literals, allow)
+}
+
 /// Apply the [super::verify_psx] convention to a caller region and a
 /// closed set of definitions. Word literals use the [super::verify_psx_with_words]
 /// rules. No pending load can cross a call or leave the region.

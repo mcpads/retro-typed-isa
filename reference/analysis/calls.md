@@ -17,7 +17,7 @@ Other supplied definitions and unused assumptions cannot inflate this scope.
 
 ### Calling conventions and literal words
 
-The PSX convention uses R29 as SP, JAL or JALR linking R31 and JR through
+The PSX and Allegrex conventions use R29 as SP, JAL or JALR linking R31 and JR through
 R31. The SH-2 and SH-4 conventions use R15 as SP, BSR or JSR and RTS
 through PR. All require a word-aligned stack, an explicit call alignment
 and normally completing instructions. The generic profile
@@ -33,6 +33,16 @@ only with LW at a proven absolute address, still subject to load delay.
 Reject a known store overlap with these words. The caller establishes
 the supplied bytes, immutability and disjointness through all aliases
 and external effects. The ordinary graph and liveness still stop at calls.
+
+The scalar Allegrex convention requires inactive VFPU prefixes and
+integer instructions throughout. It excludes conditional links, LL/SC,
+CACHE, coprocessor and vector instructions. The slot follows the same
+scalar restrictions. R31 must contain the return address at the call
+boundary, and JR samples its target before its slot. A word loaded on
+Allegrex is available to the next instruction. Use
+`verify_allegrex_with_words` for writable word contracts or little-endian
+LW literals and `verify_allegrex_region` for caller fragments. The caller
+supplies the alignment, volatile registers and argument area as for PSX.
 
 The SH-4 policy `verify_sh4_with_literals` takes explicit FPSCR precision
 and transfer size. It requires the same profile and primary general and

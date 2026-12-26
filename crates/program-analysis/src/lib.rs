@@ -31,11 +31,21 @@ pub mod bounds;
 mod choices;
 pub use choices::MAX_ALTERNATIVES;
 use choices::Tracked;
-#[cfg(any(feature = "psx-r3000a", feature = "sh2", feature = "sh4"))]
+#[cfg(any(
+    feature = "allegrex",
+    feature = "psx-r3000a",
+    feature = "sh2",
+    feature = "sh4"
+))]
 pub mod calls;
 #[cfg(all(
     feature = "sm83",
-    not(any(feature = "psx-r3000a", feature = "sh2", feature = "sh4"))
+    not(any(
+        feature = "allegrex",
+        feature = "psx-r3000a",
+        feature = "sh2",
+        feature = "sh4"
+    ))
 ))]
 /// SM83 call and return checks.
 pub mod calls {

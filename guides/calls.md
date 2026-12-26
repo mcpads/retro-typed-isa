@@ -4,13 +4,13 @@
 
 ## Calls and stack frames
 
-For a complete PSX or SuperH routine, check the function and its callees
+For a complete PSX, Allegrex or SuperH routine, check the function and its callees
 together. Use a [caller region](#follow-a-register-through-a-call) for
 a fragment with a known continuation. SM83 has a separate [frame check](#check-an-sm83-restart-frame).
 
 To [check a set of functions](../reference/analysis/calls.md#function-contracts-across-calls),
 declare the inputs, preserved registers, results and writable argument
-area for each body. The PSX, SH-2 and SH-4 policies check the link, stack and
+area for each body. The PSX, Allegrex, SH-2 and SH-4 policies check the link, stack and
 registers across nested calls, including declared indirect targets. The
 [SH-4 tests](../crates/program-analysis/tests/sh4_calls.rs) also show how to
 check a local register jump and a detour back to external code. The
@@ -28,7 +28,15 @@ can still have an unknown bound on nested stack use. The store callback
 grants access outside the verified stack. Start with `|_| false` and
 allow only the writes you can show are separate from protected memory.
 
-### Follow a register through a call
+#For PSP, use `calls::verify_allegrex(&functions, alignment, allow)`
+with the `allegrex` feature. Supply the alignment in bytes, declare R31
+as a required preserved result only when that is part of the interface,
+and reject unproved non-stack stores with `|_| false`.
+The [scalar Allegrex tests](../crates/program-analysis/tests/allegrex_calls.rs)
+include a 16-byte frame, a saved R31 at SP+12, a JALR through a declared
+target and an exchange of a writable word in a return slot.
+
+## Follow a register through a call
 
 Use a [caller region](../reference/analysis/calls.md#register-operands-across-calls-in-a-region)
 when the surrounding routine continues with other work. The

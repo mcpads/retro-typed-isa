@@ -19,7 +19,8 @@ impl<L: Copy + Eq> Frame<L> {
         let flow = &step.semantics.control_flow;
         // The word-stack policy admits one physical bank and profile
         // throughout. A slot must also preserve the selected context.
-        if *step.point != S::point(site)
+        if !S::admits(step.instruction, step.point)
+            || *step.point != S::point(site)
             || (flow.delay_slot.is_none()
                 && flow
                     .fallthrough
