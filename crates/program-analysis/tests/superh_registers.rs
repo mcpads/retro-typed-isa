@@ -62,3 +62,41 @@ fn sign_and_zero_extension_use_the_input_before_overwriting_the_same_register() 
         }
     }
 }
+
+// SH-1/SH-2/SH-DSP §6 and SH-4 §9, SHAL and SHLL place the old
+// most significant bit in T. The shifted word is a separate output.
+#[test]
+fn one_bit_left_shifts_distinguish_the_old_msb_from_the_result() {
+    for (n, word, t) in [(3u32, 6, 0), (0x8000_0002u32, 4, 1)] {
+        for bits in [0x4100, 0x4120] {
+            use sh2::{Location as L2, Register as R2, Sh2, SrField as F2};
+            let r = L2::Register(R2::R1);
+            let flag = L2::SrField(F2::T);
+            let facts = RegisterAnalysis::<Sh2>::analyze_with_inputs(
+                &[(0, sh2::decode_word(bits).unwrap())],
+                0,
+                &[r, flag],
+                &[(r, n)],
+            )
+            .unwrap();
+            assert_eq!(facts.after(0, &flag).unwrap().constant, Some(t));
+            assert_eq!(facts.after(0, &r).unwrap().constant, Some(word));
+            use sh4::{
+                AnalysisPoint as P, FloatBank, GeneralRegisterBank, Location as L4,
+                Sh4Pr0Sz0 as Cpu, SrField as F4,
+            };
+            let at = P::for_profile::<Cpu>(0, GeneralRegisterBank::Primary, FloatBank::Primary);
+            let r = L4::General(at.general_register(sh4::Register::R1));
+            let flag = L4::SrField(F4::T);
+            let facts = RegisterAnalysis::<Cpu>::analyze_with_inputs(
+                &[(0, sh4::decode_word(bits, at.fpscr.unwrap()).unwrap())],
+                at,
+                &[r, flag],
+                &[(r, n)],
+            )
+            .unwrap();
+            assert_eq!(facts.after(0, &flag).unwrap().constant, Some(t));
+            assert_eq!(facts.after(0, &r).unwrap().constant, Some(word));
+        }
+    }
+}

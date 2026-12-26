@@ -7,7 +7,7 @@ use ::sm83::{
 use Location::{Register, StackPointer};
 use typed_isa_core::LocationAccess;
 
-fn pair_value(pair: Register16, read: impl Fn(&Location) -> Option<u32>) -> Option<u16> {
+pub(crate) fn pair_value(pair: Register16, read: impl Fn(&Location) -> Option<u32>) -> Option<u16> {
     match pair.byte_registers() {
         None => u16::try_from(read(&StackPointer)?).ok(),
         Some((high, low)) => Some(u16::from_be_bytes([
@@ -17,23 +17,20 @@ fn pair_value(pair: Register16, read: impl Fn(&Location) -> Option<u32>) -> Opti
     }
 }
 
+pub(crate) fn address(m: MemoryAddress, read: impl Fn(&Location) -> Option<u32>) -> Option<u16> {
+    match m {
+        MemoryAddress::Direct(n) => Some(n),
+        MemoryAddress::RegisterIndirect(pair) => pair_value(pair, read),
+        MemoryAddress::HighPageC => read(&Register(ByteRegister::C)).map(|c| 0xff00 | c as u16),
+        MemoryAddress::Stack => None,
+    }
+}
+
 impl RegisterAnalysis<Sm83> {
     /// The 16-bit value before the instruction at this graph index. Request
     /// both component registers (or SP) when building the analysis.
     pub fn pair_before(&self, index: usize, pair: Register16) -> Option<u16> {
         pair_value(pair, |l| self.before(index, l)?.constant)
-    }
-
-    pub(crate) fn sm83_address(&self, index: usize, address: MemoryAddress) -> Option<u16> {
-        match address {
-            MemoryAddress::Direct(n) => Some(n),
-            MemoryAddress::RegisterIndirect(pair) => self.pair_before(index, pair),
-            MemoryAddress::HighPageC => self
-                .before(index, &Register(ByteRegister::C))
-                .and_then(|value| value.constant)
-                .map(|c| 0xff00 | c as u16),
-            MemoryAddress::Stack => None,
-        }
     }
 
     /// Byte accesses at a reachable SM83 graph index. Resolve register operands
@@ -48,7 +45,7 @@ impl RegisterAnalysis<Sm83> {
             let Location::Memory(address) = access.location else {
                 return None;
             };
-            let resolved = self.sm83_address(index, address);
+            let resolved = self::address(address, |l| self.before(index, l)?.constant);
             Some(LocationAccess {
                 location: resolved.map_or(address, MemoryAddress::Direct),
                 kind: access.kind,

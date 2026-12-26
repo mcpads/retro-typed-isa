@@ -227,14 +227,17 @@ fn agreeing_indices_authorize_a_store_but_an_alternative_address_does_not() {
             .verify_memory(&policy)
     };
     check(1).unwrap();
-    assert!(matches!(
+    // Zero-page indexing wraps $fe + 2 to $00. The joined X is not
+    // constant, but the out-of-policy byte is now independently knowable.
+    assert_eq!(
         check(2),
         Err(Violation::Operand {
             input: 3,
-            reason: Reason::Address(Error::Unresolved),
-            ..
+            operand: 0,
+            kind: Write,
+            reason: Reason::Outside { bytes: span(0, 1) }
         })
-    ));
+    );
 }
 
 #[test]

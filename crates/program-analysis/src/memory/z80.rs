@@ -5,14 +5,18 @@ use crate::{ByteSpan, RegisterAnalysis};
 use z80::{Instruction as I, Location as L, MemoryAddress as M, Register16 as Pair, Z80};
 
 impl MemoryProfile for Z80 {
-    fn operands(a: &RegisterAnalysis<Self>, index: usize) -> Option<Vec<Operand<'_, L>>> {
+    fn operands_with<'a>(
+        a: &'a RegisterAnalysis<Self>,
+        index: usize,
+        read: impl Fn(&Self::Location) -> Option<u32> + Copy,
+    ) -> Option<Vec<Operand<'a, Self::Location>>> {
         let item = a.graph().facts().instructions().get(index)?;
         let op = a.retained_instruction(index)?;
         Some(collect(
             &item.semantics.location_accesses,
             |source| match source.location {
                 L::Port(_) => Some(Err(Error::Unsupported)),
-                L::Memory { address, byte_len } => Some(resolve(a, index, op, address, byte_len)),
+                L::Memory { address, byte_len } => Some(resolve(read, op, address, byte_len)),
                 _ => None,
             },
         ))
@@ -20,8 +24,7 @@ impl MemoryProfile for Z80 {
 }
 
 fn resolve(
-    a: &RegisterAnalysis<Z80>,
-    index: usize,
+    read: impl Fn(&L) -> Option<u32> + Copy,
     op: &I,
     address: M,
     width: u8,
@@ -31,7 +34,7 @@ fn resolve(
     if matches!(op, Ldir | Lddr | Cpir | Cpdr | Inir | Indr | Otir | Otdr) {
         return Err(Error::Unsupported);
     }
-    let pair = |r| a.pair_before(index, r).ok_or(Error::Unresolved);
+    let pair = |r| crate::profiles::z80::pair(r, read).ok_or(Error::Unresolved);
     let start = match address {
         M::Absolute(n) => n,
         M::Bc => pair(Pair::Bc)?,
@@ -48,8 +51,7 @@ fn resolve(
         M::IndexDisplacement {
             index: r,
             displacement,
-        } => a
-            .index_before(index, r)
+        } => crate::profiles::z80::index_value(r, read)
             .ok_or(Error::Unresolved)?
             .wrapping_add_signed(i16::from(displacement)),
     };

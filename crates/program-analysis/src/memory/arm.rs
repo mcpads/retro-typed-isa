@@ -258,13 +258,14 @@ macro_rules! profile {
         }
 
         impl MemoryProfile for $cpu {
-            fn operands(
-                a: &RegisterAnalysis<Self>,
+            fn operands_with<'a>(
+                a: &'a RegisterAnalysis<Self>,
                 index: usize,
-            ) -> Option<Vec<crate::memory::Operand<'_, Location>>> {
+                read: impl Fn(&Self::Location) -> Option<u32> + Copy,
+            ) -> Option<Vec<crate::memory::Operand<'a, Self::Location>>> {
                 let item = a.graph().facts().instructions().get(index)?;
                 let op = Instruction::$variant(a.retained_instruction(index)?);
-                let read = |r| a.before(index, &Location::Register(r))?.constant;
+                let read = |r| read(&Location::Register(r));
                 Some(crate::memory::collect(
                     &item.semantics.location_accesses,
                     |source| {

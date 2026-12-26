@@ -74,9 +74,17 @@ must belong to the same logical CPU space.
    access into two spans. An unresolved operand remains an error even if
    the pointer bytes are known. An empty vector means no data accesses.
    `None` means no such graph index.
+   For a masked index or distinct incoming addresses, inspect
+   `facts.memory_cases(i)`. Iterate `alternatives()` for all operand
+   lists. In the [array example](../crates/program-analysis/tests/memory_cases.rs)
+   the expression `0x2000 + ((a0 & 3) << 3)` yields four word stores.
+   Protecting byte `0x2004` leaves the stores legal. Protecting byte
+   `0x201B` rejects the last one. [Bounds and limits](../reference/analysis/memory.md#finite-addresses)
+   apply even when the underlying index is untracked.
 3. Call `facts.verify_memory(&policy)` to check every reachable access.
    `readable` and `writable` are separate lists. Empty lists deny access.
-   Any byte in `protected` blocks a write. Both conditional effects and
+   Check every candidate. Any byte in `protected` blocks a write.
+   Both conditional effects and
    both directions of a read-modify-write are checked. Errors identify
    the original input index, the operand and the reason.
 4. Check opaque exits and external effects separately. The library does

@@ -10,7 +10,11 @@ use ::m68000::{Instruction as I, Location as L, Mc68000, MemoryAddress as M};
 use typed_isa_core::AccessKind::{Read, Write};
 
 impl MemoryProfile for Mc68000 {
-    fn operands(a: &RegisterAnalysis<Self>, index: usize) -> Option<Vec<Operand<'_, L>>> {
+    fn operands_with<'a>(
+        a: &'a RegisterAnalysis<Self>,
+        index: usize,
+        read: impl Fn(&Self::Location) -> Option<u32> + Copy,
+    ) -> Option<Vec<Operand<'a, Self::Location>>> {
         let item = a.graph().facts().instructions().get(index)?;
         let at = item.point;
         let op = *a.retained_instruction(index)?;
@@ -36,7 +40,7 @@ impl MemoryProfile for Mc68000 {
             }
             let mut emit = |after_first: bool| {
                 let spans = layout(at, m, |l| {
-                    let value = a.before(index, &l)?.constant?;
+                    let value = read(&l)?;
                     if after_first
                         && let Some((r, offset)) = prior
                         && l == L::AddressRegister(r)

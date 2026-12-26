@@ -178,16 +178,17 @@ pub(crate) fn sh4_operands<'a>(
 macro_rules! profile {
     ($cpu:ty, $resolve:ident) => {
         impl MemoryProfile for $cpu {
-            fn operands(
-                a: &RegisterAnalysis<Self>,
+            fn operands_with<'a>(
+                a: &'a RegisterAnalysis<Self>,
                 index: usize,
-            ) -> Option<Vec<Operand<'_, Self::Location>>> {
+                read: impl Fn(&Self::Location) -> Option<u32> + Copy,
+            ) -> Option<Vec<Operand<'a, Self::Location>>> {
                 let item = a.graph().facts().instructions().get(index)?;
                 Some($resolve(
                     a.retained_instruction(index)?,
                     item.point,
                     &item.semantics.location_accesses,
-                    |r| a.before(index, &r)?.constant,
+                    |r| read(&r),
                 ))
             }
         }

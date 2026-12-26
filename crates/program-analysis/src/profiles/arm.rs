@@ -164,6 +164,10 @@ fn fold_arm(
     };
     match operation {
         DataOperation::Move => rhs,
+        DataOperation::And => match (reg(first), rhs) {
+            (value, Constant(n)) | (Constant(n), value) => value.masked(n),
+            _ => Unknown,
+        },
         DataOperation::Add => reg(first).plus(rhs),
         DataOperation::Subtract => rhs
             .constant()
@@ -345,6 +349,12 @@ fn fold_thumb(
             source,
         } => {
             use arm7tdmi::ThumbAluOperation as Op;
+            if operation == Op::And {
+                return match (low(destination), low(source)) {
+                    (value, Constant(n)) | (Constant(n), value) => value.masked(n),
+                    _ => Unknown,
+                };
+            }
             let kind = match operation {
                 Op::LogicalShiftLeft => ShiftKind::LogicalLeft,
                 Op::LogicalShiftRight => ShiftKind::LogicalRight,

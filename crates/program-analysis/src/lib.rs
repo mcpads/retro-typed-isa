@@ -28,6 +28,9 @@
 #![deny(missing_docs)]
 pub mod alignment;
 pub mod bounds;
+mod choices;
+pub use choices::MAX_ALTERNATIVES;
+use choices::Tracked;
 #[cfg(any(feature = "psx-r3000a", feature = "sh2", feature = "sh4"))]
 pub mod calls;
 #[cfg(all(
@@ -175,6 +178,7 @@ struct Writes {
     overlap: Option<Overlap>,
 }
 
+#[derive(Clone, Copy)]
 enum Overlap {
     One(usize),
     Several,
@@ -290,8 +294,8 @@ pub enum AnalysisError<E: std::error::Error + 'static> {
 // which includes the previous load, even if only one incoming edge had one.
 #[derive(Debug, Clone)]
 struct State {
-    visible: Vec<Value>,
-    settled: Vec<Value>,
+    visible: Vec<Tracked>,
+    settled: Vec<Tracked>,
 }
 impl State {
     fn join(&mut self, other: &Self) -> bool {
@@ -315,8 +319,8 @@ pub struct RegisterAnalysis<S: RegisterProfile> {
     graph: FlowGraph<S>,
     instructions: Vec<S::Instruction>,
     locations: Vec<S::Location>,
-    before: Vec<Vec<Value>>,
-    after: Vec<Vec<Value>>,
+    before: Vec<Vec<Tracked>>,
+    after: Vec<Vec<Tracked>>,
     delayed: Vec<Option<S::Location>>,
 }
 
@@ -435,9 +439,11 @@ where
         let seed: Vec<_> = initial
             .0
             .into_iter()
-            .map(|(_, value)| Value {
-                definitions: BTreeSet::from([Definition::Entry]),
-                constant: value.constant(),
+            .map(|(_, value)| {
+                Tracked::new(Value {
+                    definitions: BTreeSet::from([Definition::Entry]),
+                    constant: value.constant(),
+                })
             })
             .collect();
         let mut incoming = vec![None; items.len()];
@@ -452,13 +458,16 @@ where
             queued[i] = false;
             let item = &items[i];
             let state = incoming[i].as_ref().unwrap();
+            let source = |j: usize| {
+                if forwarded[i] && delayed[i].as_ref() == Some(&locations[j]) {
+                    &state.settled[j]
+                } else {
+                    &state.visible[j]
+                }
+            };
             let read = |l: &S::Location| {
                 let j = locations.iter().position(|r| r == l)?;
-                if forwarded[i] && delayed[i].as_ref() == Some(l) {
-                    state.settled[j].constant
-                } else {
-                    state.visible[j].constant
-                }
+                source(j).value.constant
             };
             let mut out = State {
                 visible: state.settled.clone(),
@@ -481,7 +490,7 @@ where
                 if !exact {
                     value
                         .definitions
-                        .extend(state.settled[j].definitions.iter().copied());
+                        .extend(state.settled[j].value.definitions.iter().copied());
                 }
                 if let Some(overlap) = overlap {
                     value.constant =
@@ -492,6 +501,19 @@ where
                         .filter(|(dest, _)| dest == l)
                         .map(|(_, value)| *value)
                         .or_else(|| S::constant(ins(i), &item.point, l, read));
+                }
+                let mut value = Tracked::new(value);
+                if overlap.is_some() || (exact && !possible) {
+                    value.refine(
+                        locations,
+                        |k| source(k).numbers(),
+                        |input| match overlap {
+                            Some(parts) => parts
+                                .constant::<S>(ins(i), &item.point, l, &item.semantics, input)
+                                .into(),
+                            None => S::value(ins(i), &item.point, l, |r| input(r).into()),
+                        },
+                    );
                 }
                 if delayed[i].as_ref() != Some(l) {
                     out.visible[j] = value.clone()
@@ -558,7 +580,7 @@ where
     /// input, before its writes.
     pub fn before(&self, index: usize, location: &S::Location) -> Option<&Value> {
         let j = self.locations.iter().position(|l| l == location)?;
-        self.before.get(index)?.get(j)
+        Some(&self.before.get(index)?.get(j)?.value)
     }
 
     /// Value visible on departure from this instruction, before joining
@@ -566,7 +588,21 @@ where
     /// A call reports only architectural effects, never a callee's output.
     pub fn after(&self, index: usize, location: &S::Location) -> Option<&Value> {
         let j = self.locations.iter().position(|l| l == location)?;
-        self.after.get(index)?.get(j)
+        Some(&self.after.get(index)?.get(j)?.value)
+    }
+
+    /// Sorted, nonempty set covering every value visible before this instruction.
+    /// Distinct locations may be correlated. None means no finite proof within
+    /// [MAX_ALTERNATIVES], an untracked location or an invalid graph index.
+    pub fn values_before(&self, index: usize, location: &S::Location) -> Option<&[u32]> {
+        let j = self.locations.iter().position(|l| l == location)?;
+        self.before.get(index)?.get(j)?.numbers()
+    }
+
+    /// As [Self::values_before], on departure, including load delay rules.
+    pub fn values_after(&self, index: usize, location: &S::Location) -> Option<&[u32]> {
+        let j = self.locations.iter().position(|l| l == location)?;
+        self.after.get(index)?.get(j)?.numbers()
     }
 
     /// Definition-to-use query. Includes conditional and overlapping reads.
@@ -585,7 +621,7 @@ where
                 .enumerate()
                 .filter_map(|(i, item)| {
                     (item.semantics.may_read::<S>(location)
-                        && self.before[i][j].definitions.contains(&definition))
+                        && self.before[i][j].value.definitions.contains(&definition))
                     .then_some(i)
                 })
                 .collect(),

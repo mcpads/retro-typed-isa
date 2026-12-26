@@ -29,6 +29,10 @@ pub(crate) fn pair(pair: Register16, read: impl Fn(&L) -> Option<u32>) -> Option
     read_word(pair.byte_registers(), read)
 }
 
+pub(crate) fn index_value(r: IndexRegister, read: impl Fn(&L) -> Option<u32>) -> Option<u16> {
+    read_word(Some(index_bytes(r)), read)
+}
+
 fn part(pair: Register16, n: u16, l: &L) -> Option<u32> {
     word_part(pair.byte_registers(), n, l)
 }
@@ -129,7 +133,7 @@ impl RegisterAnalysis<Z80> {
     }
     /// Exact IX or IY on entry when both physical bytes are known.
     pub fn index_before(&self, index: usize, r: IndexRegister) -> Option<u16> {
-        read_word(Some(index_bytes(r)), |l| self.before(index, l)?.constant)
+        index_value(r, |l| self.before(index, l)?.constant)
     }
     /// Taken sense of a documented condition, if its input flag is known.
     pub fn condition_before(&self, index: usize, c: Condition) -> Option<bool> {

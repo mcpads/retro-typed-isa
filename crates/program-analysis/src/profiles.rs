@@ -13,7 +13,7 @@ mod rp2a03;
 #[cfg(feature = "sh4")]
 mod sh4;
 #[cfg(feature = "sm83")]
-mod sm83;
+pub(crate) mod sm83;
 #[cfg(feature = "z80")]
 pub(crate) mod z80;
 #[cfg(any(
@@ -132,6 +132,7 @@ impl<L> RegisterValue<L> {
 
     #[cfg(any(
         feature = "allegrex",
+        feature = "arm7tdmi",
         feature = "psx-r3000a",
         feature = "sh2",
         feature = "sh4"
@@ -148,6 +149,7 @@ impl<L> RegisterValue<L> {
         feature = "allegrex",
         feature = "arm7tdmi",
         feature = "psx-r3000a",
+        feature = "sh2",
         feature = "sh4"
     ))]
     fn left(self, shift: u8) -> Self {
@@ -171,6 +173,7 @@ impl<L> RegisterValue<L> {
         feature = "allegrex",
         feature = "arm7tdmi",
         feature = "psx-r3000a",
+        feature = "sh2",
         feature = "sh4"
     ))]
     fn right(self, shift: u8) -> Self {
@@ -457,6 +460,13 @@ impl RegisterProfile for h::Sh2 {
             ExtuB { rm, .. } => read(&Register(rm)).masked(0xff),
             ExtuW { rm, .. } => read(&Register(rm)).masked(0xffff),
             AndImm { imm } => read(&Register(h::Register::R0)).masked(u32::from(imm)),
+            Shll { rn } | Shal { rn } if *dest == SrField(h::SrField::T) => {
+                read(&Register(rn)).right(31)
+            }
+            Shll { rn } | Shal { rn } => read(&Register(rn)).left(1),
+            Shll2 { rn } => read(&Register(rn)).left(2),
+            Shll8 { rn } => read(&Register(rn)).left(8),
+            Shll16 { rn } => read(&Register(rn)).left(16),
             Mova { .. } => i.literal_pool_address(*pc).into(),
             Bsr { .. } | Bsrf { .. } | Jsr { .. } => Constant(pc.wrapping_add(4)),
             _ => match *dest {

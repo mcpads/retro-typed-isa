@@ -19,6 +19,8 @@ mod arm;
 pub use arm::arm7;
 #[cfg(feature = "arm946e-s")]
 pub use arm::arm946;
+mod cases;
+pub use cases::MemoryCases;
 mod image;
 #[cfg(feature = "m68000")]
 mod m68000;
@@ -55,7 +57,23 @@ pub trait MemoryProfile: RegisterProfile {
     fn operands(
         analysis: &RegisterAnalysis<Self>,
         index: usize,
-    ) -> Option<Vec<Operand<'_, Self::Location>>>;
+    ) -> Option<Vec<Operand<'_, Self::Location>>> {
+        Self::operands_with(analysis, index, |l| {
+            let j = analysis.locations.iter().position(|r| r == l)?;
+            analysis.before.get(index)?.get(j)?.value.constant
+        })
+    }
+
+    /// As [Self::operands], with a specific assignment of incoming values.
+    /// Resolve every operand from the supplied reader. The default declines
+    /// refinement for profiles that only implement the single-address query.
+    fn operands_with<'a>(
+        _analysis: &'a RegisterAnalysis<Self>,
+        _index: usize,
+        _read: impl Fn(&Self::Location) -> Option<u32> + Copy,
+    ) -> Option<Vec<Operand<'a, Self::Location>>> {
+        None
+    }
 }
 
 impl<S: MemoryProfile> RegisterAnalysis<S> {
@@ -85,10 +103,11 @@ fn byte(n: u32) -> ByteSpan {
 
 #[cfg(feature = "sm83")]
 impl MemoryProfile for sm83::Sm83 {
-    fn operands(
-        a: &RegisterAnalysis<Self>,
+    fn operands_with<'a>(
+        a: &'a RegisterAnalysis<Self>,
         index: usize,
-    ) -> Option<Vec<Operand<'_, Self::Location>>> {
+        read: impl Fn(&Self::Location) -> Option<u32> + Copy,
+    ) -> Option<Vec<Operand<'a, Self::Location>>> {
         use sm83::{Location::Memory, MemoryAddress, Register16};
         let item = a.graph.facts().instructions().get(index)?;
         let mut stack_offset = 0;
@@ -101,13 +120,14 @@ impl MemoryProfile for sm83::Sm83 {
                 // POP increments after reading.
                 let offset = stack_offset;
                 stack_offset += 1;
-                a.pair_before(index, Register16::Sp)
-                    .map(|sp| match access.kind {
+                crate::profiles::sm83::pair_value(Register16::Sp, read).map(|sp| {
+                    match access.kind {
                         AccessKind::Read => sp.wrapping_add(offset),
                         AccessKind::Write => sp.wrapping_sub(offset + 1),
-                    })
+                    }
+                })
             } else {
-                a.sm83_address(index, address)
+                crate::profiles::sm83::address(address, read)
             };
             Some(
                 resolved
@@ -120,10 +140,11 @@ impl MemoryProfile for sm83::Sm83 {
 
 #[cfg(feature = "allegrex")]
 impl MemoryProfile for allegrex::Allegrex {
-    fn operands(
-        a: &RegisterAnalysis<Self>,
+    fn operands_with<'a>(
+        a: &'a RegisterAnalysis<Self>,
         index: usize,
-    ) -> Option<Vec<Operand<'_, Self::Location>>> {
+        read: impl Fn(&Self::Location) -> Option<u32> + Copy,
+    ) -> Option<Vec<Operand<'a, Self::Location>>> {
         use allegrex::{GeneralRegister as R, ImplicitState, Location::*, MemoryWidth, Reference};
         let item = a.graph.facts().instructions().get(index)?;
         Some(collect(&item.semantics.location_accesses, |access| {
@@ -136,8 +157,7 @@ impl MemoryProfile for allegrex::Allegrex {
             let value = if base == R::ZERO {
                 Some(0)
             } else {
-                a.before(index, &GeneralRegister(base))
-                    .and_then(|v| v.constant)
+                read(&GeneralRegister(base))
             };
             let bytes = value.ok_or(Error::Unresolved).and_then(|value| {
                 // The profile selects bytes for LWL/LWR and whole words for
@@ -158,17 +178,18 @@ impl MemoryProfile for allegrex::Allegrex {
 
 #[cfg(feature = "psx-r3000a")]
 impl MemoryProfile for psx_r3000a::PsxR3000A {
-    fn operands(
-        a: &RegisterAnalysis<Self>,
+    fn operands_with<'a>(
+        a: &'a RegisterAnalysis<Self>,
         index: usize,
-    ) -> Option<Vec<Operand<'_, Self::Location>>> {
+        read: impl Fn(&Self::Location) -> Option<u32> + Copy,
+    ) -> Option<Vec<Operand<'a, Self::Location>>> {
         use psx_r3000a::Location::{Gpr, Memory};
         let item = a.graph.facts().instructions().get(index)?;
         Some(collect(&item.semantics.location_accesses, |access| {
             let Memory(m) = access.location else {
                 return None;
             };
-            let span = crate::alignment::psx_span(m, |r| a.before(index, &Gpr(r))?.constant);
+            let span = crate::alignment::psx_span(m, |r| read(&Gpr(r)));
             Some(span.map(|bytes| (bytes, None)))
         }))
     }

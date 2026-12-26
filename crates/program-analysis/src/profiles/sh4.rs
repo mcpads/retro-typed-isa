@@ -51,6 +51,9 @@ where
         StsFpul { .. } => read(&Location::Fpul),
         Fldi0 { .. } => Constant(0),
         Fldi1 { .. } => Constant(1.0f32.to_bits()),
+        Shll { rn } | Shal { rn } if *dest == Location::SrField(sh4::SrField::T) => {
+            reg(rn).right(31)
+        }
         _ if !matches!(dest, Location::General(_)) => Unknown,
         MovImm { imm, .. } => Constant(i32::from(imm) as u32),
         MovReg { rm, .. } => reg(rm),

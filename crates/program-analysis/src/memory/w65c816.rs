@@ -163,7 +163,11 @@ impl<F: Fn(Reg) -> Option<u32>> AddressInputs<F> {
     }
 }
 
-fn operands<S>(a: &RegisterAnalysis<S>, index: usize) -> Option<Vec<Operand<'_, Location>>>
+fn operands<'a, S>(
+    a: &'a RegisterAnalysis<S>,
+    index: usize,
+    read: impl Fn(&Location) -> Option<u32>,
+) -> Option<Vec<Operand<'a, Location>>>
 where
     S: RegisterProfile<
             Location = Location,
@@ -177,7 +181,7 @@ where
         form: a.retained_instruction(index)?.form(),
         mode: item.point.mode().expect("validated W65C816 point"),
         program_bank: item.point.location().bank(),
-        read: |r| a.before(index, &Location::Register(r))?.constant,
+        read: |r| read(&Location::Register(r)),
     };
     Some(collect(&item.semantics.location_accesses, |access| {
         let Location::Memory(m) = &access.location else {
@@ -190,11 +194,12 @@ where
 macro_rules! profiles {
     ($($profile:ty),+) => {$(
         impl MemoryProfile for $profile {
-            fn operands(
-                a: &RegisterAnalysis<Self>,
-                index: usize,
-            ) -> Option<Vec<Operand<'_, Location>>> {
-                operands(a, index)
+            fn operands_with<'a>(
+        a: &'a RegisterAnalysis<Self>,
+        index: usize,
+        read: impl Fn(&Self::Location) -> Option<u32> + Copy,
+    ) -> Option<Vec<Operand<'a, Self::Location>>> {
+                operands(a, index,read)
             }
         }
     )+};

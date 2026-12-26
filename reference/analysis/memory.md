@@ -87,6 +87,25 @@ check that refining a location preserves the underlying effects.
   cannot certify permissions. This covers the forms admitted by the
   [Allegrex profile](../profiles/mips.md#allegrex).
 
+### Finite addresses
+
+`memory_operands` uses single constants. When an address is unresolved,
+`memory_cases` can run the same profile rules with
+[finite inputs](registers.md#finite-alternatives). Each alternative is
+one complete operand list, including every split part, direction and
+conditional effect. A profile without the optional `operands_with`
+rule keeps its single list. Missing or excessive inputs never justify
+dropping an access.
+
+`verify_memory` and the image checks require permission for every
+operand in every alternative. A previously unresolved operand can now
+pass or identify a particular denied byte. `MemoryCases::strided`
+recognizes multiple evenly spaced starts of a single aligned or
+profile-resolved access with constant width. Its indices enumerate the
+distinct starts in increasing address order. Padding between selected
+fields needs no permission. Irregular sets, wraparound parts and
+unaligned errors still receive individual checks.
+
 ### Image protection
 
 The optional [image check](../../guides/memory.md#protect-code-and-literals) validates

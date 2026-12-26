@@ -156,21 +156,40 @@ where
     ) -> Result<(), E> {
         for index in 0..self.graph().facts().instructions().len() {
             let input = self.graph().input_index(index).expect("graph instruction");
-            let operands = self
-                .memory_operands(index)
+            let cases = self
+                .memory_cases(index)
                 .ok_or(Violation::Missing { input })?;
-            for (operand, op) in operands.into_iter().enumerate() {
-                let kind = op.source.kind;
-                let violation = |reason| Violation::Operand {
-                    input,
-                    operand,
-                    kind,
-                    reason,
-                };
-                let bytes = op.bytes.map_err(|err| violation(Reason::Address(err)))?;
-                policy.check(Access { kind, bytes }).map_err(violation)?;
+            if let Some(series) = cases.strided() {
+                let kind = cases.alternatives()[0][0].source.kind;
+                policy
+                    .check_strided(kind, series)
+                    .map_err(|e| Violation::Operand {
+                        input,
+                        operand: 0,
+                        kind,
+                        reason: e.reason,
+                    })?;
                 if kind == AccessKind::Write {
-                    check_write(input, operand, bytes)?;
+                    for i in series.indices() {
+                        check_write(input, 0, series.element(i).expect("selected element"))?;
+                    }
+                }
+                continue;
+            }
+            for operands in cases.alternatives() {
+                for (operand, op) in operands.iter().enumerate() {
+                    let kind = op.source.kind;
+                    let violation = |reason| Violation::Operand {
+                        input,
+                        operand,
+                        kind,
+                        reason,
+                    };
+                    let bytes = op.bytes.map_err(|err| violation(Reason::Address(err)))?;
+                    policy.check(Access { kind, bytes }).map_err(violation)?;
+                    if kind == AccessKind::Write {
+                        check_write(input, operand, bytes)?;
+                    }
                 }
             }
         }

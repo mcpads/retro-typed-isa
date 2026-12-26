@@ -4,7 +4,7 @@ use super::{Error, MemoryProfile, Operand, Parts, byte, collect};
 use crate::{ByteSpan, RegisterAnalysis};
 use rp2a03::{
     AddressingMode::*,
-    Location::{self, Memory, Register},
+    Location::{Memory, Register},
     MemoryAddress::{self, *},
     Operand as Arg,
     RegisterLocation::{self, StackPointer, X, Y},
@@ -13,9 +13,13 @@ use rp2a03::{
 use typed_isa_core::AccessKind;
 
 impl MemoryProfile for Rp2A03 {
-    fn operands(a: &RegisterAnalysis<Self>, index: usize) -> Option<Vec<Operand<'_, Location>>> {
+    fn operands_with<'a>(
+        a: &'a RegisterAnalysis<Self>,
+        index: usize,
+        read: impl Fn(&Self::Location) -> Option<u32> + Copy,
+    ) -> Option<Vec<Operand<'a, Self::Location>>> {
         let item = a.graph.facts().instructions().get(index)?;
-        let read = |r| u8::try_from(a.before(index, &Register(r))?.constant?).ok();
+        let read = |r| u8::try_from(read(&Register(r))?).ok();
         let mut stack_offset = 0;
         Some(collect(&item.semantics.location_accesses, |access| {
             let Memory(m) = access.location else {

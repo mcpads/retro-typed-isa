@@ -30,12 +30,31 @@ reads. An untracked register or nonexistent definition returns `None`.
 A tracked definition with no local reader returns an empty list. External
 consumers can still observe that value.
 
+### Finite alternatives
+
+`values_before` and `values_after` return sorted numbers covering the
+tracked value at one graph index. A join takes the union. For a modeled
+unconditional write, evaluate the profile with each relevant assignment
+and include every integer in any resulting unsigned range. This can
+include infeasible values, for example inside a sparse bit mask. Repeated
+reads of the same location use one assignment. Different locations can
+lose correlations, including the bytes of a pair. No branch is pruned.
+The same visible and pending states govern constants and alternatives.
+
+`MAX_ALTERNATIVES` is 256 both for the distinct numbers at one location
+and for the assignments explored by one expression. Exceeding either
+limit discards that refinement in full. An unknown input can still yield
+a new bounded result through a mask. The separate `verify_value_paths`
+domain retains its own rule for unequal joins. See
+[checking all memory cases](memory.md#finite-addresses).
+
 ### SuperH
 
 SH-2 and all four SH-4 profiles extend the low byte or word of a known
 register with EXTS.B/W or EXTU.B/W. A signed extension requires an exact
 source. An unsigned extension can also bound an unknown source. On SH-4
-the selected general register bank applies to both operands.
+the selected general register bank applies to both operands. SHLL and SHAL
+place the former high bit in T. SHLL2, SHLL8 and SHLL16 leave T alone.
 
 ### Allegrex
 
@@ -143,7 +162,8 @@ the program counter are excluded. ARM946E-S extensions retain their own
 access and flow facts. Both cores fold shared ARMv4T forms, including
 unconditional scalar and multiple-transfer base updates. ARM946E-S also
 tracks the updated base of LDRD and STRD. The loaded pair remains unknown.
-ARM-state MOV, ADD, SUB and ORR accept rotated immediates and registers
+Thumb AND can bound a register with a known mask. ARM-state MOV, ADD,
+SUB, AND and ORR accept rotated immediates and registers
 with LSL, LSR, ASR or ROR. Register counts on both ARM and Thumb use
 the low byte only. A count of zero keeps the input. Immediate right
 shifts encoded with zero select LSR/ASR by 32 or RRX. RRX and unknown
