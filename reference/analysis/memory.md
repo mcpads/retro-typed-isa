@@ -113,7 +113,9 @@ A same-register MAC reads two consecutive operands and advances twice.
 Each read has its own address check even when the symbolic source is shared.
 See the [register combinations](../../crates/program-analysis/tests/superh_memory.rs).
 
-An entry may bind GBR explicitly. R0 indexing uses the bank at the site.
+An entry may bind GBR explicitly. On SH-2 it may also bind VBR. LDC and
+STC transfer the register value used to locate a [TRAPA vector](../profiles/superh.md#sh-2).
+An unknown VBR leaves that read unresolved. R0 indexing uses the bank at the site.
 Preserve both sides of read-modify-write instructions. Report unknown
 banks, exception frames and cache effects as unresolved or unsupported.
 The graph retains its existing [slot rules](../../crates/program-analysis/tests/superh_slots.rs).

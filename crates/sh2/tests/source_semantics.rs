@@ -136,3 +136,39 @@ fn mac_and_trap_include_manual_implicit_storage() {
         AccessKind::Write
     ));
 }
+
+#[test]
+fn trapa_reads_a_long_vector_in_addition_to_stacking_two_longs() {
+    // SH-1/SH-2 Programming Manual §6.67, TRAPA #imm.
+    use typed_isa_core::{
+        AccessKind::{Read, Write},
+        AccessOccurrence::Always,
+        TypedIsa,
+    };
+    for imm in 0..=255 {
+        let op = Sh2::decode_one(&[0xc3, imm], &0x1000).unwrap();
+        let f = Sh2::semantics(op.instruction(), &0x1000).unwrap();
+        let transfers: Vec<_> = f
+            .location_accesses
+            .iter()
+            .filter_map(|a| match a.location {
+                Location::Memory(m) => Some((a.kind, a.occurrence, m.byte_len)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(transfers.len(), 2, "TRAPA #{imm}");
+        assert!(transfers.contains(&(Read, Always, 4)));
+        assert!(has(
+            &f,
+            Location::Memory(MemoryLocation {
+                addressing: Addressing::TrapVector(imm),
+                byte_len: 4,
+            }),
+            Read
+        ));
+        assert!(transfers.contains(&(Write, Always, 8)));
+        assert!(has(&f, Location::Vbr, Read));
+        assert!(has(&f, Location::Register(Register::R15), Read));
+        assert!(has(&f, Location::Register(Register::R15), Write));
+    }
+}

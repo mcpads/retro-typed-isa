@@ -150,3 +150,64 @@ fn gbr_binding_and_explicit_replacement_are_distinct() {
         Ok(ByteSpan::new(0x5008, 4).unwrap())
     );
 }
+
+fn vector(a: &RegisterAnalysis<Sh2>, index: usize) -> Result<ByteSpan, Error> {
+    let ops = a.memory_operands(index).unwrap();
+    let mut reads = ops.iter().filter(|x| x.source.kind == Read);
+    let result = reads.next().expect("TRAPA fetches a handler address").bytes;
+    assert!(reads.next().is_none());
+    result
+}
+
+#[test]
+fn trapa_vector_is_one_long_at_vbr_plus_four_times_the_unsigned_immediate() {
+    // SH-1/SH-2 Programming Manual §6.67. The handler address itself
+    // remains unknown without the data at the vector location.
+    use sh2::Location::Vbr;
+    for imm in 0..=255 {
+        let code = [(0x1000, I::Trapa { imm })];
+        let a = RegisterAnalysis::<Sh2>::analyze(&code, 0x1000, &[]).unwrap();
+        assert_eq!(vector(&a, 0), Err(Error::Unresolved));
+        let start = 0xffff_fc00;
+        let a =
+            RegisterAnalysis::<Sh2>::analyze_with_inputs(&code, 0x1000, &[Vbr], &[(Vbr, start)])
+                .unwrap();
+        assert_eq!(
+            vector(&a, 0),
+            Ok(ByteSpan::new(start + u32::from(imm) * 4, 4).unwrap())
+        );
+    }
+}
+
+#[test]
+fn vbr_transfers_replace_the_entry_value_and_check_vector_addresses() {
+    use sh2::Location::Vbr;
+    let r2 = Register(R::R2);
+    let r3 = Register(R::R3);
+    let code = [
+        (0x1000, I::StcVbr { rn: R::R2 }),
+        (0x1002, I::LdcVbr { rm: R::R3 }),
+        (0x1004, I::Trapa { imm: 1 }),
+    ];
+    for (base, expected) in [
+        (0x5000, Ok(ByteSpan::new(0x5004, 4).unwrap())),
+        (
+            0x5002,
+            Err(Error::Misaligned {
+                address: 0x5006,
+                alignment: 4,
+            }),
+        ),
+        (0xffff_fffc, Err(Error::Overflow)),
+    ] {
+        let a = RegisterAnalysis::<Sh2>::analyze_with_inputs(
+            &code,
+            0x1000,
+            &[Vbr, r2, r3],
+            &[(Vbr, 0x4000), (r3, base)],
+        )
+        .unwrap();
+        assert_eq!(a.after(0, &r2).unwrap().constant, Some(0x4000));
+        assert_eq!(vector(&a, 2), expected);
+    }
+}

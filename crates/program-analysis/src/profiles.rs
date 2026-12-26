@@ -347,7 +347,7 @@ impl RegisterProfile for h::Sh2 {
         matches!(l, h::Location::Register(_))
     }
     fn accepts_input(_: &u32, l: &h::Location, _: u32) -> bool {
-        Self::entry_base(l) || *l == h::Location::Gbr
+        Self::entry_base(l) || matches!(l, h::Location::Gbr | h::Location::Vbr)
     }
     fn value(
         i: &h::Instruction,
@@ -360,8 +360,9 @@ impl RegisterProfile for h::Sh2 {
             MovImm { imm, .. } => Constant(i32::from(imm) as u32),
             MovReg { rm, .. } | LdsPr { rm } => read(&Register(rm)),
             StsPr { .. } => read(&Pr),
-            LdcGbr { rm } => read(&Register(rm)),
+            LdcGbr { rm } | LdcVbr { rm } => read(&Register(rm)),
             StcGbr { .. } => read(&Gbr),
+            StcVbr { .. } => read(&Vbr),
             AddImm { rn, imm } => read(&Register(rn)).add_signed(i32::from(imm)),
             Add { rn, rm } => read(&Register(rn)).plus(read(&Register(rm))),
             ExtuB { rm, .. } => read(&Register(rm)).masked(0xff),

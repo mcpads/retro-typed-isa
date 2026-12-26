@@ -44,7 +44,7 @@ use Address::*;
 // Both profiles expose byte displacements. Only SH-4 selects a physical
 // register bank, including for the implicit index.
 macro_rules! address {
-    ($m:ident, $reg:ident, $r0:expr, $gbr:expr) => {
+    ($m:ident, $reg:ident, $r0:expr, $gbr:expr $(, $extra:pat => $value:expr)*) => {
         Some(match $m.addressing {
             Register(r) | PostIncrement(r) => Base($reg(r), 0),
             PreDecrement(r) => Base($reg(r), -i32::from($m.byte_len)),
@@ -54,6 +54,7 @@ macro_rules! address {
             GbrIndexedR0 => Sum($gbr, $r0),
             PcRelative(a) => Literal(a),
             ExceptionFrame => return None,
+            $($extra => $value,)*
         })
     };
 }
@@ -64,7 +65,8 @@ pub(crate) fn sh2(m: sh2::MemoryLocation) -> Option<Address<sh2::Location>> {
         Addressing::*,
         Location::{Gbr, Register as Reg},
     };
-    address!(m, Reg, Reg(sh2::Register::R0), Gbr)
+    address!(m, Reg, Reg(sh2::Register::R0), Gbr,
+        TrapVector(imm) => Base(sh2::Location::Vbr, 4 * i32::from(imm)))
 }
 
 #[cfg(feature = "sh4")]

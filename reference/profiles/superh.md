@@ -17,6 +17,11 @@ conditional branches with and without delayed execution, BRA/BSR, BRAF/BSRF,
 JMP/JSR, dedicated RTS and RTE forms, the TRAPA synchronous boundary, SLEEP as a
 wait, and the architecture's illegal delay-slot rules.
 
+[TRAPA, §6.67](https://www.bitsavers.org/components/hitachi/superH/1995_SH1_SH2_Programming_Manual_3rd_Edition.pdf#page=154)
+writes PC and SR to the eight-byte R15 frame and reads a longword handler
+pointer at `VBR + 4 * imm`. The vector read is a memory access. The pointer
+value remains an indirect control target.
+
 **References and classification.** PC-relative loads and MOVA produce static
 references under the architecture's alignment rules. Direct branches and linked
 transfers produce code targets. Every 16-bit word has an exact assigned-or-reserved
@@ -61,6 +66,12 @@ Physical R0-R7 bank selection and FR/XF overlap are resolved from explicit conte
 or conservatively unioned when the context is unknown. Flow uses the same SuperH
 transfer and delay-slot concepts as SH-2 while retaining SH-4-specific trap,
 exception-return, wait, and state locations.
+
+[TRAPA, §9.100](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=424)
+saves the unbanked R15 in SGR, saves SR and the return PC in SSR and SPC,
+and writes TRA and EXPEVT. The immediate in `IndirectTarget::TrapVector`
+identifies the trap. All immediates dispatch to `VBR + 0x100` without a
+vector-table data read.
 
 **Register and memory identity.** The [SH-4 Software Manual](https://www.renesas.com/en/document/mas/sh-4-software-manual)
 sections 2 and 7 distinguish architectural registers from memory operands.

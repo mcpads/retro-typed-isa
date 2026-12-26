@@ -279,3 +279,46 @@ fn privileged_boundaries_and_ldtlb_expose_their_architectural_state() {
         ));
     }
 }
+
+#[test]
+fn trapa_saves_the_unbanked_sp_and_dispatches_without_a_table_read() {
+    // Renesas SH-4 Software Manual §9.100. The immediate is saved in TRA.
+    // Every handler starts at VBR + 0x100, independent of this immediate.
+    use typed_isa_core::AccessKind::{Read, Write};
+    fn check<P>()
+    where
+        P: sh4::Sh4Profile<CodeLocation = u32>
+            + StaticSemantics<AnalysisPoint = AnalysisPoint, Location = Location>,
+    {
+        for bank in [
+            GeneralRegisterBank::Primary,
+            GeneralRegisterBank::Banked,
+            GeneralRegisterBank::Unknown,
+        ] {
+            let at = AnalysisPoint::for_profile::<P>(0x1000, bank, FloatBank::Primary);
+            for imm in 0..=255 {
+                let op = P::decode_one(&[imm, 0xc3], &at.location).unwrap();
+                let f = P::semantics(op.instruction(), &at).unwrap();
+                let a = &f.location_accesses;
+                let sp = Location::General(GeneralRegisterLocation::Primary(Register::R15));
+                assert!(has_access(a, sp, Read));
+                assert!(!has_access(a, sp, Write));
+                assert!(has_access(a, Location::Vbr, Read));
+                for l in [
+                    Location::Tra,
+                    Location::Ssr,
+                    Location::Spc,
+                    Location::Sgr,
+                    Location::Expevt,
+                ] {
+                    assert!(has_access(a, l, Write));
+                }
+                assert!(!a.iter().any(|x| matches!(x.location, Location::Memory(_))));
+            }
+        }
+    }
+    check::<Sh4Pr0Sz0>();
+    check::<sh4::Sh4Pr0Sz1>();
+    check::<sh4::Sh4Pr1Sz0>();
+    check::<sh4::Sh4Pr1Sz1>();
+}

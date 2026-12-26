@@ -99,7 +99,8 @@ pub enum IndirectTarget {
     ProcedureRegister,
     /// Destination restored from SPC while SR is restored from SSR.
     ExceptionReturn,
-    /// Trap vector formed from VBR and the encoded immediate.
+    /// TRAPA dispatches to `VBR + 0x100`. The immediate identifies the
+    /// trap in TRA and does not index a handler table.
     TrapVector(u8),
 }
 
@@ -230,6 +231,10 @@ pub enum Location {
     Spc,
     /// Saved general register.
     Sgr,
+    /// Trap register TRA, set to the zero-extended TRAPA immediate times four.
+    Tra,
+    /// Exception event register EXPEVT, set to 0x160 on TRAPA.
+    Expevt,
     /// Debug base register.
     Dbr,
     /// Multiply-accumulate high register.
@@ -854,6 +859,9 @@ fn add_instruction_accesses(
         }
         Trapa { .. } => {
             read(accesses, Location::Vbr);
+            read_general(accesses, at, Register::R15);
+            write(accesses, Location::Tra);
+            write(accesses, Location::Expevt);
             read(accesses, Location::Sr);
             write(accesses, Location::Ssr);
             write(accesses, Location::Spc);
@@ -1793,6 +1801,8 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
         (Location::Memory(_), other) | (other, Location::Memory(_)) => match other {
             Location::CacheLine(_)
             | Location::Tlb
+            | Location::Tra
+            | Location::Expevt
             | Location::Pteh
             | Location::Ptel
             | Location::Ptea

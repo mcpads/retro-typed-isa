@@ -72,6 +72,8 @@ pub enum Addressing {
     GbrIndexedR0,
     /// Placed PC-relative absolute address.
     PcRelative(u32),
+    /// Longword handler pointer read at `VBR + 4 * imm` by TRAPA.
+    TrapVector(u8),
     /// Two-longword exception frame addressed through R15.
     ExceptionFrame,
 }
@@ -531,7 +533,7 @@ fn add_instruction_accesses(
             write(accesses, Location::Mach);
             write(accesses, Location::Macl);
         }
-        Trapa { .. } => {
+        Trapa { imm } => {
             read(accesses, Location::Vbr);
             read(accesses, Location::Sr);
             read_register(accesses, Register::SP);
@@ -541,6 +543,13 @@ fn add_instruction_accesses(
                 Location::Memory(MemoryLocation {
                     addressing: Addressing::ExceptionFrame,
                     byte_len: 8,
+                }),
+            );
+            read(
+                accesses,
+                Location::Memory(MemoryLocation {
+                    addressing: Addressing::TrapVector(imm),
+                    byte_len: 4,
                 }),
             );
         }
