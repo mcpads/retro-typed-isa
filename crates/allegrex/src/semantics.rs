@@ -1147,6 +1147,27 @@ fn scalar_floating_memory(
     );
 }
 
+// The VFPU suffix selects the operation width. A reduction writes a
+// scalar, and packing or expanding changes the number of 32-bit lanes.
+// Use the result view both for prefix masking and for register selection.
+fn result_size(operation: VfpuOperation, size: VectorSize) -> VectorSize {
+    use VectorSize::*;
+    use VfpuOperation::*;
+    match (operation, size) {
+        (Average | Determinant | DotProduct | HomogeneousDotProduct | Sum, _) => Single,
+        (IntegerToColor | IntegerToUnsignedColor, _) => Single,
+        (FloatToHalf | IntegerToShort | IntegerToUnsignedShort, Pair) => Single,
+        (FloatToHalf | IntegerToShort | IntegerToUnsignedShort, Quad) => Pair,
+        (ConvertTo4444 | ConvertTo5551 | ConvertTo5650, _) => Pair,
+        (ConvertColorToInteger | UnsignedColorToIntegerFloatScaled, _) => Quad,
+        (HalfToFloat | ShortToInteger | UnsignedShortToInteger | OneComplementScaled, Single) => {
+            Pair
+        }
+        (HalfToFloat | ShortToInteger | UnsignedShortToInteger | OneComplementScaled, Pair) => Quad,
+        _ => size,
+    }
+}
+
 fn vfpu_accesses(
     instruction: &VfpuInstruction,
     prefixes: VfpuPrefixState,
@@ -1285,24 +1306,33 @@ fn vfpu_accesses(
             left,
             right,
         } => {
-            read_prefixed_vector(
-                accesses,
-                *left,
-                size,
-                source_prefix,
-                AccessOccurrence::Always,
-            );
+            if operation == VfpuOperation::HomogeneousDotProduct {
+                read_homogeneous_vector(accesses, *left, size);
+            } else {
+                read_prefixed_vector(
+                    accesses,
+                    *left,
+                    size,
+                    source_prefix,
+                    AccessOccurrence::Always,
+                );
+            }
+            let right_size = if operation == VfpuOperation::Scale {
+                VectorSize::Single
+            } else {
+                size
+            };
             read_prefixed_vector(
                 accesses,
                 *right,
-                size,
+                right_size,
                 target_prefix,
                 AccessOccurrence::Always,
             );
             write_prefixed_vector(
                 accesses,
                 *destination,
-                size,
+                result_size(operation, size),
                 destination_prefix,
                 AccessOccurrence::Always,
             );
@@ -1322,17 +1352,22 @@ fn vfpu_accesses(
             source,
             ..
         } => {
+            let source_size = if operation == VfpuOperation::Rotate {
+                VectorSize::Single
+            } else {
+                size
+            };
             read_prefixed_vector(
                 accesses,
                 *source,
-                size,
+                source_size,
                 source_prefix,
                 AccessOccurrence::Always,
             );
             write_prefixed_vector(
                 accesses,
                 *destination,
-                size,
+                result_size(operation, size),
                 destination_prefix,
                 AccessOccurrence::Always,
             );
@@ -1626,6 +1661,25 @@ fn effective_destination_prefix(
         state
     } else {
         DestinationPrefixState::Inactive
+    }
+}
+
+// The final factor is 1.0. Retain the encoded register view when
+// dropping that lane: the starting row can depend on the full size.
+fn read_homogeneous_vector(
+    accesses: &mut Vec<LocationAccess<Location>>,
+    register: VectorRegister,
+    size: VectorSize,
+) {
+    let (_, components) = active_components(size)
+        .split_last()
+        .expect("nonempty vector");
+    for &component in components {
+        read(
+            accesses,
+            vfpu_vector_lane(register, size, component),
+            AccessOccurrence::Always,
+        );
     }
 }
 
