@@ -24,6 +24,46 @@ fn point(state: InterruptState) -> AnalysisPoint {
     )
 }
 
+#[test]
+fn prepare_reads_one_word_below_bp_per_enclosing_frame() {
+    // NEC 16-Bit V Series, PREPARE pp. 120–121 and Table 2-8 p. 179.
+    // Use the manual's per-word steps to check the union of reported bytes.
+    let at = point(InterruptState::Enabled);
+    for level in 0..=u8::MAX {
+        let bytes = [0xc8, 6, 0, level];
+        let instruction = v30::decode_bytes(&bytes).unwrap().instruction;
+        assert_eq!(v30::encode_bytes(&instruction).unwrap(), bytes);
+        let facts = V30::semantics(&instruction, &at).unwrap();
+        let mut expected = Vec::new();
+        let mut bp = 0_i16;
+        for _ in 1..level {
+            expected.extend([bp - 1, bp - 2]);
+            bp -= 2;
+        }
+        expected.reverse();
+        let mut actual = Vec::new();
+        for access in &facts.location_accesses {
+            if let (AccessKind::Read, Location::Memory(memory)) = (access.kind, &access.location) {
+                assert_eq!(access.occurrence, AccessOccurrence::Always);
+                assert_eq!(
+                    memory.segment,
+                    SegmentSelection::Register(SegmentRegister::SS)
+                );
+                let v30::OffsetAddress::Effective {
+                    base: EffectiveAddressBase::Bp,
+                    displacement,
+                } = memory.offset
+                else {
+                    panic!("unexpected PREPARE source {memory:?}");
+                };
+                actual.extend(displacement..displacement + i16::from(memory.byte_len));
+            }
+        }
+        actual.sort_unstable();
+        assert_eq!(actual, expected, "native PREPARE {level}");
+    }
+}
+
 fn direct_memory(
     segment: Option<SegmentRegister>,
     offset: u16,

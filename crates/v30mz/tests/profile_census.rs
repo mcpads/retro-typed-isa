@@ -18,6 +18,57 @@ fn assert_semantics(instruction: &Instruction) {
     .unwrap();
 }
 
+#[test]
+fn prepare_preserves_all_level_bits_but_only_uses_the_low_five() {
+    // NEC A13761EJ1V0UM00 p. 15 and 16-Bit V Series PREPARE pp. 120–121.
+    use typed_isa_core::{AccessKind, AccessOccurrence};
+    use v30mz::{EffectiveAddressBase, Location, OffsetAddress, SegmentRegister, SegmentSelection};
+
+    let at = AnalysisPoint::new(
+        CodeLocation {
+            seg: 0x2000,
+            off: 0x1000,
+        },
+        InterruptState::Unknown,
+    );
+    for raw in 0..=u8::MAX {
+        let bytes = [0xc8, 0, 0, raw];
+        let decoded = V30Mz::decode_one(&bytes, &at.location).unwrap();
+        let facts = V30Mz::semantics(decoded.instruction(), &at).unwrap();
+        assert_eq!(
+            V30Mz::encode_one(decoded.instruction(), &at.location)
+                .unwrap()
+                .as_slice(),
+            bytes
+        );
+        let mut actual = Vec::new();
+        for access in &facts.location_accesses {
+            if let (AccessKind::Read, Location::Memory(memory)) = (access.kind, &access.location) {
+                assert_eq!(access.occurrence, AccessOccurrence::Always);
+                assert_eq!(
+                    memory.segment,
+                    SegmentSelection::Register(SegmentRegister::SS)
+                );
+                let OffsetAddress::Effective {
+                    base: EffectiveAddressBase::Bp,
+                    displacement,
+                } = memory.offset
+                else {
+                    panic!("unexpected PREPARE source {memory:?}");
+                };
+                actual.extend(displacement..displacement + i16::from(memory.byte_len));
+            }
+        }
+        actual.sort_unstable();
+        let level = i16::from(raw & 31);
+        let expected: Vec<_> = (1..level)
+            .rev()
+            .flat_map(|i| [-2 * i, -2 * i + 1])
+            .collect();
+        assert_eq!(actual, expected, "V30MZ PREPARE {raw:#04x}");
+    }
+}
+
 // NEC A13761EJ1V0UM00 Appendix A assigns every other primary byte to an
 // instruction. These eight bytes are the entire undefined primary set for
 // V30MZ; 0F, 64/65, and the 66/67 FPO2 forms are defined by V30HL but explicitly

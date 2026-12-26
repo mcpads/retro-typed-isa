@@ -324,6 +324,23 @@ impl TypedIsa for V30Mz {
     }
 }
 
+// A13761EJ1V0UM00 p. 15. PREPARE uses only the low five level bits on
+// the MZ. Keep the original byte in the instruction and its encoding.
+fn effective_prepare(instruction: &VSeriesInstruction) -> Option<VSeriesInstruction> {
+    use VSeriesInstruction::{BusLock, Enter};
+    match instruction {
+        Enter {
+            frame_size,
+            nesting_level,
+        } if *nesting_level > 31 => Some(Enter {
+            frame_size: *frame_size,
+            nesting_level: nesting_level & 31,
+        }),
+        BusLock(inner) => effective_prepare(inner).map(|enter| BusLock(Box::new(enter))),
+        _ => None,
+    }
+}
+
 impl typed_isa_core::StaticSemantics for V30Mz {
     type AnalysisPoint = AnalysisPoint;
     type IndirectTarget = IndirectTarget;
@@ -336,7 +353,12 @@ impl typed_isa_core::StaticSemantics for V30Mz {
         instruction: &Self::Instruction,
         at: &Self::AnalysisPoint,
     ) -> Result<InstructionSemantics, Self::SemanticError> {
-        <v30::V30 as typed_isa_core::StaticSemantics>::semantics(instruction.as_v_series(), at)
+        let original = instruction.as_v_series();
+        let effective = effective_prepare(original);
+        <v30::V30 as typed_isa_core::StaticSemantics>::semantics(
+            effective.as_ref().unwrap_or(original),
+            at,
+        )
     }
 
     fn storage_relation(

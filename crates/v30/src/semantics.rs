@@ -1763,30 +1763,36 @@ fn enter(
     occurrence: AccessOccurrence,
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
-    let level = nesting_level & 31;
     read_register16(accesses, Register16::BP, occurrence);
     push_stack(2, occurrence, accesses);
-    if level > 1 {
+    // PREPARE (NEC pp. 120–121) copies downward from the incoming BP.
+    // Each contiguous range starts at its lowest address. A native imm8
+    // can cover 508 bytes, so split only at whole-word boundaries.
+    let mut remaining = nesting_level.saturating_sub(1);
+    let mut displacement = 0;
+    while remaining != 0 {
+        let words = remaining.min(u8::MAX / 2);
+        let byte_len = words * 2;
+        displacement -= i16::from(byte_len);
         read(
             accesses,
             Location::Memory(MemoryLocation {
                 segment: SegmentSelection::Register(SegmentRegister::SS),
                 offset: OffsetAddress::Effective {
                     base: EffectiveAddressBase::Bp,
-                    displacement: -2,
+                    displacement,
                 },
-                byte_len: (level - 1).saturating_mul(2),
+                byte_len,
             }),
             occurrence,
         );
-        push_stack((level - 1).saturating_mul(2), occurrence, accesses);
+        push_stack(byte_len, occurrence, accesses);
+        remaining -= words;
     }
-    if level > 0 {
+    if nesting_level > 0 {
         push_stack(2, occurrence, accesses);
     }
     write_register16(accesses, Register16::BP, occurrence);
-    read_register16(accesses, Register16::SP, occurrence);
-    write_register16(accesses, Register16::SP, occurrence);
 }
 
 fn external_processor(
