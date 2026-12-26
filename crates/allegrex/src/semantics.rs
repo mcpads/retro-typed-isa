@@ -261,6 +261,9 @@ pub enum SemanticError {
     /// The typed instruction is not encodable by the exact profile.
     #[error(transparent)]
     Encode(#[from] EncodeError),
+    /// VCMOVT/F selector 7 has an encoding but no specified move rule.
+    #[error("unspecified VFPU conditional move selector 7")]
+    UnspecifiedMoveCondition,
     /// A pending VFPU prefix violates the source manual's rule for this form.
     #[error("{control:?} prefix state is not valid for {operation:?} with vector size {size:?}")]
     ProhibitedPrefix {
@@ -291,6 +294,11 @@ pub(crate) fn semantics(
 ) -> Result<InstructionSemantics, SemanticError> {
     crate::encode_word(instruction, at.location)?;
     if let Instruction::Vfpu(instruction) = instruction {
+        if matches!(instruction.operands(),
+            VfpuOperands::ConditionalMove { condition, .. } if condition.index() == 7
+        ) {
+            return Err(SemanticError::UnspecifiedMoveCondition);
+        }
         validate_prefixes(instruction, at.prefixes)?;
     }
     let next = successor(instruction, at, at.location.wrapping_add(4));
@@ -1378,17 +1386,23 @@ fn vfpu_accesses(
             source,
             condition,
         } => {
+            if condition.index() == 6 {
+                for bit in lane_conditions(size) {
+                    read(accesses, vfpu_condition(bit), AccessOccurrence::Always);
+                }
+            } else {
+                read(
+                    accesses,
+                    vfpu_condition(*condition),
+                    AccessOccurrence::Always,
+                );
+            }
             read_prefixed_vector(
                 accesses,
                 *source,
                 size,
                 source_prefix,
-                AccessOccurrence::Always,
-            );
-            read(
-                accesses,
-                vfpu_condition(*condition),
-                AccessOccurrence::Always,
+                AccessOccurrence::Conditional,
             );
             write_prefixed_vector(
                 accesses,
@@ -1399,26 +1413,38 @@ fn vfpu_accesses(
             );
             prefix_state(accesses);
         }
-        VfpuOperands::Compare { left, right, .. } => {
-            read_prefixed_vector(
-                accesses,
-                *left,
-                size,
-                source_prefix,
-                AccessOccurrence::Always,
-            );
-            read_prefixed_vector(
-                accesses,
-                *right,
-                size,
-                target_prefix,
-                AccessOccurrence::Always,
-            );
-            write(
-                accesses,
-                Location::VfpuControl(VfpuControlRegister::Condition),
-                AccessOccurrence::Always,
-            );
+        VfpuOperands::Compare {
+            condition,
+            left,
+            right,
+        } => {
+            use crate::VfpuCompareCondition::*;
+            if !matches!(condition, AlwaysFalse | AlwaysTrue) {
+                read_prefixed_vector(
+                    accesses,
+                    *left,
+                    size,
+                    source_prefix,
+                    AccessOccurrence::Always,
+                );
+            }
+            if matches!(
+                condition,
+                Equal | LessThan | LessThanOrEqual | NotEqual | GreaterThanOrEqual | GreaterThan
+            ) {
+                read_prefixed_vector(
+                    accesses,
+                    *right,
+                    size,
+                    target_prefix,
+                    AccessOccurrence::Always,
+                );
+            }
+            // VCMP preserves inactive lanes. Bits 4 and 5 are OR and AND.
+            let summary = [4, 5].map(VfpuConditionBit::from_field);
+            for bit in lane_conditions(size).chain(summary) {
+                write(accesses, vfpu_condition(bit), AccessOccurrence::Always);
+            }
             prefix_state(accesses);
         }
         VfpuOperands::Constant { destination, .. }
@@ -1564,11 +1590,20 @@ fn vfpu_accesses(
                 vfpu_matrix(*matrix, size),
                 AccessOccurrence::Always,
             );
-            read(
-                accesses,
-                vfpu_vector(*vector, size),
-                AccessOccurrence::Always,
-            );
+            if matches!(
+                operation,
+                VfpuOperation::HomogeneousTransform2
+                    | VfpuOperation::HomogeneousTransform3
+                    | VfpuOperation::HomogeneousTransform4
+            ) {
+                read_homogeneous_vector(accesses, *vector, size);
+            } else {
+                read(
+                    accesses,
+                    vfpu_vector(*vector, size),
+                    AccessOccurrence::Always,
+                );
+            }
             write(
                 accesses,
                 vfpu_vector(*destination, size),
@@ -1769,6 +1804,12 @@ fn vfpu_matrix(register: MatrixRegister, size: VectorSize) -> Location {
 
 fn vfpu_condition(condition: VfpuConditionBit) -> Location {
     Location::VfpuCondition(condition)
+}
+
+fn lane_conditions(size: VectorSize) -> impl Iterator<Item = VfpuConditionBit> {
+    active_components(size)
+        .iter()
+        .map(|&component| VfpuConditionBit::from_field(component as u8))
 }
 
 fn prefix_state(accesses: &mut Vec<LocationAccess<Location>>) {
