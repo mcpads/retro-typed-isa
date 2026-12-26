@@ -705,7 +705,7 @@ fn add_instruction_accesses<P: crate::W65C816Profile>(
                 read_register(accesses, RegisterLocation::ProgramBank);
             }
             add_stack_write(accesses, if mode == CpuMode::Emulation { 3 } else { 4 });
-            read_all_status(accesses);
+            read_pushed_status(accesses, mode);
             write_statuses(accesses, &[InterruptDisable, Decimal]);
             let kind = if instruction.mnemonic == Brk {
                 Boundary::Break
@@ -756,7 +756,11 @@ fn add_instruction_accesses<P: crate::W65C816Profile>(
             }
             add_stack_write(accesses, 2);
         }
-        Pha | Phb | Phd | Phk | Php | Phx | Phy => add_push_access::<P>(instruction, accesses),
+        Php => {
+            read_pushed_status(accesses, mode);
+            add_stack_write(accesses, 1);
+        }
+        Pha | Phb | Phd | Phk | Phx | Phy => add_push_access::<P>(instruction, accesses),
         Pla | Plb | Pld | Plp | Plx | Ply => add_pull_access::<P>(instruction, mode, accesses),
         Tax | Tay | Txa | Tya | Tsx | Txy | Tyx => add_transfer_access::<P>(instruction, accesses),
         Tcd | Tcs | Tdc | Tsc | Txs => add_wide_transfer_access(instruction, mode, accesses),
@@ -1037,20 +1041,27 @@ fn write_statuses(accesses: &mut Vec<LocationAccess<Location>>, statuses: &[Stat
     }
 }
 
-fn read_all_status(accesses: &mut Vec<LocationAccess<Location>>) {
+// WDC Table 2-1. In emulation the stacked bits 5 and 4 are 1 and B.
+// M and X are forced and cannot be changed via P in this mode.
+fn status_in_mode(status: StatusLocation, mode: CpuMode) -> bool {
+    mode != CpuMode::Emulation
+        || !matches!(
+            status,
+            StatusLocation::AccumulatorWidth | StatusLocation::IndexWidth
+        )
+}
+
+fn read_pushed_status(accesses: &mut Vec<LocationAccess<Location>>, mode: CpuMode) {
     for status in processor_statuses() {
-        read_status(accesses, status);
+        if status_in_mode(status, mode) {
+            read_status(accesses, status);
+        }
     }
 }
 
 fn write_pulled_status(accesses: &mut Vec<LocationAccess<Location>>, mode: CpuMode) {
     for status in processor_statuses() {
-        if mode != CpuMode::Emulation
-            || !matches!(
-                status,
-                StatusLocation::AccumulatorWidth | StatusLocation::IndexWidth
-            )
-        {
+        if status_in_mode(status, mode) {
             write_statuses(accesses, &[status]);
         }
     }
@@ -1098,13 +1109,7 @@ fn add_immediate_status_writes(
     };
     for (bit, status) in processor_statuses().into_iter().enumerate() {
         let source_bit = 7 - bit;
-        if mask & (1 << source_bit) != 0
-            && (mode != CpuMode::Emulation
-                || !matches!(
-                    status,
-                    StatusLocation::AccumulatorWidth | StatusLocation::IndexWidth
-                ))
-        {
+        if mask & (1 << source_bit) != 0 && status_in_mode(status, mode) {
             write_statuses(accesses, &[status]);
             if status == StatusLocation::IndexWidth && instruction.mnemonic == Mnemonic::Sep {
                 // WDC §2.7 forces both high bytes to zero even when X was already set.
@@ -1146,11 +1151,6 @@ fn add_push_access<P: crate::W65C816Profile>(
             RegisterLocation::Y(P::WIDTHS.index),
             width_bytes(P::WIDTHS.index),
         ),
-        Mnemonic::Php => {
-            read_all_status(accesses);
-            add_stack_write(accesses, 1);
-            return;
-        }
         _ => unreachable!(),
     };
     read_register(accesses, register);
@@ -1250,6 +1250,13 @@ fn add_wide_transfer_access(
     let full_accumulator = RegisterLocation::Accumulator(AccumulatorView::Full);
     let (source, destination, writes_flags) = match instruction.mnemonic {
         Mnemonic::Tcd => (full_accumulator, RegisterLocation::DirectPage, true),
+        // WDC §7.21. E forces SH to $01 regardless of B. TSC still
+        // copies both bytes of S to the accumulator in either mode.
+        Mnemonic::Tcs if mode == CpuMode::Emulation => (
+            RegisterLocation::Accumulator(AccumulatorView::Low),
+            RegisterLocation::StackPointer,
+            false,
+        ),
         Mnemonic::Tcs => (full_accumulator, RegisterLocation::StackPointer, false),
         Mnemonic::Tdc => (RegisterLocation::DirectPage, full_accumulator, true),
         Mnemonic::Tsc => (RegisterLocation::StackPointer, full_accumulator, true),
