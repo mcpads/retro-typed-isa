@@ -289,3 +289,34 @@ fn byte_rotates_and_shifts_supply_carry_and_parity() {
         }
     }
 }
+
+#[test]
+fn daa_preserves_the_definition_of_n_from_the_binary_operation() {
+    use program_analysis::Definition::Write;
+    use std::collections::BTreeSet;
+    use typed_isa_core::TypedIsa;
+    // UM008011-0816, ADD, SUB and DAA. LD A,33h / ADD or SUB 11h / DAA / NOP.
+    for (opcode, n) in [(0xc6, 0), (0xd6, 1)] {
+        let image = [0x3e, 0x33, opcode, 0x11, 0x27, 0x00];
+        let code = [0, 2, 4, 5].map(|offset| {
+            let pc = 0x1000 + offset as u16;
+            (
+                pc,
+                *Z80::decode_one(&image[offset..], &pc)
+                    .unwrap()
+                    .instruction(),
+            )
+        });
+        let flag = Flag(F::Subtract);
+        let analysis = RegisterAnalysis::<Z80>::analyze(&code, 0x1000, &[flag, Reg(R::A)]).unwrap();
+        for index in [2, 3] {
+            let reaching = analysis.before(index, &flag).unwrap();
+            assert_eq!(
+                reaching.constant,
+                Some(n),
+                "opcode {opcode:02x}, index {index}"
+            );
+            assert_eq!(reaching.definitions, BTreeSet::from([Write(1)]));
+        }
+    }
+}

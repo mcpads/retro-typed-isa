@@ -445,7 +445,17 @@ fn add_instruction_accesses(
                 read_flag(accesses, flag);
             }
             write_byte(accesses, ByteRegister::A);
-            write_flags(accesses, ALU_FLAGS);
+            // DAA uses N to select addition or subtraction and preserves it.
+            write_flags(
+                accesses,
+                &[
+                    Flag::Sign,
+                    Flag::Zero,
+                    Flag::HalfCarry,
+                    Flag::ParityOverflow,
+                    Flag::Carry,
+                ],
+            );
         }
         Cpl => {
             read_byte(accesses, ByteRegister::A);

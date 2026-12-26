@@ -217,3 +217,27 @@ fn sequence_splits_backward_targets_and_preserves_calls_accesses_and_references(
     assert!(!code.may_read::<Z80>(&port));
     assert!(Z80::analyze_sequence([]).unwrap().basic_blocks().is_empty());
 }
+
+#[test]
+fn decimal_adjust_reads_the_operation_direction_without_overwriting_it() {
+    // Zilog UM008011-0816, DAA selection table and "Condition Bits Affected".
+    use Flag::{Carry, HalfCarry, ParityOverflow, Sign, Subtract, Zero};
+    use typed_isa_core::{
+        AccessKind::{Read, Write},
+        TypedIsa,
+    };
+    let decoded = Z80::decode_one(&[0x27], &0x1000).unwrap();
+    let facts = Z80::semantics(decoded.instruction(), &0x1000).unwrap();
+    for flag in [Sign, Zero, HalfCarry, ParityOverflow, Subtract, Carry] {
+        let l = Location::Flag(flag);
+        assert_eq!(
+            has(&facts, l, Read),
+            matches!(flag, HalfCarry | Subtract | Carry),
+            "read {flag:?}"
+        );
+        assert_eq!(has(&facts, l, Write), flag != Subtract, "write {flag:?}");
+    }
+    for kind in [Read, Write] {
+        assert!(has(&facts, Location::ByteRegister(ByteRegister::A), kind));
+    }
+}
