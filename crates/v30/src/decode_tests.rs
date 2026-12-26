@@ -459,7 +459,7 @@ fn decode_push_rm16_via_ff_6() {
             assert_eq!(m.disp, 0x1234u16 as i16);
             assert_eq!(m.size, OpSize::Word);
         }
-        other => panic!("expected Push Mem, got {:?}", other),
+        other => panic!("expected Push Mem, got {other:?}"),
     }
 }
 
@@ -784,7 +784,7 @@ fn decode_mov_reg_reg_two_encodings_yield_same_kind() {
             dest: Operand::Reg16(Reg16::SP),
             src: Operand::Reg16(Reg16::AX),
         } => {}
-        other => panic!("expected MOV SP, AX, got {:?}", other),
+        other => panic!("expected MOV SP, AX, got {other:?}"),
     }
 }
 
@@ -1242,7 +1242,7 @@ fn decode_call_far_indirect() {
             assert_eq!(m.size, OpSize::Word);
             assert_eq!(m.seg, None);
         }
-        other => panic!("expected Call IndirectFar, got {:?}", other),
+        other => panic!("expected Call IndirectFar, got {other:?}"),
     }
     assert_eq!(r.bytes, vec![0xFF, 0x1E, 0x34, 0x12]);
 }
@@ -1262,7 +1262,7 @@ fn decode_jmp_far_indirect() {
             assert_eq!(m.size, OpSize::Word);
             assert_eq!(m.seg, None);
         }
-        other => panic!("expected Jmp IndirectFar, got {:?}", other),
+        other => panic!("expected Jmp IndirectFar, got {other:?}"),
     }
     assert_eq!(r.bytes, vec![0xFF, 0x2E, 0x34, 0x12]);
 }
@@ -1320,7 +1320,7 @@ fn decode_push_rm16_via_ff_6_still_works() {
             assert_eq!(m.disp, 0x1234u16 as i16);
             assert_eq!(m.size, OpSize::Word);
         }
-        other => panic!("expected Push Mem, got {:?}", other),
+        other => panic!("expected Push Mem, got {other:?}"),
     }
 }
 
@@ -1546,7 +1546,7 @@ fn decode_string_all() {
     ];
     for (op, expected) in cases {
         let r = decode(&[*op], ip0()).unwrap();
-        assert_eq!(r.kind, *expected, "opcode 0x{:02X}", op);
+        assert_eq!(r.kind, *expected, "opcode 0x{op:02X}");
     }
 }
 

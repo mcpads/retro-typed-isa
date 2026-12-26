@@ -794,16 +794,16 @@ fn instruction_accesses(
         }
         Insb => string_input(1, occurrence, accesses),
         Insw => string_input(2, occurrence, accesses),
-        Outsb => string_output(1, at, segment_override, occurrence, accesses, references),
-        Outsw => string_output(2, at, segment_override, occurrence, accesses, references),
-        Movsb => string_move(1, at, segment_override, occurrence, accesses, references),
-        Movsw => string_move(2, at, segment_override, occurrence, accesses, references),
-        Lodsb => string_load(1, at, segment_override, occurrence, accesses, references),
-        Lodsw => string_load(2, at, segment_override, occurrence, accesses, references),
+        Outsb => string_output(1, at, segment_override, occurrence, accesses),
+        Outsw => string_output(2, at, segment_override, occurrence, accesses),
+        Movsb => string_move(1, at, segment_override, occurrence, accesses),
+        Movsw => string_move(2, at, segment_override, occurrence, accesses),
+        Lodsb => string_load(1, at, segment_override, occurrence, accesses),
+        Lodsw => string_load(2, at, segment_override, occurrence, accesses),
         Stosb => string_store(1, occurrence, accesses),
         Stosw => string_store(2, occurrence, accesses),
-        Cmpsb => string_compare(1, at, segment_override, occurrence, accesses, references),
-        Cmpsw => string_compare(2, at, segment_override, occurrence, accesses, references),
+        Cmpsb => string_compare(1, at, segment_override, occurrence, accesses),
+        Cmpsw => string_compare(2, at, segment_override, occurrence, accesses),
         Scasb => string_scan(1, occurrence, accesses),
         Scasw => string_scan(2, occurrence, accesses),
         Nop | Hlt | Wait | Brkem { .. } => {}
@@ -1568,7 +1568,6 @@ fn string_output(
     segment_override: Option<SegmentRegister>,
     occurrence: AccessOccurrence,
     accesses: &mut Vec<LocationAccess<Location>>,
-    _references: &mut Vec<StaticReference<Reference>>,
 ) {
     let segment = segment_override.unwrap_or(SegmentRegister::DS);
     read(accesses, Location::SegmentRegister(segment), occurrence);
@@ -1599,7 +1598,6 @@ fn string_move(
     segment_override: Option<SegmentRegister>,
     occurrence: AccessOccurrence,
     accesses: &mut Vec<LocationAccess<Location>>,
-    _references: &mut Vec<StaticReference<Reference>>,
 ) {
     let source_segment = segment_override.unwrap_or(SegmentRegister::DS);
     read(
@@ -1640,7 +1638,6 @@ fn string_load(
     segment_override: Option<SegmentRegister>,
     occurrence: AccessOccurrence,
     accesses: &mut Vec<LocationAccess<Location>>,
-    _references: &mut Vec<StaticReference<Reference>>,
 ) {
     let segment = segment_override.unwrap_or(SegmentRegister::DS);
     read(accesses, Location::SegmentRegister(segment), occurrence);
@@ -1694,7 +1691,6 @@ fn string_compare(
     segment_override: Option<SegmentRegister>,
     occurrence: AccessOccurrence,
     accesses: &mut Vec<LocationAccess<Location>>,
-    _references: &mut Vec<StaticReference<Reference>>,
 ) {
     let source_segment = segment_override.unwrap_or(SegmentRegister::DS);
     read(

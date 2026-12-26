@@ -1084,12 +1084,12 @@ fn emit_flag_single_bytes() {
         (InstructionKind::Cwd, 0x99),
     ];
     for (kind, opcode) in cases {
-        let bs = emit(kind).unwrap_or_else(|e| panic!("emit {:?} failed: {:?}", kind, e));
-        assert_eq!(bs, vec![*opcode], "emit({:?}) != [0x{:02X}]", kind, opcode);
+        let bs = emit(kind).unwrap_or_else(|e| panic!("emit {kind:?} failed: {e:?}"));
+        assert_eq!(bs, vec![*opcode], "emit({kind:?}) != [0x{opcode:02X}]");
         // round-trip via decode.
         let cs_ip = super::instruction::SegOff { seg: 0, off: 0 };
         let r = decode(&bs, cs_ip).expect("decode flag op");
-        assert_eq!(&r.kind, kind, "decode(emit({:?})) != {:?}", kind, kind);
+        assert_eq!(&r.kind, kind, "decode(emit({kind:?})) != {kind:?}");
     }
 }
 

@@ -41,7 +41,7 @@ pub fn format_kind(k: &InstructionKind) -> String {
         InstructionKind::Hlt => "hlt".to_string(),
         InstructionKind::Xlat => "xlat".to_string(),
         InstructionKind::Iret => "iret".to_string(),
-        InstructionKind::Int { vector } => format!("int 0x{:X}", vector),
+        InstructionKind::Int { vector } => format!("int 0x{vector:X}"),
         InstructionKind::Into => "into".to_string(),
 
         // Flag and sign-extension instructions use NASM mnemonics.
@@ -150,9 +150,9 @@ pub fn format_kind(k: &InstructionKind) -> String {
         InstructionKind::Jmp { target } => format!("jmp {}", fmt_jmp_target(target)),
         InstructionKind::Call { target } => format!("call {}", fmt_call_target(target)),
         InstructionKind::Ret { pop: 0 } => "ret".to_string(),
-        InstructionKind::Ret { pop } => format!("ret 0x{:X}", pop),
+        InstructionKind::Ret { pop } => format!("ret 0x{pop:X}"),
         InstructionKind::Retf { pop: 0 } => "retf".to_string(),
-        InstructionKind::Retf { pop } => format!("retf 0x{:X}", pop),
+        InstructionKind::Retf { pop } => format!("retf 0x{pop:X}"),
 
         InstructionKind::InAl { port } => format!("in al, {}", fmt_port(port)),
         InstructionKind::InAx { port } => format!("in ax, {}", fmt_port(port)),
@@ -224,10 +224,10 @@ pub fn format_kind(k: &InstructionKind) -> String {
         InstructionKind::Not1 { target, bit } => {
             format!("not1 {}, {}", fmt_op(target), fmt_bit(*bit))
         }
-        InstructionKind::Brkem { vector } => format!("brkem 0x{:X}", vector),
+        InstructionKind::Brkem { vector } => format!("brkem 0x{vector:X}"),
 
         InstructionKind::Unknown { raw } => {
-            let parts: Vec<String> = raw.iter().map(|b| format!("0x{:02X}", b)).collect();
+            let parts: Vec<String> = raw.iter().map(|b| format!("0x{b:02X}")).collect();
             format!("db {}", parts.join(", "))
         }
     }
@@ -245,8 +245,8 @@ fn fmt_op(op: &Operand) -> String {
         Operand::Reg8(r) => r.name().to_string(),
         Operand::Reg16(r) => r.name().to_string(),
         Operand::Sreg(s) => s.name().to_string(),
-        Operand::Imm8(v) => format!("0x{:X}", v),
-        Operand::Imm16(v) => format!("0x{:X}", v),
+        Operand::Imm8(v) => format!("0x{v:X}"),
+        Operand::Imm16(v) => format!("0x{v:X}"),
         Operand::Mem(m) => fmt_mem(m),
         Operand::Rel8(v) => {
             let sign = if *v < 0 { "-" } else { "" };
@@ -256,7 +256,7 @@ fn fmt_op(op: &Operand) -> String {
             let sign = if *v < 0 { "-" } else { "" };
             format!("{}0x{:X}", sign, v.unsigned_abs())
         }
-        Operand::Far { seg, off } => format!("0x{:X}:0x{:X}", seg, off),
+        Operand::Far { seg, off } => format!("0x{seg:X}:0x{off:X}"),
     }
 }
 
@@ -279,7 +279,7 @@ fn fmt_mem(m: &Mem) -> String {
         MemBase::Bx => fmt_indexed("bx", m.disp),
         MemBase::Direct => format!("0x{:X}", m.disp as u16),
     };
-    format!("{}[{}]", seg_prefix, inside)
+    format!("{seg_prefix}[{inside}]")
 }
 
 fn fmt_indexed(base: &str, disp: i16) -> String {
@@ -297,7 +297,7 @@ fn fmt_count(c: ShiftCount) -> String {
     match c {
         ShiftCount::One => "1".to_string(),
         ShiftCount::Cl => "cl".to_string(),
-        ShiftCount::Imm8(v) => format!("0x{:X}", v),
+        ShiftCount::Imm8(v) => format!("0x{v:X}"),
     }
 }
 
@@ -317,7 +317,7 @@ fn fmt_floating(operand: &FloatingPointOperand) -> String {
 
 fn fmt_port(p: &PortAddr) -> String {
     match p {
-        PortAddr::Imm8(v) => format!("0x{:X}", v),
+        PortAddr::Imm8(v) => format!("0x{v:X}"),
         PortAddr::Dx => "dx".to_string(),
     }
 }
@@ -332,7 +332,7 @@ fn fmt_jmp_target(t: &JmpTarget) -> String {
             let sign = if *v < 0 { "-" } else { "" };
             format!("near {}0x{:X}", sign, v.unsigned_abs())
         }
-        JmpTarget::Far { seg, off } => format!("far 0x{:X}:0x{:X}", seg, off),
+        JmpTarget::Far { seg, off } => format!("far 0x{seg:X}:0x{off:X}"),
         // 0xFF /4: NASM infers near JMP from the r/m16 operand.
         JmpTarget::IndirectNear(op) => fmt_op(op),
         // 0xFF /5: the memory-only m16:16 form needs an explicit `far` prefix.
@@ -346,7 +346,7 @@ fn fmt_call_target(t: &CallTarget) -> String {
             let sign = if *v < 0 { "-" } else { "" };
             format!("near {}0x{:X}", sign, v.unsigned_abs())
         }
-        CallTarget::Far { seg, off } => format!("far 0x{:X}:0x{:X}", seg, off),
+        CallTarget::Far { seg, off } => format!("far 0x{seg:X}:0x{off:X}"),
         // 0xFF /2: NASM infers near CALL from the r/m16 operand.
         CallTarget::IndirectNear(op) => fmt_op(op),
         // 0xFF /3: memory-only far CALL through m16:16.

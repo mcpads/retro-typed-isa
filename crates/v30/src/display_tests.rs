@@ -542,12 +542,7 @@ fn display_flag_mnemonics() {
         };
         // A 16-character byte field, one space, and the mnemonic.
         let expected = format!("0000:0100  {:<16} {}", format!("{:02X}", opcode), mnemonic);
-        assert_eq!(
-            format_line(&insn),
-            expected,
-            "incorrect {:?} rendering",
-            kind
-        );
+        assert_eq!(format_line(&insn), expected, "incorrect {kind:?} rendering");
     }
 }
 
