@@ -54,6 +54,13 @@ clear the low four address bits **after** adding the displacement.
 require alignment and retain the original effective address. This model
 does not dispatch alignment exceptions.
 
+R5900 store reads name the selected GPR bytes. Merge loads also read
+the retained bytes. For LWR the table on p. 83 resolves an inconsistent
+byte test on p. 82. Loading the entire low word sign-extends it, while
+a partial load preserves bits 63..32. For PSP quadword merges the first
+required component is W on the left and X on the right. An unknown base
+makes the other components conditional.
+
 ## PlayStation R3000A
 
 Crate source for [`psx-r3000a`](../../crates/psx-r3000a/src/lib.rs)

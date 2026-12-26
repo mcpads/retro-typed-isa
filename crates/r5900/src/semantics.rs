@@ -1192,21 +1192,21 @@ fn main_memory_accesses(
     accesses: &mut Vec<LocationAccess<Location>>,
     references: &mut Vec<StaticReference<Reference>>,
 ) {
-    let (load, width, register_width) = match form {
-        InstructionForm::Lb | InstructionForm::Lbu => (true, MemoryWidth::Known(1), 8),
-        InstructionForm::Lh | InstructionForm::Lhu => (true, MemoryWidth::Known(2), 8),
-        InstructionForm::Lw | InstructionForm::Lwu => (true, MemoryWidth::Known(4), 8),
-        InstructionForm::Lwl | InstructionForm::Lwr => (true, MemoryWidth::Merge(4), 8),
-        InstructionForm::Ld => (true, MemoryWidth::Known(8), 8),
-        InstructionForm::Ldl | InstructionForm::Ldr => (true, MemoryWidth::Merge(8), 8),
-        InstructionForm::Lq => (true, MemoryWidth::Known(16), 16),
-        InstructionForm::Sb => (false, MemoryWidth::Known(1), 8),
-        InstructionForm::Sh => (false, MemoryWidth::Known(2), 8),
-        InstructionForm::Sw => (false, MemoryWidth::Known(4), 8),
-        InstructionForm::Swl | InstructionForm::Swr => (false, MemoryWidth::Merge(4), 8),
-        InstructionForm::Sd => (false, MemoryWidth::Known(8), 8),
-        InstructionForm::Sdl | InstructionForm::Sdr => (false, MemoryWidth::Merge(8), 8),
-        InstructionForm::Sq => (false, MemoryWidth::Known(16), 16),
+    let (load, width) = match form {
+        InstructionForm::Lb | InstructionForm::Lbu => (true, MemoryWidth::Known(1)),
+        InstructionForm::Lh | InstructionForm::Lhu => (true, MemoryWidth::Known(2)),
+        InstructionForm::Lw | InstructionForm::Lwu => (true, MemoryWidth::Known(4)),
+        InstructionForm::Lwl | InstructionForm::Lwr => (true, MemoryWidth::Merge(4)),
+        InstructionForm::Ld => (true, MemoryWidth::Known(8)),
+        InstructionForm::Ldl | InstructionForm::Ldr => (true, MemoryWidth::Merge(8)),
+        InstructionForm::Lq => (true, MemoryWidth::Known(16)),
+        InstructionForm::Sb => (false, MemoryWidth::Known(1)),
+        InstructionForm::Sh => (false, MemoryWidth::Known(2)),
+        InstructionForm::Sw => (false, MemoryWidth::Known(4)),
+        InstructionForm::Swl | InstructionForm::Swr => (false, MemoryWidth::Merge(4)),
+        InstructionForm::Sd => (false, MemoryWidth::Known(8)),
+        InstructionForm::Sdl | InstructionForm::Sdr => (false, MemoryWidth::Merge(8)),
+        InstructionForm::Sq => (false, MemoryWidth::Known(16)),
         _ => unreachable!(),
     };
     read_gpr(accesses, base, 8);
@@ -1227,30 +1227,17 @@ fn main_memory_accesses(
         },
     };
     let memory = Location::Memory(access);
+    if let MemoryWidth::Merge(width) = width {
+        merge_input(accesses, register, access, width, load);
+    }
     if load {
         read(accesses, memory, AccessOccurrence::Always);
-        if let MemoryWidth::Merge(size) = width
-            && register != GeneralRegister::ZERO
-            && register != base
-        {
-            let old = Location::General(GeneralStorage {
-                register,
-                byte_offset: 0,
-                byte_len: register_width,
-            });
-            if base != GeneralRegister::ZERO {
-                read(accesses, old, AccessOccurrence::Conditional);
-            } else if access
-                .bytes()
-                .offsets(0)
-                .is_some_and(|r| r.len() < usize::from(size))
-            {
-                read(accesses, old, AccessOccurrence::Always);
-            }
-        }
-        write_gpr(accesses, register, register_width, AccessOccurrence::Always);
+        let bytes = if form == InstructionForm::Lq { 16 } else { 8 };
+        write_gpr(accesses, register, bytes, AccessOccurrence::Always);
     } else {
-        read_gpr(accesses, register, register_width);
+        if let MemoryWidth::Known(bytes) = width {
+            read_gpr(accesses, register, bytes);
+        }
         write(accesses, memory, AccessOccurrence::Always);
     }
     add_memory_reference(
@@ -1262,6 +1249,58 @@ fn main_memory_accesses(
             ReferenceKind::Write
         },
     );
+}
+
+// A left transfer uses the high end of the word or doubleword. A right
+// transfer uses the low end. A load needs the complementary, retained bytes.
+// LWR preserves bits 63..32 unless the sign bit is loaded (EE Core p. 83).
+fn merge_input(
+    accesses: &mut Vec<LocationAccess<Location>>,
+    register: GeneralRegister,
+    access: MemoryLocation,
+    width: u8,
+    load: bool,
+) {
+    use AccessOccurrence::{Always, Conditional};
+    if register == GeneralRegister::ZERO || register == access.address.base {
+        // The address already reads the complete low doubleword.
+        return;
+    }
+    let left = matches!(access.selection, ByteSelection::Through { .. });
+    let mut input = |byte_offset, byte_len, occurrence| {
+        read(
+            accesses,
+            Location::General(GeneralStorage {
+                register,
+                byte_offset,
+                byte_len,
+            }),
+            occurrence,
+        );
+    };
+    if access.address.base == GeneralRegister::ZERO {
+        let n = access.bytes().offsets(0).expect("word or doubleword").len() as u8;
+        if load {
+            if n < width {
+                if left {
+                    input(0, width - n, Always);
+                } else {
+                    input(n, 8 - n, Always);
+                }
+            }
+        } else {
+            input(if left { width - n } else { 0 }, n, Always);
+        }
+    } else if load {
+        if left {
+            input(0, width - 1, Conditional);
+        } else {
+            input(1, 7, Conditional);
+        }
+    } else {
+        input(if left { width - 1 } else { 0 }, 1, Always);
+        input(if left { 0 } else { 1 }, width - 1, Conditional);
+    }
 }
 
 fn floating_memory_accesses(

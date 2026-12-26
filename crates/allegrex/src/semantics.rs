@@ -1197,7 +1197,6 @@ fn vfpu_accesses(
                 },
             };
             let memory = Location::Memory(access);
-            let vector = vfpu_vector(*vector, size);
             let store = matches!(
                 operation,
                 VfpuOperation::Store
@@ -1206,11 +1205,23 @@ fn vfpu_accesses(
                     | VfpuOperation::StoreRight
             );
             if store {
-                read(accesses, vector, AccessOccurrence::Always);
+                if matches!(width, MemoryWidth::Merge(_)) {
+                    read_store_lanes(accesses, *vector, access);
+                } else {
+                    read(
+                        accesses,
+                        vfpu_vector(*vector, size),
+                        AccessOccurrence::Always,
+                    );
+                }
                 write(accesses, memory, AccessOccurrence::Always);
             } else {
                 read(accesses, memory, AccessOccurrence::Always);
-                write(accesses, vector, AccessOccurrence::Always);
+                write(
+                    accesses,
+                    vfpu_vector(*vector, size),
+                    AccessOccurrence::Always,
+                );
             }
             add_memory_reference(
                 references,
@@ -1518,6 +1529,41 @@ fn vfpu_accesses(
             );
             prefix_state(accesses);
         }
+    }
+}
+
+// SVL.Q takes the most significant words, SVR.Q the least significant.
+// With an unknown base the first such word is the only guaranteed input.
+fn read_store_lanes(
+    accesses: &mut Vec<LocationAccess<Location>>,
+    vector: VectorRegister,
+    access: MemoryLocation,
+) {
+    let size = VectorSize::Quad;
+    let left = matches!(access.selection, ByteSelection::Through { .. });
+    let count = (access.address.base == GeneralRegister::ZERO).then(|| {
+        access
+            .bytes()
+            .offsets(0)
+            .expect("quadword of 32-bit elements")
+            .len()
+            / 4
+    });
+    for (i, &component) in active_components(size).iter().enumerate() {
+        let rank = if left { 3 - i } else { i };
+        if count.is_some_and(|n| rank >= n) {
+            continue;
+        }
+        let occurrence = if rank == 0 || count.is_some() {
+            AccessOccurrence::Always
+        } else {
+            AccessOccurrence::Conditional
+        };
+        read(
+            accesses,
+            vfpu_vector_lane(vector, size, component),
+            occurrence,
+        );
     }
 }
 
