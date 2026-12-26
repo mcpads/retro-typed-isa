@@ -648,11 +648,8 @@ fn instruction_accesses(
         | Xor { dest, src } => {
             read_operand(src, at, segment_override, occurrence, accesses, references);
             read_write_operand(dest, at, segment_override, occurrence, accesses, references);
-            if matches!(instruction, And { .. } | Or { .. } | Xor { .. }) {
-                write_logic_flags(accesses, occurrence);
-            } else {
-                write_arithmetic_flags(accesses, occurrence);
-            }
+            // An undefined AC also invalidates the previous flag value.
+            write_arithmetic_flags(accesses, occurrence);
         }
         Adc { dest, src } | Sbb { dest, src } => {
             read_flag(accesses, Flag::Carry, occurrence);
@@ -668,7 +665,7 @@ fn instruction_accesses(
         Test { a, b } => {
             read_operand(a, at, segment_override, occurrence, accesses, references);
             read_operand(b, at, segment_override, occurrence, accesses, references);
-            write_logic_flags(accesses, occurrence);
+            write_arithmetic_flags(accesses, occurrence);
         }
         Inc { dest } | Dec { dest } => {
             read_write_operand(dest, at, segment_override, occurrence, accesses, references);
@@ -913,10 +910,9 @@ fn instruction_accesses(
             write_register16(accesses, Register16::DX, occurrence);
         }
         Aaa | Aas => {
-            read_register16(accesses, Register16::AX, occurrence);
-            write_register16(accesses, Register16::AX, occurrence);
+            read_write_register8(accesses, Register8::AL, occurrence);
+            read_write_register8(accesses, Register8::AH, AccessOccurrence::Conditional);
             read_flag(accesses, Flag::AuxiliaryCarry, occurrence);
-            read_flag(accesses, Flag::Carry, occurrence);
             write_arithmetic_flags(accesses, occurrence);
         }
         Daa | Das => {
@@ -931,13 +927,13 @@ fn instruction_accesses(
                 exception_accesses(0, occurrence, accesses, references);
             } else {
                 write_register16(accesses, Register16::AX, occurrence);
-                write_logic_flags(accesses, occurrence);
+                write_arithmetic_flags(accesses, occurrence);
             }
         }
         Aad { .. } => {
             read_register16(accesses, Register16::AX, occurrence);
             write_register16(accesses, Register16::AX, occurrence);
-            write_logic_flags(accesses, occurrence);
+            write_arithmetic_flags(accesses, occurrence);
         }
         Enter {
             frame_size: _,
@@ -1981,18 +1977,6 @@ fn write_arithmetic_flags(
         Flag::Carry,
         Flag::Parity,
         Flag::AuxiliaryCarry,
-        Flag::Zero,
-        Flag::Sign,
-        Flag::Overflow,
-    ] {
-        write_flag(accesses, flag, occurrence);
-    }
-}
-
-fn write_logic_flags(accesses: &mut Vec<LocationAccess<Location>>, occurrence: AccessOccurrence) {
-    for flag in [
-        Flag::Carry,
-        Flag::Parity,
         Flag::Zero,
         Flag::Sign,
         Flag::Overflow,

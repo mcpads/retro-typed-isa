@@ -790,14 +790,30 @@ fn derive_accesses(
         Operation::AsciiAdjustAfterAddition | Operation::AsciiAdjustAfterSubtraction => {
             ascii_adjust(accesses)
         }
-        Operation::AsciiAdjustAfterMultiply | Operation::AsciiAdjustBeforeDivision => {
-            ascii_multiply_divide(instruction, accesses);
-            if instruction.operation() == Operation::AsciiAdjustAfterMultiply
-                && immediate_byte(instruction) == Some(0)
-            {
+        Operation::AsciiAdjustAfterMultiply => {
+            read(
+                accesses,
+                Location::GeneralRegister(GeneralRegister::Byte(Register8::Al)),
+                AccessOccurrence::Always,
+            );
+            if immediate_byte(instruction) == Some(0) {
                 exception_entry(AccessOccurrence::Always, accesses);
                 push_interrupt_frame(instruction, at, AccessOccurrence::Always, accesses);
+            } else {
+                write(
+                    accesses,
+                    Location::GeneralRegister(GeneralRegister::Word(Register16::Ax)),
+                    AccessOccurrence::Always,
+                );
+                write_arithmetic_flags(accesses, AccessOccurrence::Always);
             }
+        }
+        Operation::AsciiAdjustBeforeDivision => {
+            read_write(
+                accesses,
+                Location::GeneralRegister(GeneralRegister::Word(Register16::Ax)),
+            );
+            write_arithmetic_flags(accesses, AccessOccurrence::Always);
         }
         Operation::Translate => translate_accesses(instruction, at, accesses),
         Operation::StoreAhIntoFlags => store_ah_into_flags(accesses),
@@ -881,17 +897,7 @@ fn binary_accesses(
     ) {
         read_flag(accesses, Flag::Carry, AccessOccurrence::Always);
     }
-    if matches!(
-        operation,
-        BinaryOperation::And
-            | BinaryOperation::Or
-            | BinaryOperation::ExclusiveOr
-            | BinaryOperation::Test
-    ) {
-        write_logic_flags(accesses, AccessOccurrence::Always);
-    } else {
-        write_arithmetic_flags(accesses, AccessOccurrence::Always);
-    }
+    write_arithmetic_flags(accesses, AccessOccurrence::Always);
 }
 
 fn unary_accesses(
@@ -2090,32 +2096,23 @@ fn decimal_adjust(accesses: &mut Vec<LocationAccess<Location>>) {
         accesses,
         Location::GeneralRegister(GeneralRegister::Byte(Register8::Al)),
     );
-    read_write_flag(accesses, Flag::AuxiliaryCarry, AccessOccurrence::Always);
-    read_write_flag(accesses, Flag::Carry, AccessOccurrence::Always);
-    for flag in [Flag::Parity, Flag::Zero, Flag::Sign] {
-        write_flag(accesses, flag, AccessOccurrence::Always);
-    }
+    read_flag(accesses, Flag::AuxiliaryCarry, AccessOccurrence::Always);
+    read_flag(accesses, Flag::Carry, AccessOccurrence::Always);
+    write_arithmetic_flags(accesses, AccessOccurrence::Always);
 }
 
 fn ascii_adjust(accesses: &mut Vec<LocationAccess<Location>>) {
     read_write(
         accesses,
-        Location::GeneralRegister(GeneralRegister::Word(Register16::Ax)),
+        Location::GeneralRegister(GeneralRegister::Byte(Register8::Al)),
     );
-    read_write_flag(accesses, Flag::AuxiliaryCarry, AccessOccurrence::Always);
-    read_write_flag(accesses, Flag::Carry, AccessOccurrence::Always);
-}
-
-fn ascii_multiply_divide(instruction: &Instruction, accesses: &mut Vec<LocationAccess<Location>>) {
-    read_write(
+    read_write_occurrence(
         accesses,
-        Location::GeneralRegister(GeneralRegister::Word(Register16::Ax)),
+        Location::GeneralRegister(GeneralRegister::Byte(Register8::Ah)),
+        AccessOccurrence::Conditional,
     );
-    if instruction.operation() == Operation::AsciiAdjustAfterMultiply
-        && immediate_byte(instruction) != Some(0)
-    {
-        write_logic_flags(accesses, AccessOccurrence::Always);
-    }
+    read_flag(accesses, Flag::AuxiliaryCarry, AccessOccurrence::Always);
+    write_arithmetic_flags(accesses, AccessOccurrence::Always);
 }
 
 fn translate_accesses(
@@ -2242,23 +2239,12 @@ fn read_condition(
     }
 }
 
+// PRM Appendix C. Both modified and undefined results invalidate old
+// values. These accesses do not assign a value to an undefined flag.
 fn write_arithmetic_flags(
     accesses: &mut Vec<LocationAccess<Location>>,
     occurrence: AccessOccurrence,
 ) {
-    for flag in [
-        Flag::Carry,
-        Flag::Parity,
-        Flag::AuxiliaryCarry,
-        Flag::Zero,
-        Flag::Sign,
-        Flag::Overflow,
-    ] {
-        write_flag(accesses, flag, occurrence);
-    }
-}
-
-fn write_logic_flags(accesses: &mut Vec<LocationAccess<Location>>, occurrence: AccessOccurrence) {
     for flag in [
         Flag::Carry,
         Flag::Parity,

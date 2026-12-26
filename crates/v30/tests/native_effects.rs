@@ -421,3 +421,43 @@ fn repeat_tests_the_current_comparison_result_after_the_count_guard() {
         Some(Always)
     );
 }
+
+#[test]
+fn unpacked_decimal_adjust_consumes_ac_and_produces_cy() {
+    // NEC ADJBA and ADJBS, pp. 21–22. The AH adjustment is guarded.
+    for op in [0x37, 0x3f] {
+        let f = facts(&[op]);
+        assert_eq!(access(&f, Read, L::Flag(Flag::Carry)), None);
+        assert_eq!(
+            access(&f, Read, L::Flag(Flag::AuxiliaryCarry)),
+            Some(Always)
+        );
+        assert_eq!(access(&f, Write, L::Flag(Flag::Carry)), Some(Always));
+        for k in [Read, Write] {
+            assert_eq!(access(&f, k, L::Register16(W::AX)), None);
+            assert_eq!(access(&f, k, L::Register8(B::AL)), Some(Always));
+            assert_eq!(access(&f, k, L::Register8(B::AH)), Some(Conditional));
+        }
+    }
+}
+
+#[test]
+fn undefined_auxiliary_carry_is_not_an_unchanged_flag() {
+    // NEC Table 2-1 distinguishes U from a blank entry in the flag table.
+    // AND, OR, XOR, TEST, CVTBD and CVTDB mark AC as U.
+    for bytes in [
+        [0x24, 1],
+        [0x0c, 1],
+        [0x34, 1],
+        [0xa8, 1],
+        [0xd4, 10],
+        [0xd5, 10],
+    ] {
+        let f = facts(&bytes);
+        assert_eq!(
+            access(&f, Write, L::Flag(Flag::AuxiliaryCarry)),
+            Some(Always),
+            "{bytes:02x?}"
+        );
+    }
+}
