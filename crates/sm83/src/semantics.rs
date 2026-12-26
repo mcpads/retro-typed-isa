@@ -725,22 +725,20 @@ fn access_with_occurrence(
 }
 
 pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRelation {
+    use Location::Memory;
+    use MemoryAddress::{Direct, HighPageC};
     if left == right {
         return StorageRelation::Same;
     }
     match (left, right) {
-        (
-            Location::Memory(MemoryAddress::Direct(left)),
-            Location::Memory(MemoryAddress::Direct(right)),
-        ) => {
-            if left == right {
-                StorageRelation::Same
-            } else {
-                StorageRelation::Disjoint
-            }
+        (Memory(Direct(_)), Memory(Direct(_))) => StorageRelation::Disjoint,
+        // LDH [C],A and LDH A,[C] use $FF00 + the unsigned C byte.
+        (Memory(Direct(n)), Memory(HighPageC)) | (Memory(HighPageC), Memory(Direct(n)))
+            if *n < 0xff00 =>
+        {
+            StorageRelation::Disjoint
         }
-        (Location::Memory(_), Location::Memory(_)) => StorageRelation::Unknown,
-        (Location::Memory(_), _) | (_, Location::Memory(_)) => StorageRelation::Disjoint,
+        (Memory(_), Memory(_)) => StorageRelation::Unknown,
         _ => StorageRelation::Disjoint,
     }
 }
