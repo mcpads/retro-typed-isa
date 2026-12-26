@@ -22,6 +22,16 @@ impl Reg8 {
     /// The bh register or complete selector set.
     pub const BH: Reg8 = Reg8(7);
 
+    /// Word containing this byte (NEC V Series Table 2-6 and Appendix A.1).
+    pub const fn parent(self) -> Reg16 {
+        Reg16(self.0 & 3)
+    }
+
+    /// Whether this selector names bits 15 through 8 of its word.
+    pub const fn is_high(self) -> bool {
+        self.0 & 4 != 0
+    }
+
     /// Returns the conventional assembly register or condition name.
     pub fn name(self) -> &'static str {
         match self.0 {
@@ -75,6 +85,16 @@ impl Reg16 {
     pub const SI: Reg16 = Reg16(6);
     /// The di register or complete selector set.
     pub const DI: Reg16 = Reg16(7);
+
+    /// Low and high byte selectors, in that order, for AX, CX, DX and BX.
+    /// The pointer and index registers have no byte selectors.
+    pub const fn byte_registers(self) -> Option<(Reg8, Reg8)> {
+        if self.0 < 4 {
+            Some((Reg8(self.0), Reg8(self.0 + 4)))
+        } else {
+            None
+        }
+    }
 
     /// Returns the conventional assembly register or condition name.
     pub fn name(self) -> &'static str {

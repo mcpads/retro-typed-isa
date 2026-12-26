@@ -410,6 +410,10 @@ name = "thumb"
 required-features = ["arm7tdmi"]
 
 [[test]]
+name = "v30"
+required-features = ["v30"]
+
+[[test]]
 name = "value_closure"
 required-features = ["psx-r3000a"]
 

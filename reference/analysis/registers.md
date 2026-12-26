@@ -73,11 +73,24 @@ byte-route check can partition declared inputs at known conditions. It
 requires an exact flag value for every decision and excludes calls, stack
 effects, memory reads, indirect transfers, loops and device behavior.
 
+### V30
+
+`Register8::parent`, `Register8::is_high` and `Register16::byte_registers`
+describe the four split registers in [NEC Appendix A.1](https://www.renesas.com/en/document/mah/16-bit-v-seriestm-instruction#page=198).
+MOV, XCHG, CBW and CWD can use known byte or word inputs. Track both
+halves to retain a common byte across a join of different words. For
+example, after AX = $1234 or $1278, AH = $12 on both paths. Writing
+AL = $56 then establishes AX = $1256. An unknown source invalidates
+the destination byte and its word. See [register examples](../../crates/program-analysis/tests/v30.rs).
+
 ### W65C816
 
 For W65C816 transfers, track the source and destination views. In M8/X16
 track both accumulator bytes to follow `LDA #high / XBA / LDA #low / TAX`.
-If B is missing, the resulting X is unknown. With X8 an index transfer to
+If B is missing, the resulting X is unknown. A known full C supplies A
+and B. XBA can also swap a known C when only that view is tracked.
+In X16 the low and high views follow a known word. SEP with bit 4 set
+clears both high index bytes. With X8 an index transfer to
 a wide accumulator zero-extends. Emulation forces the stack high byte to
 one on TXS and TCS. These rules apply within a fixed decode profile.
 
@@ -196,11 +209,13 @@ The policy sees values before the instruction for address operands and
 after the instruction for results. At a delayed call, check arguments
 after the slot. On return only fixed architectural constants remain.
 Delayed, conditional, unresolved and unsupported writes lose their values.
-A single unconditional write with a known storage overlap can supply a
-constant only if the profile accounts for every bit in the requested view.
-This refinement retains possible earlier definitions. It applies to MC68000
-data registers. All other views and profiles retain conservative invalidation,
-including V30 subregisters, status aliases and unknown register banks.
+A known overlap can supply a constant only if the profile accounts for
+every bit in the requested view. MC68000 data registers, V30 byte and
+word registers and W65C816 accumulator and index views use this rule.
+`RegisterProfile::combined_constant` is reserved for multiple unconditional
+overlapping writes such as XCHG AL,AH or XBA. It reads the original input
+for both halves. Possible earlier definitions are retained. Conditional
+writes, unresolved aliases and unknown register banks cannot use this rule.
 Memory contents, physical aliases and callee behavior remain outside
 this analysis.
 

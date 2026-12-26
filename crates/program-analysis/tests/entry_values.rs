@@ -110,7 +110,7 @@ fn exact_word_expressions_use_unsigned_comparison_and_only_the_low_product() {
 }
 
 #[test]
-fn partial_writes_invalidate_a_wider_register_and_reject_input_assumptions() {
+fn partial_writes_retain_known_bits_and_reject_input_assumptions() {
     use v30::{
         AnalysisPoint, CodeLocation, Instruction::*, InterruptState, Location, Operand::*,
         Register8 as B, Register16 as W, V30,
@@ -144,7 +144,7 @@ fn partial_writes_invalidate_a_wider_register_and_reject_input_assumptions() {
         |step, _, before, after| {
             if step.index == 1 {
                 assert_eq!(before.get(&ax), Constant(0x1234));
-                assert_eq!(after.get(&ax), Unknown);
+                assert_eq!(after.get(&ax), Constant(0x1256));
                 assert_eq!(after.get(&al), Constant(0x56));
             }
             Ok::<_, &str>(if step.index == 2 { Exit } else { Continue })

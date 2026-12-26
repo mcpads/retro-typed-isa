@@ -184,15 +184,12 @@ impl<L: Clone + Eq> RegisterValues<L> {
                 .is_some_and(|l| S::storage_relation(l, location) != StorageRelation::Disjoint)
             {
                 *value = RegisterValue::Unknown;
-            } else if let Some(k) = effects.overlap {
-                *value = S::overlapping_constant(
-                    instruction,
-                    point,
-                    location,
-                    &semantics.location_accesses[k].location,
-                    |l| self.get(l).constant(),
-                )
-                .into();
+            } else if let Some(overlap) = effects.overlap {
+                *value = overlap
+                    .constant::<S>(instruction, point, location, semantics, |l| {
+                        self.get(l).constant()
+                    })
+                    .into();
             } else if effects.possible {
                 *value = RegisterValue::Unknown;
             } else if effects.exact {

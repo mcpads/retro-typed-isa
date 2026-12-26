@@ -116,6 +116,18 @@ pub trait RegisterProfile: StaticSemantics {
     ) -> Option<u32> {
         None
     }
+    /// Fold multiple unconditional writes to overlapping views of one
+    /// location. The profile must account for every bit using the state
+    /// before the instruction, e.g. for an exchange of two halves. No
+    /// conditional, exact or unresolved alias participates in this case.
+    fn combined_constant(
+        _ins: &Self::Instruction,
+        _at: &Self::AnalysisPoint,
+        _location: &Self::Location,
+        _read: impl Fn(&Self::Location) -> Option<u32>,
+    ) -> Option<u32> {
+        None
+    }
     /// A direct load from an explicitly supplied immutable literal pool.
     /// The byte order and any extension are specific to the profile. Return
     /// None for an unsupported load or an absent word.
@@ -160,8 +172,34 @@ fn invalid_register<S: RegisterProfile>(locations: &[S::Location]) -> Option<usi
 struct Writes {
     exact: bool,
     possible: bool,
-    // Access index only when exactly one write affects this view.
-    overlap: Option<usize>,
+    overlap: Option<Overlap>,
+}
+
+enum Overlap {
+    One(usize),
+    Several,
+}
+
+impl Overlap {
+    fn constant<S: RegisterProfile>(
+        self,
+        ins: &S::Instruction,
+        point: &S::AnalysisPoint,
+        location: &S::Location,
+        facts: &ProfileSemantics<S>,
+        read: impl Fn(&S::Location) -> Option<u32>,
+    ) -> Option<u32> {
+        match self {
+            Self::One(k) => S::overlapping_constant(
+                ins,
+                point,
+                location,
+                &facts.location_accesses[k].location,
+                read,
+            ),
+            Self::Several => S::combined_constant(ins, point, location, read),
+        }
+    }
 }
 
 fn writes<S: RegisterProfile>(facts: &ProfileSemantics<S>, l: &S::Location) -> Writes {
@@ -177,7 +215,11 @@ fn writes<S: RegisterProfile>(facts: &ProfileSemantics<S>, l: &S::Location) -> W
                 result.overlap = None;
             }
             StorageRelation::Overlapping if access.occurrence == AccessOccurrence::Always => {
-                result.overlap = (!result.possible && !result.exact).then_some(i);
+                result.overlap = match result.overlap {
+                    Some(_) => Some(Overlap::Several),
+                    None if !result.possible && !result.exact => Some(Overlap::One(i)),
+                    None => None, // A conflicting write already invalidated this view.
+                };
                 result.possible = true;
             }
             _ => {
@@ -441,14 +483,9 @@ where
                         .definitions
                         .extend(state.settled[j].definitions.iter().copied());
                 }
-                if let Some(k) = overlap {
-                    value.constant = S::overlapping_constant(
-                        ins(i),
-                        &item.point,
-                        l,
-                        &item.semantics.location_accesses[k].location,
-                        read,
-                    );
+                if let Some(overlap) = overlap {
+                    value.constant =
+                        overlap.constant::<S>(ins(i), &item.point, l, &item.semantics, read);
                 } else if exact && !possible {
                     value.constant = literal
                         .as_ref()

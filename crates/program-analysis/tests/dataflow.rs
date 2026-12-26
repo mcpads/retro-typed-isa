@@ -293,7 +293,7 @@ fn partial_register_write_retains_the_upper_byte_definition() {
         std::slice::from_ref(&ax),
     )
     .unwrap();
-    assert_eq!(a.before(2, &ax).unwrap().constant, None);
+    assert_eq!(a.before(2, &ax).unwrap().constant, Some(7));
     assert_eq!(
         a.before(2, &ax).unwrap().definitions,
         BTreeSet::from([Write(0), Write(1)])

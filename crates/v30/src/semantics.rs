@@ -2140,12 +2140,12 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
     match (left, right) {
         (Location::Register16(word), Location::Register8(byte))
         | (Location::Register8(byte), Location::Register16(word))
-            if byte_parent(*byte) == *word =>
+            if byte.parent() == *word =>
         {
             Overlapping
         }
         (Location::Register8(left), Location::Register8(right))
-            if byte_parent(*left) == byte_parent(*right) =>
+            if left.parent() == right.parent() =>
         {
             Disjoint
         }
@@ -2166,16 +2166,6 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
         ) => range_relation(u16::from(*left), *left_len, u16::from(*right), *right_len),
         (Location::Port { .. }, Location::Port { .. }) => Unknown,
         _ => Disjoint,
-    }
-}
-
-fn byte_parent(register: Register8) -> Register16 {
-    match register.index() & 3 {
-        0 => Register16::AX,
-        1 => Register16::CX,
-        2 => Register16::DX,
-        3 => Register16::BX,
-        _ => unreachable!(),
     }
 }
 

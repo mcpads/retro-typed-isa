@@ -88,3 +88,107 @@ fn emulation_alone_forces_stack_page_one() {
         assert_eq!(f.after(2, &c).unwrap().constant, Some(expected));
     }
 }
+
+// WDC §§2.4, 2.7 and Table 5-7. C is B:A in either M state. XBA
+// exchanges the two bytes, even when no byte view was requested.
+#[test]
+fn wide_loads_and_exchanges_keep_the_accumulator_views_consistent() {
+    use w65c816::W65C816M16X16;
+    let m = CpuMode::NATIVE_M16_X16;
+    let c = Register(Accumulator(Full));
+    let a = Register(Accumulator(Low));
+    let b = Register(Accumulator(High));
+    let x = Register(X(Sixteen));
+    let xl = Register(X(Eight));
+    let xh = Register(XHigh);
+    let ops = code(&[0xa9, 0x80, 0x3f, 0xeb, 0xaa, 0x60], m);
+    for registers in [
+        vec![c.clone(), x.clone()],
+        vec![
+            a.clone(),
+            b.clone(),
+            c.clone(),
+            x.clone(),
+            xl.clone(),
+            xh.clone(),
+        ],
+    ] {
+        let f = RegisterAnalysis::<W65C816M16X16>::analyze(
+            &ops,
+            AnalysisPoint::new(ops[0].0, m),
+            &registers,
+        )
+        .unwrap();
+        assert_eq!(f.after(1, &c).unwrap().constant, Some(0x803f));
+        assert_eq!(f.after(2, &x).unwrap().constant, Some(0x803f));
+        if registers.contains(&a) {
+            assert_eq!(f.after(0, &a).unwrap().constant, Some(0x80));
+            assert_eq!(f.after(0, &b).unwrap().constant, Some(0x3f));
+            for r in [&a, &xl] {
+                assert_eq!(f.after(2, r).unwrap().constant, Some(0x3f));
+            }
+            for r in [&b, &xh] {
+                assert_eq!(f.after(2, r).unwrap().constant, Some(0x80));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_new_low_byte_needs_a_known_b_and_a_narrow_index_has_no_hidden_byte() {
+    let m = CpuMode::NATIVE_M8_X8;
+    let c = Register(Accumulator(Full));
+    let a = Register(Accumulator(Low));
+    let b = Register(Accumulator(High));
+    let x = Register(X(Sixteen));
+    let ops = code(
+        &[0xa9, 0xff, 0xeb, 0xa9, 0x34, 0xaa, 0xe8, 0xa5, 0x20, 0x60],
+        m,
+    );
+    let f = RegisterAnalysis::<W65C816M8X8>::analyze(
+        &ops,
+        AnalysisPoint::new(ops[0].0, m),
+        &[
+            c.clone(),
+            a.clone(),
+            b.clone(),
+            x.clone(),
+            Register(X(Eight)),
+        ],
+    )
+    .unwrap();
+    assert_eq!(f.after(0, &c).unwrap().constant, None);
+    assert_eq!(f.after(1, &c).unwrap().constant, None);
+    assert_eq!(f.after(2, &c).unwrap().constant, Some(0xff34));
+    assert_eq!(f.after(3, &x).unwrap().constant, Some(0x34));
+    assert_eq!(f.after(4, &x).unwrap().constant, Some(0x35));
+    assert_eq!(f.after(5, &c).unwrap().constant, None);
+    assert_eq!(f.after(5, &a).unwrap().constant, None);
+    assert_eq!(f.after(5, &b).unwrap().constant, Some(0xff));
+}
+
+#[test]
+fn sep_forces_both_high_index_bytes_to_zero_without_touching_the_low_bytes() {
+    use w65c816::W65C816M16X16;
+    let mode = CpuMode::NATIVE_M16_X16;
+    let ops = code(&[0xa2, 0x12, 0xff, 0xa0, 0x34, 0x80, 0xe2, 0x10], mode);
+    let f = RegisterAnalysis::<W65C816M16X16>::analyze(
+        &ops,
+        AnalysisPoint::new(ops[0].0, mode),
+        &[
+            Register(X(Sixteen)),
+            Register(Y(Sixteen)),
+            Register(XHigh),
+            Register(YHigh),
+        ],
+    )
+    .unwrap();
+    for (r, expected) in [
+        (X(Sixteen), 0x12),
+        (Y(Sixteen), 0x34),
+        (XHigh, 0),
+        (YHigh, 0),
+    ] {
+        assert_eq!(f.after(2, &Register(r)).unwrap().constant, Some(expected));
+    }
+}
