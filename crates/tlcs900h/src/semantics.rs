@@ -110,7 +110,7 @@ pub enum ImplicitState {
     StringDestination,
     /// Counter used by block/string and repeat operations.
     StringCounter,
-    /// Accumulator pair used by multiply-accumulate.
+    /// Legacy accumulator location. MULA names its encoded long register directly.
     MultiplyAccumulator,
 }
 
@@ -198,7 +198,7 @@ pub(crate) fn semantics(
     };
     let mut accesses = Vec::new();
     let mut references = Vec::new();
-    instruction_accesses(instruction, at, next, &mut accesses, &mut references);
+    instruction_accesses(instruction, at, &mut accesses, &mut references);
     Ok(InstructionSemantics {
         control_flow: control_flow(instruction, at, next),
         location_accesses: accesses,
@@ -217,7 +217,7 @@ fn control_flow(instruction: &Instruction, at: AnalysisPoint, next: AnalysisPoin
             fallthrough: None,
             delay_slot: None,
         },
-        Instruction::Main(M::Return | M::ReturnAndDeallocate(_)) => return_flow(None, next),
+        Instruction::Main(M::Return | M::ReturnAndDeallocate(_)) => return_flow(None),
         Instruction::Main(M::ReturnFromInterrupt) => ControlFlow {
             action: ControlAction::ExceptionReturn {
                 target: IndirectTarget::InterruptFrame,
@@ -294,7 +294,7 @@ fn control_flow(instruction: &Instruction, at: AnalysisPoint, next: AnalysisPoin
         Instruction::DestinationMemory(DestinationMemoryOperation {
             instruction: DestinationMemoryInstruction::Return(condition),
             ..
-        }) => return_flow(condition_fallthrough(condition, next), next),
+        }) if condition != Condition::False => return_flow(condition_fallthrough(condition, next)),
         _ => ControlFlow {
             action: ControlAction::Continue,
             fallthrough: Some(next),
@@ -329,7 +329,7 @@ fn linked_transfer(
     }
 }
 
-fn return_flow(fallthrough: Option<AnalysisPoint>, _next: AnalysisPoint) -> ControlFlow {
+fn return_flow(fallthrough: Option<AnalysisPoint>) -> ControlFlow {
     ControlFlow {
         action: ControlAction::Return {
             target: IndirectTarget::StackReturn,
@@ -368,12 +368,12 @@ fn conditional_indirect_transfer(
             delay_slot: None,
         };
     }
-    let target = resolved_address(address, next)
+    let target = direct_address(address)
         .map(|location| ControlTarget::Direct(AnalysisPoint { location, ..next }))
         .unwrap_or(ControlTarget::Indirect(IndirectTarget::EffectiveAddress(
             address,
         )));
-    let fallthrough = (condition != Condition::True).then_some(next);
+    let fallthrough = condition_fallthrough(condition, next);
     if link {
         linked_transfer(target, next, fallthrough)
     } else {
@@ -385,17 +385,16 @@ fn condition_fallthrough(condition: Condition, next: AnalysisPoint) -> Option<An
     (condition != Condition::True).then_some(next)
 }
 
-fn relative(next: AnalysisPoint, displacement: i32) -> AnalysisPoint {
+fn relative(base: AnalysisPoint, displacement: i32) -> AnalysisPoint {
     AnalysisPoint {
-        location: next.location.wrapping_add_signed(displacement) & 0x00ff_ffff,
-        ..next
+        location: base.location.wrapping_add_signed(displacement) & 0x00ff_ffff,
+        ..base
     }
 }
 
 fn instruction_accesses(
     instruction: &Instruction,
     at: AnalysisPoint,
-    next: AnalysisPoint,
     accesses: &mut Vec<LocationAccess<Location>>,
     references: &mut Vec<StaticReference<Reference>>,
 ) {
@@ -403,10 +402,10 @@ fn instruction_accesses(
         Instruction::Main(main) => main_accesses(main, at, accesses),
         Instruction::Register(operation) => register_accesses(operation, at, accesses),
         Instruction::SourceMemory(operation) => {
-            source_memory_accesses(operation, at, next, accesses, references)
+            source_memory_accesses(operation, at, accesses, references)
         }
         Instruction::DestinationMemory(operation) => {
-            destination_memory_accesses(operation, at, next, accesses, references)
+            destination_memory_accesses(operation, at, accesses, references)
         }
     }
 }
@@ -418,7 +417,7 @@ fn main_accesses(
 ) {
     use MainInstruction::*;
     match instruction {
-        Nop | Halt | JumpDirect16(_) | JumpDirect24(_) | CallRelative(_) => {}
+        Nop | Halt | JumpDirect16(_) | JumpDirect24(_) => {}
         PushStatus => {
             read(accesses, Location::Status, AccessOccurrence::Always);
             stack_write(accesses, 2);
@@ -474,10 +473,10 @@ fn main_accesses(
                 Location::Implicit(ImplicitState::Accumulator),
                 AccessOccurrence::Always,
             );
-            stack_write(accesses, 4);
+            stack_write(accesses, 1);
         }
         PopAccumulator => {
-            stack_read(accesses, 4);
+            stack_read(accesses, 1);
             write(
                 accesses,
                 Location::Implicit(ImplicitState::Accumulator),
@@ -487,13 +486,13 @@ fn main_accesses(
         ExchangeFlags => read_write(accesses, Location::Flags),
         PushFlags => {
             read(accesses, Location::Flags, AccessOccurrence::Always);
-            stack_write(accesses, 2);
+            stack_write(accesses, 1);
         }
         PopFlags => {
-            stack_read(accesses, 2);
+            stack_read(accesses, 1);
             write(accesses, Location::Flags, AccessOccurrence::Always);
         }
-        CallDirect16(_) | CallDirect24(_) => stack_write(accesses, 4),
+        CallDirect16(_) | CallDirect24(_) | CallRelative(_) => stack_write(accesses, 4),
         LoadCurrentImmediate {
             destination, size, ..
         } => write_current(accesses, at, destination, size, AccessOccurrence::Always),
@@ -559,17 +558,59 @@ fn register_accesses(
             read_write(accesses, target);
             write(accesses, Location::Flags, AccessOccurrence::Always);
         }
-        Link(_) | Unlink => {
+        Link(_) => {
             read_write(accesses, target);
-            read_write_implicit(accesses, ImplicitState::StackPointer);
+            stack_write(accesses, 4);
+        }
+        Unlink => {
+            // UNLK restores XSP from the frame register before the pop.
+            let frame = match operation.register {
+                RegisterEncoding::Current(reg) => OperandAddress::CurrentIndirect(reg),
+                RegisterEncoding::Extended(reg) => OperandAddress::Register(reg),
+            };
+            read_write(accesses, target);
+            memory_read(accesses, frame, 4, AccessOccurrence::Always);
+            write(
+                accesses,
+                Location::Implicit(ImplicitState::StackPointer),
+                AccessOccurrence::Always,
+            );
         }
         BitSearchForward | BitSearchBackward => {
             read(accesses, target, AccessOccurrence::Always);
             write(accesses, Location::Flags, AccessOccurrence::Always);
         }
         MultiplyAccumulate => {
-            read(accesses, target, AccessOccurrence::Always);
-            read_write_implicit(accesses, ImplicitState::MultiplyAccumulator);
+            // CPU900H-110. The word prefix describes the two factors.
+            // The selected register accumulates their product as a longword.
+            let xde = CurrentRegister::from_index(2);
+            let xhl = CurrentRegister::from_index(3);
+            for pointer in [xde, xhl] {
+                read_current(
+                    accesses,
+                    at,
+                    pointer,
+                    OperandSize::Long,
+                    AccessOccurrence::Always,
+                );
+                memory_read(
+                    accesses,
+                    OperandAddress::CurrentIndirect(pointer),
+                    2,
+                    AccessOccurrence::Always,
+                );
+            }
+            write_current(
+                accesses,
+                at,
+                xhl,
+                OperandSize::Long,
+                AccessOccurrence::Always,
+            );
+            read_write(
+                accesses,
+                register_location(at, operation.register, OperandSize::Long),
+            );
             write(accesses, Location::Flags, AccessOccurrence::Always);
         }
         DecrementJump(_) => {
@@ -687,13 +728,12 @@ fn register_accesses(
 fn source_memory_accesses(
     operation: SourceMemoryOperation,
     at: AnalysisPoint,
-    next: AnalysisPoint,
     accesses: &mut Vec<LocationAccess<Location>>,
     references: &mut Vec<StaticReference<Reference>>,
 ) {
     use SourceMemoryInstruction::*;
     let width = operation.size.byte_len() as u8;
-    address_inputs(accesses, at, operation.source);
+    address_inputs(accesses, at, operation.source, AccessOccurrence::Always);
     let memory = Location::Memory(MemoryLocation {
         address: EffectiveAddress::Operand(operation.source),
         byte_len: width,
@@ -828,7 +868,6 @@ fn source_memory_accesses(
     reference_for_memory(
         references,
         operation.source,
-        next,
         width,
         ReferenceKind::Read,
         AccessOccurrence::Always,
@@ -838,12 +877,25 @@ fn source_memory_accesses(
 fn destination_memory_accesses(
     operation: DestinationMemoryOperation,
     at: AnalysisPoint,
-    next: AnalysisPoint,
     accesses: &mut Vec<LocationAccess<Location>>,
     references: &mut Vec<StaticReference<Reference>>,
 ) {
     use DestinationMemoryInstruction::*;
-    address_inputs(accesses, at, operation.destination);
+    let occurrence = match operation.instruction {
+        Jump(condition) | Call(condition) | Return(condition) => {
+            read_condition(accesses, condition);
+            match condition {
+                Condition::False => return,
+                Condition::True => AccessOccurrence::Always,
+                _ => AccessOccurrence::Conditional,
+            }
+        }
+        _ => AccessOccurrence::Always,
+    };
+    // B0 is part of the RET cc opcode, not an XWA operand.
+    if !matches!(operation.instruction, Return(_)) {
+        address_inputs(accesses, at, operation.destination, occurrence);
+    }
     match operation.instruction {
         LoadImmediateByte(_) => {
             memory_write(accesses, operation.destination, 1, AccessOccurrence::Always)
@@ -905,23 +957,15 @@ fn destination_memory_accesses(
                 AccessOccurrence::Always,
             );
         }
-        Jump(condition) | Call(condition) => {
-            read_condition(accesses, condition);
-            if matches!(operation.instruction, Call(_)) {
-                stack_write(accesses, 4);
-            }
-        }
-        Return(condition) => {
-            read_condition(accesses, condition);
-            stack_read_conditional(accesses, 4, condition_occurrence(condition));
-        }
+        Jump(_) => {}
+        Call(_) => stack_access(accesses, 4, AccessKind::Write, occurrence),
+        Return(_) => stack_access(accesses, 4, AccessKind::Read, occurrence),
     }
 
     match operation.instruction {
         LoadImmediateByte(_) | PopByte | LoadFromDirect16Byte(_) => reference_for_memory(
             references,
             operation.destination,
-            next,
             1,
             ReferenceKind::Write,
             AccessOccurrence::Always,
@@ -929,13 +973,17 @@ fn destination_memory_accesses(
         LoadImmediateWord(_) | PopWord | LoadFromDirect16Word(_) => reference_for_memory(
             references,
             operation.destination,
-            next,
             2,
             ReferenceKind::Write,
             AccessOccurrence::Always,
         ),
         LoadAddressWord(_) | LoadAddressLong(_) => {
-            if let Some(address) = resolved_address(operation.destination, next) {
+            let address = match operation.destination {
+                // LDAR uses the end of d16, before the final register byte.
+                OperandAddress::PcRelative(d) => Some(relative(at, 4 + i32::from(d)).location),
+                other => direct_address(other),
+            };
+            if let Some(address) = address {
                 add_reference(
                     references,
                     StaticReference {
@@ -989,17 +1037,12 @@ fn address_inputs(
     accesses: &mut Vec<LocationAccess<Location>>,
     at: AnalysisPoint,
     address: OperandAddress,
+    occurrence: AccessOccurrence,
 ) {
     match address {
         OperandAddress::CurrentIndirect(register)
         | OperandAddress::CurrentDisplacement { base: register, .. } => {
-            read_current(
-                accesses,
-                at,
-                register,
-                OperandSize::Long,
-                AccessOccurrence::Always,
-            );
+            read_current(accesses, at, register, OperandSize::Long, occurrence);
         }
         OperandAddress::Register(register)
         | OperandAddress::RegisterDisplacement { base: register, .. } => read(
@@ -1008,7 +1051,7 @@ fn address_inputs(
                 register,
                 size: OperandSize::Long,
             }),
-            AccessOccurrence::Always,
+            occurrence,
         ),
         OperandAddress::IndexedByte { base, index }
         | OperandAddress::IndexedWord { base, index } => {
@@ -1019,18 +1062,19 @@ fn address_inputs(
                         register,
                         size: OperandSize::Long,
                     }),
-                    AccessOccurrence::Always,
+                    occurrence,
                 );
             }
         }
         OperandAddress::PreDecrement { register, .. }
-        | OperandAddress::PostIncrement { register, .. } => read_write(
-            accesses,
-            Location::Register(RegisterLocation::Extended {
+        | OperandAddress::PostIncrement { register, .. } => {
+            let pointer = Location::Register(RegisterLocation::Extended {
                 register,
                 size: OperandSize::Long,
-            }),
-        ),
+            });
+            read(accesses, pointer, occurrence);
+            write(accesses, pointer, occurrence);
+        }
         OperandAddress::Direct8(_)
         | OperandAddress::Direct16(_)
         | OperandAddress::Direct24(_)
@@ -1093,14 +1137,6 @@ fn read_condition(accesses: &mut Vec<LocationAccess<Location>>, condition: Condi
     }
 }
 
-fn condition_occurrence(condition: Condition) -> AccessOccurrence {
-    if condition == Condition::True {
-        AccessOccurrence::Always
-    } else {
-        AccessOccurrence::Conditional
-    }
-}
-
 fn memory_read(
     accesses: &mut Vec<LocationAccess<Location>>,
     address: OperandAddress,
@@ -1134,44 +1170,41 @@ fn memory_write(
 }
 
 fn stack_read(accesses: &mut Vec<LocationAccess<Location>>, byte_len: u8) {
-    stack_read_conditional(accesses, byte_len, AccessOccurrence::Always);
-}
-
-fn stack_read_conditional(
-    accesses: &mut Vec<LocationAccess<Location>>,
-    byte_len: u8,
-    occurrence: AccessOccurrence,
-) {
-    read(
+    stack_access(
         accesses,
-        Location::Implicit(ImplicitState::StackPointer),
-        occurrence,
-    );
-    read(
-        accesses,
-        Location::Memory(MemoryLocation {
-            address: EffectiveAddress::Stack,
-            byte_len,
-        }),
-        occurrence,
-    );
-    write(
-        accesses,
-        Location::Implicit(ImplicitState::StackPointer),
-        occurrence,
+        byte_len,
+        AccessKind::Read,
+        AccessOccurrence::Always,
     );
 }
 
 fn stack_write(accesses: &mut Vec<LocationAccess<Location>>, byte_len: u8) {
-    read_write_implicit(accesses, ImplicitState::StackPointer);
-    write(
+    stack_access(
+        accesses,
+        byte_len,
+        AccessKind::Write,
+        AccessOccurrence::Always,
+    );
+}
+
+fn stack_access(
+    accesses: &mut Vec<LocationAccess<Location>>,
+    byte_len: u8,
+    kind: AccessKind,
+    occurrence: AccessOccurrence,
+) {
+    let sp = Location::Implicit(ImplicitState::StackPointer);
+    read(accesses, sp, occurrence);
+    add_access(
         accesses,
         Location::Memory(MemoryLocation {
             address: EffectiveAddress::Stack,
             byte_len,
         }),
-        AccessOccurrence::Always,
+        kind,
+        occurrence,
     );
+    write(accesses, sp, occurrence);
 }
 
 fn read_write_implicit(accesses: &mut Vec<LocationAccess<Location>>, state: ImplicitState) {
@@ -1183,13 +1216,10 @@ fn read_write(accesses: &mut Vec<LocationAccess<Location>>, location: Location) 
     write(accesses, location, AccessOccurrence::Always);
 }
 
-fn resolved_address(address: OperandAddress, next: AnalysisPoint) -> Option<u32> {
+fn direct_address(address: OperandAddress) -> Option<u32> {
     match address {
         OperandAddress::Direct16(address) => Some(u32::from(address)),
         OperandAddress::Direct24(address) => Some(address & 0x00ff_ffff),
-        OperandAddress::PcRelative(displacement) => {
-            Some(next.location.wrapping_add_signed(i32::from(displacement)) & 0x00ff_ffff)
-        }
         _ => None,
     }
 }
@@ -1197,12 +1227,11 @@ fn resolved_address(address: OperandAddress, next: AnalysisPoint) -> Option<u32>
 fn reference_for_memory(
     references: &mut Vec<StaticReference<Reference>>,
     address: OperandAddress,
-    next: AnalysisPoint,
     byte_len: u8,
     kind: ReferenceKind,
     occurrence: AccessOccurrence,
 ) {
-    if let Some(address) = resolved_address(address, next) {
+    if let Some(address) = direct_address(address) {
         add_memory_reference(references, address, byte_len, kind, occurrence);
     }
 }
@@ -1332,13 +1361,10 @@ fn memory_relation(left: MemoryLocation, right: MemoryLocation) -> StorageRelati
         return StorageRelation::Unknown;
     };
     match (
-        resolved_address(left_address_mode, AnalysisPoint::new(0)),
-        resolved_address(right_address_mode, AnalysisPoint::new(0)),
+        direct_address(left_address_mode),
+        direct_address(right_address_mode),
     ) {
-        (Some(left_address), Some(right_address))
-            if !matches!(left_address_mode, OperandAddress::PcRelative(_))
-                && !matches!(right_address_mode, OperandAddress::PcRelative(_)) =>
-        {
+        (Some(left_address), Some(right_address)) => {
             range_relation(left_address, left.byte_len, right_address, right.byte_len)
         }
         _ => StorageRelation::Unknown,

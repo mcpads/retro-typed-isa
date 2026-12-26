@@ -240,7 +240,8 @@ pub enum MemoryAddress {
         /// Rejected or selected register index.
         index: GeneralRegister,
     },
-    /// The `PcRelative` memory-address mode value.
+    /// Signed LDAR displacement from the instruction start plus four.
+    /// Only `LoadAddressWord` and `LoadAddressLong` accept this operand.
     PcRelative(i16),
     /// The `PreDecrement` memory-address mode value.
     PreDecrement {

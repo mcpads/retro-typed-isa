@@ -489,17 +489,22 @@ fn decode_destination_memory(
     let destination = decode_destination_address(primary, cursor)?;
     let secondary = cursor.read_u8()?;
     let instruction = match secondary {
+        // CPU900H-90. LDAR ends in 001s0RRR. Reject other selectors
+        // before decoding any operands that an ordinary opcode would need.
+        0x20..=0x27 => DestinationMemoryInstruction::LoadAddressWord(current(secondary)),
+        0x30..=0x37 => DestinationMemoryInstruction::LoadAddressLong(current(secondary)),
+        _ if matches!(destination, MemoryAddress::PcRelative(_)) => {
+            return Err(DecodeError::ReservedSecondaryOpcode { primary, secondary });
+        }
         0x00 => DestinationMemoryInstruction::LoadImmediateByte(cursor.read_u8()?),
         0x02 => DestinationMemoryInstruction::LoadImmediateWord(cursor.read_u16()?),
         0x04 => DestinationMemoryInstruction::PopByte,
         0x06 => DestinationMemoryInstruction::PopWord,
         0x14 => DestinationMemoryInstruction::LoadFromDirect16Byte(cursor.read_u16()?),
         0x16 => DestinationMemoryInstruction::LoadFromDirect16Word(cursor.read_u16()?),
-        0x20..=0x27 => DestinationMemoryInstruction::LoadAddressWord(current(secondary)),
         0x28..=0x2c => {
             DestinationMemoryInstruction::CarryAccumulator(carry_operation(secondary - 0x28))
         }
-        0x30..=0x37 => DestinationMemoryInstruction::LoadAddressLong(current(secondary)),
         0x40..=0x47 => DestinationMemoryInstruction::LoadFromCurrent {
             size: OperandSize::Byte,
             source: current(secondary),
@@ -548,7 +553,7 @@ fn decode_source_address(
             base: current(primary),
             displacement: cursor.read_i8()?,
         },
-        _ => decode_generic_address(primary & 0x0f, cursor)?,
+        _ => decode_generic_address(primary, cursor)?,
     };
     Ok((size, address))
 }
@@ -563,12 +568,16 @@ fn decode_destination_address(
             base: current(primary),
             displacement: cursor.read_i8()?,
         },
-        0xf0..=0xf5 => decode_generic_address(primary & 0x0f, cursor)?,
+        0xf0..=0xf5 => decode_generic_address(primary, cursor)?,
         _ => unreachable!(),
     })
 }
 
-fn decode_generic_address(mode: u8, cursor: &mut Cursor<'_>) -> Result<MemoryAddress, DecodeError> {
+fn decode_generic_address(
+    primary: u8,
+    cursor: &mut Cursor<'_>,
+) -> Result<MemoryAddress, DecodeError> {
+    let mode = primary & 0x0f;
     Ok(match mode {
         0 => MemoryAddress::Direct8(cursor.read_u8()?),
         1 => MemoryAddress::Direct16(cursor.read_u16()?),
@@ -593,7 +602,7 @@ fn decode_generic_address(mode: u8, cursor: &mut Cursor<'_>) -> Result<MemoryAdd
                         base: decode_general_register(cursor.read_u8()?, OperandSize::Long)?,
                         index: decode_general_register(cursor.read_u8()?, OperandSize::Word)?,
                     },
-                    0x13 => MemoryAddress::PcRelative(cursor.read_i16()?),
+                    0x13 if primary == 0xf3 => MemoryAddress::PcRelative(cursor.read_i16()?),
                     _ => return Err(DecodeError::ReservedAddressingExtension { extension }),
                 },
                 _ => unreachable!(),
@@ -1098,15 +1107,22 @@ fn encode_destination_memory(
     operation: DestinationMemoryOperation,
     bytes: &mut Vec<u8>,
 ) -> Result<(), EncodeError> {
-    if matches!(
-        operation.instruction,
-        DestinationMemoryInstruction::Return(_)
-    ) && operation.destination != MemoryAddress::CurrentIndirect(CurrentRegister::from_index(0))
-    {
-        return Err(EncodeError::InvalidAddressingMode);
-    }
-    encode_destination_address(operation.destination, bytes)?;
     use DestinationMemoryInstruction as D;
+    match (operation.instruction, operation.destination) {
+        (
+            D::LoadAddressWord(_) | D::LoadAddressLong(_),
+            MemoryAddress::PcRelative(displacement),
+        ) => {
+            bytes.extend([0xf3, 0x13]);
+            push_i16(bytes, displacement);
+        }
+        (D::Return(_), address)
+            if address != MemoryAddress::CurrentIndirect(CurrentRegister::from_index(0)) =>
+        {
+            return Err(EncodeError::InvalidAddressingMode);
+        }
+        (_, address) => encode_destination_address(address, bytes)?,
+    }
     match operation.instruction {
         D::LoadImmediateByte(value) => bytes.extend([0x00, value]),
         D::LoadImmediateWord(value) => {
@@ -1223,10 +1239,6 @@ fn encode_generic_address(
             require_register_size(index, OperandSize::Word)?;
             bytes.extend([base + 3, 0x07, register.code(), index.code()]);
         }
-        MemoryAddress::PcRelative(displacement) => {
-            bytes.extend([base + 3, 0x13]);
-            push_i16(bytes, displacement);
-        }
         MemoryAddress::PreDecrement { register, step } => {
             require_register_size(register, OperandSize::Long)?;
             bytes.extend([base + 4, register.code() | step as u8]);
@@ -1235,7 +1247,9 @@ fn encode_generic_address(
             require_register_size(register, OperandSize::Long)?;
             bytes.extend([base + 5, register.code() | step as u8]);
         }
-        MemoryAddress::CurrentIndirect(_) | MemoryAddress::CurrentDisplacement { .. } => {
+        MemoryAddress::CurrentIndirect(_)
+        | MemoryAddress::CurrentDisplacement { .. }
+        | MemoryAddress::PcRelative(_) => {
             return Err(EncodeError::InvalidAddressingMode);
         }
     }
@@ -1713,6 +1727,7 @@ impl TypedIsa for Tlcs900H {
     type EncodeError = EncodeError;
 
     fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError> {
+        encode_bytes(instruction)?;
         Ok(instruction.form())
     }
 

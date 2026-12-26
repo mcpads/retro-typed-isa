@@ -55,7 +55,7 @@ fn appendix_c_false_branch_has_no_spurious_transfer() {
 fn resolved_memory_jump_uses_only_the_control_flow_channel() {
     let result = semantics(
         Instruction::DestinationMemory(DestinationMemoryOperation {
-            destination: MemoryAddress::PcRelative(4),
+            destination: MemoryAddress::Direct24(0x12_3456),
             instruction: DestinationMemoryInstruction::Jump(Condition::True),
         }),
         0x1000,
@@ -66,7 +66,7 @@ fn resolved_memory_jump_uses_only_the_control_flow_channel() {
     else {
         panic!("expected a resolved direct transfer")
     };
-    assert_eq!(target.location, 0x1009);
+    assert_eq!(target.location, 0x12_3456);
     assert!(result.static_references.is_empty());
 }
 
@@ -106,18 +106,23 @@ fn stack_push_names_stack_state_without_fabricating_a_general_register() {
 }
 
 #[test]
-fn pc_relative_memory_exposes_a_resolved_external_reference() {
+fn direct_memory_push_exposes_a_resolved_external_reference() {
     let result = semantics(
         Instruction::SourceMemory(SourceMemoryOperation {
             size: OperandSize::Word,
-            source: tlcs900h::MemoryAddress::PcRelative(4),
+            source: MemoryAddress::Direct16(0x2345),
             instruction: SourceMemoryInstruction::Push,
         }),
         0x1000,
     );
     assert!(result.static_references.iter().any(|reference| {
-        matches!(reference.target, Reference::Memory { byte_len: 2, .. })
-            && reference.kind == ReferenceKind::Read
+        matches!(
+            reference.target,
+            Reference::Memory {
+                address: 0x2345,
+                byte_len: 2
+            }
+        ) && reference.kind == ReferenceKind::Read
     }));
 }
 

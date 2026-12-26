@@ -25,3 +25,38 @@ each selector map has an independent census.
 **Semantic gate.** Each manual map is an independent denominator. Semantic entries
 cover every size variant, current-register selection, memory extension, condition,
 implicit stack access, and dummy or reserved selector boundary.
+
+## Stack and register operands
+
+The page numbers below refer to Toshiba's TLCS-900/H CPU manual. Widths
+describe the transferred data, independent of the encoded instruction length.
+
+| Instruction | Memory effect | Other effects |
+| --- | --- | --- |
+| [PUSH and POP](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00123.pdf?did=7763&prodName=TMP95C061BDFG#page=5), pp. 119–123 | Push writes and pop reads one byte for A or F, two for SR. | Update XSP by the transfer width. |
+| [CALR](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=19), p. 58 | Push a four-byte return address. | The return site is the instruction start plus three. The target adds signed d16 to that site. |
+| [LINK](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00121.pdf?did=7761&prodName=TMP95C061BDFG#page=19), p. 100 | Push the old long register before allocating locals. | The register receives the saved longword's address. The signed allocation changes XSP without another transfer. |
+| [UNLK](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00123.pdf?did=7763&prodName=TMP95C061BDFG#page=37), p. 151 | Read four bytes at the incoming frame register. | Assign XSP from the frame register before popping into that register. The old XSP does not supply the address. |
+| [MULA](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00121.pdf?did=7761&prodName=TMP95C061BDFG#page=29), p. 110 | Read one word through XDE and one through XHL. The addresses are independent. | Read and write the selected long destination, decrement XHL by two and update flags. |
+
+For [CALL](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=18) and [RET](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00123.pdf?did=7763&prodName=TMP95C061BDFG#page=13), the same
+[condition](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=5) guards the transfer, the four-byte stack
+access and the XSP update. Code 0 only falls through. Code 8 always takes
+the transfer. The other fourteen codes test flags and can do either.
+An indirect CALL or [JP](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00121.pdf?did=7761&prodName=TMP95C061BDFG#page=4)
+uses its target register on the taken path. The fixed first byte `B0`
+of `RET cc` encodes no address register.
+
+## Relative address loads
+
+The [general addressing table](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=4) excludes extension
+`13`. [LDAR](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00121.pdf?did=7761&prodName=TMP95C061BDFG#page=9) has its own five-byte format
+`F3 13 lo hi op`. The last byte selects a word register at `20..27`
+or a long register at `30..37` (hexadecimal). No other selector uses
+this extension. These constraints apply to source bytes and typed operands.
+
+LDAR produces an address reference without reading the referenced memory.
+Add the signed little-endian displacement to the instruction start plus
+four in the 24-bit address space. Fallthrough advances by five. In the
+manual's example, `F3 13 41 13 34` at `1000h` refers to `2345h` and
+falls through to `1005h`.

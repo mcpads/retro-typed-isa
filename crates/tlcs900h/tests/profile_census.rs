@@ -209,7 +209,8 @@ fn appendix_c_destination_memory_maps_are_classified_directly() {
 }
 
 fn source_address_extension_is_defined(extension: u8) -> bool {
-    if matches!(extension, 0x03 | 0x07 | 0x13) {
+    // CPU900H-43. Only the two indexed modes have low bits 11.
+    if matches!(extension, 0x03 | 0x07) {
         return true;
     }
     if extension & 3 > 1 {
@@ -225,7 +226,6 @@ fn appendix_addressing_extension_map_is_classified_directly() {
         let mut bytes = vec![0xc3, extension];
         match extension {
             0x03 | 0x07 => bytes.extend([0xe0, 0xe0]),
-            0x13 => bytes.extend([0, 0]),
             _ if extension & 3 == 1 => bytes.extend([0, 0]),
             _ => {}
         }
@@ -236,6 +236,19 @@ fn appendix_addressing_extension_map_is_classified_directly() {
             source_address_extension_is_defined(extension),
             "address extension {extension:#04x}"
         );
+    }
+}
+
+#[test]
+fn extension_13_is_exclusive_to_the_ldar_formats() {
+    // CPU900H-43, -90 and -158. The last byte is 001s0RRR. Pad the
+    // candidate so that a wrong opcode cannot pass by running out of input.
+    for prefix in [0xc3, 0xd3, 0xe3, 0xf3] {
+        for op in 0..=255 {
+            let bytes = [prefix, 0x13, 0x41, 0x13, op, 0, 0, 0, 0];
+            let ldar = prefix == 0xf3 && matches!(op, 0x20..=0x27 | 0x30..=0x37);
+            assert_eq!(assert_round_trip(&bytes), ldar, "{bytes:02x?}");
+        }
     }
 }
 
