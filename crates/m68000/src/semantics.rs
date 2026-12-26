@@ -236,6 +236,12 @@ pub enum SemanticError {
         /// Rejected logical address.
         location: u32,
     },
+    /// A possible direct transfer would fetch an instruction at an odd address.
+    #[error("MC68000 direct target 0x{target:08X} is not word aligned")]
+    UnalignedTarget {
+        /// Rejected logical destination, before bus projection.
+        target: u32,
+    },
     /// Privilege is required to select instruction execution or exception entry.
     #[error("MC68000 privileged instruction requires a known SR.S bit")]
     UnknownPrivilege,
@@ -282,6 +288,15 @@ pub(crate) fn semantics(
         instruction_accesses(instruction, at, &mut accesses, &mut references);
         control_flow(instruction, at, next)
     };
+    // MC68000UM §6.3.10. An odd fetch would require the address-error
+    // frame, which differs from the ordinary six-byte trap frame. Test
+    // only reachable edges so that a DBT displacement remains inert.
+    if let Some((point, _)) = control_flow.action.direct_transfer() {
+        let target = point.location.logical_address();
+        if target & 1 != 0 {
+            return Err(SemanticError::UnalignedTarget { target });
+        }
+    }
     // The frame, vector and normal successor use the same trap condition.
     if let ControlAction::Boundary(ControlBoundary::Trap {
         target: Some(ControlTarget::Indirect(IndirectTarget::ExceptionVector { vector, .. })),

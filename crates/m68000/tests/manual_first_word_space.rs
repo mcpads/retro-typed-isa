@@ -272,6 +272,7 @@ fn manual_first_word_is_documented(word: u16) -> bool {
 #[test]
 fn every_first_word_matches_the_mc68000_manual_space() {
     let mut manual_documented = 0usize;
+    let mut odd_fetches = 0usize;
 
     for word in u16::MIN..=u16::MAX {
         let source_defined = manual_first_word_is_documented(word);
@@ -287,13 +288,25 @@ fn every_first_word_matches_the_mc68000_manual_space() {
             let mut fixture = [0_u8; 24];
             fixture[..2].copy_from_slice(&word.to_be_bytes());
             let decoded = decode_bytes(&fixture).unwrap();
-            Mc68000::semantics(
+            let facts = Mc68000::semantics(
                 &decoded.instruction,
                 &AnalysisPoint::new(m68000::CodeLocation::new(0x1000), PrivilegeMode::Supervisor),
-            )
-            .unwrap();
+            );
+            // MC68000UM §6.3.10. With zero extension words, only the
+            // 16 short branch opcodes can request an odd instruction fetch.
+            if word & 0xf001 == 0x6001 {
+                let target = 0x1002u32.wrapping_add_signed(word as i8 as i32);
+                assert_eq!(
+                    facts.unwrap_err(),
+                    m68000::SemanticError::UnalignedTarget { target }
+                );
+                odd_fetches += 1;
+            } else {
+                facts.unwrap();
+            }
         }
     }
 
     assert_eq!(manual_documented, 45_816);
+    assert_eq!(odd_fetches, 16 * 128);
 }

@@ -347,7 +347,10 @@ fn pc_extensions_alignment_and_bus_edges_apply_to_the_whole_layout() {
 #[test]
 fn every_admitted_first_word_preserves_the_architectural_memory_inventory() {
     use m68000::MemoryAddress as M;
+    use program_analysis::AnalysisError;
+    use typed_isa_core::{FlowError, SequenceError};
     let mut total = 0;
+    let mut odd_fetches = 0;
     let mut seeds: Vec<_> = (0..8).map(|i| (physical(i), incoming(i))).collect();
     seeds.push((D0, 0));
     let regs: Vec<_> = seeds.iter().map(|&(l, _)| l).collect();
@@ -362,13 +365,29 @@ fn every_admitted_first_word_preserves_the_architectural_memory_inventory() {
             continue;
         };
         let op = decoded.instruction;
-        let a = RegisterAnalysis::<Mc68000>::analyze_with_inputs(
+        let analysis = RegisterAnalysis::<Mc68000>::analyze_with_inputs(
             &[(at.location, op)],
             at,
             &regs,
             &seeds,
-        )
-        .unwrap_or_else(|e| panic!("{word:04x} {e:?}"));
+        );
+        // The MC68000 address-error frame is outside this inventory.
+        // A short branch to an odd address must fail before propagating
+        // register values or publishing accesses on a normal path.
+        if word & 0xf001 == 0x6001 {
+            assert!(
+                matches!(
+                    analysis,
+                    Err(AnalysisError::Flow(FlowError::Semantics(SequenceError::Semantics {
+                        index: 0, source: m68000::SemanticError::UnalignedTarget { target },
+                    }))) if target == 0x1002u32.wrapping_add_signed(word as i8 as i32)
+                ),
+                "{word:04x}"
+            );
+            odd_fetches += 1;
+            continue;
+        }
+        let a = analysis.unwrap_or_else(|e| panic!("{word:04x} {e:?}"));
         let parts = a.memory_operands(0).unwrap();
         let mut rest = parts.as_slice();
         for source in &a.graph().facts().instructions()[0]
@@ -413,5 +432,6 @@ fn every_admitted_first_word_preserves_the_architectural_memory_inventory() {
         assert!(rest.is_empty(), "extra effect at {word:04x}");
         total += 1;
     }
-    assert_eq!(total, 45_816);
+    assert_eq!(odd_fetches, 16 * 128);
+    assert_eq!(total + odd_fetches, 45_816);
 }

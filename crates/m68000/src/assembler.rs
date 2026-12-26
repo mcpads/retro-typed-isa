@@ -113,6 +113,14 @@ pub enum AssemblerError {
         /// The node being placed when overflow occurred.
         node_index: usize,
     },
+    /// The output would use a 24-bit instruction bus address twice.
+    #[error("MC68000 program from 0x{origin:08X} exceeds the 24-bit bus at node {node_index}")]
+    BusAddressReuse {
+        /// The assembly origin.
+        origin: u32,
+        /// The first node that overlaps earlier bytes.
+        node_index: usize,
+    },
     #[error(transparent)]
     /// A typed instruction could not be encoded.
     Encode(#[from] EncodeError),
@@ -293,24 +301,37 @@ impl Assembler {
                 continue;
             };
             let target_location = target.location;
+            // Resolve mirrors even across the 24-bit bus boundary. Prefer
+            // an exact logical end label for a full address-space output.
+            let delta = target_location
+                .logical_address()
+                .wrapping_sub(origin_address);
+            let target_offset = if delta as usize <= bytes.len() {
+                delta
+            } else {
+                crate::bus_address(delta)
+            };
+            if target_offset as usize > bytes.len() {
+                continue;
+            }
+            // Label collection checked the whole output for overflow.
             let site = typed_isa_core::LocalControlSite {
                 offset: span.offset,
                 source: span.location,
-                target: target_location,
+                target: CodeLocation::new(origin_address + target_offset),
                 kind,
             };
-            let target_offset = target_location
-                .logical_address()
-                .checked_sub(origin.logical_address())
-                .map(|offset| offset as usize);
             let _destination = typed_isa_core::validate_local_control_target::<_, _, ()>(
                 &actual,
                 &resolved_labels,
                 bytes.len(),
-                target_offset,
+                Some(target_offset as usize),
                 site,
             )
-            .map_err(|error| AssemblerError::LocalControl(Box::new(error)))?;
+            .map_err(|mut error| {
+                error.site.target = target_location;
+                AssemblerError::LocalControl(Box::new(error))
+            })?;
         }
         Ok(AssembledProgram {
             resolved_labels,
@@ -388,9 +409,13 @@ fn add_length(
 ) -> Result<u32, AssemblerError> {
     let byte_len = u32::try_from(byte_len)
         .map_err(|_| AssemblerError::AddressOverflow { origin, node_index })?;
-    address
+    let end = address
         .checked_add(byte_len)
-        .ok_or(AssemblerError::AddressOverflow { origin, node_index })
+        .ok_or(AssemblerError::AddressOverflow { origin, node_index })?;
+    if end - origin > crate::BUS_BYTES {
+        return Err(AssemblerError::BusAddressReuse { origin, node_index });
+    }
+    Ok(end)
 }
 
 /// Decode and canonically re-encode an entire placed instruction stream.
@@ -439,4 +464,27 @@ pub fn verify_placed_program(
         offset += decoded.byte_len;
     }
     Ok(placed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AssemblerError, add_length};
+
+    #[test]
+    fn local_inventory_can_fill_but_not_reuse_the_bus() {
+        let origin = 0x1270_0000;
+        let end = origin + 0x0100_0000;
+        assert_eq!(add_length(origin, end - 2, 2, 4).unwrap(), end);
+        assert!(matches!(
+            add_length(origin, end, 2, 5),
+            Err(AssemblerError::BusAddressReuse {
+                origin: 0x1270_0000,
+                node_index: 5
+            })
+        ));
+        assert!(matches!(
+            add_length(0xffff_fffe, 0xffff_fffe, 2, 0),
+            Err(AssemblerError::AddressOverflow { .. })
+        ));
+    }
 }

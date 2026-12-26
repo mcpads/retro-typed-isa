@@ -35,8 +35,10 @@ pub const PROFILE_ID: &str = "m68000";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct CodeLocation(u32);
 
+const BUS_BYTES: u32 = 1 << 24;
+
 const fn bus_address(logical_address: u32) -> u32 {
-    logical_address & 0x00ff_ffff
+    logical_address & (BUS_BYTES - 1)
 }
 
 impl CodeLocation {
