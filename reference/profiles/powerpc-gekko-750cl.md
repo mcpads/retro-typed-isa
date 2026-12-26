@@ -32,6 +32,21 @@ absolute operands produce static references when the instruction form establishe
 address. Every word is classified under the selected processor profile, so an SPR
 accepted by 750CL may remain outside Gekko.
 
+**Storage details.** `GeneralRegisterRange.byte_len` counts register
+bytes. LSWI clears the unused tail of the final GPR. Its memory reference
+still counts only the requested bytes. Indexed string transfers depend on
+XER[25–31] and can transfer zero bytes. LSWX leaves rD undefined in that
+case. The register range is a possible write, so callers cannot assume
+that the old value survives. Read and write SPR selectors for one time-base
+half refer to the same storage. ECIWX and ECOWX read EAR.
+
+`MemoryWidth::Quantized { width, source }` replaces the tuple form.
+`QuantizationSource::Load(gqr)` selects LD_TYPE and
+`QuantizationSource::Store(gqr)` selects ST_TYPE. The storage comparison
+checks all admitted element widths (1, 2 and 4 bytes). Two accesses share
+the same choice only for the same register and direction. See the
+[750CL manual, tables 2-19 and 2-20](https://fail0verflow.com/media/files/ppc_750cl.pdf).
+
 **Semantic gate.** Shared instruction entries are checked against both primary
 manuals, and processor-specific SPR effects use separate denominators.
 Paired-single, quantized memory, condition-field, update-address, and link/CTR

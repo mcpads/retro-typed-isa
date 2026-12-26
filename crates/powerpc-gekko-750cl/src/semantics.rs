@@ -1,5 +1,9 @@
 //! Complete static meaning shared by the Gekko and PowerPC 750CL profiles.
 
+mod memory;
+mod storage;
+pub(crate) use storage::storage_relation;
+
 use typed_isa_core::{
     AccessKind, AccessOccurrence, ControlAction, ControlBoundary, ControlTarget, LocationAccess,
     ReferenceKind, StaticReference, StorageRelation,
@@ -68,6 +72,15 @@ pub enum MemoryAddress {
     },
 }
 
+/// Independent GQR fields that select the representation of a memory element.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum QuantizationSource {
+    /// LD_TYPE of the selected graphics quantization register.
+    Load(QuantizationRegister),
+    /// ST_TYPE of the selected graphics quantization register.
+    Store(QuantizationRegister),
+}
+
 /// Width of a PowerPC memory operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MemoryWidth {
@@ -78,8 +91,13 @@ pub enum MemoryWidth {
     /// String transfer whose count is read from XER.
     XerSelectedSequence,
     /// Quantized paired-single transfer whose element representation is GQR-defined.
-    Quantized(PairedSingleWidth),
-    /// Cache-block operation without an architecturally fixed transfer size.
+    Quantized {
+        /// One element or a pair of elements.
+        width: PairedSingleWidth,
+        /// Register and direction supplying the memory type.
+        source: QuantizationSource,
+    },
+    /// Naturally aligned 32-byte cache block on these two processors.
     CacheBlock,
 }
 
@@ -131,7 +149,7 @@ pub enum Location {
     GeneralRegisterRange {
         /// First register.
         first: GeneralRegister,
-        /// Number of transferred bytes.
+        /// Number of register bytes, including any cleared bytes after an LSWI.
         byte_len: u8,
     },
     /// A wrapping general-register sequence whose byte count comes from XER.
@@ -411,9 +429,8 @@ fn derive_accesses(
     accesses: &mut Vec<LocationAccess<Location>>,
     references: &mut Vec<StaticReference<Reference>>,
 ) {
-    let form = instruction.form();
-    if is_memory_form(form) {
-        memory_accesses(instruction, accesses, references);
+    if let Some(transfer) = memory::transfer(instruction) {
+        memory::accesses(instruction, transfer, accesses, references);
     } else {
         non_memory_operand_accesses(instruction, accesses);
     }
@@ -833,328 +850,6 @@ fn modifier_accesses(instruction: &Instruction, accesses: &mut Vec<LocationAcces
     }
 }
 
-fn memory_accesses(
-    instruction: &Instruction,
-    accesses: &mut Vec<LocationAccess<Location>>,
-    references: &mut Vec<StaticReference<Reference>>,
-) {
-    let form = instruction.form();
-    let load = is_load_form(form);
-    let address = memory_address(instruction);
-    let width = memory_width(instruction);
-    address_inputs(address, accesses);
-    let memory = Location::Memory(MemoryLocation { address, width });
-    let data = instruction
-        .operands()
-        .first()
-        .copied()
-        .expect("memory form has a data or address operand");
-
-    if is_cache_form(form) {
-        write(
-            accesses,
-            Location::Implicit(ImplicitState::Cache),
-            AccessOccurrence::Always,
-        );
-        if matches!(form, InstructionForm::Dcbz | InstructionForm::DcbzL) {
-            write(accesses, memory, AccessOccurrence::Always);
-        }
-        add_static_memory_reference(
-            references,
-            address,
-            1,
-            ReferenceKind::Address,
-            AccessOccurrence::Always,
-        );
-        return;
-    }
-
-    if load {
-        read(accesses, memory, AccessOccurrence::Always);
-        write_data_operand(accesses, data, width);
-    } else {
-        read_data_operand(accesses, data, width);
-        write(
-            accesses,
-            memory,
-            if form == InstructionForm::Stwcx_ {
-                AccessOccurrence::Conditional
-            } else {
-                AccessOccurrence::Always
-            },
-        );
-    }
-    if is_update_form(form) {
-        let base = memory_base_operand(instruction);
-        write_operand(accesses, base);
-    }
-    if form == InstructionForm::Lwarx {
-        write(
-            accesses,
-            Location::Implicit(ImplicitState::Reservation),
-            AccessOccurrence::Always,
-        );
-    }
-    if form == InstructionForm::Stwcx_ {
-        read_write(accesses, Location::Implicit(ImplicitState::Reservation));
-        write(
-            accesses,
-            Location::ConditionField(ConditionRegisterField::new(0).unwrap()),
-            AccessOccurrence::Always,
-        );
-    }
-    if is_quantized_form(form)
-        && let Some(register) = instruction
-            .operands()
-            .iter()
-            .find_map(|operand| match operand {
-                Operand::QuantizationRegister(register) => Some(*register),
-                _ => None,
-            })
-    {
-        read(
-            accesses,
-            Location::QuantizationRegister(register),
-            AccessOccurrence::Always,
-        );
-    }
-    if let Some(byte_len) = fixed_width_bytes(width) {
-        add_static_memory_reference(
-            references,
-            address,
-            byte_len,
-            if load {
-                ReferenceKind::Read
-            } else {
-                ReferenceKind::Write
-            },
-            if form == InstructionForm::Stwcx_ {
-                AccessOccurrence::Conditional
-            } else {
-                AccessOccurrence::Always
-            },
-        );
-    } else {
-        add_static_memory_reference(
-            references,
-            address,
-            1,
-            ReferenceKind::Address,
-            AccessOccurrence::Always,
-        );
-    }
-}
-
-fn memory_address(instruction: &Instruction) -> MemoryAddress {
-    let operands = instruction.operands();
-    if matches!(
-        instruction.form(),
-        InstructionForm::Lswi | InstructionForm::Stswi
-    ) {
-        let Operand::GeneralRegister(base) = operands[1] else {
-            unreachable!("validated immediate string form has a base register")
-        };
-        return MemoryAddress::BaseOffset {
-            base: (base.value() != 0).then_some(base),
-            offset: 0,
-        };
-    }
-    if let Some(offset) = operands.iter().find_map(|operand| match operand {
-        Operand::MemoryOffset(offset) | Operand::SignedImmediate(offset) => Some(*offset),
-        _ => None,
-    }) {
-        let base = operands.iter().rev().find_map(|operand| match operand {
-            Operand::GeneralRegister(register) => Some(*register),
-            _ => None,
-        });
-        MemoryAddress::BaseOffset {
-            base: base.filter(|register| register.value() != 0),
-            offset,
-        }
-    } else {
-        let registers = operands
-            .iter()
-            .filter_map(|operand| match operand {
-                Operand::GeneralRegister(register) => Some(*register),
-                _ => None,
-            })
-            .collect::<Vec<_>>();
-        let index = *registers.last().expect("indexed memory form has an index");
-        let base = registers
-            .get(registers.len().saturating_sub(2))
-            .copied()
-            .filter(|register| register.value() != 0);
-        MemoryAddress::BaseIndex { base, index }
-    }
-}
-
-fn memory_base_operand(instruction: &Instruction) -> Operand {
-    match memory_address(instruction) {
-        MemoryAddress::BaseOffset {
-            base: Some(base), ..
-        }
-        | MemoryAddress::BaseIndex {
-            base: Some(base), ..
-        } => Operand::GeneralRegister(base),
-        _ => unreachable!("validated update form has a nonzero base"),
-    }
-}
-
-fn address_inputs(address: MemoryAddress, accesses: &mut Vec<LocationAccess<Location>>) {
-    match address {
-        MemoryAddress::BaseOffset { base, .. } => {
-            if let Some(base) = base {
-                read(
-                    accesses,
-                    Location::GeneralRegister(base),
-                    AccessOccurrence::Always,
-                );
-            }
-        }
-        MemoryAddress::BaseIndex { base, index } => {
-            if let Some(base) = base {
-                read(
-                    accesses,
-                    Location::GeneralRegister(base),
-                    AccessOccurrence::Always,
-                );
-            }
-            read(
-                accesses,
-                Location::GeneralRegister(index),
-                AccessOccurrence::Always,
-            );
-        }
-    }
-}
-
-fn memory_width(instruction: &Instruction) -> MemoryWidth {
-    use InstructionForm::*;
-    let form = instruction.form();
-    match form {
-        Lbz | Lbzu | Lbzux | Lbzx | Stb | Stbu | Stbux | Stbx => MemoryWidth::Known(1),
-        Lha | Lhau | Lhaux | Lhax | Lhbrx | Lhz | Lhzu | Lhzux | Lhzx | Sth | Sthbrx | Sthu
-        | Sthux | Sthx => MemoryWidth::Known(2),
-        Lfs | Lfsu | Lfsux | Lfsx | Lwarx | Lwbrx | Lwz | Lwzu | Lwzux | Lwzx | Stfiwx | Stfs
-        | Stfsu | Stfsux | Stfsx | Stw | Stwbrx | Stwcx_ | Stwu | Stwux | Stwx | Eciwx | Ecowx => {
-            MemoryWidth::Known(4)
-        }
-        Lfd | Lfdu | Lfdux | Lfdx | Stfd | Stfdu | Stfdux | Stfdx => MemoryWidth::Known(8),
-        Lmw | Stmw => {
-            let first = match instruction.operands()[0] {
-                Operand::GeneralRegister(register) => register,
-                _ => unreachable!(),
-            };
-            MemoryWidth::Sequence((32 - first.value()) * 4)
-        }
-        Lswi | Stswi => {
-            let bytes = instruction
-                .operands()
-                .iter()
-                .find_map(|operand| match operand {
-                    Operand::StringByteCount(count) => Some(count.bytes()),
-                    _ => None,
-                })
-                .unwrap();
-            MemoryWidth::Sequence(bytes)
-        }
-        Lswx | Stswx => MemoryWidth::XerSelectedSequence,
-        PsqL | PsqLu | PsqLux | PsqLx | PsqSt | PsqStu | PsqStux | PsqStx => {
-            let width = instruction
-                .operands()
-                .iter()
-                .find_map(|operand| match operand {
-                    Operand::PairedSingleWidth(width) => Some(*width),
-                    _ => None,
-                })
-                .unwrap();
-            MemoryWidth::Quantized(width)
-        }
-        _ if is_cache_form(form) => MemoryWidth::CacheBlock,
-        _ => MemoryWidth::Known(4),
-    }
-}
-
-fn read_data_operand(
-    accesses: &mut Vec<LocationAccess<Location>>,
-    operand: Operand,
-    width: MemoryWidth,
-) {
-    match width {
-        MemoryWidth::Sequence(bytes) => {
-            if let Operand::GeneralRegister(first) = operand {
-                read(
-                    accesses,
-                    Location::GeneralRegisterRange {
-                        first,
-                        byte_len: bytes,
-                    },
-                    AccessOccurrence::Always,
-                );
-            } else {
-                read_operand(accesses, operand);
-            }
-        }
-        MemoryWidth::XerSelectedSequence => {
-            if let Operand::GeneralRegister(first) = operand {
-                read(
-                    accesses,
-                    Location::GeneralRegisterRangeSelectedByXer { first },
-                    AccessOccurrence::Always,
-                );
-            } else {
-                read_operand(accesses, operand);
-            }
-            read(
-                accesses,
-                Location::IntegerExceptionField(IntegerExceptionField::StringByteCount),
-                AccessOccurrence::Always,
-            );
-        }
-        _ => read_operand(accesses, operand),
-    }
-}
-
-fn write_data_operand(
-    accesses: &mut Vec<LocationAccess<Location>>,
-    operand: Operand,
-    width: MemoryWidth,
-) {
-    match width {
-        MemoryWidth::Sequence(bytes) => {
-            if let Operand::GeneralRegister(first) = operand {
-                write(
-                    accesses,
-                    Location::GeneralRegisterRange {
-                        first,
-                        byte_len: bytes,
-                    },
-                    AccessOccurrence::Always,
-                );
-            } else {
-                write_operand(accesses, operand);
-            }
-        }
-        MemoryWidth::XerSelectedSequence => {
-            if let Operand::GeneralRegister(first) = operand {
-                write(
-                    accesses,
-                    Location::GeneralRegisterRangeSelectedByXer { first },
-                    AccessOccurrence::Always,
-                );
-            } else {
-                write_operand(accesses, operand);
-            }
-            read(
-                accesses,
-                Location::IntegerExceptionField(IntegerExceptionField::StringByteCount),
-                AccessOccurrence::Always,
-            );
-        }
-        _ => write_operand(accesses, operand),
-    }
-}
-
 fn read_operand(accesses: &mut Vec<LocationAccess<Location>>, operand: Operand) {
     if let Some(location) = operand_location(operand) {
         read(accesses, location, AccessOccurrence::Always);
@@ -1307,44 +1002,6 @@ fn fixed_record_form(form: InstructionForm) -> bool {
     )
 }
 
-fn is_memory_form(form: InstructionForm) -> bool {
-    let mnemonic = form.mnemonic();
-    mnemonic.starts_with('l')
-        || mnemonic.starts_with("st")
-        || mnemonic.starts_with("psq_l")
-        || mnemonic.starts_with("psq_st")
-        || is_cache_form(form)
-        || matches!(form, InstructionForm::Eciwx | InstructionForm::Ecowx)
-}
-
-fn is_load_form(form: InstructionForm) -> bool {
-    let mnemonic = form.mnemonic();
-    mnemonic.starts_with('l') || mnemonic.starts_with("psq_l") || form == InstructionForm::Eciwx
-}
-
-fn is_cache_form(form: InstructionForm) -> bool {
-    matches!(
-        form,
-        InstructionForm::Dcbf
-            | InstructionForm::Dcbi
-            | InstructionForm::Dcbst
-            | InstructionForm::Dcbt
-            | InstructionForm::Dcbtst
-            | InstructionForm::Dcbz
-            | InstructionForm::DcbzL
-            | InstructionForm::Icbi
-    )
-}
-
-fn is_update_form(form: InstructionForm) -> bool {
-    let mnemonic = form.mnemonic();
-    mnemonic.ends_with('u') || mnemonic.ends_with("ux")
-}
-
-fn is_quantized_form(form: InstructionForm) -> bool {
-    form.mnemonic().starts_with("psq_")
-}
-
 fn xer_carry_input_form(form: InstructionForm) -> bool {
     matches!(
         form,
@@ -1374,40 +1031,6 @@ fn xer_carry_output_form(form: InstructionForm) -> bool {
             | InstructionForm::Sraw
             | InstructionForm::Srawi
     )
-}
-
-fn fixed_width_bytes(width: MemoryWidth) -> Option<u8> {
-    match width {
-        MemoryWidth::Known(bytes) | MemoryWidth::Sequence(bytes) => Some(bytes),
-        MemoryWidth::Quantized(_) | MemoryWidth::XerSelectedSequence | MemoryWidth::CacheBlock => {
-            None
-        }
-    }
-}
-
-fn add_static_memory_reference(
-    references: &mut Vec<StaticReference<Reference>>,
-    address: MemoryAddress,
-    byte_len: u8,
-    kind: ReferenceKind,
-    occurrence: AccessOccurrence,
-) {
-    let MemoryAddress::BaseOffset { base: None, offset } = address else {
-        return;
-    };
-    let address = offset as i32 as u32;
-    add_reference(
-        references,
-        StaticReference {
-            target: if kind == ReferenceKind::Address {
-                Reference::Address(address)
-            } else {
-                Reference::Memory { address, byte_len }
-            },
-            kind,
-            occurrence,
-        },
-    );
 }
 
 fn read_write(accesses: &mut Vec<LocationAccess<Location>>, location: Location) {
@@ -1445,162 +1068,4 @@ fn access(
     if !accesses.contains(&candidate) {
         accesses.push(candidate);
     }
-}
-
-fn add_reference(
-    references: &mut Vec<StaticReference<Reference>>,
-    candidate: StaticReference<Reference>,
-) {
-    if !references.contains(&candidate) {
-        references.push(candidate);
-    }
-}
-
-pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRelation {
-    use StorageRelation::*;
-    if left == right {
-        return Same;
-    }
-    match (left, right) {
-        (Location::ConditionRegister, Location::ConditionField(_) | Location::ConditionBit(_))
-        | (Location::ConditionField(_) | Location::ConditionBit(_), Location::ConditionRegister) => {
-            Overlapping
-        }
-        (Location::ConditionField(field), Location::ConditionBit(bit))
-        | (Location::ConditionBit(bit), Location::ConditionField(field)) => {
-            if bit.value() / 4 == field.value() {
-                Overlapping
-            } else {
-                Disjoint
-            }
-        }
-        (
-            Location::GeneralRegister(register),
-            Location::GeneralRegisterRange { first, byte_len },
-        )
-        | (
-            Location::GeneralRegisterRange { first, byte_len },
-            Location::GeneralRegister(register),
-        ) => {
-            if register_in_range(*register, *first, *byte_len) {
-                Overlapping
-            } else {
-                Disjoint
-            }
-        }
-        (Location::GeneralRegister(_), Location::GeneralRegisterRangeSelectedByXer { .. })
-        | (Location::GeneralRegisterRangeSelectedByXer { .. }, Location::GeneralRegister(_)) => {
-            Overlapping
-        }
-        (
-            Location::GeneralRegisterRange {
-                first: left,
-                byte_len: left_len,
-            },
-            Location::GeneralRegisterRange {
-                first: right,
-                byte_len: right_len,
-            },
-        ) => {
-            if ranges_share_register(*left, *left_len, *right, *right_len) {
-                Overlapping
-            } else {
-                Disjoint
-            }
-        }
-        (
-            Location::GeneralRegisterRangeSelectedByXer { .. },
-            Location::GeneralRegisterRange { .. },
-        )
-        | (
-            Location::GeneralRegisterRange { .. },
-            Location::GeneralRegisterRangeSelectedByXer { .. },
-        )
-        | (
-            Location::GeneralRegisterRangeSelectedByXer { .. },
-            Location::GeneralRegisterRangeSelectedByXer { .. },
-        ) => Overlapping,
-        (Location::FloatingStatusControl, Location::FloatingStatusField(_))
-        | (Location::FloatingStatusField(_), Location::FloatingStatusControl) => Overlapping,
-        (
-            Location::SpecialPurposeRegister(SpecialPurposeRegister::Xer),
-            Location::IntegerExceptionField(_),
-        )
-        | (
-            Location::IntegerExceptionField(_),
-            Location::SpecialPurposeRegister(SpecialPurposeRegister::Xer),
-        ) => Overlapping,
-        (Location::Implicit(ImplicitState::SegmentRegisters), Location::SegmentRegister(_))
-        | (Location::SegmentRegister(_), Location::Implicit(ImplicitState::SegmentRegisters)) => {
-            Overlapping
-        }
-        (Location::QuantizationRegister(left), Location::SpecialPurposeRegister(right))
-        | (Location::SpecialPurposeRegister(right), Location::QuantizationRegister(left)) => {
-            if quantization_spr(*left) == *right {
-                Overlapping
-            } else {
-                Disjoint
-            }
-        }
-        (Location::TimeBase(left), Location::SpecialPurposeRegister(right))
-        | (Location::SpecialPurposeRegister(right), Location::TimeBase(left)) => {
-            if time_base_spr_matches(*left, *right) {
-                Overlapping
-            } else {
-                Disjoint
-            }
-        }
-        (Location::Memory(left), Location::Memory(right)) => {
-            if left.address == right.address {
-                Overlapping
-            } else {
-                Unknown
-            }
-        }
-        _ => Disjoint,
-    }
-}
-
-fn quantization_spr(register: QuantizationRegister) -> SpecialPurposeRegister {
-    match register.value() {
-        0 => SpecialPurposeRegister::GraphicsQuantization0,
-        1 => SpecialPurposeRegister::GraphicsQuantization1,
-        2 => SpecialPurposeRegister::GraphicsQuantization2,
-        3 => SpecialPurposeRegister::GraphicsQuantization3,
-        4 => SpecialPurposeRegister::GraphicsQuantization4,
-        5 => SpecialPurposeRegister::GraphicsQuantization5,
-        6 => SpecialPurposeRegister::GraphicsQuantization6,
-        7 => SpecialPurposeRegister::GraphicsQuantization7,
-        _ => unreachable!("quantization register is bounded"),
-    }
-}
-
-fn time_base_spr_matches(register: TimeBaseRegister, special: SpecialPurposeRegister) -> bool {
-    matches!(
-        (register, special),
-        (
-            TimeBaseRegister::Lower,
-            SpecialPurposeRegister::TimeBaseLowerRead | SpecialPurposeRegister::TimeBaseLowerWrite
-        ) | (
-            TimeBaseRegister::Upper,
-            SpecialPurposeRegister::TimeBaseUpperRead | SpecialPurposeRegister::TimeBaseUpperWrite
-        )
-    )
-}
-
-fn register_in_range(register: GeneralRegister, first: GeneralRegister, byte_len: u8) -> bool {
-    let count = byte_len.div_ceil(4).min(32);
-    (register.value() + 32 - first.value()) % 32 < count
-}
-
-fn ranges_share_register(
-    left: GeneralRegister,
-    left_len: u8,
-    right: GeneralRegister,
-    right_len: u8,
-) -> bool {
-    (0..32).any(|index| {
-        let register = GeneralRegister::new(index).unwrap();
-        register_in_range(register, left, left_len) && register_in_range(register, right, right_len)
-    })
 }

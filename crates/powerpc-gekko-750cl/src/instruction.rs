@@ -771,25 +771,8 @@ impl Instruction {
     }
 }
 
-fn validate_operand_constraints(
-    form: InstructionForm,
-    operands: &[Operand],
-) -> Result<(), EncodeError> {
-    let general_register = |index: usize| match operands[index] {
-        Operand::GeneralRegister(register) => register,
-        _ => unreachable!("operand kinds were validated"),
-    };
-
-    if form == InstructionForm::Bcctr {
-        let Operand::BranchOptions(options) = operands[0] else {
-            unreachable!("operand kinds were validated");
-        };
-        if options.value() & 0b0_0100 == 0 {
-            return Err(EncodeError::CountRegisterBranchDecrementsCount { options });
-        }
-    }
-
-    let update_base_index = match form {
+pub(crate) fn update_base_index(form: InstructionForm) -> Option<usize> {
+    match form {
         InstructionForm::PsqLux
         | InstructionForm::PsqStux
         | InstructionForm::Lbzux
@@ -817,8 +800,28 @@ fn validate_operand_constraints(
         | InstructionForm::PsqLu
         | InstructionForm::PsqStu => Some(2),
         _ => None,
+    }
+}
+
+fn validate_operand_constraints(
+    form: InstructionForm,
+    operands: &[Operand],
+) -> Result<(), EncodeError> {
+    let general_register = |index: usize| match operands[index] {
+        Operand::GeneralRegister(register) => register,
+        _ => unreachable!("operand kinds were validated"),
     };
-    if let Some(base_index) = update_base_index {
+
+    if form == InstructionForm::Bcctr {
+        let Operand::BranchOptions(options) = operands[0] else {
+            unreachable!("operand kinds were validated");
+        };
+        if options.value() & 0b0_0100 == 0 {
+            return Err(EncodeError::CountRegisterBranchDecrementsCount { options });
+        }
+    }
+
+    if let Some(base_index) = update_base_index(form) {
         let base = general_register(base_index);
         if base.value() == 0 {
             return Err(EncodeError::ZeroUpdateBase { form });
