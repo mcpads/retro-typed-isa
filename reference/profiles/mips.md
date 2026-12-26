@@ -190,6 +190,20 @@ delay-slot execution or annulment. A point after an unanalyzed delay slot carrie
 unknown prefix context until sequence analysis composes the slot. A conventional
 jump through the link register is not a dedicated return instruction.
 
+**VFPU storage.** Compare canonical scalar, lane, vector and matrix views by the
+cells they name in the eight 4×4 blocks. A row and column can intersect in one
+cell. A transpose can denote the same cells in a different order. Keep distinct
+unsupported views unresolved. See [YAPSPD §4.5.1](https://uofw.github.io/upspd/docs/hardware/psp_doc.pdf#page=42)
+and the [alias cases](../../crates/allegrex/tests/vfpu_storage.rs).
+
+Each [operand](../../crates/allegrex/tests/vfpu_views.rs) has its own shape.
+Apply the destination mask to the scalar result of VDOT or the expanded
+result of VH2F. VHDP and VHTFM supply the last coordinate implicitly.
+VCMP writes active result bits and bits 4 and 5. VCMOV selector 6 tests
+each lane's bit. Selector 7 retains its encoding and yields
+`SemanticError::UnspecifiedMoveCondition`. See the [PSPDEV operation descriptions](https://pspdev.github.io/vfpu-docs/)
+and [predicate tests](../../crates/allegrex/tests/vfpu_predicates.rs).
+
 **References and classification.** Direct branches and jumps form code targets;
 memory operations remain symbolic ISA accesses unless a separate value-analysis
 layer refines them. Every word has an exact CPU/FPU/VFPU classification under the

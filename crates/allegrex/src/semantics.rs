@@ -1,5 +1,7 @@
 //! Complete static meaning for the Sony Allegrex profile.
 
+mod vfpu_storage;
+
 use typed_isa_core::{
     AccessKind, AccessOccurrence, ByteSelection, ControlAction, ControlBoundary, ControlTarget,
     DelaySlot, DelaySlotExecution, LocationAccess, ReferenceKind, RelativeBytes, StaticReference,
@@ -2027,15 +2029,14 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
         | (Location::VfpuCondition(_), Location::VfpuControl(VfpuControlRegister::Condition)) => {
             Overlapping
         }
-        (Location::VfpuVector { .. }, Location::VfpuVector { .. })
-        | (Location::VfpuVector { .. }, Location::VfpuVectorLane { .. })
-        | (Location::VfpuVectorLane { .. }, Location::VfpuVector { .. })
-        | (Location::VfpuVectorLane { .. }, Location::VfpuVectorLane { .. })
-        | (Location::VfpuVector { .. }, Location::VfpuMatrix { .. })
-        | (Location::VfpuMatrix { .. }, Location::VfpuVector { .. })
-        | (Location::VfpuVectorLane { .. }, Location::VfpuMatrix { .. })
-        | (Location::VfpuMatrix { .. }, Location::VfpuVectorLane { .. })
-        | (Location::VfpuMatrix { .. }, Location::VfpuMatrix { .. }) => Unknown,
+        (
+            Location::VfpuVector { .. }
+            | Location::VfpuVectorLane { .. }
+            | Location::VfpuMatrix { .. },
+            Location::VfpuVector { .. }
+            | Location::VfpuVectorLane { .. }
+            | Location::VfpuMatrix { .. },
+        ) => vfpu_storage::relation(left, right),
         (Location::Memory(left), Location::Memory(right)) => left.relation(*right),
         _ => Disjoint,
     }
