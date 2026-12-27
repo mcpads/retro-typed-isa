@@ -50,13 +50,13 @@ fn local_membership() {
     }
     let result = validate_local_control_target::<_, _, ()>(spans, &[], len, Some(offset), site);
     if let Some(i) = found {
-        assert_eq!(result.unwrap(), Some(i));
+        assert!(matches!(result, Ok(Some(j)) if i == j));
     } else if offset >= len {
-        assert_eq!(result.unwrap(), None);
+        assert!(matches!(result, Ok(None)));
     } else {
-        let error = result.unwrap_err();
-        assert_eq!(error.site, site);
-        assert_eq!(error.failure, LocalControlFailure::NotInstruction);
+        assert!(matches!(result, Err(e) if e.site == site
+            && e.failure == LocalControlFailure::NotInstruction
+            && e.labels.is_empty()));
     }
 }
 
@@ -74,11 +74,10 @@ fn defined_end() {
     let result = validate_local_control_target::<_, (), ()>(&[], &labels, len, offset, site);
     let defined = labels[0].location == site.target;
     if defined || offset.is_some_and(|o| o < len) {
-        let e = result.unwrap_err();
-        assert_eq!(e.site, site);
-        assert_eq!(e.labels.len(), usize::from(defined));
-        assert_eq!(e.failure, LocalControlFailure::NotInstruction);
+        assert!(matches!(result, Err(e) if e.site == site
+            && e.failure == LocalControlFailure::NotInstruction
+            && e.labels.len() == usize::from(defined)));
     } else {
-        assert_eq!(result.unwrap(), None);
+        assert!(matches!(result, Ok(None)));
     }
 }
