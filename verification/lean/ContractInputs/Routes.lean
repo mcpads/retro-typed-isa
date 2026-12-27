@@ -30,11 +30,6 @@ private def sh (key : Nat) (bt claimed : Bool) (variant : Nat) :=
   if variant == 2 then [2] else if variant == 3 then [3]
   else [flag (bt == claimed && variant == 0), eq, ne]
 
-private def m68 (base n shift : Nat) :=
-  let shape := n > 0 && base % 2 == 0 && n ≤ 8192 &&
-    base % (2^24) + 4*n ≤ 2^24
-  if !shape then [0] else if shift == 2 || n == 1 then [1] else [2,1]
-
 def routes : IO Unit := do
   for n in [1,2,3,5,8,16,33] do
     for v in [:12] do
@@ -49,8 +44,8 @@ def routes : IO Unit := do
       for shift in [1,2,3,8] do
         let disps := if table == 0x2000 then [0,126,128,254] else [0]
         for d in disps do
-          row "word-index" [table,n,shift,d] (m68 table n shift)
-  row "word-index" [0x2000,8192,2,0] (m68 0x2000 8192 2)
+          row "word-index" [table,n,shift,d] (wordIndex table n shift)
+  row "word-index" [0x2000,8192,2,0] (wordIndex 0x2000 8192 2)
   for k in [0,1,127,128,254,255] do
     for cc in [:4] do
       for x in [:256] do

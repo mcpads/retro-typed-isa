@@ -6,7 +6,7 @@ to the [Rust comparison](compare/contracts/main.rs). Rust independently
 enumerates the inputs in order. The [receiver](compare/rows.rs) checks
 the tag, arguments, result and end of input. Each row counts once even
 when several profiles or input permutations are checked. See the
-[19 Kani harnesses](contracts-kani.md) for symbolic Rust checks.
+[21 Kani harnesses](contracts-kani.md) for symbolic Rust checks.
 
 | Contract | Lean inputs | Rust comparison | Rows |
 | --- | --- | --- | ---: |
@@ -48,6 +48,10 @@ They use the same entry register identities on both paths.
 stores on each path. A common store can complete a key only if no
 arrival has used it yet and its value is correct. Check three arrivals,
 two destinations and up to two common stores against `RequiredWrites`.
+[WriteTrace](lean/Proofs/WriteTrace.lean) proves that checking every
+completed path and excluding undeclared stores agrees with both orders
+of the repeated-key and wrong-value diagnostics. The receiver compares
+the 2,304 decisions before reporting diagnostic differences.
 Also check 27 SM83 branches and 2,000 [SH-4 initializers](../reference/analysis/fields.md#sh-4-constant-field-initialization)
 with two fields. The [BSR slot](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=172)
 counts as the last store site. A successful initializer still requires
@@ -73,7 +77,11 @@ checks](../reference/analysis/dispatch.md) include 84 PS1 table variants,
 80 [SH-2](https://www.renesas.com/en/document/mas/sh-1sh-2sh-dsp-software-manual#page=120)
 CMP/EQ and BT/BF choices, and 217 MC68000 signed word lookups. Index
 zero alone cannot distinguish scales. The first index beyond 8,192
-longwords needs an offset of 32,768. Z80 CP and conditional JR cover
+longwords needs an offset of 32,768.
+`wordIndex_iff` proves that the function used to emit the MC68000 verdict
+accepts exactly the nonempty, even-based tables that fit the bus window
+and have the correct signed displacement and scale for every selector.
+[PS1 guard cases](conditions.md#ps1-dispatch) vary the registers independently. Z80 CP and conditional JR cover
 each byte, six thresholds and four carry or zero conditions. Table
 immutability, bus mapping and code at each destination remain assumptions.
 

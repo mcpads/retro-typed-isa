@@ -23,6 +23,11 @@ path = "compare/addresses/main.rs"
 required-features = ["profiles"]
 
 [[bin]]
+name = "conditions"
+path = "compare/conditions/main.rs"
+required-features = ["profiles"]
+
+[[bin]]
 name = "analysis"
 path = "compare/analysis/main.rs"
 required-features = ["analysis"]

@@ -11,7 +11,7 @@ and [80386](../crates/i386/src/semantics/proofs.rs) implementations. Only
 | Evidence | What a successful run establishes |
 | --- | --- |
 | [Lean proofs](lean/Proofs.lean) | The stated properties hold for all inputs satisfying the hypotheses of the mathematical models. |
-| [Basic comparisons](compare/main.rs), [addresses](addresses.md), [analysis](analysis.md) and [contracts](contracts.md) | The public Rust APIs agree with the executable Lean models on the generated cases. |
+| [Basic comparisons](compare/main.rs), [addresses](addresses.md), [conditions](conditions.md), [analysis](analysis.md) and [contracts](contracts.md) | The public Rust APIs agree with the executable Lean models on the generated cases. |
 | [Kani harnesses](kani/lib.rs) | The assertions hold on the Rust paths and input domains described below, including loop unwinding checks. |
 
 The Lean definitions are handwritten. Only the differential checks connect
@@ -40,10 +40,12 @@ verification/check.sh kani
 - `compare` runs `lean` first, then streams [cases](lean/Cases.lean) to
   the Rust comparison tool. A dash in place of the decimal value count
   denotes an unavailable finite list. Empty lists are invalid. The receiver
-  checks immediate order, domain size and the end marker. It also runs
+  checks each [input position](compare/domain.rs) in the scheduled order
+  and requires the end marker. Equal windows in distinct templates can
+  occur more than once. It also runs
   the [branch and PC-relative comparisons](addresses.md),
-  [analysis cases](analysis.md) and [contract cases](contracts.md).
-- `addresses`, `analysis` and `contracts` each run the Lean checks and their respective
+  [condition cases](conditions.md), [analysis cases](analysis.md) and [contract cases](contracts.md).
+- `addresses`, `conditions`, `analysis` and `contracts` each run the Lean checks and their respective
   comparison alone.
 - `setup-kani` installs Kani 0.69.0, its bundle and its Rust toolchain
   under the ignored `verification/.tools/`. The install needs network access
@@ -53,13 +55,13 @@ verification/check.sh kani
   from the environment.
 - `kani` runs all groups sequentially. To run one group use, for example,
   `verification/check.sh kani risc`. The groups are listed below.
-- `verification/check.sh all` runs the Lean checks, all four comparisons and
+- `verification/check.sh all` runs the Lean checks, all five comparisons and
   all Kani groups after setup. [CI](../.github/workflows/verification.yml)
   runs the groups in separate jobs.
 
 | Kani group | Coverage |
 | --- | --- |
-| `core` | [Memory](#kani-input-domains) and [ARM7TDMI, PS1, PSP, SH-2, SH-4, SM83, RP2A03 and W65C816](addresses.md#kani-domains) |
+| `core` | [Memory](#kani-input-domains), [ARM MOV](conditions.md#arm7tdmi) and [ARM7TDMI, PS1, PSP, SH-2, SH-4, SM83, RP2A03 and W65C816](addresses.md#kani-domains) |
 | `risc` | [VR4300, R5900, ARM946E-S, V810, Gekko and PowerPC 750CL](risc.md) |
 | `variable` | [Z80, HuC6280, TLCS-900/H, MC68000 and V30](variable.md), then the V30MZ crate |
 | `intel` | [80386](variable.md#v30-v30mz-and-80386) public encoders and a separate invocation for private control flow |
@@ -95,8 +97,9 @@ intersections at the address limit. These are selected layouts.
 The [mask](lean/Proofs/Mask.lean) and [cardinality](lean/Proofs/Cardinality.lean)
 proofs cover the full image of AND at any word width for an unrestricted
 input. The [finite join](lean/Proofs/Choices.lean) preserves all arriving
-possibilities. The comparison reads `MAX_ALTERNATIVES` from Rust and
-computes the expected values in Lean. Loss of a finite list leaves any
+possibilities. The [public limit](../reference/analysis/registers.md#finite-alternatives)
+of 256 is fixed in Lean. Both Rust receivers check the exported constant
+separately. Loss of a finite list leaves any
 separate range facts outside the model.
 
 | Rust comparison | Domain |

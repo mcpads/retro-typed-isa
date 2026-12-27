@@ -89,6 +89,9 @@ impl<'a, K: Copy + Eq, V: Copy + Eq> RequiredWrites<'a, K, V> {
     }
 
     /// Check one whole, unconditional write on the current path.
+    /// A write to an undeclared key is [Error::Unexpected]. For a declared
+    /// key, a possible earlier write yields [Error::Repeated] even when
+    /// the new value also differs. A rejected write leaves the state intact.
     pub fn record(&mut self, key: K, value: V) -> Result<(), Error<K, V>> {
         let i = self
             .outputs

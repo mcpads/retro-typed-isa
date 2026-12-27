@@ -49,6 +49,23 @@ theorem scaling (n scale : Nat) :
       simp [this]
     · exact Nat.mul_comm _ _
 
+-- The comparison emitter calls this definition directly. Code 1 admits
+-- the table, 0 rejects the layout and 2 locates a bad selector.
+def wordIndex (base n shift : Nat) :=
+  let shape := n > 0 && base % 2 == 0 && n ≤ 8192 &&
+    base % (2^24) + 4*n ≤ 2^24
+  if !shape then [0] else if shift == 2 || n == 1 then [1] else [2,1]
+
+theorem wordIndex_iff (base n shift : Nat) :
+    wordIndex base n shift = [1] ↔
+      0 < n ∧ base % 2 = 0 ∧ base % (2^24) + 4*n ≤ 2^24 ∧
+      (∀ i < n, 4*i < 32768) ∧ (∀ i < n, i*(2^shift) = 4*i) := by
+  have scale : 2^shift = 4 ↔ shift = 2 :=
+    Nat.pow_right_inj (m := shift) (n := 2) (by decide : 1 < 2)
+  rw [← word_domain, scaling, scale]
+  simp [wordIndex]
+  split <;> simp_all <;> omega
+
 def branch (onEqual : Bool) (initial replacement x key : Nat) :=
   if (x == key) == onEqual then initial else replacement
 

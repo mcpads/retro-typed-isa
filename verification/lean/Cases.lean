@@ -119,10 +119,8 @@ private def memory : IO Unit := do
     for u in layouts do
       IO.println s!"shared {fields t} {fields u} {address (t.firstSharedByte u)}"
 
-def main (args : List String) : IO Unit := do
-  let [arg] := args | throw (IO.userError "expected a finite-value limit")
-  let some limit := arg.toNat? | throw (IO.userError "invalid finite-value limit")
-  arm limit
+def main : IO Unit := do
+  arm Choices.limit
   memory
-  profiles limit
+  profiles Choices.limit
   IO.println "done"

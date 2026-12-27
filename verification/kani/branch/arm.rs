@@ -7,6 +7,22 @@ use arm7tdmi::{
 
 use super::signed;
 
+#[path = "../../predicates/arm.rs"]
+mod predicate;
+
+#[kani::proof]
+#[kani::unwind(6)]
+fn mov_condition() {
+    let cc = kani::any::<u32>() & 15;
+    if cc < 15 {
+        let operand = kani::any::<u32>() & 4095;
+        let nzcv = kani::any::<u8>() & 15;
+        let decoded = predicate::mov(cc, operand);
+        let expected = predicate::MASKS[cc as usize] & (1 << nzcv) != 0;
+        assert_eq!(predicate::taken(decoded, nzcv), expected);
+    }
+}
+
 fn check_sum(at: AnalysisPoint, bias: i64, step: u32, displacement: i32, expected: i64) {
     assert_eq!(i64::from(displacement), expected);
     let sum = i64::from(at.location) + bias + expected;

@@ -2,7 +2,7 @@
 use super::Rows;
 use program_analysis::writes::{Error, RequiredWrites};
 
-fn trace(a: u32, b: u32, c: u32, i: usize, j: usize) -> [u32; 3] {
+fn trace(a: u32, b: u32, c: u32, i: usize, j: usize) -> ([u32; 3], u32) {
     let plan = [(7u8, 31u8), (19, 43)];
     let choices = [(0, 0), (7, 31), (19, 43), (7, 30), (19, 44), (91, 31)];
     let path = |mask: u32| {
@@ -33,7 +33,7 @@ fn trace(a: u32, b: u32, c: u32, i: usize, j: usize) -> [u32; 3] {
         if k == 0 {
             continue;
         }
-        result[2] = match state.record(k, v) {
+        let diagnostic = match state.record(k, v) {
             Ok(()) => continue,
             Err(Error::Unexpected(key)) if key == k => 2,
             Err(Error::Repeated(key)) if key == k => 3,
@@ -44,10 +44,17 @@ fn trace(a: u32, b: u32, c: u32, i: usize, j: usize) -> [u32; 3] {
             }
             err => panic!("unexpected store outcome {err:?}"),
         };
-        return result;
+        return (result, diagnostic);
     }
-    result[2] = u32::from(state.complete().is_ok());
-    result
+    let diagnostic = match state.complete() {
+        Ok(()) => {
+            result[2] = 1;
+            0
+        }
+        Err(Error::Missing(_)) => 1,
+        err => panic!("unexpected completion error {err:?}"),
+    };
+    (result, diagnostic)
 }
 
 // Both arms reach the same handoff. The loads establish A independently,
@@ -179,21 +186,38 @@ fn sh4_init(i: u32, j: u32, a: u32, b: u32, slot: u32) -> Vec<u32> {
 }
 
 pub(super) fn compare(rows: &mut Rows) {
+    // Compare every path decision before reporting any priority change.
+    let mut diagnostics = Vec::new();
     for a in 0..4 {
         for b in 0..4 {
             for c in 0..4 {
                 for i in 0..6 {
                     for j in 0..6 {
-                        rows.check(
-                            "outputs",
-                            &[a, b, c, i as u32, j as u32],
-                            trace(a, b, c, i, j),
+                        let inputs = [a, b, c, i as u32, j as u32];
+                        let (facts, diagnostic) = trace(a, b, c, i, j);
+                        let expected = rows.expected("outputs", &inputs);
+                        let [untouched, initial, admitted, code] = expected.as_slice() else {
+                            panic!("invalid store expectation {inputs:?}");
+                        };
+                        assert_eq!(
+                            facts,
+                            [*untouched, *initial, *admitted],
+                            "store admission {inputs:?}"
                         );
+                        if diagnostic != *code {
+                            diagnostics.push((inputs, diagnostic, *code));
+                        }
                     }
                 }
             }
         }
     }
+    assert!(
+        diagnostics.is_empty(),
+        "{} store diagnostic differences, first {:?}",
+        diagnostics.len(),
+        diagnostics.first()
+    );
     for a in 0..3 {
         for b in 0..3 {
             for c in 0..3 {

@@ -6,9 +6,12 @@ fn budget() {
     let done: usize = kani::any();
     let pending: usize = kani::any();
     let n: usize = kani::any();
-    kani::assume(done <= MAX_ALTERNATIVES && pending <= MAX_ALTERNATIVES - done);
-    kani::assume(n <= MAX_ALTERNATIVES);
-    let remaining = MAX_ALTERNATIVES - done - pending;
+    // Both the assumptions and the expected answer use the public limit
+    // from reference/analysis/registers.md, independent of the worklist.
+    const LIMIT: usize = 256;
+    kani::assume(done <= LIMIT && pending <= LIMIT - done);
+    kani::assume(n <= LIMIT + 1);
+    let remaining = LIMIT - done - pending;
     assert_eq!(can_split(done, pending, n), (1..=remaining).contains(&n));
 }
 

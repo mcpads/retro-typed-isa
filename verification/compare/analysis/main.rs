@@ -13,12 +13,8 @@ mod rows;
 use rows::Rows;
 
 fn main() {
-    let args: Vec<_> = std::env::args().skip(1).collect();
-    if args == ["--budget"] {
-        println!("{MAX_ALTERNATIVES}");
-        return;
-    }
-    assert!(args.is_empty(), "unexpected arguments");
+    assert_eq!(std::env::args().len(), 1);
+    assert_eq!(MAX_ALTERNATIVES, 256, "documented assignment limit");
     let mut rows = Rows::new();
     alternatives::compare(&mut rows);
     transfers::compare(&mut rows);

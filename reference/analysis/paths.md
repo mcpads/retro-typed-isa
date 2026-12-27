@@ -164,6 +164,10 @@ with its declared value. Order between independent destinations is free.
 An omitted write, a second write (even of the same value), a mismatched
 source or an unexpected destination fails the contract.
 
+For diagnostics, `RequiredWrites::record` checks membership first. It
+reports `Repeated` when any path has written the key, even if the new
+value would also give `Value`. A rejected store leaves the state intact.
+
 At a join, a write is guaranteed only if every incoming path performed
 it. A possible prior write on any incoming path precludes another write.
 The same rules apply to a back edge. Distinct sites on mutually exclusive

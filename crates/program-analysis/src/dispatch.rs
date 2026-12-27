@@ -90,6 +90,15 @@ pub enum Error {
     },
 }
 
+#[cfg(feature = "psx-r3000a")]
+fn unsigned_guard(selector: R, flag: R, limit: i16, a: R, b: R) -> bool {
+    limit > 0
+        && selector != flag
+        && selector != R::ZERO
+        && flag != R::ZERO
+        && ((a == flag && b == R::ZERO) || (b == flag && a == R::ZERO))
+}
+
 /// Check a contiguous SLTIU, BEQ-to-default, slot, address calculation,
 /// LW, load delay, JR and slot. Supply exactly the little-endian table
 /// bytes at `base` and the expected absolute destination of each row.
@@ -146,13 +155,7 @@ pub fn verify_psx(
         return Err(Error::Guard);
     };
     let (selector, flag) = (*rs, *rt);
-    if *immediate <= 0
-        || selector == flag
-        || selector == R::ZERO
-        || flag == R::ZERO
-        || !((*a == flag && *b == R::ZERO) || (*b == flag && *a == R::ZERO))
-        || *target != fallback
-    {
+    if !unsigned_guard(selector, flag, *immediate, *a, *b) || *target != fallback {
         return Err(Error::Guard);
     }
     let count = *immediate as u32;

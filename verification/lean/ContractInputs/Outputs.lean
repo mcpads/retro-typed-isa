@@ -1,5 +1,5 @@
 import AnalysisInputs.Common
-import Proofs.Outputs
+import Proofs.WriteTrace
 
 namespace ContractInputs
 open AnalysisInputs Outputs
@@ -10,16 +10,12 @@ private def history (n : Nat) : Path :=
   (if n % 2 == 1 then [(7,31)] else []) ++
   (if n / 2 == 1 then [(19,43)] else [])
 
--- Observe three arrivals followed by up to two common stores. Derive
--- admissibility directly from the events on each path, with no join state.
-private def trace (ps : List Path) : List (Nat × Nat) → List Nat
-  | [] => [flag (done plan ps)]
-  | (k, v) :: rest =>
-    if k == 0 then trace ps rest
-    else if !plan.any (fun item => item.1 == k) then [2]
-    else if ps.any (fun p => !(values k p).isEmpty) then [3]
-    else if !(plan.contains (k,v)) then [4]
-    else trace (ps.map (· ++ [(k,v)])) rest
+private def code : Option Problem → Nat
+  | none => 0
+  | some .missing => 1
+  | some .unexpected => 2
+  | some .repeated => 3
+  | some .wrong => 4
 
 -- The last event is the BSR slot. The field's address, not its source
 -- register, identifies an earlier conflicting store. MOV #imm sign extends.
@@ -49,8 +45,10 @@ def outputs : IO Unit := do
         let ps := [history a, history b, history c]
         for (x,i) in choices.zipIdx do
           for (y,j) in choices.zipIdx do
-            row "outputs" [a,b,c,i,j] ([flag (ps.all List.isEmpty), flag (done plan ps)] ++
-              trace ps [x,y])
+            -- Key zero represents an absent instruction in this fixture only.
+            let events := [x,y].filter fun e => e.1 != 0
+            row "outputs" [a,b,c,i,j] [flag (ps.all List.isEmpty), flag (done plan ps),
+              flag (admits plan ps events), code (diagnose false plan ps events)]
   -- The SM83 code on each arm stores A once or bypasses the output.
   let arm : Nat → Path := fun n => if n == 0 then [] else [(0xc000, n)]
   for a in [:3] do

@@ -1,5 +1,6 @@
 //! Consume the Lean model's case stream. A truncated enumerator must fail.
 mod arm;
+mod domain;
 mod memory;
 mod profiles;
 use program_analysis::MAX_ALTERNATIVES;
@@ -25,23 +26,26 @@ fn outputs(fields: &mut SplitWhitespace<'_>) -> Option<Vec<u32>> {
 }
 
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("--budget") {
-        println!("{MAX_ALTERNATIVES}");
-        return;
-    }
+    assert_eq!(std::env::args().len(), 1);
+    assert_eq!(MAX_ALTERNATIVES, 256, "documented finite-value limit");
     let mut counts = BTreeMap::new();
-    let mut done = false;
+    let mut lines = io::stdin().lock().lines();
     let mut lost = 0;
-    for line in io::stdin().lock().lines() {
-        assert!(!done, "unexpected data after end of stream");
-        let line = line.unwrap();
-        if line == "done" {
-            done = true;
-            continue;
-        }
+    domain::each(|kind, inputs| {
+        let line = lines
+            .next()
+            .unwrap_or_else(|| panic!("missing {kind} {inputs}"))
+            .unwrap();
         let mut f = line.split_whitespace();
-        let kind = f.next().unwrap();
-        let ordinal = counts.entry(kind.to_owned()).or_insert(0u32);
+        assert_eq!(f.next(), Some(kind), "expected {kind} {inputs}");
+        let mut received = f.clone();
+        assert!(
+            inputs
+                .split_whitespace()
+                .all(|token| received.next() == Some(token)),
+            "expected {kind} {inputs}, got {line}"
+        );
+        *counts.entry(kind).or_insert(0u32) += 1;
         match kind {
             "layout" => memory::layout(&mut f, &line),
             "overlap" => memory::overlap(&mut f, &line),
@@ -49,7 +53,6 @@ fn main() {
             "policy" => memory::policy(&mut f, &line),
             "andi" => {
                 let imm = num(&mut f);
-                assert_eq!(imm, *ordinal);
                 let word = num(&mut f);
                 let values = outputs(&mut f);
                 lost += u32::from(values.is_none());
@@ -57,7 +60,6 @@ fn main() {
             }
             "sh" => {
                 let imm = num(&mut f);
-                assert_eq!(imm, *ordinal);
                 profiles::sh_and(
                     imm.try_into().unwrap(),
                     num(&mut f).try_into().unwrap(),
@@ -66,7 +68,6 @@ fn main() {
             }
             "arm" => {
                 let field = num(&mut f);
-                assert_eq!(field, *ordinal);
                 arm::immediate(field, num(&mut f), num(&mut f), outputs(&mut f).as_deref());
             }
             "frame" => arm::frame(
@@ -80,16 +81,17 @@ fn main() {
             "join" => profiles::join(num(&mut f), num(&mut f), outputs(&mut f).as_deref()),
             _ => panic!("unknown case {line}"),
         }
-        *ordinal += 1;
         assert!(f.next().is_none(), "trailing fields in {line}");
-    }
-    assert!(done, "truncated case stream");
-    assert_eq!(counts["andi"], 1 << 16);
-    assert_eq!(counts["sh"], 1 << 8);
-    assert_eq!(counts["arm"], 1 << 12);
-    for task in ["layout", "overlap", "shared", "policy", "join", "frame"] {
-        assert!(counts.contains_key(task), "no {task} comparisons");
-    }
+    });
+    assert_eq!(
+        lines.next().transpose().unwrap().as_deref(),
+        Some("done"),
+        "missing end marker"
+    );
+    assert!(
+        lines.next().is_none(),
+        "unexpected data after end of stream"
+    );
     println!("Matched Lean cases {counts:?}");
     println!("PS1 and PSP each had {lost} ANDI masks without a finite list");
 }

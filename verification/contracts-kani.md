@@ -1,7 +1,7 @@
 # Symbolic checks of register and write contracts
 
 Run `verification/check.sh kani contracts` after [setup](README.md#run-the-checks).
-The command runs 16 harnesses in `program-analysis` with default profiles,
+The command runs 18 harnesses in `program-analysis` with default profiles,
 then three in `expected-write`. These checks exercise Rust implementation
 functions. The [Lean comparisons](contracts.md) cover separate end-to-end
 examples. Each bound below is part of the corresponding claim.
@@ -28,7 +28,9 @@ examples. Each bound below is part of the corresponding claim.
 - [RequiredWrites](../crates/program-analysis/src/writes/proofs.rs)
   uses two arbitrary u16 keys and u32 values for duplicate declarations
   and the first write. With two distinct keys, vary which stores have
-  happened on each of two arrivals, merge and attempt another store.
+  happened on each of two arrivals, merge and attempt another store
+  with any value. A separate harness checks that a prior write on either
+  path gives a repeat diagnostic even for a different value.
 - [Contract](../crates/program-analysis/src/calls/contract/proofs.rs)
   checks two nonempty u32 intervals with an arbitrary member. For PS1
   it checks two arbitrary words, a signed offset and an optional preserved
@@ -42,7 +44,8 @@ examples. Each bound below is part of the corresponding claim.
 
 - [PS1 and Z80](../crates/program-analysis/src/dispatch/proofs.rs) use
   an arbitrary u32 selector with three destinations and a fallback, and
-  every pair of bytes for CP carry and zero.
+  every pair of bytes for CP carry and zero. The [PS1 guard](conditions.md#ps1-dispatch)
+  checks all four register operands and the signed comparison immediate.
 - [SH-2](../crates/program-analysis/src/dispatch/choice.rs) checks a
   sample, key and both BT/BF destinations, then checks placement against
   one halfword-aligned text span and one aligned literal word.

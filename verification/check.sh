@@ -11,11 +11,8 @@ check_lean() (
 )
 
 compare_rust() {
-    local budget
-    local -a run=(cargo run --quiet --locked --features profiles --bin compare)
-    budget=$("${run[@]}" -- --budget)
-    (cd lean && lake env lean -DwarningAsError=true --run Cases.lean "$budget") |
-        "${run[@]}"
+    (cd lean && lake env lean -DwarningAsError=true --run Cases.lean) |
+        cargo run --quiet --locked --features profiles --bin compare
 }
 
 compare_addresses() {
@@ -23,12 +20,14 @@ compare_addresses() {
         cargo run --quiet --locked --features profiles --bin addresses
 }
 
+compare_conditions() {
+    (cd lean && lake env lean -DwarningAsError=true --run ConditionCases.lean) |
+        cargo run --quiet --locked --features profiles --bin conditions
+}
+
 compare_analysis() {
-    local budget
-    local -a run=(cargo run --quiet --locked --features analysis --bin analysis)
-    budget=$("${run[@]}" -- --budget)
-    (cd lean && lake env lean -DwarningAsError=true --run AnalysisCases.lean "$budget") |
-        "${run[@]}"
+    (cd lean && lake env lean -DwarningAsError=true --run AnalysisCases.lean) |
+        cargo run --quiet --locked --features analysis --bin analysis
 }
 
 compare_contracts() {
@@ -106,7 +105,7 @@ check_kani() (
 )
 
 usage() {
-    echo "Usage: $0 [lean|addresses|analysis|contracts|compare|setup-kani|kani [core|risc|variable|intel|analysis|tables|contracts|all]|all]" >&2
+    echo "Usage: $0 [lean|addresses|conditions|analysis|contracts|compare|setup-kani|kani [core|risc|variable|intel|analysis|tables|contracts|all]|all]" >&2
     exit 2
 }
 
@@ -116,11 +115,12 @@ fi
 case "${1:-all}" in
     lean) check_lean ;;
     addresses) check_lean; compare_addresses ;;
+    conditions) check_lean; compare_conditions ;;
     analysis) check_lean; compare_analysis ;;
     contracts) check_lean; compare_contracts ;;
-    compare) check_lean; compare_rust; compare_addresses; compare_analysis; compare_contracts ;;
+    compare) check_lean; compare_rust; compare_addresses; compare_conditions; compare_analysis; compare_contracts ;;
     setup-kani) setup_kani ;;
     kani) check_kani "${2:-all}" ;;
-    all) check_lean; compare_rust; compare_addresses; compare_analysis; compare_contracts; check_kani ;;
+    all) check_lean; compare_rust; compare_addresses; compare_conditions; compare_analysis; compare_contracts; check_kani ;;
     *) usage ;;
 esac

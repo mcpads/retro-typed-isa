@@ -59,11 +59,27 @@ fn arrivals() {
     assert_eq!(joined.is_untouched(), !(a[0] || a[1] || b[0] || b[1]));
     assert_eq!(joined.complete().is_ok(), a[0] && a[1] && b[0] && b[1]);
     let i = usize::from(kani::any::<bool>());
-    let next = joined.record(i as u8, values[i]);
-    if a[i] || b[i] {
-        assert_eq!(next, Err(Error::Repeated(i as u8)));
-    } else {
-        assert_eq!(next, Ok(()));
+    let v: u32 = kani::any();
+    let before = joined.clone();
+    let admitted = joined.record(i as u8, v).is_ok();
+    assert_eq!(admitted, !a[i] && !b[i] && v == values[i]);
+    if admitted {
         assert_eq!(joined.complete().is_ok(), a[1 - i] && b[1 - i]);
+    } else {
+        assert_eq!(joined, before);
     }
+}
+
+// The diagnostic on a rejected write is a separate API observation.
+#[kani::proof]
+#[kani::unwind(3)]
+fn repeat_before_value() {
+    let value: u32 = kani::any();
+    let plan = [(7u8, value)];
+    let empty = RequiredWrites::new(&plan).unwrap();
+    let mut used = empty.clone();
+    used.record(7, value).unwrap();
+    let other = if kani::any() { &empty } else { &used };
+    let mut merged = used.join(other).unwrap();
+    assert_eq!(merged.record(7, kani::any()), Err(Error::Repeated(7)));
 }

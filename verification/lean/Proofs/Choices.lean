@@ -6,6 +6,10 @@ independent facts such as a range or reaching definitions. -/
 
 namespace Choices
 
+-- reference/analysis/registers.md, Finite alternatives. Both the set
+-- of distinct values and the assignment tree use this public limit.
+def limit : Nat := 256
+
 abbrev Values := Option (List Nat)
 
 def possible (x : Nat) : Values → Prop

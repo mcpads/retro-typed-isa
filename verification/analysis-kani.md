@@ -15,7 +15,7 @@ comparisons exercise the collections and graph traversal.
 
 | Harness | Inputs and property |
 | --- | --- |
-| [budget, binding](../crates/program-analysis/src/choices/proofs.rs) | All valid frontier sizes up to the limit, zero through the maximum number of children, two distinct source indices with arbitrary pairs of u32 values. Only the first unbound source requests a split. Repeated reads use the binding. |
+| [budget, binding](../crates/program-analysis/src/choices/proofs.rs) | All valid frontier sizes through 256, zero through 257 children, two distinct source indices with arbitrary pairs of u32 values. Only the first unbound source requests a split. Repeated reads use the binding. |
 | [word, doubleword, block_endpoints](../crates/program-analysis/src/memory/arm/proofs.rs) | All u32 bases, signed choice of 12-bit pre/post-indexed word displacement, present or absent IRQ SP, and 8-bit offset doubleword displacement in either direction. Check overflow, storage and rotation. For blocks, use 1–16 words in every addressing mode. |
 | [sh4_predecrement, sh2_mac](../crates/program-analysis/src/proofs/operands.rs) | All u32 inputs for the SH-4 R15 longword store and SH-2 shared R2 MAC.L, starting with a typed memory fact. Check the two MAC operands independently. |
 | [psx_merge, allegrex_merge](../crates/program-analysis/src/proofs/lanes.rs) | Both sides of a merge, all u32 base values and i16 displacements. For the 16-byte Allegrex group use word lanes and multiples of four as offsets. |
