@@ -104,11 +104,18 @@ fn placed<P: StaticSemantics>(
 where
     P::AnalysisPoint: LocatedPoint<CodeLocation = P::CodeLocation>,
 {
-    let (decoded, facts) = P::decode_with_semantics(bytes, at)
-        .unwrap_or_else(|e| panic!("{} {at:?} {bytes:x?}: {e}", P::PROFILE_ID));
+    // Keep failures at the CPU-specific case even when placement fails
+    // before we can compare the decoded operands.
+    let (decoded, facts) = match P::decode_with_semantics(bytes, at) {
+        Ok(pair) => pair,
+        Err(e) => panic!("{} {at:?} {bytes:x?}: {e}", P::PROFILE_ID),
+    };
     assert_eq!(decoded.source().as_slice(), bytes, "{at:?}");
     assert_eq!(*decoded.instruction(), expected, "{at:?} {bytes:x?}");
-    let actual = P::encode_one(&expected, &at.code_location()).unwrap();
+    let actual = match P::encode_one(&expected, &at.code_location()) {
+        Ok(actual) => actual,
+        Err(e) => panic!("{} {at:?} {expected:?}: {e}", P::PROFILE_ID),
+    };
     assert_eq!(actual.as_slice(), bytes, "{at:?}");
     facts
 }
