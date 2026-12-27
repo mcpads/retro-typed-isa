@@ -1,0 +1,85 @@
+# Comparing complete analysis results
+
+Run `verification/check.sh analysis` from the repository root. It runs the
+[Lean audit](lean/Audit.lean) and pipes [these cases](lean/AnalysisCases.lean)
+to the [Rust receiver](compare/analysis/main.rs). The receiver enumerates
+the inputs independently, checks the tag and all input and result fields,
+then requires end of input. Each line has the form
+`tag input ... | result ...`. The only parameter from Rust is
+`MAX_ALTERNATIVES`. The fixtures currently give 8,524 comparisons.
+See [Kani domains](analysis-kani.md) for checks on symbolic Rust inputs.
+
+A theorem applies to its mathematical definitions under its hypotheses.
+A comparison also exercises decoding, profile selection and public APIs on
+specific inputs. Neither establishes an ISA manual's completeness or the
+contents of a running machine.
+
+## Address choices and storage
+
+- [Assignments](lean/Proofs/Assignments.lean) models the reader as a
+  finite tree of nonempty splits. The budget counts assignments, including
+  equal results. A repeated source shares one binding. Independent sources
+  contribute a product. The worklist returns all leaves exactly when they
+  fit. [Compression](lean/Proofs/Compression.lean) proves that regular
+  differences after sorting and deduplication preserve the starts and the
+  authorization decision for one source, direction and width.
+- [450 products](compare/analysis/alternatives.rs) use two immediate ANDs
+  and an IRQ-mode `STRBNE` with an index scaled by two. Check the multiset
+  of starts, including duplicates, every compressed element, the original
+  predicate and direction, and nine protection probes. An over-budget
+  product must remain unresolved and fail verification.
+- [Transfers](lean/Proofs/Transfers.lean) uses widened addresses and
+  distinguishes checked storage from a wrapping register update. It proves
+  the byte coverage of all four ARM block modes, the selected byte after
+  rotation, and the adjacent spans of a same-register MAC.
+  [2,528 cases](compare/analysis/transfers.rs) include ARM7TDMI and
+  ARM946E-S scalar and block transfers, IRQ versus user SP, Thumb stack
+  transfers, loads of PC, ARM946E-S doublewords and SH-2/SH-4 predecrement,
+  postincrement, MAC and R0 indexing. SH-4 uses PR=0, SZ=0 and both
+  general banks. The conditional path still fails `verify_arm_offset`.
+- [Lanes](lean/Proofs/Lanes.lean) proves the two-part byte projection
+  within one wrap period, the union and intersection of complementary
+  merge lanes, sparse MOVEP membership and the A7 byte step.
+  [2,994 cases](compare/analysis/lanes.rs) check PS1 and Allegrex word
+  merges, Allegrex vector stores, MC68000 MOVE.B, MOVEM and MOVEP, SM83
+  and Z80 stack words, RP2A03 stack, index and indirect page behavior,
+  and W65C816 direct page, data bank and stack boundaries.
+
+The [memory reference](../reference/analysis/memory.md) records the manuals
+and the distinction between architectural wrap, access alignment and
+the caller's layout policy.
+
+## Paths, calls and installation
+
+- [Liveness](lean/Proofs/Liveness.lean) is a finite path to a local use or
+  live boundary without an intervening definite write. Every iteration
+  from the empty set is sound. On a finite graph the iteration reaches
+  the least solution within the number of nodes. Each changing round
+  must add at least one live point. The [branch model](lean/Proofs/Flow.lean)
+  proves that five rounds suffice here and gives a case requiring all five.
+  The [1,024 Allegrex cases](compare/analysis/flow.rs) check stationarity
+  on four words plus an external exit, including loops, conditional writes,
+  BEQ/BEQL and equal destinations. They check successor identities, slot
+  owners and `live_in` for V0. Pending loads have a separate forward rule.
+  The 218 PS1 cases exercise both successors, all producing loads at a
+  join, use as an address base and pending results at calls and returns.
+  See [flow](../reference/analysis/flow.md) and [paths](../reference/analysis/paths.md).
+- [Calls](lean/Proofs/Calls.lean) follows one saved identity across
+  overlapping writes, releases, reallocation, calls and joins. A new save
+  can establish a new fact. Allocation alone cannot recover one.
+  [256 routines](compare/analysis/calls.rs) compare maximum depth, calls,
+  returns and rejection reasons. They exercise ARM7TDMI and ARM946E-S
+  link recovery, Z80 and MC68000 consecutive summaries, and W65C816
+  short and long records in all five entry modes. The [frame
+  contract](../reference/analysis/frames.md) assumes valid private storage
+  and independently justified callee guarantees.
+- [Installation](lean/Proofs/Installation.lean) proves the first physical
+  overlap of two translations, coverage and absence of distinct protected
+  aliases after logical permission, and exact, injective file placement
+  of the supplied byte list. [1,054 cases](compare/analysis/installation.rs)
+  check split windows, gaps, mirrors, whole-write exceptions, a conditional
+  store, unreachable code, an unused literal, equal bytes sharing an offset,
+  and Allegrex exit declarations. `check_output` additionally re-decodes
+  each instruction. The [image contract](../reference/analysis/image.md)
+  relies on the caller's mapping and snapshot. No runtime bank selection
+  or device behavior is inferred.

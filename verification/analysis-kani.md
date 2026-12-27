@@ -1,0 +1,43 @@
+# Symbolic checks of Rust analysis functions
+
+Run `verification/check.sh kani analysis` and `verification/check.sh kani tables`
+after [Kani setup](README.md#run-the-checks). Both groups use the parent
+workspace's `program-analysis` crate. The harnesses are compiled only
+under `cfg(kani)`. Bounds on loops are checked by unwinding assertions.
+
+The [Lean comparisons](analysis.md) exercise complete public operations.
+These harnesses check smaller Rust functions with symbolic arguments.
+For example, the assignment worklist and the frame map use allocation.
+Kani covers the decisions that change their contents. The public API
+comparisons exercise the collections and graph traversal.
+
+## Analysis
+
+| Harness | Inputs and property |
+| --- | --- |
+| [budget, binding](../crates/program-analysis/src/choices/proofs.rs) | All valid frontier sizes up to the limit, zero through the maximum number of children, two distinct source indices with arbitrary pairs of u32 values. Only the first unbound source requests a split. Repeated reads use the binding. |
+| [word, doubleword, block_endpoints](../crates/program-analysis/src/memory/arm/proofs.rs) | All u32 bases, signed choice of 12-bit pre/post-indexed word displacement, present or absent IRQ SP, and 8-bit offset doubleword displacement in either direction. Check overflow, storage and rotation. For blocks, use 1–16 words in every addressing mode. |
+| [sh4_predecrement, sh2_mac](../crates/program-analysis/src/proofs/operands.rs) | All u32 inputs for the SH-4 R15 longword store and SH-2 shared R2 MAC.L, starting with a typed memory fact. Check the two MAC operands independently. |
+| [psx_merge, allegrex_merge](../crates/program-analysis/src/proofs/lanes.rs) | Both sides of a merge, all u32 base values and i16 displacements. For the 16-byte Allegrex group use word lanes and multiples of four as offsets. |
+| [stack_step, multiple](../crates/program-analysis/src/proofs/lanes.rs) | MC68000 supervisor A7 predecrement by two for one byte. MOVEM word and longword counts from all 16-bit masks. MOVEP word and longword groups with all i16 displacements. Check the full extent against the 24-bit bus edge and any u8 element index. |
+| [sm83_indirect](../crates/program-analysis/src/proofs/lanes.rs), [stack_word](../crates/program-analysis/src/memory/z80.rs) | SM83 BC and high-page C, each component known or absent. Z80 PUSH/POP BC for every incoming SP, including a split at zero. |
+| [page_addresses](../crates/program-analysis/src/memory/rp2a03.rs), [split_bytes](../crates/program-analysis/src/memory/w65c816.rs) | RP2A03 zero-page X and page-one stack offsets 0–2, all byte inputs. W65C816 starts in the 24-bit space, widths 1–4 and wrap periods of 8, 16 and 24 address bits. |
+| [forwarding, after_slot](../crates/program-analysis/src/proofs/flow.rs) | PS1 LWL/LWR selectors, both orders and all GPR indices, including zero and base aliases. A plain LW cannot forward. SH-4 keeps the destination PC and takes the banks and FPSCR from the slot, including unavailable fields. |
+| [slot, retention](../crates/program-analysis/src/frames/state/proofs.rs) | All u32 depths, offsets and lengths. For valid descending save and write intervals, exhibit a byte lost on every rejection and check an arbitrary witness on retention. |
+| [return_state, link_overwrite](../crates/program-analysis/src/frames/arm/proofs.rs) | ARM/Thumb expected, current and exchange states, unknown expected state and all entry-register origins or no origin. Model a call with r4 and LR, with or without an r4 guarantee. |
+| [overlap, split](../crates/program-analysis/src/memory/image/storage/windows/proofs.rs) | Arbitrary valid u32 translated intervals and logical origins. Check the least overlap against any common byte. Project a four-byte write across two adjacent windows or a one-byte gap with arbitrary fitting base and first offset. |
+
+## Tables
+
+[Two harnesses](../crates/program-analysis/src/bounds/strided/proofs.rs)
+check `first_shared_byte` against all nine element pairs of two layouts.
+The left indices are 1–3, width two and stride four or eight. The right
+indices are 2–4, width one and stride four. Both origins range over all
+u32 values that fit the last byte. Layouts are constructed directly
+with known dimensions. The [constructor checks](README.md#kani-input-domains)
+cover extent and alignment separately.
+
+The mixed-stride case exercises the floor sum and can take substantially
+longer than the other checks. It has its own CI group with the same-stride
+case. See the [general intersection proof](lean/Proofs/Shared.lean) and
+[whole-period shortcut](lean/Proofs/Search.lean) for the mathematical model.

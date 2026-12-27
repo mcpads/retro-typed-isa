@@ -22,7 +22,17 @@ name = "addresses"
 path = "compare/addresses/main.rs"
 required-features = ["profiles"]
 
+[[bin]]
+name = "analysis"
+path = "compare/analysis/main.rs"
+required-features = ["analysis"]
+
 [features]
+analysis = [
+    "profiles", "program-analysis/arm946e-s", "program-analysis/m68000",
+    "program-analysis/sm83", "program-analysis/z80", "program-analysis/rp2a03",
+    "program-analysis/w65c816",
+]
 codecs = [
     "dep:allegrex", "dep:arm7tdmi", "dep:psx-r3000a", "dep:rp2a03",
     "dep:sh2", "dep:sh4", "dep:sm83", "dep:w65c816",

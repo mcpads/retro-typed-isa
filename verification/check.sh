@@ -23,6 +23,14 @@ compare_addresses() {
         cargo run --quiet --locked --features profiles --bin addresses
 }
 
+compare_analysis() {
+    local budget
+    local -a run=(cargo run --quiet --locked --features analysis --bin analysis)
+    budget=$("${run[@]}" -- --budget)
+    (cd lean && lake env lean -DwarningAsError=true --run AnalysisCases.lean "$budget") |
+        "${run[@]}"
+}
+
 kani_version=0.69.0
 tools="$PWD/.tools/kani-$kani_version"
 
@@ -46,18 +54,18 @@ check_kani() (
     local selected="${1:-all}"
     local manifest=../Cargo.toml
     local -a run=(cargo kani --lib --output-format terse)
-    local -a groups=(core risc variable intel)
+    local -a groups=(core risc variable intel analysis tables)
     case "$selected" in
         all) ;;
-        core|risc|variable|intel) groups=("$selected") ;;
+        core|risc|variable|intel|analysis|tables) groups=("$selected") ;;
         *) usage ;;
     esac
     if [[ -x "$tools/bin/cargo-kani" ]]; then
         use_local_kani
     fi
     cargo metadata --locked --format-version 1 >/dev/null
-    # V30MZ and 80386 include checks of private CPU functions.
-    if [[ $selected == all || $selected == variable || $selected == intel ]]; then
+    # Some harnesses use private implementation functions in the parent workspace.
+    if [[ $selected != core && $selected != risc ]]; then
         cargo metadata --locked --manifest-path "$manifest" --format-version 1 >/dev/null
     fi
     for group in "${groups[@]}"; do
@@ -68,6 +76,16 @@ check_kani() (
                 "${run[@]}" --features variable --harness variable::
                 "${run[@]}" --manifest-path "$manifest" -p v30mz --harness semantics::proofs::
                 ;;
+            analysis)
+                "${run[@]}" --manifest-path "$manifest" -p program-analysis \
+                    --harness choices::proofs:: --harness proofs::operands:: \
+                    --harness proofs::lanes:: --harness proofs::flow:: \
+                    --harness memory:: --harness frames::
+                ;;
+            tables)
+                "${run[@]}" --manifest-path "$manifest" -p program-analysis \
+                    --no-default-features --harness bounds::strided::proofs::
+                ;;
             intel)
                 "${run[@]}" --features intel --harness intel::
                 "${run[@]}" --manifest-path "$manifest" -p i386 --harness semantics::proofs::
@@ -77,7 +95,7 @@ check_kani() (
 )
 
 usage() {
-    echo "Usage: $0 [lean|addresses|compare|setup-kani|kani [core|risc|variable|intel|all]|all]" >&2
+    echo "Usage: $0 [lean|addresses|analysis|compare|setup-kani|kani [core|risc|variable|intel|analysis|tables|all]|all]" >&2
     exit 2
 }
 
@@ -87,9 +105,10 @@ fi
 case "${1:-all}" in
     lean) check_lean ;;
     addresses) check_lean; compare_addresses ;;
-    compare) check_lean; compare_rust; compare_addresses ;;
+    analysis) check_lean; compare_analysis ;;
+    compare) check_lean; compare_rust; compare_addresses; compare_analysis ;;
     setup-kani) setup_kani ;;
     kani) check_kani "${2:-all}" ;;
-    all) check_lean; compare_rust; compare_addresses; check_kani ;;
+    all) check_lean; compare_rust; compare_addresses; compare_analysis; check_kani ;;
     *) usage ;;
 esac

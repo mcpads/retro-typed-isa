@@ -112,11 +112,17 @@ version = "0.1.0"
 dependencies = [
  "allegrex",
  "arm7tdmi",
+ "arm946e-s",
+ "m68000",
  "psx-r3000a",
+ "rp2a03",
  "sh2",
  "sh4",
+ "sm83",
  "thiserror",
  "typed-isa-core",
+ "w65c816",
+ "z80",
 ]
 
 [[package]]
