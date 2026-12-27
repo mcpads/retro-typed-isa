@@ -15,6 +15,7 @@ comparisons exercise the collections and graph traversal.
 
 | Harness | Inputs and property |
 | --- | --- |
+| [ccr, cmpi, cp](../crates/program-analysis/src/proofs/conditions.rs) | All 16 MC68000 conditions on independent set, clear or missing N/Z/C/V bits. CMPI.B/W/L on D0 with arbitrary register and immediate bits, checked against widened differences. Z80 immediate CP plus a JP condition with any byte operands and any retained flag subset. Compare decisions with the set of compatible concrete flag states. |
 | [budget, binding](../crates/program-analysis/src/choices/proofs.rs) | All valid frontier sizes through 256, zero through 257 children, two distinct source indices with arbitrary pairs of u32 values. Only the first unbound source requests a split. Repeated reads use the binding. |
 | [word, doubleword, block_endpoints](../crates/program-analysis/src/memory/arm/proofs.rs) | All u32 bases, signed choice of 12-bit pre/post-indexed word displacement, present or absent IRQ SP, and 8-bit offset doubleword displacement in either direction. Check overflow, storage and rotation. For blocks, use 1–16 words in every addressing mode. |
 | [sh4_predecrement, sh2_mac](../crates/program-analysis/src/proofs/operands.rs) | All u32 inputs for the SH-4 R15 longword store and SH-2 shared R2 MAC.L, starting with a typed memory fact. Check the two MAC operands independently. |

@@ -137,9 +137,13 @@ impl RegisterAnalysis<Z80> {
     }
     /// Taken sense of a documented condition, if its input flag is known.
     pub fn condition_before(&self, index: usize, c: Condition) -> Option<bool> {
-        let (flag, want) = c.flag_test();
-        Some(self.before(index, &Flag(flag))?.constant? == u32::from(want))
+        evaluate(c, |f| self.before(index, &Flag(f))?.constant)
     }
+}
+
+pub(crate) fn evaluate(c: Condition, read: impl Fn(F) -> Option<u32>) -> Option<bool> {
+    let (flag, want) = c.flag_test();
+    Some(read(flag)? == u32::from(want))
 }
 
 impl RegisterProfile for Z80 {

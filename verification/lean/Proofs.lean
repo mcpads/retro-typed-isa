@@ -25,6 +25,7 @@ import Proofs.Machine
 import Proofs.MipsJump
 import Proofs.MipsSlot
 import Proofs.Outputs
+import Proofs.PartialFlags
 import Proofs.Policy
 import Proofs.PowerBranch
 import Proofs.Primary

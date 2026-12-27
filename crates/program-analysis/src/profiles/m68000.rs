@@ -566,31 +566,48 @@ impl RegisterProfile for Mc68000 {
     }
 }
 
+// A disjunction is true as soon as either term is true, even when
+// the other term has been lost at a join or was never tracked.
+fn either(a: Option<bool>, b: Option<bool>) -> Option<bool> {
+    match (a, b) {
+        (Some(true), _) | (_, Some(true)) => Some(true),
+        (Some(false), Some(false)) => Some(false),
+        _ => None,
+    }
+}
+
+pub(crate) fn evaluate(condition: Condition, bit: impl Fn(Flag) -> Option<bool>) -> Option<bool> {
+    use Condition::*;
+    use Flag::{Carry as C, Negative as N, Overflow as V, Zero as Z};
+    let less = || Some(bit(N)? != bit(V)?);
+    Some(match condition {
+        True => true,
+        False => false,
+        High => !either(bit(C), bit(Z))?,
+        LowOrSame => either(bit(C), bit(Z))?,
+        CarryClear => !bit(C)?,
+        CarrySet => bit(C)?,
+        NotEqual => !bit(Z)?,
+        Equal => bit(Z)?,
+        OverflowClear => !bit(V)?,
+        OverflowSet => bit(V)?,
+        Plus => !bit(N)?,
+        Minus => bit(N)?,
+        GreaterOrEqual => !less()?,
+        LessThan => less()?,
+        GreaterThan => !either(bit(Z), less())?,
+        LessOrEqual => either(bit(Z), less())?,
+    })
+}
+
 impl RegisterAnalysis<Mc68000> {
     /// Evaluate a condition on the incoming CCR bits at a graph index.
-    /// Missing or conflicting inputs give no result. Both edges remain in the graph.
+    /// Returns a decision exactly when every assignment of the missing or
+    /// conflicting bits agrees. Both edges remain in the graph.
     pub fn condition_before(&self, index: usize, condition: Condition) -> Option<bool> {
         self.graph().facts().instructions().get(index)?;
-        let bit = |f| Some(self.before(index, &L::ConditionCode(f))?.constant? != 0);
-        use Condition::*;
-        use Flag::{Carry as C, Negative as N, Overflow as V, Zero as Z};
-        Some(match condition {
-            True => true,
-            False => false,
-            High => !bit(C)? && !bit(Z)?,
-            LowOrSame => bit(C)? || bit(Z)?,
-            CarryClear => !bit(C)?,
-            CarrySet => bit(C)?,
-            NotEqual => !bit(Z)?,
-            Equal => bit(Z)?,
-            OverflowClear => !bit(V)?,
-            OverflowSet => bit(V)?,
-            Plus => !bit(N)?,
-            Minus => bit(N)?,
-            GreaterOrEqual => bit(N)? == bit(V)?,
-            LessThan => bit(N)? != bit(V)?,
-            GreaterThan => !bit(Z)? && bit(N)? == bit(V)?,
-            LessOrEqual => bit(Z)? || bit(N)? != bit(V)?,
+        evaluate(condition, |f| {
+            Some(self.before(index, &L::ConditionCode(f))?.constant? != 0)
         })
     }
 }

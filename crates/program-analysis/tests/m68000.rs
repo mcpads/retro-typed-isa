@@ -154,6 +154,81 @@ fn compare_uses_borrow_and_signed_overflow_without_clobbering_extend() {
     }
 }
 
+// M68000PRM, table 3-19. A decisive term is sufficient in either order.
+// The incoming flags are independent once a bit has been forgotten.
+#[test]
+fn partial_conditions_require_only_decisive_flags() {
+    use Condition::*;
+    let ops = [
+        I::MoveQuick {
+            immediate: -1,
+            destination: D0,
+        },
+        I::Nop,
+        I::MoveQuick {
+            immediate: 0,
+            destination: D0,
+        },
+        I::Nop,
+    ];
+    let z = reg(&ops, &[L::ConditionCode(F::Zero)]);
+    assert_eq!(z.condition_before(1, High), None);
+    assert_eq!(z.condition_before(1, LowOrSame), None);
+    assert_eq!(z.condition_before(3, High), Some(false));
+    assert_eq!(z.condition_before(3, LowOrSame), Some(true));
+    assert_eq!(z.condition_before(4, True), None);
+    let nv = reg(
+        &ops,
+        &[L::ConditionCode(F::Negative), L::ConditionCode(F::Overflow)],
+    );
+    assert_eq!(nv.condition_before(1, GreaterThan), Some(false));
+    assert_eq!(nv.condition_before(1, LessOrEqual), Some(true));
+    assert_eq!(nv.condition_before(3, GreaterThan), None);
+    assert_eq!(nv.condition_before(3, LessOrEqual), None);
+}
+
+#[test]
+fn carry_disagreement_at_join_does_not_hide_zero() {
+    let ops = [
+        I::Branch {
+            kind: BranchKind::Conditional(Condition::Equal),
+            displacement: BranchDisplacement::Byte(4),
+        },
+        I::MoveQuick {
+            immediate: 0,
+            destination: D0,
+        },
+        I::Branch {
+            kind: BranchKind::Always,
+            displacement: BranchDisplacement::Byte(4),
+        },
+        I::MoveQuick {
+            immediate: -1,
+            destination: D0,
+        },
+        I::AddQuick {
+            size: Long,
+            immediate: 1,
+            destination: E::DataRegister(D0),
+        },
+        I::Nop,
+    ];
+    let regs = reg(
+        &ops,
+        &[d0(4), L::ConditionCode(F::Carry), L::ConditionCode(F::Zero)],
+    );
+    let join = (0..ops.len())
+        .find(|i| regs.graph().input_index(*i) == Some(5))
+        .unwrap();
+    assert_eq!(regs.condition_before(join, Condition::CarrySet), None);
+    assert_eq!(regs.condition_before(join, Condition::Equal), Some(true));
+    assert_eq!(regs.condition_before(join, Condition::High), Some(false));
+    assert_eq!(
+        regs.condition_before(join, Condition::LowOrSame),
+        Some(true)
+    );
+}
+
 #[test]
 fn both_paths_survive_even_if_the_condition_folds() {
     let ops = [

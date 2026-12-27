@@ -9,3 +9,4 @@ def main : IO Unit := do
   flow
   calls
   installation
+  conditions

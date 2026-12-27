@@ -7,7 +7,7 @@ the inputs independently, checks the tag and all input and result fields,
 then requires end of input. Each line has the form
 `tag input ... | result ...`. Both the basic and analysis streams use
 the [documented limit of 256](../reference/analysis/registers.md#finite-alternatives)
-directly in [Lean](lean/Proofs/Choices.lean). The fixtures currently give 8,524 comparisons.
+directly in [Lean](lean/Proofs/Choices.lean). The fixtures currently give 74,435 comparisons.
 See [Kani domains](analysis-kani.md) for checks on symbolic Rust inputs.
 [Contract comparisons](contracts.md) extend this work to register joins,
 write obligations, function interfaces, dispatch and image resizing.
@@ -16,6 +16,25 @@ A theorem applies to its mathematical definitions under its hypotheses.
 A comparison also exercises decoding, profile selection and public APIs on
 specific inputs. Neither establishes an ISA manual's completeness or the
 contents of a running machine.
+
+## Conditions after comparison
+
+[Partial flags](lean/Proofs/PartialFlags.lean) relates a signed difference
+and unsigned borrow to [integer order](lean/Proofs/Comparison.lean).
+A result is known exactly when every completion of the missing flag bits
+agrees. Otherwise there is a witness for each decision. Adding consistent
+facts cannot reverse a known answer.
+
+The [producer cases](lean/AnalysisInputs/Conditions.lean) use
+[MC68000 CMPI and table 3-19](https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf#page=183)
+and [Zilog CP and JP](https://www.zilog.com/docs/z80/um0080.pdf).
+The [receiver](compare/analysis/conditions.rs) decodes
+`MOVEQ / CMPI.B / NOP` and `LD A,n / CP n / NOP` and queries the incoming
+facts at the NOP. Each row checks preservation of the accumulator or D0
+and all 16 MC68000 and eight Z80 decisions. All 65,536 byte pairs use
+full observations. Another 375 rows use both operands from 0, 1, 127,
+128 and 255 with every proper subset of the four flags. These queries
+do not prune paths or infer correlations at joins.
 
 ## Address choices and storage
 

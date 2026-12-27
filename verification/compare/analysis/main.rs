@@ -1,6 +1,7 @@
 //! Compare independently enumerated public API results with the Lean stream.
 mod alternatives;
 mod calls;
+mod conditions;
 mod flow;
 mod installation;
 mod lanes;
@@ -22,6 +23,7 @@ fn main() {
     flow::compare(&mut rows);
     calls::compare(&mut rows);
     installation::compare(&mut rows);
+    conditions::compare(&mut rows);
     rows.finish("analysis");
 }
 

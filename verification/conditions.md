@@ -31,7 +31,9 @@ relates the resulting flags to equality and unsigned order, plus
 signed order for ARM, Jcc, MC68000, V810 and TLCS-900/H. The Zilog
 and 6502 families contribute equality and unsigned carry tests.
 This states what the conditions mean given those flags. It makes
-no claim about which earlier instructions set them.
+no claim about which earlier instructions set them. See the separate
+[producer checks](analysis.md#conditions-after-comparison) for MC68000
+CMPI and Z80 CP.
 
 The [Rust receiver](compare/conditions/flags.rs) gives each decoded
 name a meaning, checks the polarity against the table and compares

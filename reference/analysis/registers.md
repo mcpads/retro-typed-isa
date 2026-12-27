@@ -96,6 +96,10 @@ word of each data register. A brief Dn.W index uses only its low word.
 See the [width and PC base cases](../../crates/m68000/tests/source_semantics.rs).
 Address updates include the two-byte stack step on byte transfers.
 `condition_before` queries the incoming flag facts without pruning paths.
+At a valid index it returns a Boolean exactly when every assignment of
+the missing bits gives that result. Missing bits vary independently.
+For example, a known set Z decides both HI and LS even if C differs
+between incoming paths. An invalid index returns `None` even for T or F.
 The [profile rules](../../crates/program-analysis/src/profiles/m68000.rs) follow
 the [Motorola programming manual](https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf),
 sections 1, 2 and 4. Unsupported results and undeclared loads lose values.

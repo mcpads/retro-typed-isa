@@ -86,7 +86,7 @@ check_kani() (
             analysis)
                 "${run[@]}" --manifest-path "$manifest" -p program-analysis \
                     --harness choices::proofs:: --harness proofs::operands:: \
-                    --harness proofs::lanes:: --harness proofs::flow:: \
+                    --harness proofs::lanes:: --harness proofs::flow:: --harness proofs::conditions:: \
                     --harness memory:: --harness frames::
                 ;;
             contracts)
