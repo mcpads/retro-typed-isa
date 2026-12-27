@@ -1,0 +1,90 @@
+//! Intel 80386 PRM §§16.2, 16.4, CALL and Jcc.
+use i386::{CodeMode, Operand, Operation, Prefix, PrefixSequence, RelativeDisplacement};
+
+fn overridden(mode: CodeMode, op: Operation, d: RelativeDisplacement) -> i386::Instruction {
+    i386::Instruction::new(
+        mode,
+        PrefixSequence::new(vec![Prefix::OperandSizeOverride]).unwrap(),
+        op,
+        vec![Operand::Relative(d)],
+    )
+    .unwrap()
+}
+
+// The last byte of the instruction must fit the source window, even
+// when the effective operand width differs from the code default.
+fn encoding<const N: usize>(
+    at: i386::CodeLocation,
+    mode: CodeMode,
+    result: Result<typed_isa_core::InstructionBytes, i386::EncodeError>,
+    expected: [u8; N],
+) {
+    let limit: u64 = if mode == CodeMode::Code16 {
+        1 << 16
+    } else {
+        1 << 32
+    };
+    if u64::from(at.offset()) + N as u64 > limit {
+        assert!(
+            matches!(result, Err(i386::EncodeError::LocationOverflow { location, mode: m })
+            if location == at && m == mode)
+        );
+    } else {
+        assert_eq!(result.unwrap().as_slice(), expected.as_slice());
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(7)]
+fn call32_from_code16() {
+    use i386::{AddressSize, CodeLocation, I386Code16, OperandSize};
+    use typed_isa_core::TypedIsa;
+    let at = CodeLocation::new(kani::any(), kani::any());
+    let d: i32 = kani::any();
+    let mode = CodeMode::Code16;
+    let op = overridden(mode, Operation::Call, RelativeDisplacement::Doubleword(d));
+    assert_eq!(
+        op.prefixes().effective_operand_size(mode),
+        OperandSize::Doubleword
+    );
+    assert_eq!(
+        op.prefixes().effective_address_size(mode),
+        AddressSize::Bits16
+    );
+    let [a, b, c, e] = d.to_le_bytes();
+    encoding(
+        at,
+        mode,
+        I386Code16::encode_one(&op, &at),
+        [0x66, 0xe8, a, b, c, e],
+    );
+}
+
+#[kani::proof]
+#[kani::unwind(4)]
+fn jne16_from_code32() {
+    use i386::{AddressSize, CodeLocation, I386Code32, OperandSize};
+    use typed_isa_core::TypedIsa;
+    let at = CodeLocation::new(kani::any(), kani::any());
+    let d: i8 = kani::any();
+    let mode = CodeMode::Code32;
+    let op = overridden(
+        mode,
+        Operation::ConditionalJump(i386::Condition::NotEqual),
+        RelativeDisplacement::Byte(d),
+    );
+    assert_eq!(
+        op.prefixes().effective_operand_size(mode),
+        OperandSize::Word
+    );
+    assert_eq!(
+        op.prefixes().effective_address_size(mode),
+        AddressSize::Bits32
+    );
+    encoding(
+        at,
+        mode,
+        I386Code32::encode_one(&op, &at),
+        [0x66, 0x75, d as u8],
+    );
+}

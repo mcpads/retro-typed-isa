@@ -31,10 +31,11 @@ risc = [
     "dep:arm946e-s", "dep:powerpc-gekko-750cl", "dep:r5900", "dep:v810", "dep:vr4300",
 ]
 variable = [
-    "dep:huc6280", "dep:i386", "dep:m68000", "dep:tlcs900h", "dep:v30", "dep:v30mz", "dep:z80",
+    "dep:huc6280", "dep:m68000", "dep:tlcs900h", "dep:v30", "dep:z80",
 ]
+intel = ["dep:i386"]
 profiles = [
-    "codecs", "risc", "variable",
+    "codecs", "risc", "variable", "intel", "dep:v30mz",
     "program-analysis/allegrex", "program-analysis/arm7tdmi", "program-analysis/psx-r3000a",
     "program-analysis/sh2", "program-analysis/sh4",
 ]

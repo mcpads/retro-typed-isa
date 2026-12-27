@@ -1,5 +1,8 @@
 //! Complete static meaning shared by the Intel 80386 code-size profiles.
 
+#[cfg(kani)]
+mod proofs;
+
 use typed_isa_core::{
     AccessKind, AccessOccurrence, ControlAction, ControlBoundary, ControlTarget, LocationAccess,
     ReferenceKind, StaticReference, StorageRelation,

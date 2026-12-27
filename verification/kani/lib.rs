@@ -4,6 +4,12 @@
 
 #[cfg(feature = "codecs")]
 mod branch;
+#[cfg(feature = "intel")]
+mod intel;
+#[cfg(feature = "risc")]
+mod risc;
+#[cfg(feature = "variable")]
+mod variable;
 
 use program_analysis::{
     ByteSpan,

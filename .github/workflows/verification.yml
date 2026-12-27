@@ -41,12 +41,16 @@ jobs:
       - run: verification/check.sh compare
 
   rust:
-    name: Kani on Rust implementations
+    name: Kani on Rust implementations (${{ matrix.group }})
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [core, risc, variable, intel]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
       - run: verification/check.sh setup-kani
-      - run: verification/check.sh kani
+      - run: verification/check.sh kani ${{ matrix.group }}

@@ -2,7 +2,10 @@
 
 These checks are optional for consumers. This directory has its own Cargo
 workspace, lockfile and Lean project. Building the Rust libraries requires
-neither Lean nor Kani.
+neither Lean nor Kani. The [V30MZ](../crates/v30mz/src/semantics/proofs.rs)
+and [80386](../crates/i386/src/semantics/proofs.rs) checks of private
+functions live next to those functions in the CPU crates. Only
+[Kani builds](https://model-checking.github.io/kani/usage.html) include them.
 
 | Evidence | What a successful run establishes |
 | --- | --- |
@@ -45,9 +48,18 @@ verification/check.sh kani
   The script sets the local Rust and Kani paths only for the relevant command.
   `kani` uses this installation when present and otherwise uses `cargo kani`
   from the environment.
-- `verification/check.sh all` runs all three checks after setup.
-  [CI](../.github/workflows/verification.yml) separates the model comparison
-  from checking Rust with Kani.
+- `kani` runs all groups sequentially. To run one group use, for example,
+  `verification/check.sh kani risc`. The groups are listed below.
+- `verification/check.sh all` runs the Lean checks, both comparisons and
+  all Kani groups after setup. [CI](../.github/workflows/verification.yml)
+  runs the groups in separate jobs.
+
+| Kani group | Coverage |
+| --- | --- |
+| `core` | [Memory](#kani-input-domains) and [ARM7TDMI, PS1, PSP, SH-2, SH-4, SM83, RP2A03 and W65C816](addresses.md#kani-domains) |
+| `risc` | [VR4300, R5900, ARM946E-S, V810, Gekko and PowerPC 750CL](risc.md) |
+| `variable` | [Z80, HuC6280, TLCS-900/H, MC68000 and V30](variable.md), then the V30MZ crate |
+| `intel` | [80386](variable.md#v30-v30mz-and-80386) public encoders and a separate invocation for private control flow |
 
 ## Memory
 

@@ -1,5 +1,8 @@
 //! V30MZ-specific effects from NEC A13761EJ1V0UM00, pp. 15–16, 27–29 and 40.
 
+#[cfg(kani)]
+mod proofs;
+
 use crate::{
     AnalysisPoint, Flag, InstructionSemantics, Location, SemanticError, ShiftCount,
     VSeriesInstruction,

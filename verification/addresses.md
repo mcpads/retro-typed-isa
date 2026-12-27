@@ -5,6 +5,13 @@ the [Lean checks](README.md#run-the-checks) before streaming address cases.
 The normal `compare` command includes this stream. Use `verification/check.sh kani`
 for symbolic checks on the Rust paths.
 
+The checks cover selected forms in all 20 CPU crates. The following
+pages give the exact input domains and sources for each group.
+
+- [Core branch cases](#public-rust-api-comparison) and [Kani domains](#kani-domains)
+- [VR4300, R5900, ARM946E-S, V810, Gekko and PowerPC 750CL](risc.md)
+- [Z80, HuC6280, TLCS-900/H, MC68000, V30, V30MZ and 80386](variable.md)
+
 ## Address models
 
 A signed field of width `n > 0` followed by `s` zero bits denotes a byte
@@ -27,8 +34,9 @@ displacement and address. The [receiver](compare/addresses/main.rs) enumerates
 the required PCs, fields and instruction choices separately. It requires
 exact operands, bytes, direct destinations and the applicable fallthrough,
 delay slot and return site. Literal cases check the reference kind and width.
-A shared row can exercise several CPU profiles. The row count does not count
-individual assertions.
+A shared row can exercise several CPU profiles. A dash can mark a rejected
+placement or a condition with no taken edge. Each receiver checks which
+case applies. The row count does not count individual assertions.
 
 ### PS1 and PSP
 

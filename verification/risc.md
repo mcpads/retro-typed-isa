@@ -1,0 +1,94 @@
+# Interworking, delay slots and split fields
+
+[Run the checks](README.md#run-the-checks) · [Address models](addresses.md)
+
+The [input generators](lean/AddressInputs/Risc.lean) and the Rust receivers
+enumerate the domains independently. For a large field, a bit case sets
+one bit or clears one bit in an otherwise full field, plus zero and all ones.
+A split-field sweep pairs every high part with both extreme low parts.
+It pairs every other low part with the high parts just below and at the
+sign transition. Kani uses symbolic inputs separately.
+
+## VR4300 and R5900
+
+[J and JAL in the VR4300 manual](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=435)
+take their region from the delay slot. The 64-bit equation uses bits
+63 through 28, so a carry past bit 31 must survive. [MipsSlot](lean/Proofs/MipsSlot.lean)
+proves region and index recovery, checked branch lowering and rejection
+when the slot itself cannot be represented. The VR4300 profile checks
+the slot and branch destination. Its sequential successor after the
+slot uses wrapping arithmetic. The [EE version](https://raw.githubusercontent.com/DarrenRainey/PS2-Programming-Docs/master/EE_Core_Instruction_Set_Manual.pdf#page=65)
+uses [32-bit modular arithmetic](lean/Proofs/MipsJump.lean).
+
+The [stream](lean/AddressInputs/Mips.lean) and [comparison](compare/addresses/wide_mips.rs)
+exercise the two VR4300 FR profiles in big endian and the R5900 in little
+endian. They cover all signed 16-bit offsets of BEQ and BEQL a0,t0 where
+PC + 4 carries into bit 32, plus boundary values at four other PCs.
+[BEQL on VR4300](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=386)
+and [BEQL on EE](https://raw.githubusercontent.com/DarrenRainey/PS2-Programming-Docs/master/EE_Core_Instruction_Set_Manual.pdf#page=31)
+annul the slot on the untaken path. J and JAL use 26-bit cases at seven
+PCs, including the last word of a region and the address space. JAL
+returns to PC + 8.
+
+[Kani](kani/risc/mips.rs) varies every aligned PC and both opcode choices
+in each pair. On VR4300 it checks decoding errors, fields, targets and
+re-encoding for both FR settings and every displacement or index. On EE
+it checks lowering for every 32-bit target, including invalid ones. The
+bound of 48 covers the form lookup for these instructions.
+
+## ARM946E-S
+
+[ARM BLX](https://wydawnictwo.btc.pl/wp-content/uploads/2024/11/arm_architecture_reference_manual.pdf#page=166)
+uses PC + 8 and places the H bit below the signed 24-bit field in the
+displacement. [Thumb BLX](https://wydawnictwo.btc.pl/wp-content/uploads/2024/11/arm_architecture_reference_manual.pdf#page=542)
+uses a signed high part and an unsigned low part. The suffix low bit must
+be clear. [Exchange](lean/Proofs/Exchange.lean) proves both bit layouts,
+the ARM offset and the equivalence between word-aligning the Thumb base
+and rounding down the final target.
+
+The [comparison](compare/addresses/exchange.rs) covers the 25-bit ARM cases
+at four PCs and the split 11 + 10 Thumb sweep at five PCs. Both directions
+use Supervisor mode, change state on the target edge and retain the
+caller's state on the return edge. Raw bytes can be valid when placement
+fails. The checks include overflowing targets, a Thumb pair that cannot
+fit and both extreme prefixes with every odd suffix.
+
+[Kani](kani/risc/arm.rs) checks every ARM and legal Thumb immediate
+encoding, exact bytes and the public relative target helper at every
+32-bit PC, including misaligned PCs. The helper checks arithmetic and
+alignment. Source extent and return sites are checked in the comparison.
+
+## V810
+
+[NEC U10082E §5.1](https://files.virtual-boy.com/download/978644/u10082ej1v0um00.pdf#page=38)
+fixes displacement bit zero in formats III and IV. The strict codec
+rejects a set bit even though the execution descriptions mask it.
+[Bcond](https://files.virtual-boy.com/download/978644/u10082ej1v0um00.pdf#page=58),
+[JAL](https://files.virtual-boy.com/download/978644/u10082ej1v0um00.pdf#page=73)
+and [JR](https://files.virtual-boy.com/download/978644/u10082ej1v0um00.pdf#page=75)
+use the instruction PC. The first halfword holds the high displacement bits.
+
+[V810](lean/Proofs/V810.lean) proves the layouts and long jump inversion.
+The [comparison](compare/addresses/v810.rs) sweeps every short selector
+and field at four PCs, including an inert nonzero field on the never
+condition. It also checks JR and JAL with a split 10 + 15 sweep.
+[Kani](kani/risc/v810.rs) checks both long codecs for every field,
+including rejection of a set low bit. Two separate harnesses check the
+typed transfers for all even PCs and representable signed byte distances.
+
+## Gekko and PowerPC 750CL
+
+[Table 2-46 of the Gekko manual](https://doc.kodewerx.org/documents/gekko_user_manual.pdf#page=113)
+and [Table 2-49 of the 750CL manual](https://fail0verflow.com/media/files/ppc_750cl.pdf#page=110)
+describe the branch forms. For [B](https://www.ibm.com/docs/en/aix/7.2.0?topic=set-b-branch-instruction)
+and [BC](https://www.ibm.com/docs/en/aix/7.1.0?topic=set-bc-branch-conditional-instruction),
+AA selects zero or the current instruction address. LK controls linking.
+[PowerBranch](lean/Proofs/PowerBranch.lean) proves field separation,
+target inversion and word alignment.
+
+The [comparison](compare/addresses/power.rs) runs both profiles at three
+PCs with all four AA/LK combinations. It uses all 14-bit BC fields for
+BO=12, BI=2, bit cases for BC ignoring CR and CTR (BO=20, BI=0), and
+24-bit cases for B. [Kani](kani/risc/power.rs) checks both encoders
+with any word-aligned PC, any target, both flags and the B or BC
+(BO=12, BI=2) form. Out-of-range and unaligned targets must fail.

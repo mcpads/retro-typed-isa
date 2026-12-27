@@ -42,19 +42,54 @@ setup_kani() (
 )
 
 check_kani() (
+    local group
+    local selected="${1:-all}"
+    local manifest=../Cargo.toml
+    local -a run=(cargo kani --lib --output-format terse)
+    local -a groups=(core risc variable intel)
+    case "$selected" in
+        all) ;;
+        core|risc|variable|intel) groups=("$selected") ;;
+        *) usage ;;
+    esac
     if [[ -x "$tools/bin/cargo-kani" ]]; then
         use_local_kani
     fi
     cargo metadata --locked --format-version 1 >/dev/null
-    cargo kani --lib --features codecs --output-format terse
+    # V30MZ and 80386 include checks of private CPU functions.
+    if [[ $selected == all || $selected == variable || $selected == intel ]]; then
+        cargo metadata --locked --manifest-path "$manifest" --format-version 1 >/dev/null
+    fi
+    for group in "${groups[@]}"; do
+        case "$group" in
+            core) "${run[@]}" --features codecs ;;
+            risc) "${run[@]}" --features risc --harness risc:: ;;
+            variable)
+                "${run[@]}" --features variable --harness variable::
+                "${run[@]}" --manifest-path "$manifest" -p v30mz --harness semantics::proofs::
+                ;;
+            intel)
+                "${run[@]}" --features intel --harness intel::
+                "${run[@]}" --manifest-path "$manifest" -p i386 --harness semantics::proofs::
+                ;;
+        esac
+    done
 )
 
+usage() {
+    echo "Usage: $0 [lean|addresses|compare|setup-kani|kani [core|risc|variable|intel|all]|all]" >&2
+    exit 2
+}
+
+if (( $# > 2 )) || { (( $# == 2 )) && [[ $1 != kani ]]; }; then
+    usage
+fi
 case "${1:-all}" in
     lean) check_lean ;;
     addresses) check_lean; compare_addresses ;;
     compare) check_lean; compare_rust; compare_addresses ;;
     setup-kani) setup_kani ;;
-    kani) check_kani ;;
+    kani) check_kani "${2:-all}" ;;
     all) check_lean; compare_rust; compare_addresses; check_kani ;;
-    *) echo "Usage: $0 [lean|addresses|compare|setup-kani|kani|all]" >&2; exit 2 ;;
+    *) usage ;;
 esac
