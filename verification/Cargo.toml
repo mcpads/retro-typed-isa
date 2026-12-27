@@ -38,11 +38,20 @@ path = "compare/analysis/main.rs"
 required-features = ["analysis"]
 
 [[bin]]
+name = "hooks"
+path = "compare/hooks/main.rs"
+required-features = ["hooks"]
+
+[[bin]]
 name = "contracts"
 path = "compare/contracts/main.rs"
 required-features = ["contracts"]
 
 [features]
+hooks = [
+    "dep:checked-replacement", "dep:checked-trampoline", "dep:z80", "dep:v30",
+    "dep:w65c816", "dep:sh2", "dep:psx-r3000a",
+]
 contracts = ["analysis", "program-analysis/v30", "dep:expected-write"]
 analysis = [
     "profiles", "program-analysis/arm946e-s", "program-analysis/m68000",
@@ -67,6 +76,8 @@ profiles = [
 ]
 
 [dependencies]
+checked-replacement = { path = "../crates/checked-replacement", optional = true }
+checked-trampoline = { path = "../crates/checked-trampoline", optional = true }
 expected-write = { path = "../crates/expected-write", optional = true }
 program-analysis = { path = "../crates/program-analysis", default-features = false }
 typed-isa-core = { path = "../crates/typed-isa-core" }

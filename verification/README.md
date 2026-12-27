@@ -3,14 +3,14 @@
 These checks are optional for consumers. This directory has its own Cargo
 workspace, lockfile and Lean project. Building the Rust libraries requires
 neither Lean nor Kani. Harnesses for private functions live alongside the
-[analysis](analysis-kani.md), [contract and image](contracts-kani.md)
+[analysis](analysis-kani.md), [contract and image](contracts-kani.md), [hook](hooks.md)
 and [CPU](condition-kani.md) implementations. Only
 [Kani builds](https://model-checking.github.io/kani/usage.html) include them.
 
 | Evidence | What a successful run establishes |
 | --- | --- |
 | [Lean proofs](lean/Proofs.lean) | The stated properties hold for all inputs satisfying the hypotheses of the mathematical models. |
-| [Basic comparisons](compare/main.rs), [addresses](addresses.md), [conditions](conditions.md), [assembly](assembly.md), [analysis](analysis.md) and [contracts](contracts.md) | The public Rust APIs agree with the executable Lean models on the generated cases. |
+| [Basic comparisons](compare/main.rs), [addresses](addresses.md), [conditions](conditions.md), [assembly](assembly.md), [analysis](analysis.md), [contracts](contracts.md) and [hooks](hooks.md) | The public Rust APIs agree with the executable Lean models on the generated cases. |
 | [Kani harnesses](kani/lib.rs) | The assertions hold on the Rust paths and input domains described below, including loop unwinding checks. |
 
 The Lean definitions are handwritten. Only the differential checks connect
@@ -43,8 +43,9 @@ verification/check.sh kani
   and requires the end marker. Equal windows in distinct templates can
   occur more than once. It also runs
   the [branch and PC-relative comparisons](addresses.md),
-  [condition cases](conditions.md), [assembly cases](assembly.md), [analysis cases](analysis.md) and [contract cases](contracts.md).
-- `addresses`, `conditions`, `assembly`, `analysis` and `contracts` each run the Lean checks and their respective
+  [condition cases](conditions.md), [assembly cases](assembly.md), [analysis cases](analysis.md),
+  [contract cases](contracts.md) and [hook cases](hooks.md).
+- `addresses`, `conditions`, `assembly`, `analysis`, `contracts` and `hooks` each run the Lean checks and their respective
   comparison alone.
 - `setup-kani` installs Kani 0.69.0, its bundle and its Rust toolchain
   under the ignored `verification/.tools/`. The install needs network access
@@ -71,6 +72,7 @@ operand ranges that complement the public byte comparisons.
 | `analysis` | [Register choices, CPU memory operands, slots, frames and translation windows](analysis-kani.md#analysis) |
 | `tables` | [First common byte for equal and mixed strides](analysis-kani.md#tables) |
 | `contracts` | [Register facts, required writes, calls, dispatch and image ownership](contracts-kani.md) |
+| `hooks` | [Replacement, relocation and hook linkage](hooks.md) |
 
 ## Memory
 

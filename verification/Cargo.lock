@@ -29,6 +29,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "checked-replacement"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "typed-isa-core",
+]
+
+[[package]]
+name = "checked-trampoline"
+version = "0.1.0"
+dependencies = [
+ "checked-replacement",
+ "expected-write",
+ "program-analysis",
+ "psx-r3000a",
+ "sh2",
+ "thiserror",
+ "typed-isa-core",
+ "v30",
+ "w65c816",
+]
+
+[[package]]
 name = "expected-write"
 version = "0.1.0"
 dependencies = [
@@ -60,6 +83,8 @@ dependencies = [
  "allegrex",
  "arm7tdmi",
  "arm946e-s",
+ "checked-replacement",
+ "checked-trampoline",
  "expected-write",
  "huc6280",
  "i386",

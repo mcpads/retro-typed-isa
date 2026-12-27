@@ -6,6 +6,8 @@ mod call;
 mod delayed;
 mod options;
 mod profiles;
+#[cfg(kani)]
+mod proofs;
 mod relocate;
 pub mod trace;
 mod transfer;

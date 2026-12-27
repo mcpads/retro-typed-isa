@@ -2,6 +2,15 @@ use super::*;
 use v30 as v;
 use w65c816::{self as w, W65C816Profile};
 
+// Near linkage and replay require the same stable interrupt state.
+fn compatible_v30(from: &v::AnalysisPoint, to: &v::AnalysisPoint) -> bool {
+    from.interrupt_state == to.interrupt_state
+        && matches!(
+            from.interrupt_state,
+            v::InterruptState::Enabled | v::InterruptState::Disabled
+        )
+}
+
 impl Relocatable for v::V30 {
     fn rebase(
         ins: &v::Instruction,
@@ -9,12 +18,7 @@ impl Relocatable for v::V30 {
         to: &v::AnalysisPoint,
     ) -> Option<v::Instruction> {
         use v::{Instruction::*, Operand::*};
-        if from.interrupt_state != to.interrupt_state
-            || !matches!(
-                from.interrupt_state,
-                v::InterruptState::Enabled | v::InterruptState::Disabled
-            )
-        {
+        if !compatible_v30(from, to) {
             return None;
         }
         match ins {
@@ -47,6 +51,16 @@ impl Relocatable for v::V30 {
         }
         Some(ins.clone())
     }
+}
+
+// The sequential return site must fit in CS. The signed relative
+// operand can reach any IP in that same segment by modular addition.
+pub(super) fn near_displacement(p: &v::AnalysisPoint, t: &v::AnalysisPoint) -> Option<i16> {
+    if !compatible_v30(p, t) || p.location.seg != t.location.seg {
+        return None;
+    }
+    let next = v::V30::advance(p, 3)?;
+    Some(t.location.off.wrapping_sub(next.location.off) as i16)
 }
 
 impl CallProfile for v::V30 {
@@ -129,17 +143,10 @@ impl CallProfile for v::V30 {
     }
     fn link(p: &v::AnalysisPoint, t: &v::AnalysisPoint) -> Option<Link<v::Instruction>> {
         use v::Instruction::*;
-        Self::rebase(&Nop, p, t)?;
-        if p.location.seg != t.location.seg {
-            return None;
-        }
-        let disp = t
-            .location
-            .off
-            .wrapping_sub(Self::advance(p, 3)?.location.off);
+        let disp = near_displacement(p, t)?;
         Some(Link {
             call: Call {
-                target: v::CallTarget::Rel16(disp as i16),
+                target: v::CallTarget::Rel16(disp),
             },
             ret: Ret { pop: 0 },
             nop: Nop,

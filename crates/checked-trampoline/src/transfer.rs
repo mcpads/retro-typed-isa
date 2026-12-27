@@ -1,4 +1,6 @@
 //! Construction and admission of the outbound transfer and its return.
+#[cfg(kani)]
+mod proofs;
 use super::*;
 use typed_isa_core::{DelaySlotExecution, TypedIsa};
 
@@ -55,6 +57,12 @@ where
         }
         Ok(std::iter::once(ret).chain(self.slot.clone()).collect())
     }
+}
+
+// Fill only with complete instructions. The return may precede padding.
+fn padding(extent: usize, used: usize, width: usize) -> Option<usize> {
+    let space = extent.checked_sub(used)?;
+    (width != 0 && space.is_multiple_of(width)).then(|| space / width)
 }
 
 fn slot_matches<S: CallProfile>(
@@ -182,15 +190,8 @@ where
             used += Self::size(&ins, &destination)?;
             site.push(ins);
         }
-        let space = self
-            .original
-            .len()
-            .checked_sub(used)
-            .ok_or(Error::Capacity)?;
-        if space % width != 0 {
-            return Err(Error::Capacity);
-        }
-        site.resize(site.len() + space / width, nop);
+        let count = padding(self.original.len(), used, width).ok_or(Error::Capacity)?;
+        site.resize(site.len() + count, nop);
         Ok(Route {
             site,
             continuation,

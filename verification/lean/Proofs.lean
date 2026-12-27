@@ -33,6 +33,8 @@ import Proofs.PowerBranch
 import Proofs.Primary
 import Proofs.RegisterFacts
 import Proofs.RelativePc
+import Proofs.Replacement
+import Proofs.Replay
 import Proofs.Routes
 import Proofs.Segmented
 import Proofs.Settlement

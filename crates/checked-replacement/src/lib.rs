@@ -13,12 +13,14 @@
 #![deny(missing_docs)]
 
 mod error;
+#[cfg(kani)]
+mod proofs;
 
 use std::{collections::HashMap, hash::Hash};
 
 use typed_isa_core::{
     AccessKind, ControlAction, ControlBoundary, ControlTarget, EdgeKind, InstructionSpan,
-    LocatedPoint, ProfileSequence, StaticSemantics,
+    LocatedPoint, ProfileSequence, SequenceEdge, StaticReference, StaticSemantics,
 };
 
 pub use error::{CheckError, Inventory};
@@ -135,11 +137,7 @@ where
                 });
             }
         }
-        if !before
-            .static_references()
-            .map(|(_, r)| r)
-            .eq(after.static_references().map(|(_, r)| r))
-        {
+        if !unchanged_references(before.static_references(), after.static_references()) {
             return Err(CheckError::ChangedReferences);
         }
 
@@ -180,6 +178,15 @@ where
             after,
         })
     }
+}
+
+// Replacement instructions may have different indices and widths. Their
+// flattened sequence of complete references must still agree in order.
+fn unchanged_references<'a, R: PartialEq + 'a>(
+    before: impl Iterator<Item = (usize, &'a StaticReference<R>)>,
+    after: impl Iterator<Item = (usize, &'a StaticReference<R>)>,
+) -> bool {
+    before.map(|(_, r)| r).eq(after.map(|(_, r)| r))
 }
 
 fn analyze<S>(
@@ -260,6 +267,22 @@ where
     Ok(analysis)
 }
 
+// An edge can be external to the retained inventory and still hit a patch.
+// Only fallthrough inherits the source's profile invalidation rule.
+fn permits_edge<P: Eq>(
+    entry: &P,
+    offset: usize,
+    edge: &SequenceEdge<P>,
+    delayed: bool,
+    invalidates: impl FnOnce() -> bool,
+) -> bool {
+    offset == 0
+        && edge.target == *entry
+        && !delayed
+        && !matches!(edge.kind, EdgeKind::DelaySlot(_))
+        && (edge.kind != EdgeKind::Fallthrough || !invalidates())
+}
+
 /// Check retained starts and control edges against a byte-offset lookup.
 /// Only an exact entry at offset zero is permitted.
 /// Check full instruction extents and data references
@@ -290,13 +313,13 @@ where
             continue;
         };
         let source = &code.instructions()[edge.source].semantics;
-        if offset != 0
-            || edge.target != *entry
-            || source.control_flow.delay_slot.is_some()
-            || matches!(edge.kind, EdgeKind::DelaySlot(_))
-            || (edge.kind == EdgeKind::Fallthrough
-                && S::invalidates_fallthrough_profile(&source.location_accesses))
-        {
+        if !permits_edge(
+            entry,
+            offset,
+            edge,
+            source.control_flow.delay_slot.is_some(),
+            || S::invalidates_fallthrough_profile(&source.location_accesses),
+        ) {
             return Err(CheckError::Incoming {
                 index,
                 instruction: edge.source,
