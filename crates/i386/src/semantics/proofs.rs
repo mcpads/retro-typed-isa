@@ -1,7 +1,7 @@
 //! Intel 80386 PRM §§16.2, 16.4, CALL and Jcc. Exercise the actual edge
 //! constructors independently of register, memory and reference collection.
 //! The companion public codec harnesses verify source extent and byte count.
-use super::{control_flow, relative_point, successor};
+use super::{call_edges, control_flow, relative_point, successor};
 use crate::{
     AddressSize, AnalysisPoint, CodeLocation, CodeMode, Condition, Instruction, InterruptState,
     Operand, OperandSize, Operation, Prefix, PrefixSequence, RelativeDisplacement,
@@ -41,17 +41,9 @@ fn near_offset() {
     assert_eq!(relative_point(at, size, 0), point(i64::from(end)));
 }
 
-fn edges(
-    mode: CodeMode,
-    operation: Operation,
-    d: RelativeDisplacement,
-    at: AnalysisPoint,
-    len: usize,
-) -> super::ControlFlow {
+fn overridden(mode: CodeMode, op: Operation, d: RelativeDisplacement) -> Instruction {
     let prefixes = PrefixSequence::new(vec![Prefix::OperandSizeOverride]).unwrap();
-    let op = Instruction::new(mode, prefixes, operation, vec![Operand::Relative(d)]).unwrap();
-    let end = successor(&op, at, len);
-    control_flow(&op, at, end)
+    Instruction::new(mode, prefixes, op, vec![Operand::Relative(d)]).unwrap()
 }
 
 #[kani::proof]
@@ -72,24 +64,19 @@ fn call32_from_code16() {
         interrupt_state: InterruptState::EnableAfterNextInstruction,
         ..point(pc.into())
     };
-    let flow = edges(
+    let op = overridden(
         CodeMode::Code16,
         Operation::Call,
         RelativeDisplacement::Doubleword(d),
-        at,
-        6,
     );
-    let ControlAction::LinkedTransfer {
-        target: ControlTarget::Direct(t),
-        return_site,
-    } = flow.action
-    else {
+    let end = successor(&op, at, 6);
+    let base = i64::from(pc) + 6;
+    assert_eq!(end, point(base as u32));
+    let (ControlTarget::Direct(target), return_site) = call_edges(&op, end) else {
         panic!("expected direct CALL")
     };
-    let base = i64::from(pc) + 6;
-    assert_eq!(t, point((base + i64::from(d)) as u32));
+    assert_eq!(target, point((base + i64::from(d)) as u32));
     assert_eq!(return_site, point(base as u32));
-    assert!(flow.fallthrough.is_none() && flow.delay_slot.is_none());
 }
 
 #[kani::proof]
@@ -110,13 +97,12 @@ fn jne16_from_code32() {
         interrupt_state: InterruptState::EnableAfterNextInstruction,
         ..point(pc)
     };
-    let flow = edges(
+    let op = overridden(
         CodeMode::Code32,
         Operation::ConditionalJump(Condition::NotEqual),
         RelativeDisplacement::Byte(d),
-        at,
-        3,
     );
+    let flow = control_flow(&op, at, successor(&op, at, 3));
     let ControlAction::Transfer {
         target: ControlTarget::Direct(t),
     } = flow.action

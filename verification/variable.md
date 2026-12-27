@@ -87,7 +87,11 @@ depends on the code default. [Operand size](https://www.read.seas.harvard.edu/~k
 selects IP or EIP for a taken [Jcc](https://www.read.seas.harvard.edu/~kohler/class/aosref/i386.pdf#page=317)
 or [JMP](https://www.read.seas.harvard.edu/~kohler/class/aosref/i386.pdf#page=319)
 and the [CALL](https://www.read.seas.harvard.edu/~kohler/class/aosref/i386.pdf#page=275)
-return offset. [LOOP](https://www.read.seas.harvard.edu/~kohler/class/aosref/i386.pdf#page=340)
+return offset. For a 32-bit CALL that fits in a 16-bit code window,
+[code16_save_iff](lean/Proofs/Segmented.lean) proves that truncating the
+return offset to IP changes the result exactly when the last byte is
+at 0xffff. The saved offset there is 0x10000.
+[LOOP](https://www.read.seas.harvard.edu/~kohler/class/aosref/i386.pdf#page=340)
 selects CX or ECX by address size. The [comparison](compare/addresses/intel.rs)
 checks short JNE, JMP and LOOP, near CALL, JMP and JNE, with neither
 prefix, 66, 67 and both orders of the pair. It uses all short fields,
@@ -111,10 +115,13 @@ and every displacement of the selected width.
   source overrun. Bounds of seven and four include the termination check
   after comparing the six and three instruction bytes.
 - The [edge proofs](../crates/i386/src/semantics/proofs.rs) use the
-  corresponding lengths at every fitting source. They call the private
-  successor and control-flow functions without collecting data accesses.
-  A separate property checks the offset calculation for any 32-bit end
-  offset and signed 32-bit delta, both offset widths and both SS sizes.
+  corresponding lengths at every fitting source. For CALL they check
+  the end offset and both addresses produced by
+  [call_edges](../crates/i386/src/semantics.rs). For JNE they check the
+  complete control flow. A separate property checks the offset calculation
+  for any 32-bit end offset and signed 32-bit delta, both offset widths
+  and both SS sizes. The public comparison checks the final CALL action,
+  including the absence of a fallthrough and a delay slot.
 
 These checks address static targets and successor state. They do not
 resolve segment descriptors, run the instructions or inspect a system

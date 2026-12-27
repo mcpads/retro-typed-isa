@@ -332,20 +332,34 @@ fn relative_point(mut end: AnalysisPoint, size: OperandSize, displacement: i32) 
     end
 }
 
+// A 32-bit near CALL ending at offset 0xffff in 16-bit code must
+// retain the carry into bit 16 of its return offset.
+fn call_edges(
+    instruction: &Instruction,
+    end: AnalysisPoint,
+) -> (ControlTarget<AnalysisPoint, IndirectTarget>, AnalysisPoint) {
+    (
+        control_target(instruction, end),
+        relative_point(end, effective_operand_size(instruction), 0),
+    )
+}
+
 fn control_flow(instruction: &Instruction, at: AnalysisPoint, end: AnalysisPoint) -> ControlFlow {
-    // The code default governs sequential placement. The operand-size
-    // attribute governs a taken relative transfer and the saved CALL offset.
+    // The code default governs the sequential edge.
     let next = relative_point(end, instruction.code_mode().default_operand_size(), 0);
     let operation = instruction.operation();
     match operation {
-        Operation::Call => ControlFlow {
-            action: ControlAction::LinkedTransfer {
-                target: control_target(instruction, end),
-                return_site: relative_point(end, effective_operand_size(instruction), 0),
-            },
-            fallthrough: None,
-            delay_slot: None,
-        },
+        Operation::Call => {
+            let (target, return_site) = call_edges(instruction, end);
+            ControlFlow {
+                action: ControlAction::LinkedTransfer {
+                    target,
+                    return_site,
+                },
+                fallthrough: None,
+                delay_slot: None,
+            }
+        }
         Operation::Jump
         | Operation::ConditionalJump(_)
         | Operation::Loop(_)

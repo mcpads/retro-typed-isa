@@ -35,14 +35,22 @@ theorem intel_iff (cs : BitVec 16) (pc : BitVec 32) (len code : Nat) (f : BitVec
   unfold intel
   split <;> simp [*]
 
+private theorem base_sum (pc : BitVec 32) (len w : Nat) :
+    base pc len w = BitVec.ofNat w (pc.toNat + len) := by
+  rw [base, BitVec.ofNat_add, BitVec.ofNat_toNat]
+
+-- For a 66-prefixed near CALL in 16-bit code, using the code default
+-- for the saved offset makes a difference exactly at the final byte.
+theorem code16_save_iff (pc : BitVec 32) (len : Nat) (fits : pc.toNat + len ≤ 2^16) :
+    (base pc len 16).setWidth 32 ≠ base pc len 32 ↔ pc.toNat + len = 2^16 := by
+  simp only [base_sum, ne_eq, BitVec.toNat_eq, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
+  omega
+
 -- A CALL with a 32-bit operand ending at the last byte of a 16-bit
 -- source window saves 0x10000. A sequential edge there wraps to IP=0.
 theorem code16_boundary (pc : BitVec 32) (len : Nat) (edge : pc.toNat + len = 2^16) :
     base pc len 16 = 0 ∧ base pc len 32 = 0x10000 := by
-  have full : ∀ w, base pc len w = BitVec.ofNat w (pc.toNat + len) := by
-    intro w
-    rw [base, BitVec.ofNat_add, BitVec.ofNat_toNat]
-  rw [full, full, edge]
+  rw [base_sum, base_sum, edge]
   decide
 
 end Segmented
