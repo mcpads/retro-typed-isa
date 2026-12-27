@@ -9,6 +9,22 @@ open Displacement
 
 variable {n p s a : Nat}
 
+-- Compare a packed word with its two fields without evaluating
+-- an external decision procedure. Nested slices compose by addition.
+theorem pieces (a : BitVec p) (b : BitVec n) (w : BitVec (p + n)) :
+    a ++ b = w ↔ a = w.extractLsb' n p ∧ b = w.extractLsb' 0 n := by
+  constructor
+  · rintro rfl
+    simp [BitVec.extractLsb'_append_eq_left, BitVec.extractLsb'_append_eq_right]
+  · rintro ⟨rfl, rfl⟩
+    exact BitVec.extractLsb'_append_extractLsb'
+
+theorem slice (x : BitVec a) {base width start len : Nat} (h : start + len ≤ width) :
+    (x.extractLsb' base width).extractLsb' start len = x.extractLsb' (base + start) len := by
+  ext i hi
+  simp [Nat.add_assoc]
+  omega
+
 def unpack (tag : BitVec p) (word : BitVec (p + n)) : Option (BitVec n) :=
   if word.extractLsb' n p = tag then some (word.extractLsb' 0 n) else none
 
