@@ -326,3 +326,6 @@ pub mod arm946 {
         arm946_memory_operands
     );
 }
+
+#[cfg(kani)]
+mod proofs;

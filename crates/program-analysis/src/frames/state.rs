@@ -9,6 +9,17 @@ struct Save<R> {
     source: Value<R>,
 }
 
+impl<R> Save<R> {
+    // A slot covers (key - bytes, key] in descending stack coordinates.
+    fn inside(&self, key: u32, depth: u32) -> bool {
+        key <= depth
+    }
+
+    fn disjoint(&self, key: u32, low: u32, high: u32) -> bool {
+        key <= low || key - self.bytes >= high
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Value<R> {
     Entry(R),
@@ -78,7 +89,7 @@ impl<R: Copy + Eq> State<R> {
     }
     pub fn release(&mut self, bytes: u32) -> Result<(), Violation> {
         self.depth = self.depth.checked_sub(bytes).ok_or(Violation::Stack)?;
-        self.saves.retain(|&k, _| k <= self.depth);
+        self.saves.retain(|&k, saved| saved.inside(k, self.depth));
         Ok(())
     }
     // In the reversed coordinate system this access occupies (low,high].
@@ -96,7 +107,7 @@ impl<R: Copy + Eq> State<R> {
     ) -> Result<(), Violation> {
         let high = self.key(offset, bytes)?;
         let low = high - bytes;
-        self.saves.retain(|&k, s| k <= low || k - s.bytes >= high);
+        self.saves.retain(|&k, saved| saved.disjoint(k, low, high));
         if let Some(source) = source {
             self.saves.insert(high, Save { bytes, source });
         }
@@ -111,3 +122,6 @@ impl<R: Copy + Eq> State<R> {
             .map(|s| s.source))
     }
 }
+
+#[cfg(kani)]
+mod proofs;

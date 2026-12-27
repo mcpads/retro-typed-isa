@@ -375,3 +375,6 @@ profile!(
         _ => Err(Violation::Unsupported),
     }
 );
+
+#[cfg(kani)]
+mod proofs;

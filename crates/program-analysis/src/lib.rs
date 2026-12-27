@@ -68,6 +68,8 @@ pub mod frames;
 pub mod memory;
 mod paths;
 mod profiles;
+#[cfg(kani)]
+mod proofs;
 #[cfg(any(feature = "sh2", feature = "sh4"))]
 mod superh;
 mod values;

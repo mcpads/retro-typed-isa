@@ -64,3 +64,26 @@ fn resolve(
         _ => Err(Error::Unsupported),
     }
 }
+
+#[cfg(kani)]
+#[kani::proof]
+fn stack_word() {
+    let sp: u16 = kani::any();
+    let push = kani::any();
+    let op = if push {
+        I::Push(z80::StackRegister::Bc)
+    } else {
+        I::Pop(z80::StackRegister::Bc)
+    };
+    let (first, second) = resolve(
+        |l| (*l == L::StackPointer).then_some(u32::from(sp)),
+        &op,
+        M::Sp,
+        2,
+    )
+    .unwrap();
+    let lo = (u32::from(sp) + if push { 65534 } else { 0 }) % 65536;
+    assert_eq!(first.first(), lo);
+    assert_eq!(first.last(), (lo + 1).min(65535));
+    assert_eq!(second, (lo == 65535).then_some(byte(0)));
+}

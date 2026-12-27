@@ -99,6 +99,32 @@ impl Tracked {
     }
 }
 
+type Split<'a> = Cell<Option<(usize, &'a [u32])>>;
+
+// A missing binding may request a split, but subsequent reads in this
+// evaluation cannot replace the first request or change an existing binding.
+fn read_binding<'a>(
+    j: usize,
+    values: &'a [u32],
+    bindings: &[(usize, u32)],
+    split: &Split<'a>,
+) -> Option<u32> {
+    if let [n] = values {
+        return Some(*n);
+    }
+    if let Some(&(_, n)) = bindings.iter().find(|&&(k, _)| k == j) {
+        return Some(n);
+    }
+    if split.get().is_none() {
+        split.set(Some((j, values)));
+    }
+    None
+}
+
+fn can_split(done: usize, pending: usize, children: usize) -> bool {
+    children != 0 && done + pending + children <= MAX_ALTERNATIVES
+}
+
 // Branch only on the values actually requested by the profile. Repeated
 // reads of one location share a binding. Different registers are independent,
 // so the product covers every arrival even after correlations have been lost.
@@ -114,22 +140,10 @@ pub(super) fn cases<'a, L: Eq, T>(
         let split = Cell::new(None);
         let result = eval(&|l| {
             let j = locations.iter().position(|r| r == l)?;
-            let values = source(j)?;
-            if let [n] = values {
-                return Some(*n);
-            }
-            if let Some(&(_, n)) = bindings.iter().find(|&&(k, _)| k == j) {
-                return Some(n);
-            }
-            if split.get().is_none() {
-                split.set(Some((j, values)));
-            }
-            None
+            read_binding(j, source(j)?, &bindings, &split)
         });
         if let Some((j, values)) = split.get() {
-            if values.is_empty()
-                || completed.len() + pending.len() + values.len() > MAX_ALTERNATIVES
-            {
+            if !can_split(completed.len(), pending.len(), values.len()) {
                 return None;
             }
             for &n in values.iter().rev() {
@@ -143,3 +157,6 @@ pub(super) fn cases<'a, L: Eq, T>(
     }
     Some(completed)
 }
+
+#[cfg(kani)]
+mod proofs;

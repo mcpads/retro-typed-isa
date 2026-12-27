@@ -78,3 +78,34 @@ fn resolve(
     };
     Ok((byte(u32::from(address)), None))
 }
+
+#[cfg(kani)]
+#[kani::proof]
+fn page_addresses() {
+    let index: u8 = kani::any();
+    let base: u8 = kani::any();
+    let offset = kani::any::<u8>() % 3;
+    let pull = kani::any();
+    let read = |r| (r == X || r == StackPointer).then_some(index);
+    let op = Effective {
+        mode: ZeroPageX,
+        operand: Arg::Byte(base),
+    };
+    let expected = (u32::from(index) + u32::from(base)) % 256;
+    assert_eq!(
+        resolve(op, AccessKind::Read, 0, read),
+        Ok((byte(expected), None))
+    );
+    let delta = if pull {
+        1 + i32::from(offset)
+    } else {
+        -i32::from(offset)
+    };
+    let addr = 256 + (i32::from(index) + delta).rem_euclid(256) as u32;
+    let kind = if pull {
+        AccessKind::Read
+    } else {
+        AccessKind::Write
+    };
+    assert_eq!(resolve(Stack, kind, offset, read), Ok((byte(addr), None)));
+}

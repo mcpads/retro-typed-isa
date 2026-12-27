@@ -77,3 +77,6 @@ impl Piece {
         })
     }
 }
+
+#[cfg(kani)]
+mod proofs;

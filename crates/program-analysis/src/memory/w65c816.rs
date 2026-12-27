@@ -211,3 +211,29 @@ profiles!(
     w65c816::W65C816M16X8,
     w65c816::W65C816M16X16
 );
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(5)]
+fn split_bytes() {
+    let start = kani::any::<u32>() & 0x00ff_ffff;
+    let n = 1 + (kani::any::<u8>() & 3);
+    let bits = match kani::any::<u8>() {
+        0 => 8,
+        1 => 16,
+        _ => 24,
+    };
+    let period = 1u32 << bits;
+    let (first, second) = spans(start, n, period - 1).unwrap();
+    let count = |part: ByteSpan| part.last() - part.first() + 1;
+    assert_eq!(count(first) + second.map_or(0, count), u32::from(n));
+    assert_eq!(second.is_some(), start % period + u32::from(n) > period);
+    for i in 0..u32::from(n) {
+        let actual = if i < count(first) {
+            first.first() + i
+        } else {
+            second.unwrap().first() + (i - count(first))
+        };
+        assert_eq!(actual, start / period * period + (start + i) % period);
+    }
+}
