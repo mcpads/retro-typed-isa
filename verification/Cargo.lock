@@ -35,9 +35,12 @@ dependencies = [
  "arm7tdmi",
  "program-analysis",
  "psx-r3000a",
+ "rp2a03",
  "sh2",
  "sh4",
+ "sm83",
  "typed-isa-core",
+ "w65c816",
 ]
 
 [[package]]
@@ -80,6 +83,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rp2a03"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "typed-isa-core",
+]
+
+[[package]]
 name = "sh2"
 version = "0.1.0"
 dependencies = [
@@ -89,6 +100,14 @@ dependencies = [
 
 [[package]]
 name = "sh4"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "typed-isa-core",
+]
+
+[[package]]
+name = "sm83"
 version = "0.1.0"
 dependencies = [
  "thiserror",
@@ -135,3 +154,10 @@ name = "unicode-ident"
 version = "1.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
+
+[[package]]
+name = "w65c816"
+version = "0.1.0"
+dependencies = [
+ "typed-isa-core",
+]

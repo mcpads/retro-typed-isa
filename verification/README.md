@@ -7,7 +7,7 @@ neither Lean nor Kani.
 | Evidence | What a successful run establishes |
 | --- | --- |
 | [Lean proofs](lean/Proofs.lean) | The stated properties hold for all inputs satisfying the hypotheses of the mathematical models. |
-| [Differential checks](compare/main.rs) | The public Rust APIs agree with the executable Lean models on the generated cases. |
+| [Differential checks](compare/main.rs) and [address cases](addresses.md) | The public Rust APIs agree with the executable Lean models on the generated cases. |
 | [Kani harnesses](kani/lib.rs) | The assertions hold on the Rust paths and input domains described below, including loop unwinding checks. |
 
 The Lean definitions are handwritten. Only the differential checks connect
@@ -36,7 +36,9 @@ verification/check.sh kani
 - `compare` runs `lean` first, then streams [cases](lean/Cases.lean) to
   the Rust comparison tool. A dash in place of the decimal value count
   denotes an unavailable finite list. Empty lists are invalid. The receiver
-  checks immediate order, domain size and the end marker.
+  checks immediate order, domain size and the end marker. It also runs
+  the [branch and PC-relative comparisons](addresses.md).
+- `addresses` runs the Lean checks and only the address comparisons.
 - `setup-kani` installs Kani 0.69.0, its bundle and its Rust toolchain
   under the ignored `verification/.tools/`. The install needs network access
   and a [supported host](https://model-checking.github.io/kani/install-guide.html).
@@ -95,9 +97,15 @@ The [frame model](lean/Proofs/Frame.lean) retains shared provenance at
 equal depth and invalidates any save overlapped by a store. These are
 local rules. They assume a common register domain and valid private slots.
 
+## Branches and PC-relative references
+
+See [address models and verification domains](addresses.md) for the signed
+field proofs, checked and wrapping arithmetic, instruction serialization,
+delay slots, literal references and the CPU-specific Kani checks.
+
 ## Kani input domains
 
-The [harnesses](kani/lib.rs) call `program-analysis` with CPU features
+The [memory harnesses](kani/lib.rs) call `program-analysis` with CPU features
 disabled. Their bounds are part of the claim.
 
 | Harness | Symbolic input and reference |

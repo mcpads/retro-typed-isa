@@ -17,9 +17,18 @@ name = "compare"
 path = "compare/main.rs"
 required-features = ["profiles"]
 
+[[bin]]
+name = "addresses"
+path = "compare/addresses/main.rs"
+required-features = ["profiles"]
+
 [features]
+codecs = [
+    "dep:allegrex", "dep:arm7tdmi", "dep:psx-r3000a", "dep:rp2a03",
+    "dep:sh2", "dep:sh4", "dep:sm83", "dep:w65c816",
+]
 profiles = [
-    "dep:allegrex", "dep:arm7tdmi", "dep:psx-r3000a", "dep:sh2", "dep:sh4",
+    "codecs",
     "program-analysis/allegrex", "program-analysis/arm7tdmi", "program-analysis/psx-r3000a",
     "program-analysis/sh2", "program-analysis/sh4",
 ]
@@ -32,6 +41,9 @@ arm7tdmi = { path = "../crates/arm7tdmi", optional = true }
 psx-r3000a = { path = "../crates/psx-r3000a", optional = true }
 sh2 = { path = "../crates/sh2", optional = true }
 sh4 = { path = "../crates/sh4", optional = true }
+rp2a03 = { path = "../crates/rp2a03", optional = true }
+sm83 = { path = "../crates/sm83", optional = true }
+w65c816 = { path = "../crates/w65c816", optional = true }
 
 [lints.rust]
 unsafe_code = "forbid"

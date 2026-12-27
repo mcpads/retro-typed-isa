@@ -1,0 +1,79 @@
+//! R30xx Appendix A and MIPS32 Vol. II. The reference uses widened
+//! arithmetic and explicit modular distance at the 32-bit seam.
+use allegrex::{EqualityCondition, GeneralRegister as R, Instruction as Psp};
+use psx_r3000a::{Instruction as Ps1, Register as P};
+
+const SPACE: i64 = 1 << 32;
+const REGION: u64 = 1 << 28;
+
+fn beq(target: u32) -> (Ps1, Psp) {
+    let a = Ps1::Beq {
+        rs: P::A0,
+        rt: P::T0,
+        target,
+    };
+    let b = Psp::EqualityBranch {
+        condition: EqualityCondition::Equal,
+        likely: false,
+        left: R::A0,
+        right: R::T0,
+        target,
+    };
+    (a, b)
+}
+
+fn jump(target: u32, link: bool) -> (Ps1, Psp) {
+    let a = if link {
+        Ps1::Jal { target }
+    } else {
+        Ps1::J { target }
+    };
+    (a, Psp::Jump { link, target })
+}
+
+fn roundtrip(pc: u32, raw: u32, (a, b): (Ps1, Psp)) {
+    assert_eq!(psx_r3000a::decode_word(raw, pc).unwrap(), a);
+    assert_eq!(psx_r3000a::encode_word(&a, pc).unwrap(), raw);
+    assert_eq!(allegrex::decode_word(raw, pc).unwrap(), b);
+    assert_eq!(allegrex::encode_word(&b, pc).unwrap(), raw);
+}
+
+#[kani::proof]
+#[kani::unwind(4)]
+fn branch16() {
+    let pc = kani::any::<u32>() & !3;
+    let raw = u32::from(kani::any::<u16>());
+    let sum = i64::from(pc) + 4 + super::signed(raw, 16) * 4;
+    let target = sum.rem_euclid(SPACE) as u32;
+    roundtrip(pc, 0x1088_0000 | raw, beq(target));
+}
+
+#[kani::proof]
+#[kani::unwind(4)]
+fn jump26() {
+    let pc = kani::any::<u32>() & !3;
+    let raw = kani::any::<u32>() & 0x03ff_ffff;
+    let link: bool = kani::any();
+    let region = ((u64::from(pc) + 4) / REGION) % 16;
+    let target = (region * REGION + u64::from(raw) * 4) as u32;
+    let word = (if link { 3 } else { 2 }) << 26 | raw;
+    roundtrip(pc, word, jump(target, link));
+}
+
+#[kani::proof]
+fn lowering() {
+    let pc = kani::any::<u32>() & !3;
+    let target: u32 = kani::any();
+    let delta = i64::from(target) - i64::from(pc) - 4;
+    let fits = |d| (-131_072..=131_068).contains(&d);
+    let reachable = target % 4 == 0 && (fits(delta) || fits(delta + SPACE) || fits(delta - SPACE));
+    let (a, b) = beq(target);
+    assert_eq!(psx_r3000a::encode_word(&a, pc).is_ok(), reachable);
+    assert_eq!(allegrex::encode_word(&b, pc).is_ok(), reachable);
+
+    let reachable =
+        target % 4 == 0 && u64::from(target) / REGION == (u64::from(pc) + 4) / REGION % 16;
+    let (a, b) = jump(target, kani::any());
+    assert_eq!(psx_r3000a::encode_word(&a, pc).is_ok(), reachable);
+    assert_eq!(allegrex::encode_word(&b, pc).is_ok(), reachable);
+}

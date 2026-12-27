@@ -2,6 +2,9 @@
 //! address space and expected permissions use individual transfers.
 #![cfg(kani)]
 
+#[cfg(feature = "codecs")]
+mod branch;
+
 use program_analysis::{
     ByteSpan,
     alignment::{self, Access, Error},
