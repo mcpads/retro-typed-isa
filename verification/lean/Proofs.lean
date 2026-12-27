@@ -1,4 +1,5 @@
 import Proofs.Arm
+import Proofs.ArmBanks
 import Proofs.ArmCondition
 import Proofs.Assignments
 import Proofs.Bank
@@ -6,7 +7,9 @@ import Proofs.Calls
 import Proofs.Checked
 import Proofs.Choices
 import Proofs.Compression
+import Proofs.EqualityBranch
 import Proofs.Exchange
+import Proofs.FlagTests
 import Proofs.Flow
 import Proofs.Frame
 import Proofs.Gaps

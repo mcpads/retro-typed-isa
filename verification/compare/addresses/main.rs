@@ -6,6 +6,8 @@ mod exchange;
 mod intel;
 mod m68k;
 mod mips;
+#[path = "../placement.rs"]
+mod placement;
 mod power;
 mod short_pc;
 mod superh;
@@ -14,13 +16,11 @@ mod v810;
 mod vseries;
 mod wide_mips;
 
+use placement::{placed, sequential, transfer};
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::io::{self, BufRead, Lines, StdinLock};
-use typed_isa_core::{
-    AccessOccurrence, ControlAction, ControlFlow, ControlTarget, DelaySlot, DelaySlotExecution,
-    LocatedPoint, ProfileSemantics, ReferenceKind, StaticReference, StaticSemantics,
-};
+use typed_isa_core::{AccessOccurrence, ReferenceKind, StaticReference};
 
 struct Rows {
     lines: Lines<StdinLock<'static>>,
@@ -92,74 +92,6 @@ fn split_fields(high_bits: u32, low_bits: u32) -> impl Iterator<Item = u32> {
     let edges = (0..high).flat_map(move |i| [i << low_bits, (i << low_bits) | (low - 1)]);
     let sign = 1 << (high_bits + low_bits - 1);
     edges.chain((1..low - 1).flat_map(move |i| [(sign - low) | i, sign | i]))
-}
-
-// A pair of inverse codecs could still agree on the wrong operands.
-#[track_caller]
-fn placed<P: StaticSemantics>(
-    at: &P::AnalysisPoint,
-    bytes: &[u8],
-    expected: P::Instruction,
-) -> ProfileSemantics<P>
-where
-    P::AnalysisPoint: LocatedPoint<CodeLocation = P::CodeLocation>,
-{
-    // Keep failures at the CPU-specific case even when placement fails
-    // before we can compare the decoded operands.
-    let (decoded, facts) = match P::decode_with_semantics(bytes, at) {
-        Ok(pair) => pair,
-        Err(e) => panic!("{} {at:?} {bytes:x?}: {e}", P::PROFILE_ID),
-    };
-    assert_eq!(decoded.source().as_slice(), bytes, "{at:?}");
-    assert_eq!(*decoded.instruction(), expected, "{at:?} {bytes:x?}");
-    let actual = match P::encode_one(&expected, &at.code_location()) {
-        Ok(actual) => actual,
-        Err(e) => panic!("{} {at:?} {expected:?}: {e}", P::PROFILE_ID),
-    };
-    assert_eq!(actual.as_slice(), bytes, "{at:?}");
-    facts
-}
-
-#[track_caller]
-fn transfer<P: Debug + Eq, I: Debug + Eq, B: Debug + Eq>(
-    flow: ControlFlow<P, I, B>,
-    target: P,
-    fallthrough: Option<P>,
-    link: Option<P>,
-    slot: Option<P>,
-) {
-    let target = ControlTarget::Direct(target);
-    let action = match link {
-        None => ControlAction::Transfer { target },
-        Some(return_site) => ControlAction::LinkedTransfer {
-            target,
-            return_site,
-        },
-    };
-    let delay_slot = slot.map(|point| DelaySlot {
-        point,
-        execution: DelaySlotExecution::Always,
-    });
-    assert_eq!(
-        flow,
-        ControlFlow {
-            action,
-            fallthrough,
-            delay_slot
-        }
-    );
-}
-
-#[track_caller]
-fn sequential<P: Debug + Eq, I: Debug + Eq, B: Debug + Eq>(flow: ControlFlow<P, I, B>, next: P) {
-    assert_eq!(
-        flow,
-        ControlFlow {
-            action: ControlAction::Continue,
-            fallthrough: Some(next),
-            delay_slot: None
-        }
-    );
 }
 
 #[track_caller]
