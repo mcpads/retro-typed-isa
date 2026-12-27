@@ -1,5 +1,8 @@
 //! Complete static meaning for the Motorola MC68000 profile.
 
+#[cfg(kani)]
+mod proofs;
+
 use typed_isa_core::{
     AccessKind, AccessOccurrence, ControlAction, ControlBoundary, ControlTarget, LocationAccess,
     ReferenceKind, StaticReference, StorageRelation,

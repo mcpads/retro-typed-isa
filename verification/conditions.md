@@ -7,6 +7,34 @@ enumerates inputs separately and starts with instruction bits. It checks
 the meaning of named operands before accepting a byte round trip.
 [Address cases](addresses.md) check targets and slot placement separately.
 
+## What a condition check establishes
+
+- [Profile cases and sources](condition-profiles.md) list the instruction
+  forms and modes covered in all 20 CPU crates. The 5,273 input rows
+  are shared across profiles, placements and operand combinations.
+- [Kani domains](condition-kani.md) cover selected Rust paths with
+  symbolic operands. Run each group with `verification/check.sh kani`
+  followed by the group name.
+
+[FlagTests](lean/Proofs/FlagTests.lean) maps raw fields to Boolean
+functions. For up to five input bits, [Predicate](lean/Proofs/Predicate.lean)
+proves that each bit in the packed table gives the predicate at that
+input. A flag is required exactly when some pair of inputs differing
+only at that flag changes the decision. Agreement on all required bits
+is sufficient for the same decision. A constant predicate needs none.
+
+The [Rust receiver](compare/conditions/flags.rs) gives each decoded
+name a meaning, checks the polarity against the table and compares
+the set of unconditional reads to the required bits. Opposite predicates
+can read exactly the same flags. Each [Kani mask](predicates/inputs.rs)
+must also agree with the Lean result. Extra storage, writes in place
+of reads and conditional flag reads fail. Reordering or repeating the
+same fact within a set is immaterial.
+
+The truth tables describe the instruction. A static profile need only
+report the facts in its contract. These checks do not execute branches,
+derive inputs from prior instructions or establish the state of a device.
+
 ## PS1 dispatch
 
 [IDT SLTIU](https://cgi.cse.unsw.edu.au/~cs3231/doc/R3000.pdf#page=274)

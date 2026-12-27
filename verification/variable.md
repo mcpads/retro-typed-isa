@@ -107,10 +107,12 @@ CALL form and displacement. Starting with that representation,
 `call_relative` checks E8 followed by the little-endian displacement,
 the profile's opcode gate and the public `V30Mz::semantics` result.
 The differential checks exercise construction and semantics together.
+See [condition checks](condition-kani.md#variable) for Jcc inputs,
+profile admission and interrupt deferral.
 
 The [80386 harnesses](kani/intel.rs) use 66-prefixed CALL rel32
-in 16-bit code and 66-prefixed JNE rel8 in 32-bit code. Both vary CS
-and every displacement of the selected width.
+in 16-bit code and all 16 forms of 66-prefixed Jcc rel8 in 32-bit code.
+Both vary CS and every displacement of the selected width.
 
 - The public encoder checks use every 32-bit starting offset. They check
   exact bytes, effective operand and address sizes, and the error on a

@@ -1,5 +1,6 @@
 //! Keep the 16-bit PC sum separate from the bank and from the public
 //! W65C816 rule that the sequential PC must still fit in that bank.
+use crate::inputs::{MOS, ZILOG, reads};
 use typed_isa_core::{ControlAction, ControlFlow, ControlTarget, StaticSemantics};
 
 fn branch<P: Eq, I, B>(flow: ControlFlow<P, I, B>, target: P, next: Option<P>) {
@@ -17,19 +18,59 @@ fn branch<P: Eq, I, B>(flow: ControlFlow<P, I, B>, target: P, next: Option<P>) {
 #[kani::proof]
 #[kani::unwind(6)]
 fn relative8() {
-    use rp2a03::{Instruction, Operand, Rp2A03};
-    use sm83::{Condition, Instruction as Gb, Sm83};
+    use sm83::{Condition::*, Instruction as Gb, Location, Sm83, StatusLocation};
 
     let pc = kani::any::<u16>();
     let d = kani::any::<i8>();
     let base = i32::from(pc) + 2;
     let target = (base + i32::from(d)) as u16;
     let next = Some(base as u16);
-    let op = Gb::JumpRelativeIf(Condition::Nz, d);
+    let cc = kani::any::<usize>() & 3;
+    let op = Gb::JumpRelativeIf([Nz, Z, Nc, C][cc], d);
     let facts = Sm83::semantics(&op, &pc).unwrap();
+    let flags = reads(&facts.location_accesses, |loc| match loc {
+        Location::Status(StatusLocation::Zero) => 4,
+        Location::Status(StatusLocation::Carry) => 2,
+        _ => panic!("unexpected JR input"),
+    });
+    assert_eq!(flags, ZILOG[cc >> 1]);
     branch(facts.control_flow, target, next);
-    let op = Instruction::from_opcode(0xd0, Operand::Relative(d)).unwrap(); // BNE
+}
+
+#[kani::proof]
+#[kani::unwind(6)]
+fn mos() {
+    let pc = kani::any::<u16>();
+    let d = kani::any::<i8>();
+    // Keep the opcode table index concrete for each symbolic PC and displacement.
+    mos_branch(0x10, pc, d);
+    mos_branch(0x30, pc, d);
+    mos_branch(0x50, pc, d);
+    mos_branch(0x70, pc, d);
+    mos_branch(0x90, pc, d);
+    mos_branch(0xb0, pc, d);
+    mos_branch(0xd0, pc, d);
+    mos_branch(0xf0, pc, d);
+}
+
+fn mos_branch(opcode: u8, pc: u16, d: i8) {
+    use rp2a03::{Instruction, Operand, Rp2A03};
+    let base = i32::from(pc) + 2;
+    let target = (base + i32::from(d)) as u16;
+    let next = Some(base as u16);
+    let op = Instruction::from_opcode(opcode, Operand::Relative(d)).unwrap();
     let facts = Rp2A03::semantics(&op, &pc).unwrap();
+    let flags = reads(&facts.location_accesses, |loc| {
+        use rp2a03::{Location::Status, StatusLocation::*};
+        match loc {
+            Status(Overflow) => 1,
+            Status(Carry) => 2,
+            Status(Zero) => 4,
+            Status(Negative) => 8,
+            _ => panic!("unexpected 6502 flag"),
+        }
+    });
+    assert_eq!(flags, MOS[usize::from(opcode >> 6)]);
     branch(facts.control_flow, target, next);
 }
 

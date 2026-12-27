@@ -49,7 +49,7 @@ codecs = [
     "dep:sh2", "dep:sh4", "dep:sm83", "dep:w65c816",
 ]
 risc = [
-    "dep:arm946e-s", "dep:powerpc-gekko-750cl", "dep:r5900", "dep:v810", "dep:vr4300",
+    "dep:arm7tdmi", "dep:arm946e-s", "dep:powerpc-gekko-750cl", "dep:r5900", "dep:v810", "dep:vr4300",
 ]
 variable = [
     "dep:huc6280", "dep:m68000", "dep:tlcs900h", "dep:v30", "dep:z80",

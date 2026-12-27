@@ -65,3 +65,70 @@ fn from_thumb() {
         assert_eq!(at, At::arm(sum as u32, MODE));
     }
 }
+
+// ARM DDI 0100I A2.4. Each register keeps its identity across both
+// execution states. Compare two independently chosen modes and names.
+#[path = "../../predicates/banks.rs"]
+mod banks;
+
+#[kani::proof]
+fn storage() {
+    use arm7tdmi::Register;
+    let i = kani::any::<usize>() & 7;
+    let j = kani::any::<usize>() & 7;
+    if i == 7 || j == 7 {
+        return;
+    }
+    let a = banks::MODES[i].1;
+    let b = banks::MODES[j].1;
+    let x = kani::any::<u8>() & 15;
+    let y = kani::any::<u8>() & 15;
+    let arm = At::arm(kani::any::<u32>() & !3, a);
+    let thumb = At::thumb(kani::any::<u32>() & !1, b);
+    let left = arm.register_location(Register::new(x).unwrap());
+    let right = thumb.register_location(Register::new(y).unwrap());
+    assert_eq!(left == right, x == y && banks::shared(a, b, x));
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn clz() {
+    let cc = kani::any::<u32>() & 15;
+    let d = kani::any::<u32>() & 15;
+    let m = kani::any::<u32>() & 15;
+    if cc == 15 || d == 15 || m == 15 {
+        return;
+    }
+    let bytes = ((cc << 28) | 0x016f_0f10 | (d << 12) | m).to_le_bytes();
+    // Choose the condition by the architectural field, independently
+    // of both the Rust discriminant and the decoder.
+    use arm7tdmi::{Condition::*, Register};
+    let condition = [
+        Equal,
+        NotEqual,
+        CarrySet,
+        CarryClear,
+        Negative,
+        PositiveOrZero,
+        Overflow,
+        NoOverflow,
+        UnsignedHigher,
+        UnsignedLowerOrSame,
+        SignedGreaterOrEqual,
+        SignedLessThan,
+        SignedGreaterThan,
+        SignedLessOrEqual,
+        Always,
+    ][cc as usize];
+    let op = Arm::CountLeadingZeros {
+        condition,
+        destination: Register::new(d as u8).unwrap(),
+        source: Register::new(m as u8).unwrap(),
+    };
+    let nzcv = kani::any::<u8>() & 15;
+    assert_eq!(
+        crate::predicate::taken(condition, nzcv),
+        crate::predicate::MASKS[cc as usize] & (1 << nzcv) != 0
+    );
+    assert_eq!(encode_arm_bytes(&op).unwrap(), bytes);
+}

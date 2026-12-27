@@ -3,9 +3,8 @@
 These checks are optional for consumers. This directory has its own Cargo
 workspace, lockfile and Lean project. Building the Rust libraries requires
 neither Lean nor Kani. Harnesses for private functions live alongside the
-[analysis](analysis-kani.md), [contract and image](contracts-kani.md),
-[V30MZ](../crates/v30mz/src/semantics/proofs.rs)
-and [80386](../crates/i386/src/semantics/proofs.rs) implementations. Only
+[analysis](analysis-kani.md), [contract and image](contracts-kani.md)
+and [CPU](condition-kani.md) implementations. Only
 [Kani builds](https://model-checking.github.io/kani/usage.html) include them.
 
 | Evidence | What a successful run establishes |
@@ -59,12 +58,15 @@ verification/check.sh kani
   all Kani groups after setup. [CI](../.github/workflows/verification.yml)
   runs the groups in separate jobs.
 
+See [condition checks by group](condition-kani.md) for the symbolic
+operand ranges that complement the public byte comparisons.
+
 | Kani group | Coverage |
 | --- | --- |
 | `core` | [Memory](#kani-input-domains), [ARM MOV](conditions.md#arm7tdmi) and [ARM7TDMI, PS1, PSP, SH-2, SH-4, SM83, RP2A03 and W65C816](addresses.md#kani-domains) |
 | `risc` | [VR4300, R5900, ARM946E-S, V810, Gekko and PowerPC 750CL](risc.md) |
-| `variable` | [Z80, HuC6280, TLCS-900/H, MC68000 and V30](variable.md), then the V30MZ crate |
-| `intel` | [80386](variable.md#v30-v30mz-and-80386) public encoders and a separate invocation for private control flow |
+| `variable` | [Z80, HuC6280, TLCS-900/H, MC68000, V30 and V30MZ](variable.md) |
+| `intel` | [80386](variable.md#v30-v30mz-and-80386) public encoders, condition inputs and private control flow |
 | `analysis` | [Register choices, CPU memory operands, slots, frames and translation windows](analysis-kani.md#analysis) |
 | `tables` | [First common byte for equal and mixed strides](analysis-kani.md#tables) |
 | `contracts` | [Register facts, required writes, calls, dispatch and image ownership](contracts-kani.md) |

@@ -114,21 +114,26 @@ See [SM83 JR](https://rgbds.gbdev.io/assets/files/gbz80.7-3e0da009f1eaa6b1f5f0ec
 
 ## Kani domains
 
-These checks call the Rust APIs directly. The input domains differ from
-the row comparison. Loop unwinding assertions remain enabled.
+These checks call the Rust APIs directly. See the [condition checks](condition-kani.md#core)
+for the related operand, edge and delay slot domains. Loop unwinding
+assertions remain enabled.
 
-- [ARM7TDMI](kani/branch/arm.rs) covers every AL B/BL field and every
-  Thumb BL pair with any 32-bit PC. It checks unplaced bytes and
+- [ARM7TDMI](kani/branch/arm.rs) covers all 15 ARM B/BL conditions, all
+  14 Thumb conditional branches and every Thumb BL pair with any 32-bit
+  PC and every displacement field. It checks unplaced bytes and
   `relative_branch_target` for same-state transfers in IRQ mode. The
   helper alone does not check the complete source extent or fallthrough.
 - [MIPS](kani/branch/mips.rs) uses word-aligned 32-bit PCs for PS1 and
-  PSP BEQ a0,t0 and J/JAL. The lowering check takes any 32-bit target.
+  PSP BEQ, BNE and J/JAL, plus BEQL and BNEL on PSP. Relative codecs
+  cover all register pairs. The separate lowering check uses BEQ a0,t0
+  and J/JAL with any 32-bit target.
 - [SH-2 and SH-4](kani/branch/superh.rs) covers typed branch and literal
   address calculations for all halfword-aligned PCs and all fields of the
   forms listed above. Register destinations for MOV.W and MOV.L use R3.
-- The [16-bit PC checks](kani/branch/short_pc.rs) cover SM83 JR NZ and
-  RP2A03 BNE for every PC and signed byte. W65C816 BRL uses every program
-  bank, PC and signed 16-bit displacement in native M8/X8 mode. It checks
+- The [16-bit PC checks](kani/branch/short_pc.rs) cover all four SM83 JR
+  conditions and eight RP2A03 flag branches for every PC and signed
+  byte. W65C816 BRL uses every program bank, PC and signed 16-bit
+  displacement in native M8/X8 mode. It checks
   the exact bank boundary error when the next PC would leave the bank.
   The bound of 132 covers the opcode scan through BRL at index 0x82.
 

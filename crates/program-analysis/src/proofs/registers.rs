@@ -1,6 +1,6 @@
 //! Symbolic witnesses for register views and bounds. Read all components
 //! from the same incoming value, before either side of an exchange changes.
-use crate::{RegisterProfile, RegisterValue};
+use crate::RegisterValue;
 
 #[kani::proof]
 fn address_bounds() {
@@ -51,6 +51,7 @@ fn signed_offsets() {
 #[cfg(feature = "v30")]
 #[kani::proof]
 fn v30_halves() {
+    use crate::RegisterProfile;
     use v30::{
         AnalysisPoint, CodeLocation, Instruction, InterruptState,
         Location::{Register8 as Byte, Register16 as Word},
@@ -93,6 +94,7 @@ fn v30_halves() {
 #[cfg(feature = "m68000")]
 #[kani::proof]
 fn data_register() {
+    use crate::RegisterProfile;
     use m68000::{
         AnalysisPoint, CodeLocation, DataRegister::D0, EffectiveAddress, Immediate, Instruction,
         Location, Mc68000, OperandSize, PrivilegeMode,
@@ -123,6 +125,7 @@ fn data_register() {
 #[cfg(feature = "w65c816")]
 #[kani::proof]
 fn hidden_b() {
+    use crate::RegisterProfile;
     use w65c816::{
         AccumulatorView::*, AnalysisPoint, CodeLocation, CpuMode, Location::Register,
         RegisterLocation::*, W65C816M8X16 as Cpu, Width::Sixteen,
@@ -146,6 +149,7 @@ fn hidden_b() {
 #[cfg(all(feature = "z80", feature = "sm83"))]
 #[kani::proof]
 fn carry_into_b() {
+    use crate::RegisterProfile;
     let hi: Option<u8> = kani::any();
     let lo: Option<u8> = kani::any();
     let next = hi

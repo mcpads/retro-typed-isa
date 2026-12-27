@@ -10,6 +10,8 @@ fn lower(conditional: bool) {
     let target: u32 = kani::any();
     let absolute: bool = kani::any();
     let link: bool = kani::any();
+    let bo = kani::any::<u8>() & 31;
+    let bi = kani::any::<u8>() & 31;
     let flags = InstructionModifiers {
         link,
         absolute,
@@ -21,8 +23,8 @@ fn lower(conditional: bool) {
             F::Bc,
             flags,
             [
-                O::BranchOptions(BranchOptions::new(12).unwrap()),
-                O::ConditionRegisterBit(ConditionRegisterBit::new(2).unwrap()),
+                O::BranchOptions(BranchOptions::new(bo).unwrap()),
+                O::ConditionRegisterBit(ConditionRegisterBit::new(bi).unwrap()),
                 address,
             ],
         )
@@ -43,7 +45,7 @@ fn lower(conditional: bool) {
     assert_eq!(b.is_ok(), valid);
     if valid {
         let prefix = if conditional {
-            0x4182_0000
+            0x4000_0000 | (u32::from(bo) << 21) | (u32::from(bi) << 16)
         } else {
             0x4800_0000
         };

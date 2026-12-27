@@ -2,6 +2,7 @@
 mod arm;
 mod mips;
 mod short_pc;
+mod slot;
 mod superh;
 
 fn signed(raw: u32, bits: u32) -> i64 {

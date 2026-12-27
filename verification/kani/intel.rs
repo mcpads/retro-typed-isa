@@ -62,15 +62,17 @@ fn call32_from_code16() {
 
 #[kani::proof]
 #[kani::unwind(4)]
-fn jne16_from_code32() {
+fn jcc16_from_code32() {
     use i386::{AddressSize, CodeLocation, I386Code32, OperandSize};
     use typed_isa_core::TypedIsa;
     let at = CodeLocation::new(kani::any(), kani::any());
     let d: i8 = kani::any();
     let mode = CodeMode::Code32;
+    let cc = kani::any::<u8>() & 15;
+    let cond = condition(cc);
     let op = overridden(
         mode,
-        Operation::ConditionalJump(i386::Condition::NotEqual),
+        Operation::ConditionalJump(cond),
         RelativeDisplacement::Byte(d),
     );
     assert_eq!(
@@ -85,6 +87,28 @@ fn jne16_from_code32() {
         at,
         mode,
         I386Code32::encode_one(&op, &at),
-        [0x66, 0x75, d as u8],
+        [0x66, 0x70 | cc, d as u8],
     );
+}
+
+fn condition(cc: u8) -> i386::Condition {
+    use i386::Condition::*;
+    [
+        Overflow,
+        NotOverflow,
+        Below,
+        NotBelow,
+        Equal,
+        NotEqual,
+        BelowOrEqual,
+        Above,
+        Sign,
+        NotSign,
+        Parity,
+        NotParity,
+        Less,
+        GreaterOrEqual,
+        LessOrEqual,
+        Greater,
+    ][usize::from(cc)]
 }

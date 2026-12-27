@@ -18,7 +18,14 @@ fn vr_branch() {
     let s = status();
     let d: i16 = kani::any();
     let likely: bool = kani::any();
-    let word = 0x1088_0000 | (u32::from(likely) << 30) | u32::from(d as u16);
+    let equal: bool = kani::any();
+    let rs = kani::any::<u8>() & 31;
+    let rt = kani::any::<u8>() & 31;
+    let word = (if equal { 0x1000_0000 } else { 0x1400_0000 })
+        | (u32::from(likely) << 30)
+        | (u32::from(rs) << 21)
+        | (u32::from(rt) << 16)
+        | u32::from(d as u16);
     let base = i128::from(pc) + 4;
     let dest = base + i128::from(d) * 4;
     let op = vr4300::decode_word(word, pc, s);
@@ -28,16 +35,26 @@ fn vr_branch() {
     }
     let Ok(
         decoded @ Vr::EqualityBranch {
-            condition: EqualityCondition::Equal,
-            left: R::A0,
-            right: R::T0,
+            condition,
+            left,
+            right,
             likely: flag,
             target,
         },
     ) = op
     else {
-        panic!("expected BEQ or BEQL")
+        panic!("expected an equality branch")
     };
+    assert_eq!(
+        condition,
+        if equal {
+            EqualityCondition::Equal
+        } else {
+            EqualityCondition::NotEqual
+        }
+    );
+    assert_eq!(left, R::new(rs).unwrap());
+    assert_eq!(right, R::new(rt).unwrap());
     assert_eq!(flag, likely);
     assert_eq!(i128::from(target), dest);
     assert_eq!(vr4300::encode_word(&decoded, pc, s).unwrap(), word);
@@ -71,15 +88,30 @@ fn vr_region() {
 #[kani::proof]
 #[kani::unwind(48)]
 fn ee_branch() {
-    use r5900::{GeneralRegister as G, Instruction, InstructionForm as F, Operands};
+    ee_target(r5900::InstructionForm::Beq, 4);
+    ee_target(r5900::InstructionForm::Bne, 5);
+}
+
+#[kani::proof]
+#[kani::unwind(48)]
+fn ee_likely() {
+    ee_target(r5900::InstructionForm::Beql, 20);
+    ee_target(r5900::InstructionForm::Bnel, 21);
+}
+
+// A concrete form keeps the descriptor lookup independent of the
+// register and address fields being verified.
+fn ee_target(form: r5900::InstructionForm, opcode: u32) {
+    use r5900::{GeneralRegister as G, Instruction, Operands};
     let pc = kani::any::<u32>() & !3;
     let target = kani::any::<u32>();
-    let likely: bool = kani::any();
+    let rs = kani::any::<u8>() & 31;
+    let rt = kani::any::<u8>() & 31;
     let op = Instruction::new(
-        if likely { F::Beql } else { F::Beq },
+        form,
         Operands::BranchTwo {
-            left: G::A0,
-            right: G::T0,
+            left: G::new(rs).unwrap(),
+            right: G::new(rt).unwrap(),
             target,
         },
     )
@@ -90,7 +122,7 @@ fn ee_branch() {
     let encoded = r5900::encode_word(&op, pc);
     assert_eq!(encoded.is_ok(), valid);
     if let Ok(word) = encoded {
-        let tag = if likely { 0x5088_0000 } else { 0x1088_0000 };
+        let tag = (opcode << 26) | (u32::from(rs) << 21) | (u32::from(rt) << 16);
         assert_eq!(word, tag | u32::from((signed / 4) as u16));
     }
 }

@@ -30,8 +30,9 @@ annul the slot on the untaken path. J and JAL use 26-bit cases at seven
 PCs, including the last word of a region and the address space. JAL
 returns to PC + 8.
 
-[Kani](kani/risc/mips.rs) varies every aligned PC and both opcode choices
-in each pair. On VR4300 it checks decoding errors, fields, targets and
+[Kani](kani/risc/mips.rs) varies every aligned PC, all register pairs
+on BEQ, BNE, BEQL and BNEL, and both choices of J and JAL.
+On VR4300 it checks decoding errors, fields, targets and
 re-encoding for both FR settings and every displacement or index. On EE
 it checks lowering for every 32-bit target, including invalid ones. The
 bound of 48 covers the form lookup for these instructions.
@@ -91,4 +92,5 @@ PCs with all four AA/LK combinations. It uses all 14-bit BC fields for
 BO=12, BI=2, bit cases for BC ignoring CR and CTR (BO=20, BI=0), and
 24-bit cases for B. [Kani](kani/risc/power.rs) checks both encoders
 with any word-aligned PC, any target, both flags and the B or BC
-(BO=12, BI=2) form. Out-of-range and unaligned targets must fail.
+form. BC varies all five bits of each BO and BI field. Out-of-range
+and unaligned targets must fail.

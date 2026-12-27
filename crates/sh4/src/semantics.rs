@@ -1,5 +1,8 @@
 //! Complete static meaning for the four explicit SH-4 FPSCR profiles.
 
+#[cfg(kani)]
+mod proofs;
+
 use core::fmt;
 
 use typed_isa_core::{

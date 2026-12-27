@@ -69,16 +69,19 @@ check_kani() (
     fi
     cargo metadata --locked --format-version 1 >/dev/null
     # Some harnesses use private implementation functions in the parent workspace.
-    if [[ $selected != core && $selected != risc ]]; then
+    if [[ $selected != risc ]]; then
         cargo metadata --locked --manifest-path "$manifest" --format-version 1 >/dev/null
     fi
     for group in "${groups[@]}"; do
         case "$group" in
-            core) "${run[@]}" --features codecs ;;
+            core)
+                "${run[@]}" --features codecs
+                "${run[@]}" --manifest-path "$manifest" -p sh4 -p w65c816 --harness semantics::proofs::
+                ;;
             risc) "${run[@]}" --features risc --harness risc:: ;;
             variable)
                 "${run[@]}" --features variable --harness variable::
-                "${run[@]}" --manifest-path "$manifest" -p v30mz --harness semantics::proofs::
+                "${run[@]}" --manifest-path "$manifest" -p m68000 -p v30 -p v30mz --harness semantics::proofs::
                 ;;
             analysis)
                 "${run[@]}" --manifest-path "$manifest" -p program-analysis \

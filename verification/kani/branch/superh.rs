@@ -42,3 +42,45 @@ fn literals() {
     assert_eq!(B::MovLPcRel { disp, rn }.literal_pool_address(pc), word);
     assert_eq!(B::Mova { disp }.literal_pool_address(pc), word);
 }
+
+// The SH-4 counterpart checks the functions after FPSCR validation
+// in crates/sh4/src/semantics/proofs.rs.
+#[kani::proof]
+#[kani::unwind(5)]
+fn sh2_condition() {
+    use sh2::{Location, SrField};
+    use typed_isa_core::{
+        ControlAction, ControlTarget, DelaySlot, DelaySlotExecution, StaticSemantics,
+    };
+    let pc = kani::any::<u32>() & !1;
+    let disp: i8 = kani::any();
+    let check = |op, delayed: bool| {
+        let facts = sh2::Sh2::semantics(&op, &pc).unwrap();
+        let mask = crate::inputs::reads(&facts.location_accesses, |loc| match loc {
+            Location::SrField(SrField::T) => 1,
+            _ => panic!("unexpected T branch input"),
+        });
+        assert_eq!(mask, 1);
+        let target = (i64::from(pc) + 4 + 2 * i64::from(disp)) as u32;
+        let next = (u64::from(pc) + if delayed { 4 } else { 2 }) as u32;
+        let flow = facts.control_flow;
+        assert_eq!(
+            flow.action,
+            ControlAction::Transfer {
+                target: ControlTarget::Direct(target)
+            }
+        );
+        assert_eq!(flow.fallthrough, Some(next));
+        assert_eq!(
+            flow.delay_slot,
+            delayed.then_some(DelaySlot {
+                point: (u64::from(pc) + 2) as u32,
+                execution: DelaySlotExecution::Always,
+            })
+        );
+    };
+    check(A::Bt { disp }, false);
+    check(A::Bf { disp }, false);
+    check(A::Bts { disp }, true);
+    check(A::Bfs { disp }, true);
+}

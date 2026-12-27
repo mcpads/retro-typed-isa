@@ -7,8 +7,13 @@ use arm7tdmi::{
 
 use super::signed;
 
-#[path = "../../predicates/arm.rs"]
-mod predicate;
+use crate::predicate;
+
+fn decision(cc: u32, decoded: Condition) {
+    let nzcv = kani::any::<u8>() & 15;
+    let expected = predicate::MASKS[cc as usize] & (1 << nzcv) != 0;
+    assert_eq!(predicate::taken(decoded, nzcv), expected);
+}
 
 #[kani::proof]
 #[kani::unwind(6)]
@@ -16,10 +21,7 @@ fn mov_condition() {
     let cc = kani::any::<u32>() & 15;
     if cc < 15 {
         let operand = kani::any::<u32>() & 4095;
-        let nzcv = kani::any::<u8>() & 15;
-        let decoded = predicate::mov(cc, operand);
-        let expected = predicate::MASKS[cc as usize] & (1 << nzcv) != 0;
-        assert_eq!(predicate::taken(decoded, nzcv), expected);
+        decision(cc, predicate::mov(cc, operand));
     }
 }
 
@@ -42,7 +44,11 @@ fn arm24() {
     let at = AnalysisPoint::arm(kani::any(), ProcessorMode::Irq);
     let raw = kani::any::<u32>() & 0x00ff_ffff;
     let link: bool = kani::any();
-    let bytes = (0xea00_0000 | (u32::from(link) << 24) | raw).to_le_bytes();
+    let cc = kani::any::<u32>() & 15;
+    if cc == 15 {
+        return;
+    }
+    let bytes = ((cc << 28) | 0x0a00_0000 | (u32::from(link) << 24) | raw).to_le_bytes();
     let Ok(
         op @ ArmInstruction::Branch {
             condition,
@@ -53,10 +59,106 @@ fn arm24() {
     else {
         panic!("B/BL must decode")
     };
-    assert_eq!(condition, Condition::Always);
+    decision(cc, condition);
     assert_eq!(decoded, link);
     check_sum(at, 8, 4, displacement, 4 * signed(raw, 24));
     assert_eq!(encode_arm_bytes(&op).unwrap(), bytes);
+}
+
+#[kani::proof]
+#[kani::unwind(8)]
+fn thumb8() {
+    let cc = kani::any::<u8>() & 15;
+    if cc >= 14 {
+        return;
+    }
+    let d: i8 = kani::any();
+    let bytes = [d as u8, 0xd0 | cc];
+    let Ok(
+        op @ ThumbInstruction::ConditionalBranch {
+            condition,
+            displacement,
+        },
+    ) = decode_thumb_bytes(&bytes)
+    else {
+        panic!("expected conditional B")
+    };
+    decision(u32::from(cc), condition);
+    check_sum(
+        AnalysisPoint::thumb(kani::any(), ProcessorMode::Irq),
+        4,
+        2,
+        i32::from(displacement),
+        2 * i64::from(d),
+    );
+    assert_eq!(
+        encode_thumb_bytes(&op).unwrap().as_slice(),
+        bytes.as_slice()
+    );
+}
+
+// This placement admits the whole displacement range. Check the
+// condition reads on the typed form independently of the decoder.
+#[kani::proof]
+#[kani::unwind(5)]
+fn thumb_zc() {
+    use Condition::*;
+    let d = kani::any();
+    check_flags(0, Equal, d);
+    check_flags(1, NotEqual, d);
+    check_flags(2, CarrySet, d);
+    check_flags(3, CarryClear, d);
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn thumb_nv() {
+    use Condition::*;
+    let d = kani::any();
+    check_flags(4, Negative, d);
+    check_flags(5, PositiveOrZero, d);
+    check_flags(6, Overflow, d);
+    check_flags(7, NoOverflow, d);
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn thumb_two_flags() {
+    use Condition::*;
+    let d = kani::any();
+    check_flags(8, UnsignedHigher, d);
+    check_flags(9, UnsignedLowerOrSame, d);
+    check_flags(10, SignedGreaterOrEqual, d);
+    check_flags(11, SignedLessThan, d);
+}
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn thumb_three_flags() {
+    use Condition::*;
+    let d = kani::any();
+    check_flags(12, SignedGreaterThan, d);
+    check_flags(13, SignedLessOrEqual, d);
+}
+
+fn check_flags(cc: u8, condition: Condition, d: i8) {
+    use arm7tdmi::{Arm7TdmiThumb, Flag, Location};
+    use typed_isa_core::StaticSemantics;
+    decision(u32::from(cc), condition);
+    let op = ThumbInstruction::ConditionalBranch {
+        condition,
+        displacement: 2 * i16::from(d),
+    };
+    let at = AnalysisPoint::thumb(0x1000, ProcessorMode::Irq);
+    let facts = Arm7TdmiThumb::semantics(&op, &at).unwrap();
+    let flags = crate::inputs::reads(&facts.location_accesses, |loc| match loc {
+        Location::Flag(Flag::Zero) => 4,
+        Location::Flag(Flag::Negative) => 8,
+        Location::Flag(Flag::Carry) => 2,
+        Location::Flag(Flag::Overflow) => 1,
+        _ => panic!("unexpected conditional B input"),
+    });
+    assert_eq!(flags, crate::inputs::ARM[usize::from(cc >> 1)]);
 }
 
 #[kani::proof]

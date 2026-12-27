@@ -2,6 +2,12 @@
 //! address space and expected permissions use individual transfers.
 #![cfg(kani)]
 
+#[path = "../predicates/inputs.rs"]
+pub mod inputs;
+#[cfg(any(feature = "codecs", feature = "risc"))]
+#[path = "../predicates/arm.rs"]
+pub mod predicate;
+
 #[cfg(feature = "codecs")]
 mod branch;
 #[cfg(feature = "intel")]

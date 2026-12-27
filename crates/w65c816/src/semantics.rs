@@ -1,5 +1,8 @@
 //! Complete static meaning for the exact W65C816 width profiles.
 
+#[cfg(kani)]
+mod proofs;
+
 use core::fmt;
 
 use typed_isa_core::{

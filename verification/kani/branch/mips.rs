@@ -38,14 +38,55 @@ fn roundtrip(pc: u32, raw: u32, (a, b): (Ps1, Psp)) {
     assert_eq!(allegrex::encode_word(&b, pc).unwrap(), raw);
 }
 
-#[kani::proof]
-#[kani::unwind(4)]
-fn branch16() {
+fn fields() -> (u32, u32, u32, u8, u8, bool) {
     let pc = kani::any::<u32>() & !3;
     let raw = u32::from(kani::any::<u16>());
     let sum = i64::from(pc) + 4 + super::signed(raw, 16) * 4;
     let target = sum.rem_euclid(SPACE) as u32;
-    roundtrip(pc, 0x1088_0000 | raw, beq(target));
+    let s = kani::any::<u8>() & 31;
+    let t = kani::any::<u8>() & 31;
+    let equal: bool = kani::any();
+    let word = (if equal { 0x1000_0000 } else { 0x1400_0000 })
+        | (u32::from(s) << 21)
+        | (u32::from(t) << 16)
+        | raw;
+    (pc, word, target, s, t, equal)
+}
+
+#[kani::proof]
+#[kani::unwind(4)]
+fn ps1_branch16() {
+    let (pc, word, target, s, t, equal) = fields();
+    let rs = P::new(s).unwrap();
+    let rt = P::new(t).unwrap();
+    let ps1 = if equal {
+        Ps1::Beq { rs, rt, target }
+    } else {
+        Ps1::Bne { rs, rt, target }
+    };
+    assert_eq!(psx_r3000a::decode_word(word, pc).unwrap(), ps1);
+    assert_eq!(psx_r3000a::encode_word(&ps1, pc).unwrap(), word);
+}
+
+#[kani::proof]
+#[kani::unwind(4)]
+fn psp_branch16() {
+    let (pc, word, target, s, t, equal) = fields();
+    let likely: bool = kani::any();
+    let psp = Psp::EqualityBranch {
+        condition: if equal {
+            EqualityCondition::Equal
+        } else {
+            EqualityCondition::NotEqual
+        },
+        likely,
+        left: R::new(s).unwrap(),
+        right: R::new(t).unwrap(),
+        target,
+    };
+    let word = word | (u32::from(likely) << 30);
+    assert_eq!(allegrex::decode_word(word, pc).unwrap(), psp);
+    assert_eq!(allegrex::encode_word(&psp, pc).unwrap(), word);
 }
 
 #[kani::proof]
