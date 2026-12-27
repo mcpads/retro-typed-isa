@@ -55,7 +55,9 @@ by the individual assemblers are exercised on the public cases above.
 
 [Settlement](lean/Proofs/Settlement.lean) proves when two W65C816 native
 states agree after any list of REP and SEP instructions. A differing bit
-needs at least one writer. Emulation cannot converge with native mode.
+needs at least one writer. A reverse search specifies the final value from
+the last selecting instruction, retaining the initial bit if none exists.
+Emulation cannot converge with native mode.
 The admission theorem also requires that a declared set contain the
 actual arrival, even when this arrival equals the lowering mode.
 
@@ -78,7 +80,9 @@ the slot and the slot must supply the required successor. The
 
 - [Delayed edges](compare/assembly/slots.rs) vary all SH-4 PR/SZ
   triples on BRA, BSR, BT/S, BF/S, BT and BF. Slots are NOP, either
-  FPSCR load and, at PR=0, FSCHG or FRCHG. The [SH-4 harness](../crates/sh4/src/semantics/arrival.rs)
+  FPSCR load and, at PR=0, FSCHG or FRCHG. At single precision,
+  FSCHG must preserve PR and switch between four and eight bytes.
+  The [SH-4 harness](../crates/sh4/src/semantics/arrival.rs)
   checks the BTS slot and the effects of these instructions. See
   [SH-4 Software Manual](https://www.renesas.com/en/document/mas/sh-4-software-manual),
   FSCHG, FRCHG and LDS.

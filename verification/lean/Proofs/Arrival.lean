@@ -38,6 +38,16 @@ theorem toggle_distinct (src dest : Format) : flip src = flip dest ↔ src = des
 theorem toggle_changes (src : Format) : flip src ≠ src := by
   cases src; simp [flip]
 
+-- The instruction changes the width of FPU transfers at single
+-- precision. Merely changing some bit bijectively is insufficient.
+def transferBytes (s : Format) : Nat := if s.2 then 8 else 4
+
+theorem fschg_width (src dest : Format) (pr : src.1 = false) :
+    flip src = dest ↔ dest.1 = false ∧ transferBytes src + transferBytes dest = 12 := by
+  obtain ⟨p,s⟩ := src
+  obtain ⟨q,t⟩ := dest
+  cases s <;> cases t <;> simp_all [flip, transferBytes]
+
 -- VR4300. A taken branch likely still executes its slot. No FR
 -- conclusion follows from an unavailable slot or an arbitrary Status write.
 def frStep (ordinary : Bool) (writeCp0 : Option Nat) (fr : Bool) : Option Bool :=

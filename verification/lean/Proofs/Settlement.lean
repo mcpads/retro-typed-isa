@@ -16,6 +16,18 @@ structure Change where
 def write (bit : Change → Bool) (start : Bool) (ops : List Change) : Bool :=
   ops.foldl (fun v op => if bit op then op.set else v) start
 
+-- Convergence alone does not determine which width wins. Specify the
+-- value by looking backwards for the final REP or SEP selecting this bit.
+theorem last_writer (bit : Change → Bool) (start : Bool) (ops : List Change) :
+    write bit start ops = ((ops.reverse.find? bit).map Change.set).getD start := by
+  induction ops generalizing start with
+  | nil => rfl
+  | cons op rest ih =>
+    simp only [write, List.foldl_cons, List.reverse_cons, List.find?_append] at *
+    rw [ih]
+    cases rest.reverse.find? bit <;> cases h : bit op <;>
+      simp [Option.or, h]
+
 -- For an arbitrary length prefix, differing inputs converge exactly when
 -- there is a writer. Later writers can change the result, never split it.
 theorem width (bit : Change → Bool) (a b : Bool) (ops : List Change) :

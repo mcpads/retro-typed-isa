@@ -32,6 +32,7 @@ exclusion cannot remove a known overlap.
 [Replay](lean/Proofs/Replay.lean) proves that the modeled schedule
 projects to the original index sequence without duplicates. It derives
 the resume address from transfer, slot, restore and whole padding sizes.
+The padding criterion works in both directions, including zero spare bytes.
 It proves preservation of the return and saved link when the body leaves
 both registers intact. A full kill before the first possible read is
 necessary and sufficient for the modeled unsaved dead input.
@@ -54,6 +55,7 @@ necessary and sufficient for the modeled unsaved dead input.
   registers are tried as sources and destinations in payload and replay.
   For SH-2 MOV.W, MOV.L and MOVA, independently search all 256 fields
   at the new PC for a match under the [forward definitions](lean/Proofs/Literal.lean).
+  The displacement is unique for a fixed operation, aligned PC and target.
   The inputs cover all old fields, three sources and seven destinations.
 - [Kani](../crates/checked-trampoline/src/proofs.rs) checks V30 near
   displacement with arbitrary segment, offset and interrupt states,

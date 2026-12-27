@@ -33,6 +33,22 @@ theorem word_iff (pc dest : BitVec 32) (f : BitVec 8) :
     BitVec.toNat_sub, BitVec.toNat_ofNat]
   omega
 
+-- Searching all fields at a proposed relocation cannot hide a second
+-- encoding for the same target. The PC and operation are fixed here.
+theorem half_unique (pc : BitVec 32) (f g : BitVec 8) (even : pc.toNat % 2 = 0)
+    (eq : half pc f = half pc g) : f = g := by
+  have a := ((half_iff pc (half pc g) f even).mp eq).2
+  have b := ((half_iff pc (half pc g) g even).mp rfl).2
+  apply BitVec.eq_of_toNat_eq
+  omega
+
+theorem word_unique (pc : BitVec 32) (f g : BitVec 8)
+    (eq : word pc f = word pc g) : f = g := by
+  have a := ((word_iff pc (word pc g) f).mp eq).2
+  have b := ((word_iff pc (word pc g) g).mp rfl).2
+  apply BitVec.eq_of_toNat_eq
+  omega
+
 def arm (pc : BitVec 32) (up : Bool) (f : BitVec 12) :=
   let base := pc + 8
   if up then base + f.zeroExtend 32 else base - f.zeroExtend 32

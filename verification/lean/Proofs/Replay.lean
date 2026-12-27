@@ -56,6 +56,13 @@ theorem fills (site used unit k : Nat) (h : padding site used unit = some k) :
     omega
   · contradiction
 
+-- The converse includes the exact fit with zero NOPs.
+theorem padding_iff (site used unit k : Nat) :
+    padding site used unit = some k ↔ used + k * unit = site ∧ 0 < unit := by
+  refine ⟨fills _ _ _ _, ?_⟩
+  rintro ⟨rfl, positive⟩
+  simp [padding, positive, Nat.mul_mod_left, Nat.mul_div_cancel k positive]
+
 theorem resumes (base site setup transfer slot restore unit k : Nat)
     (h : padding site (setup + transfer + slot + restore) unit = some k) :
     (base + setup + transfer + slot) + restore + k * unit = base + site := by
