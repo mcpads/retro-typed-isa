@@ -39,6 +39,15 @@ Read [Design principles](DESIGN.md), the [typed ISA protocol](ISA.md), the commo
 - Migrate all applicable profiles to a new common concept as one workspace change. Profile-specific queries may remain only as derived views over the shared result.
 - Do not describe a profile as semantic-complete until the independent semantic gate passes.
 
+## Verifying analysis changes
+
+For changes to the modeled algorithms, run the relevant
+[Lean, differential and Kani checks](verification/README.md).
+Derive a property from the public contract or instruction manual before
+changing its model. Keep implementation checks independent and state the
+domain for each new claim. A change to Rust alone can leave every Lean
+theorem intact.
+
 ## Design-change review
 
 Implementation does not amend the design by precedent. If implementation exposes a contradiction or missing concept, pause it and perform the whole-workspace review required by [Congruence](DESIGN.md#congruence). The review covers the central protocol, every applicable profile, consumers, and both completeness gates; a local exception or implementation-shaped test is not sufficient.

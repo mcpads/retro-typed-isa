@@ -26,6 +26,7 @@ for `program-analysis`. Its default build includes every supported CPU.
 | How are instructions encoded, placed and patched? | [Typed ISA protocol](ISA.md) |
 | What can a static check establish? | [Static semantics and program analysis](SEMANTICS.md) |
 | Which modes and context does each CPU require? | [CPU profile matrix](PROFILE_SEMANTICS.md#profile-matrix) |
+| How are the analysis algorithms verified? | [Lean proofs, Rust comparisons and Kani](verification/README.md) |
 | How do I add or change a profile? | [Contributing](CONTRIBUTING.md) |
 
 ## Crates

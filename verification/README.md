@@ -1,0 +1,109 @@
+# Verifying the static analysis
+
+These checks are optional for consumers. This directory has its own Cargo
+workspace, lockfile and Lean project. Building the Rust libraries requires
+neither Lean nor Kani.
+
+| Evidence | What a successful run establishes |
+| --- | --- |
+| [Lean proofs](lean/Proofs.lean) | The stated properties hold for all inputs satisfying the hypotheses of the mathematical models. |
+| [Differential checks](compare/main.rs) | The public Rust APIs agree with the executable Lean models on the generated cases. |
+| [Kani harnesses](kani/lib.rs) | The assertions hold on the Rust paths and input domains described below, including loop unwinding checks. |
+
+The Lean definitions are handwritten. Only the differential checks connect
+them to the Rust implementation. A successful run leaves the rest of the
+implementation, interpretation of the manuals, runtime inputs, memory maps
+and device behavior open. Keep the [source-based gates](../CONTRIBUTING.md#source-work)
+when changing a profile.
+
+## Run the checks
+
+Use Bash, Rust 1.88 or newer through rustup, and
+[elan](https://github.com/leanprover/elan). Run the following from the
+repository root. The Lean project selects [Lean 4.30.0](lean/lean-toolchain)
+and uses its standard library.
+
+```sh
+verification/check.sh lean
+verification/check.sh compare
+verification/check.sh setup-kani
+verification/check.sh kani
+```
+
+- `lean` builds the models, replays them with `leanchecker` and checks
+  [axiom dependencies](lean/Audit.lean). Only `propext`, `Classical.choice`
+  and `Quot.sound` are admitted. Proof holes and native axioms fail the check.
+- `compare` runs `lean` first, then streams [cases](lean/Cases.lean) to
+  the Rust comparison tool. A dash in place of the decimal value count
+  denotes an unavailable finite list. Empty lists are invalid. The receiver
+  checks immediate order, domain size and the end marker.
+- `setup-kani` installs Kani 0.69.0, its bundle and its Rust toolchain
+  under the ignored `verification/.tools/`. The install needs network access
+  and a [supported host](https://model-checking.github.io/kani/install-guide.html).
+  The script sets the local Rust and Kani paths only for the relevant command.
+  `kani` uses this installation when present and otherwise uses `cargo kani`
+  from the environment.
+- `verification/check.sh all` runs all three checks after setup.
+  [CI](../.github/workflows/verification.yml) separates the model comparison
+  from checking Rust with Kani.
+
+## Memory
+
+- [Layout](lean/Proofs/Layout.lean) and [validation](lean/Proofs/Checked.lean)
+  relate the final byte and first misaligned start to a check of each element.
+  The layout requires nonempty indices, positive stride and positive width.
+- [Projection](lean/Proofs/Projection.lean) maps each permission to complete
+  elements and each prohibition to elements touching any byte. The
+  [first uncovered index](lean/Proofs/Runs.lean) respects holes and never
+  grants a wide transfer by combining adjacent permissions.
+- [Policy](lean/Proofs/Policy.lean) proves equality with checking each
+  transfer in index order. If multiple protected regions match, the first
+  region in caller order determines the reported byte.
+- [Intersection](lean/Proofs/Shared.lean) proves the least byte selected by
+  both progressions, including absence of a common byte. Its proof uses
+  [residues](lean/Proofs/Residue.lean), [floor sums](lean/Proofs/FloorSum.lean)
+  and [binary search](lean/Proofs/Search.lean). [Arithmetic](lean/Proofs/Arithmetic.lean)
+  and [machine bounds](lean/Proofs/Machine.lean) cover the widened floor-sum
+  loop, its projected inputs and the final address conversion.
+
+The [Rust memory comparison](compare/memory.rs) includes the full 32-bit
+extent, gaps, overlapping elements, reversed permission order and
+intersections at the address limit. These are selected layouts.
+
+## Registers and frames
+
+The [mask](lean/Proofs/Mask.lean) and [cardinality](lean/Proofs/Cardinality.lean)
+proofs cover the full image of AND at any word width for an unrestricted
+input. The [finite join](lean/Proofs/Choices.lean) preserves all arriving
+possibilities. The comparison reads `MAX_ALTERNATIVES` from Rust and
+computes the expected values in Lean. Loss of a finite list leaves any
+separate range facts outside the model.
+
+| Rust comparison | Domain |
+| --- | --- |
+| [PS1 and PSP](compare/profiles.rs) | Every immediate of `ANDI t0,a0,imm16`, plus pairs of masks on two paths with delay slots. |
+| [SH-2 and SH-4](compare/profiles.rs) | Every immediate of `AND #imm,R0`. SH-4 uses PR=0, SZ=0 and both general register banks. |
+| [ARM7TDMI](compare/arm.rs) | All 4,096 encodings of the immediate in unconditional ARM-state `AND r2,r2,#imm`, preserving the encoded rotation. |
+| [ARM7TDMI frame](compare/arm.rs) | All save, optional store and reload word positions in 2, 4 and 8 word IRQ-mode frames. The store uses r0 or the incoming LR. Require a proved return at BX or the precise return violation there. |
+
+The [format proofs](lean/Proofs/Immediate.lean) and [ARM cases](lean/Proofs/Arm.lean)
+use [MIPS32 Vol. II-A, ANDI](https://pages.hmc.edu/jspjut/class/f2013/e155/docs/MIPS32InstructionSet.pdf#page=53),
+[SH-1/SH-2 Appendix A](https://antime.kapsi.fi/sega/files/h12p0.pdf),
+[SH-4 §7](https://www.renesas.com/en/document/mas/sh-4#page=143) and
+[ARM DDI 0100I A4 and A5.1.3](https://wydawnictwo.btc.pl/wp-content/uploads/2024/11/arm_architecture_reference_manual.pdf#page=446).
+The [frame model](lean/Proofs/Frame.lean) retains shared provenance at
+equal depth and invalidates any save overlapped by a store. These are
+local rules. They assume a common register domain and valid private slots.
+
+## Kani input domains
+
+The [harnesses](kani/lib.rs) call `program-analysis` with CPU features
+disabled. Their bounds are part of the claim.
+
+| Harness | Symbolic input and reference |
+| --- | --- |
+| `contiguous_span`, `indexed_extent` | All u32 parameters. Compare inclusive Rust endpoints with a u64 exclusive end, including zero widths, inverted indices and overflow. |
+| `aligned_word_series` | Any u32 base and stride, indices 1 through 3, word width and alignment. Check each start for the first failure. |
+| `first_overlap` | Any u32 base, interval start and length, element widths 1 through 256, indices 2 through 4, stride 8. Restrict to mathematically valid spans. |
+| `protection_order` | Arbitrary nonempty 32-bit intervals for the operand, one read grant, two write grants and two protected regions. Check both directions. |
+| `strided_policy` | Two arbitrary protected intervals. Compare writes at 4, 8 and 12 of width 2 against a grant of bytes 4 through 9 with the per-transfer checker. |

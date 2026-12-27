@@ -1,0 +1,38 @@
+[package]
+name = "isa-verification"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.88"
+publish = false
+license = "MIT"
+
+# Keep the verification tools out of consumer builds and feature unification.
+[workspace]
+
+[lib]
+path = "kani/lib.rs"
+
+[[bin]]
+name = "compare"
+path = "compare/main.rs"
+required-features = ["profiles"]
+
+[features]
+profiles = [
+    "dep:allegrex", "dep:arm7tdmi", "dep:psx-r3000a", "dep:sh2", "dep:sh4",
+    "program-analysis/allegrex", "program-analysis/arm7tdmi", "program-analysis/psx-r3000a",
+    "program-analysis/sh2", "program-analysis/sh4",
+]
+
+[dependencies]
+program-analysis = { path = "../crates/program-analysis", default-features = false }
+typed-isa-core = { path = "../crates/typed-isa-core" }
+allegrex = { path = "../crates/allegrex", optional = true }
+arm7tdmi = { path = "../crates/arm7tdmi", optional = true }
+psx-r3000a = { path = "../crates/psx-r3000a", optional = true }
+sh2 = { path = "../crates/sh2", optional = true }
+sh4 = { path = "../crates/sh4", optional = true }
+
+[lints.rust]
+unsafe_code = "forbid"
+unexpected_cfgs = { level = "deny", check-cfg = ["cfg(kani)"] }
