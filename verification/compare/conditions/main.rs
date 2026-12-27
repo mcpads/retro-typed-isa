@@ -9,6 +9,8 @@ mod mips;
 #[path = "../placement.rs"]
 mod placement;
 mod power;
+#[path = "../power_words.rs"]
+mod power_words;
 mod psx;
 #[path = "../rows.rs"]
 mod rows;

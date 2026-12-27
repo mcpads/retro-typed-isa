@@ -90,7 +90,10 @@ target inversion and word alignment.
 The [comparison](compare/addresses/power.rs) runs both profiles at three
 PCs with all four AA/LK combinations. It uses all 14-bit BC fields for
 BO=12, BI=2, bit cases for BC ignoring CR and CTR (BO=20, BI=0), and
-24-bit cases for B. [Kani](kani/risc/power.rs) checks both encoders
+24-bit cases for B. [Check each word codec directly](compare/power_words.rs)
+against the same fields and typed operands as the byte codec. In
+particular, the 750CL byte API can bypass the public word functions.
+[Kani](kani/risc/power.rs) checks both word encoders
 with any word-aligned PC, any target, both flags and the B or BC
 form. BC varies all five bits of each BO and BI field. Out-of-range
 and unaligned targets must fail.

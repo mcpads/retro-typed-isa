@@ -78,7 +78,8 @@ An annulled slot must preserve them.
 The [IBM BC table](https://www.ibm.com/docs/en/aix/7.1.0?topic=set-bc-branch-conditional-instruction)
 defines the CR test and the count test after decrement. [Compare both profiles](compare/conditions/power.rs)
 at PC 1000h with displacement +8, every BO and BI field and both values
-of AA and LK. Check CR bit selection, CTR read and update, LR write,
+of AA and LK. Use the same [word and byte checks](compare/power_words.rs)
+as the address comparison. Check CR bit selection, CTR read and update, LR write,
 target, fallthrough and link. The two input bits in the model are the
 selected CR bit and whether the decremented count is zero.
 

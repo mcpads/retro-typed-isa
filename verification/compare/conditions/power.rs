@@ -2,11 +2,10 @@
 //! ignored bit. A count test reads and decrements CTR unconditionally.
 use super::Rows;
 use super::flags::Expected;
-use super::placement::{placed, transfer};
+use super::placement::transfer;
 use powerpc_gekko_750cl::{
     AnalysisPoint as At, BranchOptions, ConditionRegisterBit, Instruction, InstructionForm,
-    InstructionModifiers, Location, Operand, PowerPc750Cl, PowerPcGekko,
-    SpecialPurposeRegister as Spr,
+    InstructionModifiers, Location, Operand, SpecialPurposeRegister as Spr,
 };
 use typed_isa_core::{AccessKind, AccessOccurrence};
 
@@ -32,13 +31,8 @@ fn branch(bo: u8, bi: u8, absolute: bool, link: bool, expected: Expected) {
         ],
     )
     .unwrap();
-    let bytes = raw.to_be_bytes();
-    let at = At::new(0x1000);
     let next = At::new(0x1004);
-    for (profile, facts) in [
-        ("Gekko", placed::<PowerPcGekko>(&at, &bytes, op.clone())),
-        ("750CL", placed::<PowerPc750Cl>(&at, &bytes, op)),
-    ] {
+    for (profile, facts) in super::power_words::check(0x1000, raw, op) {
         let mut inputs = 0;
         let mut count = false;
         let mut save = false;
