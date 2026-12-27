@@ -60,6 +60,7 @@ dependencies = [
  "allegrex",
  "arm7tdmi",
  "arm946e-s",
+ "expected-write",
  "huc6280",
  "i386",
  "m68000",
@@ -121,6 +122,7 @@ dependencies = [
  "sm83",
  "thiserror",
  "typed-isa-core",
+ "v30",
  "w65c816",
  "z80",
 ]

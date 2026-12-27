@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [core, risc, variable, intel, analysis, tables]
+        group: [core, risc, variable, intel, analysis, tables, contracts]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

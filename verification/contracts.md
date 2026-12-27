@@ -1,0 +1,97 @@
+# Checking register, call and write contracts
+
+Run `verification/check.sh contracts` from the repository root. It checks
+[the proofs](lean/Proofs.lean), then pipes [25,266 cases](lean/ContractCases.lean)
+to the [Rust comparison](compare/contracts/main.rs). Rust independently
+enumerates the inputs in order. The [receiver](compare/rows.rs) checks
+the tag, arguments, result and end of input. Each row counts once even
+when several profiles or input permutations are checked. See the
+[19 Kani harnesses](contracts-kani.md) for symbolic Rust checks.
+
+| Contract | Lean inputs | Rust comparison | Rows |
+| --- | --- | --- | ---: |
+| Register facts | [Registers](lean/ContractInputs/Registers.lean) | [Profiles and paths](compare/contracts/registers.rs) | 2,556 |
+| Exactly one store per path | [Outputs](lean/ContractInputs/Outputs.lean) | [Stores and calls](compare/contracts/outputs.rs) | 4,331 |
+| Call graph and interfaces | [Interfaces](lean/ContractInputs/Interfaces.lean) | [PS1 functions](compare/contracts/interfaces.rs) | 1,012 |
+| Dispatch | [Routes](lean/ContractInputs/Routes.lean) | [Code and tables](compare/contracts/routes.rs) | 6,525 |
+| Final image | [Image](lean/ContractInputs/Image.lean) | [Apply and audit](compare/contracts/image.rs) | 10,842 |
+
+## Register facts
+
+[RegisterFacts](lean/Proofs/RegisterFacts.lean) describes partial updates,
+byte reconstruction and possible origins. [Values](lean/Proofs/Values.lean)
+proves that joining two facts and adding a signed displacement still
+admits every represented word. The facts include an unknown, an exact
+word, an entry register plus an offset and an inclusive unsigned interval.
+They use the same entry register identities on both paths.
+
+- Exercise V30 AX/AH/AL across JZ, MOV and XCHG, MC68000 byte and word
+  writes to D0, W65C816 A/B and index widths, and SM83 and Z80 BC updates
+  with one or both bytes missing. See [register views](../reference/analysis/registers.md),
+  [NEC Appendix A.1](https://www.renesas.com/en/document/mah/16-bit-v-seriestm-instruction#page=198),
+  [Motorola §§1, 2, 4](https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf),
+  [WDC §2.7](https://www.westerndesigncenter.com/wdc/documentation/w65c816s.pdf#page=7),
+  [RGBDS](https://rgbds.gbdev.io/docs/gbz80.7) and
+  [Zilog UM0080](https://www.zilog.com/docs/z80/um0080.pdf).
+- Check both origins on a possible MOV and the replacement on an
+  unconditional MOV. Compare the [ARM profiles](../reference/profiles/arm.md)
+  for condition fields 0 through 14. The [Allegrex](../reference/profiles/mips.md)
+  MOVZ cases use an unknown condition register or the zero register.
+- Compare the converged PS1 facts before and after ADDIU at a join of
+  two branch arms. Each arm has 14 choices. The five displacements include
+  both signed 16-bit limits. [IDT R30xx Appendix A](https://cgi.cse.unsw.edu.au/~cs3231/doc/R3000.pdf)
+  also supplies the delay-slot rules for the PS1 checks below.
+
+## Stores and calls
+
+[Outputs](lean/Proofs/Outputs.lean) starts with the complete sequence of
+stores on each path. A common store can complete a key only if no
+arrival has used it yet and its value is correct. Check three arrivals,
+two destinations and up to two common stores against `RequiredWrites`.
+Also check 27 SM83 branches and 2,000 [SH-4 initializers](../reference/analysis/fields.md#sh-4-constant-field-initialization)
+with two fields. The [BSR slot](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=172)
+counts as the last store site. A successful initializer still requires
+the ordinary store policy. Callers establish disjoint field addresses.
+
+[Interfaces](lean/Proofs/Interfaces.lean) relates inclusive containment
+to every possible argument, checks that a save misses the outgoing
+argument area, and derives peak stack use from chains of active callers.
+A cycle of internal calls cannot clear the check at any depth. The 512
+PS1 graphs use three bodies, so three concrete levels suffice for every
+acyclic graph here. Check both declaration orders, repeated call sites,
+undeclared targets, reachable assumptions and stack use after slots.
+A self-call may make its continuation unreachable before cycle detection.
+An external implementation leaves the total bound open. Another 500
+cases combine input and return ranges, preservation and stack arguments.
+See the [function contracts](../reference/analysis/calls.md) for caller obligations.
+
+## Dispatch
+
+[Routes](lean/Proofs/Routes.lean) separates the selector domain from
+table contents and proves the four-byte slot partition. The [dispatch
+checks](../reference/analysis/dispatch.md) include 84 PS1 table variants,
+80 [SH-2](https://www.renesas.com/en/document/mas/sh-1sh-2sh-dsp-software-manual#page=120)
+CMP/EQ and BT/BF choices, and 217 MC68000 signed word lookups. Index
+zero alone cannot distinguish scales. The first index beyond 8,192
+longwords needs an offset of 32,768. Z80 CP and conditional JR cover
+each byte, six thresholds and four carry or zero conditions. Table
+immutability, bus mapping and code at each destination remain assumptions.
+
+## Final image
+
+[Image](lean/Proofs/Image.lean) treats writes as individual byte claims.
+For a valid plan the length, claimed values and all other retained bytes
+determine one image, independent of padding and declaration order.
+[Gaps](lean/Proofs/Gaps.lean) proves that the scan of sorted starts
+covers exactly the unowned bytes in a half-open interval. The Rust
+[write protocol](../reference/writes.md) separately checks original
+bytes, region permissions and typed source placement.
+
+The 10,800 layouts use input lengths 0, 4 and 6, output lengths 0 through
+7, an optional protected byte at offset 1 and two optional writers of
+one or two bytes. Check both declaration orders and the first unowned
+byte in an otherwise valid extension. For admitted plans submit the model image to `audit` before
+calling `apply`. Change each byte individually and vary the output length
+and original preconditions. Another 42 cases place a Z80 JP after a
+protected header, including a missing or shifted mapping for each byte.
+The model assumes the supplied mapping and original image are authoritative.

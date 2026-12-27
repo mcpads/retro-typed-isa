@@ -8,6 +8,8 @@ then requires end of input. Each line has the form
 `tag input ... | result ...`. The only parameter from Rust is
 `MAX_ALTERNATIVES`. The fixtures currently give 8,524 comparisons.
 See [Kani domains](analysis-kani.md) for checks on symbolic Rust inputs.
+[Contract comparisons](contracts.md) extend this work to register joins,
+write obligations, function interfaces, dispatch and image resizing.
 
 A theorem applies to its mathematical definitions under its hypotheses.
 A comparison also exercises decoding, profile selection and public APIs on

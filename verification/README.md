@@ -3,14 +3,15 @@
 These checks are optional for consumers. This directory has its own Cargo
 workspace, lockfile and Lean project. Building the Rust libraries requires
 neither Lean nor Kani. Harnesses for private functions live alongside the
-[analysis](analysis-kani.md), [V30MZ](../crates/v30mz/src/semantics/proofs.rs)
+[analysis](analysis-kani.md), [contract and image](contracts-kani.md),
+[V30MZ](../crates/v30mz/src/semantics/proofs.rs)
 and [80386](../crates/i386/src/semantics/proofs.rs) implementations. Only
 [Kani builds](https://model-checking.github.io/kani/usage.html) include them.
 
 | Evidence | What a successful run establishes |
 | --- | --- |
 | [Lean proofs](lean/Proofs.lean) | The stated properties hold for all inputs satisfying the hypotheses of the mathematical models. |
-| [Basic comparisons](compare/main.rs), [addresses](addresses.md) and [analysis](analysis.md) | The public Rust APIs agree with the executable Lean models on the generated cases. |
+| [Basic comparisons](compare/main.rs), [addresses](addresses.md), [analysis](analysis.md) and [contracts](contracts.md) | The public Rust APIs agree with the executable Lean models on the generated cases. |
 | [Kani harnesses](kani/lib.rs) | The assertions hold on the Rust paths and input domains described below, including loop unwinding checks. |
 
 The Lean definitions are handwritten. Only the differential checks connect
@@ -40,9 +41,9 @@ verification/check.sh kani
   the Rust comparison tool. A dash in place of the decimal value count
   denotes an unavailable finite list. Empty lists are invalid. The receiver
   checks immediate order, domain size and the end marker. It also runs
-  the [branch and PC-relative comparisons](addresses.md) and
-  [analysis cases](analysis.md).
-- `addresses` and `analysis` each run the Lean checks and their respective
+  the [branch and PC-relative comparisons](addresses.md),
+  [analysis cases](analysis.md) and [contract cases](contracts.md).
+- `addresses`, `analysis` and `contracts` each run the Lean checks and their respective
   comparison alone.
 - `setup-kani` installs Kani 0.69.0, its bundle and its Rust toolchain
   under the ignored `verification/.tools/`. The install needs network access
@@ -52,7 +53,7 @@ verification/check.sh kani
   from the environment.
 - `kani` runs all groups sequentially. To run one group use, for example,
   `verification/check.sh kani risc`. The groups are listed below.
-- `verification/check.sh all` runs the Lean checks, all three comparisons and
+- `verification/check.sh all` runs the Lean checks, all four comparisons and
   all Kani groups after setup. [CI](../.github/workflows/verification.yml)
   runs the groups in separate jobs.
 
@@ -64,6 +65,7 @@ verification/check.sh kani
 | `intel` | [80386](variable.md#v30-v30mz-and-80386) public encoders and a separate invocation for private control flow |
 | `analysis` | [Register choices, CPU memory operands, slots, frames and translation windows](analysis-kani.md#analysis) |
 | `tables` | [First common byte for equal and mixed strides](analysis-kani.md#tables) |
+| `contracts` | [Register facts, required writes, calls, dispatch and image ownership](contracts-kani.md) |
 
 ## Memory
 

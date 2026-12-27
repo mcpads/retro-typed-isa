@@ -1,0 +1,59 @@
+# Symbolic checks of register and write contracts
+
+Run `verification/check.sh kani contracts` after [setup](README.md#run-the-checks).
+The command runs 16 harnesses in `program-analysis` with default profiles,
+then three in `expected-write`. These checks exercise Rust implementation
+functions. The [Lean comparisons](contracts.md) cover separate end-to-end
+examples. Each bound below is part of the corresponding claim.
+
+## Register facts
+
+- [Register projections](../crates/program-analysis/src/proofs/registers.rs)
+  use arbitrary old AX and a new AL or AH byte, the AL/AH exchange,
+  any old D0 with an immediate byte or word, and M8/X16 TAX with a
+  known A and optional B. For SM83 and Z80, INC BC takes independently
+  optional high and low bytes. These checks call the profile transfer
+  functions with the specified inputs.
+- The same file checks all unsigned bounds, signed displacements and
+  access widths against widened endpoints. Register addition permits
+  wrapping constants, drops unrepresentable signed offsets and loses
+  unsigned bounds on overflow. A symbolic member checks retention.
+- [Join](../crates/program-analysis/src/values/proofs.rs) uses two ordered
+  registers on each incoming path. Each fact may be unknown, an exact
+  word, an entry-relative offset or a nonempty unsigned interval.
+  A symbolic entry file and word check preservation of either witness.
+
+## Obligations and calls
+
+- [RequiredWrites](../crates/program-analysis/src/writes/proofs.rs)
+  uses two arbitrary u16 keys and u32 values for duplicate declarations
+  and the first write. With two distinct keys, vary which stores have
+  happened on each of two arrivals, merge and attempt another store.
+- [Contract](../crates/program-analysis/src/calls/contract/proofs.rs)
+  checks two nonempty u32 intervals with an arbitrary member. For PS1
+  it checks two arbitrary words, a signed offset and an optional preserved
+  register. Both return computations must see the pre-call state.
+- [Stack use](../crates/program-analysis/src/calls/graph/proofs.rs)
+  checks one child at a depth within the parent's local allocation.
+  Local usage cannot exceed the checked peak. Vary both openness flags.
+  Overflow must fail without changing the parent.
+
+## Dispatch and image ownership
+
+- [PS1 and Z80](../crates/program-analysis/src/dispatch/proofs.rs) use
+  an arbitrary u32 selector with three destinations and a fallback, and
+  every pair of bytes for CP carry and zero.
+- [SH-2](../crates/program-analysis/src/dispatch/choice.rs) checks a
+  sample, key and both BT/BF destinations, then checks placement against
+  one halfword-aligned text span and one aligned literal word.
+- [MC68000](../crates/program-analysis/src/dispatch/mc68000.rs) checks
+  all table bases and counts against the signed word index and the
+  remaining room in one 24-bit address window. It also checks the
+  displacement and final byte of any admitted ID.
+- [Expected writes](../crates/expected-write/src/proofs.rs) covers the
+  checked end of a nonempty write over all host-sized offsets and
+  lengths, and input overlap on any prefix of five arbitrary bytes.
+  The gap iterator uses two sorted disjoint ranges and arbitrary
+  bounds, including reversed and empty bounds. Compare membership
+  at an arbitrary byte. The map that orders and admits the ranges is
+  exercised separately by the public image comparisons.

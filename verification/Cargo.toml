@@ -27,7 +27,13 @@ name = "analysis"
 path = "compare/analysis/main.rs"
 required-features = ["analysis"]
 
+[[bin]]
+name = "contracts"
+path = "compare/contracts/main.rs"
+required-features = ["contracts"]
+
 [features]
+contracts = ["analysis", "program-analysis/v30", "dep:expected-write"]
 analysis = [
     "profiles", "program-analysis/arm946e-s", "program-analysis/m68000",
     "program-analysis/sm83", "program-analysis/z80", "program-analysis/rp2a03",
@@ -51,6 +57,7 @@ profiles = [
 ]
 
 [dependencies]
+expected-write = { path = "../crates/expected-write", optional = true }
 program-analysis = { path = "../crates/program-analysis", default-features = false }
 typed-isa-core = { path = "../crates/typed-isa-core" }
 allegrex = { path = "../crates/allegrex", optional = true }
