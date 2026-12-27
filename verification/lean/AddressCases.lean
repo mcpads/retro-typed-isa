@@ -2,7 +2,7 @@ import Proofs
 
 /-! Each row carries its domain key, PC, original field, instruction bits,
 byte displacement, and resolved address. A dash denotes an out-of-range
-branch target. Source extent and possible fallthrough are checked separately.
+branch target or a rejected bank-local successor in the bank cases.
 The receiver enumerates the expected keys, PCs and fields independently. -/
 
 private def row (key : String) (pc field word : Nat) (d : Int) (target : Option Nat) : IO Unit := do
@@ -83,6 +83,19 @@ private def thumb : IO Unit := do
         row "thumb22" base bits little.toNat (Displacement.bytes 1 pair)
           (Branch.checked pc 4 1 pair)
 
+-- Three distinct boundaries per instruction: negative and positive target
+-- wrap, then a next PC just past the end of the bank.
+private def bankEdges : IO Unit := do
+  for b in [:256] do
+    let bank := BitVec.ofNat 8 b
+    for (pc, f) in [(0#16, 0xfd#8), (0xfffd#16, 1#8), (0xfffe#16, 0#8)] do
+      for op in [0x80#8, 0xd0#8] do
+        row "bank" (bank ++ pc).toNat f.toNat (f ++ op).toNat (Displacement.bytes 0 f)
+          ((Bank.placed bank pc 2 f).map BitVec.toNat)
+    for (pc, f) in [(0#16, 0xfffc#16), (0xfffc#16, 1#16), (0xfffd#16, 0#16)] do
+      row "bank" (bank ++ pc).toNat f.toNat (f ++ 0x82#8).toNat (Displacement.bytes 0 f)
+        ((Bank.placed bank pc 3 f).map BitVec.toNat)
+
 private def shortPc : IO Unit := do
   for base in [0, 0x8000, 0xfffd, 0xfffe, 0xffff] do
     let pc := BitVec.ofNat 16 base
@@ -107,4 +120,5 @@ def main : IO Unit := do
   arm
   thumb
   shortPc
+  bankEdges
   IO.println "done"

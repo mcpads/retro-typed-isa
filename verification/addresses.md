@@ -95,7 +95,9 @@ requires the sequential PC to remain in the bank.
 The [16-bit PC comparison](compare/addresses/short_pc.rs) covers all
 JR forms, all eight 6502 conditions and W65C816 BRA for every 8-bit
 field at five PCs. BRL covers every 16-bit field at two PCs. W65C816
-uses native M8/X8 in bank 0x91.
+uses native M8/X8 in bank 0x91 for these cases. Another 2,304 cases
+exercise BRA, BNE and BRL in every bank. They distinguish wrapping the
+target in either direction from crossing the bank with the sequential PC.
 
 See [SM83 JR](https://rgbds.gbdev.io/assets/files/gbz80.7-3e0da009f1eaa6b1f5f0ecb73df70ae1.pdf#page=10),
 [6502 relative addressing](https://www.masswerk.at/6502/6502_instruction_set.html),

@@ -47,11 +47,11 @@ fn famicom(c: &Case, mnemonic: F) {
     );
 }
 
-fn super_famicom(c: Case, mnemonic: S) {
+fn super_famicom(c: Case, mnemonic: S, bank: u8) {
     assert_eq!(c.word >> 8, c.field);
     let pc = u16::try_from(c.pc).unwrap();
     let long = mnemonic == S::Brl;
-    let location = CodeLocation::new(0x91, pc);
+    let location = CodeLocation::new(bank, pc);
     let at = At::new(location, CpuMode::NATIVE_M8_X8);
     let (mode, operand) = if long {
         (
@@ -88,8 +88,8 @@ fn super_famicom(c: Case, mnemonic: S) {
         return;
     };
     let target = c.target.unwrap();
-    assert_eq!(target >> 16, 0x91);
-    let point = |dst| At::new(CodeLocation::new(0x91, dst), CpuMode::NATIVE_M8_X8);
+    assert_eq!(target >> 16, u32::from(bank));
+    let point = |dst| At::new(CodeLocation::new(bank, dst), CpuMode::NATIVE_M8_X8);
     let facts = placed::<Sfc>(&at, bytes, op);
     transfer(
         facts.control_flow,
@@ -121,14 +121,35 @@ pub fn compare(rows: &mut Rows) {
             for (m, n) in branches {
                 let c = rows.read("rel8", pc, i);
                 famicom(&c, m);
-                super_famicom(c, n);
+                super_famicom(c, n, 0x91);
             }
-            super_famicom(rows.read("rel8", pc, i), S::Bra);
+            super_famicom(rows.read("rel8", pc, i), S::Bra, 0x91);
         }
     }
     for pc in [0, 0xfffc] {
         for i in 0..65536 {
-            super_famicom(rows.read("brl", pc, i), S::Brl);
+            super_famicom(rows.read("brl", pc, i), S::Brl, 0x91);
+        }
+    }
+    bank_edges(rows);
+}
+
+fn bank_edges(rows: &mut Rows) {
+    // A fixed bank alone would miss a branch that always selected it.
+    for bank in 0..=u8::MAX {
+        let mut check = |pc, field, mnemonic| {
+            let address = u32::from(bank) << 16 | pc;
+            let c = rows.read("bank", address, field);
+            let length = if mnemonic == S::Brl { 3 } else { 2 };
+            assert_eq!(c.target.is_some(), pc + length < 0x1_0000);
+            super_famicom(Case { pc, ..c }, mnemonic, bank);
+        };
+        for (pc, field) in [(0, 0xfd), (0xfffd, 1), (0xfffe, 0)] {
+            check(pc, field, S::Bra);
+            check(pc, field, S::Bne);
+        }
+        for (pc, field) in [(0, 0xfffc), (0xfffc, 1), (0xfffd, 0)] {
+            check(pc, field, S::Brl);
         }
     }
 }
