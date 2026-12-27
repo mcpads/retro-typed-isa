@@ -1,5 +1,8 @@
 //! Complete static meaning for the VR4300 FR=0 and FR=1 profiles.
 
+#[cfg(kani)]
+mod arrival;
+
 use typed_isa_core::{
     AccessKind, AccessOccurrence, ByteSelection, ControlAction, ControlBoundary, ControlTarget,
     DelaySlot, DelaySlotExecution, LocationAccess, ReferenceKind, RelativeBytes, StaticReference,

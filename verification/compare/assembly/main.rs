@@ -1,10 +1,13 @@
 //! Compare public assembly decisions with independent placement models.
 mod coordinates;
+mod exchange;
 mod layout;
 mod local;
 mod profiles;
 #[path = "../rows.rs"]
 mod rows;
+mod settlement;
+mod slots;
 use rows::Rows;
 
 fn main() {
@@ -13,5 +16,8 @@ fn main() {
     local::compare(&mut rows);
     profiles::compare(&mut rows);
     coordinates::compare(&mut rows);
+    settlement::compare(&mut rows);
+    slots::compare(&mut rows);
+    exchange::compare(&mut rows);
     rows.finish("assembly");
 }

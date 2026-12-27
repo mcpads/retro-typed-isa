@@ -50,3 +50,56 @@ offset and two-component addresses are symbolic. A second harness uses
 no instructions, one label at the end and an optional target offset.
 Unwinding assertions are enabled. Architectural projection and layout
 by the individual assemblers are exercised on the public cases above.
+
+## Incoming state
+
+[Settlement](lean/Proofs/Settlement.lean) proves when two W65C816 native
+states agree after any list of REP and SEP instructions. A differing bit
+needs at least one writer. Emulation cannot converge with native mode.
+The admission theorem also requires that a declared set contain the
+actual arrival, even when this arrival equals the lowering mode.
+
+- [Public cases](compare/assembly/settlement.rs) check the
+  [model](lean/AssemblyInputs/Settlement.lean) with all five lowering
+  modes, 31 nonempty subsets and ordered pairs of the eight M/X updates.
+  They check deduplication, intermediate widths and the settled entry.
+  Numeric and symbolic BEQ target the same aliased entry with each
+  arrival and declaration, including no declaration. Extra cases vary
+  LDA and LDX widths, indexing, PLP, XCE, BRA, data and assumptions.
+- [Rust harnesses](../crates/w65c816/src/semantics/arrival.rs) check both
+  writes with arbitrary masks, operand lengths and the unknown successors.
+  See [W65C816S](https://www.westerndesigncenter.com/wdc/documentation/w65c816s.pdf),
+  Table 5-5 and sections 7.8.3 and 7.10.
+
+[Arrival](lean/Proofs/Arrival.lean) separates immediate transfer from the
+two obligations on a taken delayed edge. The source must agree with
+the slot and the slot must supply the required successor. The
+[inputs](lean/AssemblyInputs/Arrival.lean) also model branch exchange.
+
+- [Delayed edges](compare/assembly/slots.rs) vary all SH-4 PR/SZ
+  triples on BRA, BSR, BT/S, BF/S, BT and BF. Slots are NOP, either
+  FPSCR load and, at PR=0, FSCHG or FRCHG. The [SH-4 harness](../crates/sh4/src/semantics/arrival.rs)
+  checks the BTS slot and the effects of these instructions. See
+  [SH-4 Software Manual](https://www.renesas.com/en/document/mas/sh-4-software-manual),
+  FSCHG, FRCHG and LDS.
+- For both VR4300 FR profiles the same driver checks BEQ, BEQL, J and
+  JAL with ordinary, absent, data and control slots. A taken likely
+  branch executes the slot. The [VR4300 harness](../crates/vr4300/src/semantics/arrival.rs)
+  checks CP0 register classification, reads and writes across all five-bit
+  register fields, both transfer widths and both FR profiles. See the
+  [VR4300 manual](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf),
+  chapters 6 and 7. This checks loss of a static profile on a Status
+  write. It does not determine the value actually written.
+- [ARM7TDMI](compare/assembly/exchange.rs) exercises all BX operands
+  and supported predicates in ARM and Thumb, including misalignment,
+  wrapping pipeline reads and failed-predicate fallthrough. A BX PC
+  entering local Thumb code has the wrong state. A general-register BX
+  stays indirect. Check separately supplied operands against BX and
+  ARM-state LDR pc across all processor modes. [Rust harnesses](../crates/arm7tdmi/src/semantics/arrival.rs)
+  use symbolic words, read addresses and word-aligned BX PC sites.
+  See [ARM DDI 0100I](https://kib.kiev.ua/x86docs/ARM/ARMARMv5/DDI0100I.pdf),
+  A4.1.10, A4.1.23 including Use of R15 on A4-45, and A7.1.19.
+
+Theorems concern these state projections. No claim follows about the
+value of a runtime register, incoming paths absent from the assembly
+or execution of the program as a whole.

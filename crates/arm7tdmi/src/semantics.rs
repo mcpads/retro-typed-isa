@@ -1,5 +1,8 @@
 //! Complete static meaning for ARMv4T ARM and Thumb execution states.
 
+#[cfg(kani)]
+mod arrival;
+
 mod status;
 pub use status::StatusLayout;
 

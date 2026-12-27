@@ -90,6 +90,7 @@ check_kani() (
                 ;;
             assembly)
                 "${run[@]}" --manifest-path "$manifest" -p typed-isa-core --harness assembly::proofs::
+                "${run[@]}" --manifest-path "$manifest" -p w65c816 -p sh4 -p vr4300 -p arm7tdmi --harness semantics::arrival::
                 ;;
             analysis)
                 "${run[@]}" --manifest-path "$manifest" -p program-analysis \

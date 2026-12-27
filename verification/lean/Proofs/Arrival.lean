@@ -1,0 +1,96 @@
+/-! Taken local edges. A delayed transfer enters its slot in the
+branch state. Declaring a different state at the slot cannot change
+that state. The slot must justify the state it passes to the target. -/
+namespace Arrival
+
+inductive Check (α : Type) where
+  | accepted
+  | slot (incoming required : α)
+  | unknown
+  | target (incoming required : α)
+  deriving DecidableEq, Repr
+
+def check {α : Type} [DecidableEq α] (delayed : Bool) (source slot dest : α)
+    (step : α → Option α) : Check α :=
+  if delayed && source != slot then .slot source slot
+  else match (if delayed then step source else some source) with
+    | none => .unknown
+    | some s => if s = dest then .accepted else .target s dest
+
+theorem taken {α : Type} [DecidableEq α] (src slot dest : α) (step : α → Option α) :
+    check true src slot dest step = .accepted ↔ src = slot ∧ step src = some dest := by
+  simp only [check, Bool.true_and, bne_iff_ne, if_true]
+  (repeat' split) <;> simp_all <;> grind
+
+theorem direct {α : Type} [DecidableEq α] (src slot dest : α) (step : α → Option α) :
+    check false src slot dest step = .accepted ↔ src = dest := by
+  simp [check]
+
+-- SH-4 FSCHG and FRCHG are considered at PR=0. Only FSCHG
+-- changes the PR/SZ pair. Unknown FPSCR loads yield no successor.
+abbrev Format := Bool × Bool
+
+def flip (s : Format) : Format := (s.1, !s.2)
+
+theorem toggle_distinct (src dest : Format) : flip src = flip dest ↔ src = dest := by
+  cases src; cases dest; simp [flip]
+
+theorem toggle_changes (src : Format) : flip src ≠ src := by
+  cases src; simp [flip]
+
+-- VR4300. A taken branch likely still executes its slot. No FR
+-- conclusion follows from an unavailable slot or an arbitrary Status write.
+def frStep (ordinary : Bool) (writeCp0 : Option Nat) (fr : Bool) : Option Bool :=
+  if ordinary && writeCp0 != some 12 then some fr else none
+
+theorem preserve_fr (ok : Bool) (reg : Option Nat) (fr : Bool) :
+    check true fr fr fr (frStep ok reg) = .accepted ↔ ok = true ∧ reg ≠ some 12 := by
+  rw [taken]
+  simp [frStep]
+
+-- ARM7TDMI BX. Architectural alignment is independent of the mode of
+-- the caller. Odd addresses specify a halfword, even addresses a word.
+inductive Target where
+  | arm (address : Nat)
+  | thumb (address : Nat)
+  deriving DecidableEq, Repr
+
+def bx (v : Nat) : Option Target :=
+  if v % 2 = 1 then some (.thumb (v-1))
+  else if v % 4 = 0 then some (.arm v)
+  else none
+
+theorem word (v a : Nat) : bx v = some (.arm a) ↔ v = a ∧ a % 4 = 0 := by
+  unfold bx
+  (repeat' split) <;> simp <;> omega
+
+theorem half (v a : Nat) : bx v = some (.thumb a) ↔ v = a + 1 ∧ a % 2 = 0 := by
+  unfold bx
+  (repeat' split) <;> simp <;> omega
+
+theorem unaligned (v : Nat) : bx v = none ↔ v % 4 = 2 := by
+  unfold bx
+  (repeat' split) <;> simp <;> omega
+
+def visible (pc : Nat) (thumb : Bool) := (pc + if thumb then 4 else 8) % 2^32
+
+theorem exchange_pc (pc : Nat) (thumb : Bool) (aligned : pc % 4 = 0) :
+    bx (visible pc thumb) = some (.arm (visible pc thumb)) := by
+  rw [word]
+  cases thumb <;> simp [visible] <;> omega
+
+-- DDI 0100I A4.1.23, including the Use of R15 restrictions at A4-45.
+-- This API covers the ARM-state load on v4T, with a known read address.
+def loadPc (thumb : Bool) (address value : Nat) : Option Target :=
+  if thumb || address % 4 != 0 || value % 4 == 2 then none
+  else some (.arm (value / 4 * 4))
+
+theorem load_iff (thumb : Bool) (address value : Nat) (target : Target) :
+    loadPc thumb address value = some target ↔
+      thumb = false ∧ address % 4 = 0 ∧ value % 4 ≠ 2 ∧
+      target = .arm (value - value % 4) := by
+  have eq : value / 4 * 4 = value - value % 4 := by omega
+  simp [loadPc, eq]
+  grind
+
+end Arrival

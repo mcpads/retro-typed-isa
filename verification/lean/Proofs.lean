@@ -1,6 +1,7 @@
 import Proofs.Arm
 import Proofs.ArmBanks
 import Proofs.ArmCondition
+import Proofs.Arrival
 import Proofs.Assignments
 import Proofs.Bank
 import Proofs.Calls
@@ -34,6 +35,7 @@ import Proofs.RegisterFacts
 import Proofs.RelativePc
 import Proofs.Routes
 import Proofs.Segmented
+import Proofs.Settlement
 import Proofs.ThumbLink
 import Proofs.Transfers
 import Proofs.V810
