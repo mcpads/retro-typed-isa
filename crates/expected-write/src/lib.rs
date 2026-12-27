@@ -34,6 +34,8 @@
 #![deny(missing_docs)]
 
 mod fixed_image;
+#[cfg(kani)]
+mod proofs;
 mod sources;
 mod typed_source;
 
@@ -495,20 +497,7 @@ impl WritePlan {
     fn write_ranges(&self) -> Result<Vec<Range<usize>>, WritePlanError> {
         self.writes
             .iter()
-            .map(|write| {
-                if write.replacement.is_empty() {
-                    return Err(WritePlanError::EmptyWrite {
-                        write_id: write.id.clone(),
-                    });
-                }
-                let end = write
-                    .offset
-                    .checked_add(write.replacement.len())
-                    .ok_or_else(|| WritePlanError::WriteRangeOverflow {
-                        write_id: write.id.clone(),
-                    })?;
-                Ok(write.offset..end)
-            })
+            .map(|write| checked_write_range(&write.id, write.offset, write.replacement.len()))
             .collect()
     }
 
@@ -537,19 +526,15 @@ impl WritePlan {
                 });
             }
 
-            let original_end = range.end.min(baseline.len());
-            let overlap_len = original_end.saturating_sub(write.offset);
-            if write.expected_original.len() != overlap_len {
+            let original = original_bytes(baseline, range);
+            if write.expected_original.len() != original.len() {
                 return Err(WritePlanError::OriginalLengthMismatch {
                     write_id: write.id.clone(),
-                    expected: overlap_len,
+                    expected: original.len(),
                     actual: write.expected_original.len(),
                 });
             }
-            if overlap_len != 0
-                && baseline.get(write.offset..original_end)
-                    != Some(write.expected_original.as_slice())
-            {
+            if original != write.expected_original {
                 return Err(WritePlanError::OriginalBytesMismatch {
                     write_id: write.id.clone(),
                 });
@@ -696,6 +681,30 @@ struct ValidatedPlan {
     ownership: RangeIndex,
 }
 
+fn checked_write_range(
+    id: &str,
+    offset: usize,
+    len: usize,
+) -> Result<Range<usize>, WritePlanError> {
+    if len == 0 {
+        return Err(WritePlanError::EmptyWrite {
+            write_id: id.into(),
+        });
+    }
+    let end = offset
+        .checked_add(len)
+        .ok_or_else(|| WritePlanError::WriteRangeOverflow {
+            write_id: id.into(),
+        })?;
+    Ok(offset..end)
+}
+
+// Intersect a checked write with immutable input, including writes that
+// begin beyond the original end of a growing image.
+fn original_bytes<'a>(input: &'a [u8], range: &Range<usize>) -> &'a [u8] {
+    &input[range.start.min(input.len())..range.end.min(input.len())]
+}
+
 fn require_text(label: &'static str, value: &str) -> Result<(), WritePlanError> {
     if value.trim().is_empty() {
         return Err(WritePlanError::EmptyText { label });
@@ -732,17 +741,28 @@ impl RangeIndex {
     }
 
     fn gaps(&self, bounds: Range<usize>) -> impl Iterator<Item = Range<usize>> + '_ {
-        let mut cursor = bounds.start;
-        self.0
+        let spans = self
+            .0
             .range(..bounds.end)
-            .map(|(&start, &(end, _))| (start, end))
-            .chain(std::iter::once((bounds.end, bounds.end)))
-            .filter_map(move |(start, end)| {
-                let gap = cursor..start;
-                cursor = cursor.max(end);
-                (!gap.is_empty()).then_some(gap)
-            })
+            .map(|(&start, &(end, _))| (start, end));
+        gaps_between(bounds, spans)
     }
+}
+
+// Starts are sorted and below bounds.end. The sentinel also emits any
+// trailing gap when there are no further writes.
+fn gaps_between(
+    bounds: Range<usize>,
+    spans: impl Iterator<Item = (usize, usize)>,
+) -> impl Iterator<Item = Range<usize>> {
+    let mut cursor = bounds.start;
+    spans
+        .chain(std::iter::once((bounds.end, bounds.end)))
+        .filter_map(move |(start, end)| {
+            let gap = cursor..start;
+            cursor = cursor.max(end);
+            (!gap.is_empty()).then_some(gap)
+        })
 }
 
 fn verification_error(

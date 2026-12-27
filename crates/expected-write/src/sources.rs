@@ -5,7 +5,7 @@ use typed_isa_core::TypedIsa;
 use crate::{
     ExpectedWrite, MachineCodeCheck, MachineCodeProvenance, MachineCodeVerifier,
     MachineCodeVerifierError as Failure, RegionKind, ResolvedMachineCode, TypedSource, WriteIntent,
-    WritePlanError as Error, require_text, typed_source::StoredSource,
+    WritePlanError as Error, checked_write_range, require_text, typed_source::StoredSource,
 };
 
 /// Ownership and immutable-input precondition for one replacement.
@@ -40,16 +40,7 @@ impl WriteSite<'_> {
         require_text("write id", self.id)?;
         require_text("write owner", self.owner)?;
         require_text("write purpose", self.purpose)?;
-        if bytes.is_empty() {
-            return Err(Error::EmptyWrite {
-                write_id: self.id.into(),
-            });
-        }
-        self.offset
-            .checked_add(bytes.len())
-            .ok_or_else(|| Error::WriteRangeOverflow {
-                write_id: self.id.into(),
-            })?;
+        checked_write_range(self.id, self.offset, bytes.len())?;
         Ok(ExpectedWrite {
             id: self.id.into(),
             owner: self.owner.into(),
