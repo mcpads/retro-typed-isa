@@ -30,7 +30,11 @@ exclusion cannot remove a known overlap.
 ## Permissions and replay
 
 [Replay](lean/Proofs/Replay.lean) proves that the modeled schedule
-projects to the original index sequence without duplicates. It derives
+has the required event at every index, including the two delay slots
+when present, every padding step and a single final resume. For arbitrary
+lists of byte sequences, the body projection used by the comparison
+produces all payload bytes followed by all displaced bytes. The displaced
+indices occur once each in order even if the bytes repeat. It derives
 the resume address from transfer, slot, restore and whole padding sizes.
 The padding criterion works in both directions, including zero spare bytes.
 It proves preservation of the return and saved link when the body leaves

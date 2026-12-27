@@ -20,11 +20,7 @@ private def plan (origin peak : Nat) (nop : Bytes) (outbound reload payload orig
   | none => [0]
   | some k =>
     if !authorized then [0] else
-    let events := schedule payload.length original.length k delayed
-    let work := events.flatMap fun e => match e with
-      | .work i => payload[i]?.getD []
-      | .displaced i => original[i]?.getD []
-      | _ => []
+    let work := Replay.body payload original k delayed
     let site := (outbound ++ reload ++ List.replicate k nop).flatten
     let body := work ++ back.flatten
     [1,outbound.length,origin+extent,peak,original.length,extent] ++ site ++ [body.length] ++ body

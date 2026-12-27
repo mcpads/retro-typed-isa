@@ -22,6 +22,43 @@ def schedule (payload original padding : Nat) (delayed : Bool) :=
     (List.range original).map Event.displaced ++ edge .back delayed ++
     List.replicate padding .padding ++ [.resume]
 
+-- The index of each phase is computed from instruction counts.
+-- Both transfers take a slot when the selected profile requires one.
+def eventAt (p n k : Nat) (delayed : Bool) (i : Nat) : Option Event :=
+  let start := if delayed then 2 else 1
+  let first := start + p
+  let ret := first + n
+  let pad := ret + start
+  if i = 0 then some .outbound
+  else if i < start then some .slot
+  else if i < first then some (.work (i-start))
+  else if i < ret then some (.displaced (i-first))
+  else if i = ret then some .back
+  else if i < pad then some .slot
+  else if i < pad+k then some .padding
+  else if i = pad+k then some .resume
+  else none
+
+private theorem edge_at (e : Event) (d : Bool) (i : Nat) :
+    (edge e d)[i]? = if i = 0 then some e else if d ∧ i = 1 then some .slot else none := by
+  cases d <;> cases i <;> simp [edge, List.getElem?_singleton]
+
+private theorem range_at (n i : Nat) :
+    (List.range n)[i]? = if i < n then some i else none := by
+  split
+  · exact List.getElem?_range ‹_›
+  · apply List.getElem?_eq_none
+    simp
+    omega
+
+theorem schedule_at (p n k : Nat) (d : Bool) (i : Nat) :
+    (schedule p n k d)[i]? = eventAt p n k d i := by
+  have sz (e : Event) : (edge e d).length = if d then 2 else 1 := by cases d <;> rfl
+  simp only [schedule, eventAt, List.getElem?_append, List.length_append, List.length_map,
+    List.length_range, sz, List.length_replicate, List.getElem?_replicate, List.getElem?_map,
+    List.getElem?_singleton, range_at, edge_at]
+  cases d <;> simp only [Bool.false_eq_true, if_true, if_false, false_and, true_and] <;> grind
+
 theorem exact_order (p n k : Nat) (delayed : Bool) :
     (schedule p n k delayed).filterMap index = List.range n := by
   have pad : (List.replicate k Event.padding).filterMap index = [] := by
@@ -38,6 +75,32 @@ theorem once (p n k : Nat) (delayed : Bool) :
     ((schedule p n k delayed).filterMap index).Nodup := by
   rw [exact_order]
   exact List.nodup_range
+
+-- The comparison stream uses these indices for byte lists of any length.
+private def chunk {α : Type} (work original : List (List α)) : Event → List α
+  | .work i => work[i]?.getD []
+  | .displaced i => original[i]?.getD []
+  | _ => []
+
+def body {α : Type} (work original : List (List α)) (k : Nat) (delayed : Bool) :=
+  (schedule work.length original.length k delayed).flatMap (chunk work original)
+
+private theorem indexed {α : Type} (xs : List (List α)) :
+    (List.range xs.length).flatMap (fun i => xs[i]?.getD []) = xs.flatten := by
+  rw [List.flatMap_def]
+  congr 1
+  apply List.ext_getElem (by simp)
+  intro i _ h
+  rw [List.getElem_map, List.getElem_range, List.getElem?_eq_getElem h]
+  rfl
+
+theorem body_exact {α : Type} (work original : List (List α)) (k : Nat) (d : Bool) :
+    body work original k d = work.flatten ++ original.flatten := by
+  have pad : (List.replicate k Event.padding).flatMap (chunk work original) = [] := by
+    induction k with
+    | zero => rfl
+    | succ k ih => simp [List.replicate_succ, chunk, ih]
+  cases d <;> simp [body, schedule, edge, List.flatMap_map, chunk, pad, indexed]
 
 -- A route occupies whole instructions. A call returns to the first
 -- post-slot byte, before the optional restore and any padding.
