@@ -192,8 +192,7 @@ fn thumb(case: Case, op: T) {
 pub fn compare(rows: &mut Rows) {
     invalid::compare();
     for pc in [0, 0x0300_0000, 0xffff_fff8, 0xffff_fffc] {
-        let bits = (0..24).flat_map(|n| [1 << n, 0xff_ffff ^ (1 << n)]);
-        for field in [0, 0xff_ffff].into_iter().chain(bits) {
+        for field in super::bit_cases(24) {
             for op in [0xea, 0xeb, 0x1a] {
                 branch(rows.read("arm24", pc, field), op);
             }

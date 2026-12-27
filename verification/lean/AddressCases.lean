@@ -1,15 +1,6 @@
-import Proofs
+import AddressInputs
 
-/-! Each row carries its domain key, PC, original field, instruction bits,
-byte displacement, and resolved address. A dash denotes an out-of-range
-branch target or a rejected bank-local successor in the bank cases.
-The receiver enumerates the expected keys, PCs and fields independently. -/
-
-private def row (key : String) (pc field word : Nat) (d : Int) (target : Option Nat) : IO Unit := do
-  let value := match target with
-    | some addr => toString addr
-    | none => "-"
-  IO.println s!"{key} {pc} {field} {word} {d} {value}"
+open AddressInputs
 
 private def mips : IO Unit := do
   for base in [0, 0x0ffffffc, 0xfffffffc] do
@@ -48,8 +39,7 @@ private def arm : IO Unit := do
   for base in [0, 0x03000000, 0xfffffff8, 0xfffffffc] do
     let pc := BitVec.ofNat 32 base
     -- Each bit in isolation, its complement, and the two signed boundaries.
-    let fields := [0, 0xffffff] ++ (List.range 24).flatMap fun b => [2^b, 0xffffff - 2^b]
-    for i in fields do
+    for i in bitCases 24 do
       let f := BitVec.ofNat 24 i
       for op in [0xea, 0xeb, 0x1a] do
         row "arm24" base i (BitVec.ofNat 8 op ++ f).toNat (Displacement.bytes 2 f)
@@ -121,4 +111,13 @@ def main : IO Unit := do
   thumb
   shortPc
   bankEdges
+  wideMips
+  interworking
+  necV810
+  powerPc
+  eightBit
+  toshiba
+  motorola
+  vSeries
+  intel
   IO.println "done"

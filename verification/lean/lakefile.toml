@@ -1,9 +1,12 @@
 name = "isa-proofs"
 version = "0.1.0"
-defaultTargets = ["Proofs"]
+defaultTargets = ["Proofs", "AddressInputs"]
 
 [leanOptions]
 warningAsError = true
 
 [[lean_lib]]
 name = "Proofs"
+
+[[lean_lib]]
+name = "AddressInputs"

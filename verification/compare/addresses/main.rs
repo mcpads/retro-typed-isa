@@ -1,9 +1,18 @@
 //! The Rust side enumerates the expected domains. Missing, duplicated,
 //! reordered or trailing rows must fail even if all received cases agree.
 mod arm;
+mod eight_bit;
+mod exchange;
+mod intel;
+mod m68k;
 mod mips;
+mod power;
 mod short_pc;
 mod superh;
+mod tlcs;
+mod v810;
+mod vseries;
+mod wide_mips;
 
 use std::collections::BTreeMap;
 use std::fmt::Debug;
@@ -19,16 +28,26 @@ struct Rows {
 }
 
 #[derive(Debug)]
-struct Case {
-    pc: u32,
+struct Case<W = u32> {
+    pc: W,
     field: u32,
-    word: u32,
+    word: W,
     offset: i32,
-    target: Option<u32>,
+    target: Option<W>,
 }
 
 impl Rows {
+    #[track_caller]
     fn read(&mut self, key: &'static str, pc: u32, field: u32) -> Case {
+        self.read_as(key, pc, field)
+    }
+
+    #[track_caller]
+    fn read_as<W>(&mut self, key: &'static str, pc: W, field: u32) -> Case<W>
+    where
+        W: Eq + Debug + std::str::FromStr,
+        W::Err: Debug,
+    {
         let line = self
             .lines
             .next()
@@ -36,9 +55,13 @@ impl Rows {
             .unwrap();
         let mut fields = line.split_whitespace();
         assert_eq!(fields.next(), Some(key), "{line}");
-        let mut number = || fields.next().unwrap().parse::<u32>().unwrap();
-        assert_eq!((number(), number()), (pc, field), "{line}");
-        let word = number();
+        assert_eq!(fields.next().unwrap().parse::<W>().unwrap(), pc, "{line}");
+        assert_eq!(
+            fields.next().unwrap().parse::<u32>().unwrap(),
+            field,
+            "{line}"
+        );
+        let word = fields.next().unwrap().parse().unwrap();
         let offset = fields.next().unwrap().parse().unwrap();
         let target = match fields.next().unwrap() {
             "-" => None,
@@ -56,7 +79,23 @@ impl Rows {
     }
 }
 
+fn bit_cases(width: u32) -> impl Iterator<Item = u32> {
+    let mask = u32::MAX >> (32 - width);
+    [0, mask]
+        .into_iter()
+        .chain((0..width).flat_map(move |i| [1 << i, mask ^ (1 << i)]))
+}
+
+fn split_fields(high_bits: u32, low_bits: u32) -> impl Iterator<Item = u32> {
+    let high = 1 << high_bits;
+    let low = 1 << low_bits;
+    let edges = (0..high).flat_map(move |i| [i << low_bits, (i << low_bits) | (low - 1)]);
+    let sign = 1 << (high_bits + low_bits - 1);
+    edges.chain((1..low - 1).flat_map(move |i| [(sign - low) | i, sign | i]))
+}
+
 // A pair of inverse codecs could still agree on the wrong operands.
+#[track_caller]
 fn placed<P: StaticSemantics>(
     at: &P::AnalysisPoint,
     bytes: &[u8],
@@ -74,6 +113,7 @@ where
     facts
 }
 
+#[track_caller]
 fn transfer<P: Debug + Eq, I: Debug + Eq, B: Debug + Eq>(
     flow: ControlFlow<P, I, B>,
     target: P,
@@ -103,6 +143,7 @@ fn transfer<P: Debug + Eq, I: Debug + Eq, B: Debug + Eq>(
     );
 }
 
+#[track_caller]
 fn sequential<P: Debug + Eq, I: Debug + Eq, B: Debug + Eq>(flow: ControlFlow<P, I, B>, next: P) {
     assert_eq!(
         flow,
@@ -114,6 +155,7 @@ fn sequential<P: Debug + Eq, I: Debug + Eq, B: Debug + Eq>(flow: ControlFlow<P, 
     );
 }
 
+#[track_caller]
 fn reference<R: Debug + Eq>(actual: &[StaticReference<R>], target: R, kind: ReferenceKind) {
     assert_eq!(
         actual,
@@ -134,6 +176,15 @@ fn main() {
     superh::compare(&mut rows);
     arm::compare(&mut rows);
     short_pc::compare(&mut rows);
+    wide_mips::compare(&mut rows);
+    exchange::compare(&mut rows);
+    v810::compare(&mut rows);
+    power::compare(&mut rows);
+    eight_bit::compare(&mut rows);
+    tlcs::compare(&mut rows);
+    m68k::compare(&mut rows);
+    vseries::compare(&mut rows);
+    intel::compare(&mut rows);
     assert_eq!(
         rows.lines.next().transpose().unwrap().as_deref(),
         Some("done")
