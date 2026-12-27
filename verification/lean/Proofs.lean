@@ -1,10 +1,16 @@
 import Proofs.Arm
+import Proofs.Assignments
 import Proofs.Bank
+import Proofs.Calls
 import Proofs.Checked
 import Proofs.Choices
+import Proofs.Compression
 import Proofs.Exchange
+import Proofs.Flow
 import Proofs.Frame
 import Proofs.Immediate
+import Proofs.Installation
+import Proofs.Lanes
 import Proofs.Literal
 import Proofs.Machine
 import Proofs.MipsJump
@@ -15,4 +21,5 @@ import Proofs.Primary
 import Proofs.RelativePc
 import Proofs.Segmented
 import Proofs.ThumbLink
+import Proofs.Transfers
 import Proofs.V810
