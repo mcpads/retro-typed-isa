@@ -25,6 +25,11 @@ compare_conditions() {
         cargo run --quiet --locked --features profiles --bin conditions
 }
 
+compare_assembly() {
+    (cd lean && lake env lean -DwarningAsError=true --run AssemblyCases.lean) |
+        cargo run --quiet --locked --features profiles --bin assembly
+}
+
 compare_analysis() {
     (cd lean && lake env lean -DwarningAsError=true --run AnalysisCases.lean) |
         cargo run --quiet --locked --features analysis --bin analysis
@@ -58,10 +63,10 @@ check_kani() (
     local selected="${1:-all}"
     local manifest=../Cargo.toml
     local -a run=(cargo kani --lib --output-format terse)
-    local -a groups=(core risc variable intel analysis tables contracts)
+    local -a groups=(core risc variable intel assembly analysis tables contracts)
     case "$selected" in
         all) ;;
-        core|risc|variable|intel|analysis|tables|contracts) groups=("$selected") ;;
+        core|risc|variable|intel|assembly|analysis|tables|contracts) groups=("$selected") ;;
         *) usage ;;
     esac
     if [[ -x "$tools/bin/cargo-kani" ]]; then
@@ -82,6 +87,9 @@ check_kani() (
             variable)
                 "${run[@]}" --features variable --harness variable::
                 "${run[@]}" --manifest-path "$manifest" -p m68000 -p v30 -p v30mz --harness semantics::proofs::
+                ;;
+            assembly)
+                "${run[@]}" --manifest-path "$manifest" -p typed-isa-core --harness assembly::proofs::
                 ;;
             analysis)
                 "${run[@]}" --manifest-path "$manifest" -p program-analysis \
@@ -108,7 +116,7 @@ check_kani() (
 )
 
 usage() {
-    echo "Usage: $0 [lean|addresses|conditions|analysis|contracts|compare|setup-kani|kani [core|risc|variable|intel|analysis|tables|contracts|all]|all]" >&2
+    echo "Usage: $0 [lean|addresses|conditions|assembly|analysis|contracts|compare|setup-kani|kani [core|risc|variable|intel|assembly|analysis|tables|contracts|all]|all]" >&2
     exit 2
 }
 
@@ -119,11 +127,12 @@ case "${1:-all}" in
     lean) check_lean ;;
     addresses) check_lean; compare_addresses ;;
     conditions) check_lean; compare_conditions ;;
+    assembly) check_lean; compare_assembly ;;
     analysis) check_lean; compare_analysis ;;
     contracts) check_lean; compare_contracts ;;
-    compare) check_lean; compare_rust; compare_addresses; compare_conditions; compare_analysis; compare_contracts ;;
+    compare) check_lean; compare_rust; compare_addresses; compare_conditions; compare_assembly; compare_analysis; compare_contracts ;;
     setup-kani) setup_kani ;;
     kani) check_kani "${2:-all}" ;;
-    all) check_lean; compare_rust; compare_addresses; compare_conditions; compare_analysis; compare_contracts; check_kani ;;
+    all) check_lean; compare_rust; compare_addresses; compare_conditions; compare_assembly; compare_analysis; compare_contracts; check_kani ;;
     *) usage ;;
 esac

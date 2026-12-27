@@ -21,6 +21,7 @@ import Proofs.Installation
 import Proofs.Interfaces
 import Proofs.Lanes
 import Proofs.Literal
+import Proofs.LocalControl
 import Proofs.Machine
 import Proofs.MipsJump
 import Proofs.MipsSlot

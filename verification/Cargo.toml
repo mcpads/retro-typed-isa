@@ -28,6 +28,11 @@ path = "compare/conditions/main.rs"
 required-features = ["profiles"]
 
 [[bin]]
+name = "assembly"
+path = "compare/assembly/main.rs"
+required-features = ["profiles"]
+
+[[bin]]
 name = "analysis"
 path = "compare/analysis/main.rs"
 required-features = ["analysis"]

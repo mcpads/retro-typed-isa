@@ -10,7 +10,7 @@ and [CPU](condition-kani.md) implementations. Only
 | Evidence | What a successful run establishes |
 | --- | --- |
 | [Lean proofs](lean/Proofs.lean) | The stated properties hold for all inputs satisfying the hypotheses of the mathematical models. |
-| [Basic comparisons](compare/main.rs), [addresses](addresses.md), [conditions](conditions.md), [analysis](analysis.md) and [contracts](contracts.md) | The public Rust APIs agree with the executable Lean models on the generated cases. |
+| [Basic comparisons](compare/main.rs), [addresses](addresses.md), [conditions](conditions.md), [assembly](assembly.md), [analysis](analysis.md) and [contracts](contracts.md) | The public Rust APIs agree with the executable Lean models on the generated cases. |
 | [Kani harnesses](kani/lib.rs) | The assertions hold on the Rust paths and input domains described below, including loop unwinding checks. |
 
 The Lean definitions are handwritten. Only the differential checks connect
@@ -43,8 +43,8 @@ verification/check.sh kani
   and requires the end marker. Equal windows in distinct templates can
   occur more than once. It also runs
   the [branch and PC-relative comparisons](addresses.md),
-  [condition cases](conditions.md), [analysis cases](analysis.md) and [contract cases](contracts.md).
-- `addresses`, `conditions`, `analysis` and `contracts` each run the Lean checks and their respective
+  [condition cases](conditions.md), [assembly cases](assembly.md), [analysis cases](analysis.md) and [contract cases](contracts.md).
+- `addresses`, `conditions`, `assembly`, `analysis` and `contracts` each run the Lean checks and their respective
   comparison alone.
 - `setup-kani` installs Kani 0.69.0, its bundle and its Rust toolchain
   under the ignored `verification/.tools/`. The install needs network access
@@ -54,7 +54,7 @@ verification/check.sh kani
   from the environment.
 - `kani` runs all groups sequentially. To run one group use, for example,
   `verification/check.sh kani risc`. The groups are listed below.
-- `verification/check.sh all` runs the Lean checks, all five comparisons and
+- `verification/check.sh all` runs the Lean checks, all comparisons and
   all Kani groups after setup. [CI](../.github/workflows/verification.yml)
   runs the groups in separate jobs.
 
@@ -67,6 +67,7 @@ operand ranges that complement the public byte comparisons.
 | `risc` | [VR4300, R5900, ARM946E-S, V810, Gekko and PowerPC 750CL](risc.md) |
 | `variable` | [Z80, HuC6280, TLCS-900/H, MC68000, V30 and V30MZ](variable.md) |
 | `intel` | [80386](variable.md#v30-v30mz-and-80386) public encoders, condition inputs and private control flow |
+| `assembly` | [Local control targets](assembly.md) |
 | `analysis` | [Register choices, CPU memory operands, slots, frames and translation windows](analysis-kani.md#analysis) |
 | `tables` | [First common byte for equal and mixed strides](analysis-kani.md#tables) |
 | `contracts` | [Register facts, required writes, calls, dispatch and image ownership](contracts-kani.md) |

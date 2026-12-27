@@ -2,6 +2,9 @@
 
 use crate::{InstructionSpan, ResolvedLabel};
 
+#[cfg(kani)]
+mod proofs;
+
 /// Architectural kind of a direct control transfer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DirectControlKind {
