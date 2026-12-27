@@ -1,7 +1,12 @@
 import Proofs.Arm
+import Proofs.Bank
 import Proofs.Checked
-import Proofs.Machine
 import Proofs.Choices
 import Proofs.Frame
 import Proofs.Immediate
+import Proofs.Literal
+import Proofs.Machine
+import Proofs.MipsJump
 import Proofs.Policy
+import Proofs.Primary
+import Proofs.ThumbLink
