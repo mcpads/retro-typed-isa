@@ -1056,7 +1056,30 @@ fn decode_memory(word: u32) -> Result<Instruction, DecodeError> {
     })
 }
 
+// A full mask match implies a match on bits 31..26. Project every
+// descriptor at compile time, including any variable bits in that field.
+// This changes neither the priority of matches nor reserved-word handling.
+const VFPU_PRIMARY: [bool; 64] = {
+    let mut primary = [false; 64];
+    let mut i = 0;
+    while i < VFPU_DESCRIPTORS.len() {
+        let d = &VFPU_DESCRIPTORS[i];
+        let mut op = 0;
+        while op < primary.len() {
+            if op as u8 & opcode(d.mask) == opcode(d.value) {
+                primary[op] = true;
+            }
+            op += 1;
+        }
+        i += 1;
+    }
+    primary
+};
+
 fn decode_vfpu(word: u32, address: u32) -> Result<Option<VfpuInstruction>, DecodeError> {
+    if !VFPU_PRIMARY[usize::from(opcode(word))] {
+        return Ok(None);
+    }
     let mut saw_candidate = false;
     for specificity in (0..=32).rev() {
         for descriptor in VFPU_DESCRIPTORS.iter().filter(|descriptor| {
@@ -1758,4 +1781,22 @@ const fn fs(word: u32) -> FloatingRegister {
 
 const fn fd(word: u32) -> FloatingRegister {
     FloatingRegister::from_field(fd_index(word))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{VFPU_DESCRIPTORS, VFPU_PRIMARY};
+
+    #[test]
+    fn each_vfpu_primary_opcode_has_a_matching_full_word() {
+        // A suffix taken from the required bits is a witness for any
+        // possible match. This checks the index, not manual completeness.
+        for (op, candidate) in VFPU_PRIMARY.into_iter().enumerate() {
+            let witness = VFPU_DESCRIPTORS.iter().any(|d| {
+                let word = (op as u32) << 26 | (d.value & 0x03ff_ffff);
+                word & d.mask == d.value
+            });
+            assert_eq!(candidate, witness, "primary opcode {op:#04x}");
+        }
+    }
 }
