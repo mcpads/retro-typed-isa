@@ -204,3 +204,6 @@ impl Bounds {
         numeric(lo, hi)
     }
 }
+
+#[cfg(kani)]
+mod proofs;

@@ -32,6 +32,15 @@ pub struct StackUsage {
 }
 
 impl StackUsage {
+    // Both facts describe the same set of paths. Reaching any external
+    // implementation prevents claiming a closed bound for the caller.
+    fn include(&mut self, depth: u32, child: Self) -> Option<()> {
+        let nested = depth.checked_add(child.checked)?;
+        self.checked = self.checked.max(nested);
+        self.open |= child.open;
+        Some(())
+    }
+
     /// Maximum space allocated by this body alone.
     pub fn local(&self) -> u32 {
         self.local
@@ -176,11 +185,7 @@ impl Graph {
             let child = stacks[&leaf];
             for (parent, depth) in callers.remove(&leaf).unwrap_or_default() {
                 let stack = stacks.get_mut(&parent).unwrap();
-                let nested = depth
-                    .checked_add(child.checked)
-                    .ok_or(Error::Overflow(parent))?;
-                stack.checked = stack.checked.max(nested);
-                stack.open |= child.open;
+                stack.include(depth, child).ok_or(Error::Overflow(parent))?;
                 let pending = remaining.get_mut(&parent).unwrap();
                 *pending -= 1;
                 if *pending == 0 {
@@ -199,3 +204,6 @@ impl Graph {
         })
     }
 }
+
+#[cfg(kani)]
+mod proofs;

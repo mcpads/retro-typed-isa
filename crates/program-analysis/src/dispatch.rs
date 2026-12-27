@@ -295,3 +295,6 @@ fn inspect_lookup(path: &[(u32, I)], branch: u32) -> Result<Lookup, Error> {
         offset,
     })
 }
+
+#[cfg(kani)]
+mod proofs;

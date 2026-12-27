@@ -6,6 +6,8 @@
 //! relevant store from instruction facts, prove its width and value, and
 //! reject any unaccounted alias or intervening call effect.
 
+#[cfg(kani)]
+mod proofs;
 #[cfg(feature = "sh2")]
 mod word;
 #[cfg(feature = "sh2")]

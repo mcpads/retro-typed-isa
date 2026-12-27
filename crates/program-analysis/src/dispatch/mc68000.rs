@@ -62,14 +62,8 @@ pub enum M68000TableError {
 }
 
 impl M68000WordTable {
-    /// Check LSL.W #n,Dn and MOVEA.L #base,An (either order), then
-    /// MOVEA.L d8(An,Dn.W),Am. Validate every ID with the actual shift,
-    /// signed word index, displacement, width and alignment. The signed
-    /// index spans at most 8192 consecutive longwords from zero. The
-    /// caller owns ID admission, bus mapping, table contents and liveness.
-    #[doc = concat!("\n```rust\n", include_str!("../../examples/checked_m68000_table.rs"), "\n```")]
-    pub fn verify(self, code: &[(CodeLocation, I)]) -> Result<(), M68000TableError> {
-        use M68000TableError::*;
+    fn check_layout(self) -> Result<(), M68000TableError> {
+        use M68000TableError::Layout;
         let layout = Layout {
             table: self.table,
             entries: self.entries,
@@ -81,6 +75,18 @@ impl M68000WordTable {
         if span.first() >> 24 != span.last() >> 24 {
             return Err(layout);
         }
+        Ok(())
+    }
+
+    /// Check LSL.W #n,Dn and MOVEA.L #base,An (either order), then
+    /// MOVEA.L d8(An,Dn.W),Am. Validate every ID with the actual shift,
+    /// signed word index, displacement, width and alignment. The signed
+    /// index spans at most 8192 consecutive longwords from zero. The
+    /// caller owns ID admission, bus mapping, table contents and liveness.
+    #[doc = concat!("\n```rust\n", include_str!("../../examples/checked_m68000_table.rs"), "\n```")]
+    pub fn verify(self, code: &[(CodeLocation, I)]) -> Result<(), M68000TableError> {
+        use M68000TableError::*;
+        self.check_layout()?;
         let [first, second, (load_pc, load)] = code else {
             return Err(Sequence);
         };
@@ -154,5 +160,29 @@ impl M68000WordTable {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+fn word_index_layout() {
+    let table: u32 = kani::any();
+    let entries: u32 = kani::any();
+    let t = M68000WordTable {
+        table,
+        entries,
+        index: DataRegister::D0,
+        base: AddressRegister::A0,
+        destination: AddressRegister::A1,
+    };
+    let count = u64::from(entries);
+    let room = (1u64 << 24) - (u64::from(table) % (1 << 24));
+    let fits = entries > 0 && table % 2 == 0 && 4 * count <= room && 4 * count <= 1u64 << 15;
+    assert_eq!(t.check_layout().is_ok(), fits);
+    let i: u32 = kani::any();
+    if fits && i < entries {
+        let displacement = (i.wrapping_mul(4) as i16) as i64;
+        assert_eq!(displacement, 4 * i64::from(i));
+        assert!(u64::from(table) + 4 * u64::from(i) + 3 <= u64::from(u32::MAX));
     }
 }

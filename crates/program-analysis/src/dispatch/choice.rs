@@ -132,11 +132,45 @@ impl Sh2LongwordChoice {
             .after(fall, &Gpr(*target))
             .and_then(|v| v.constant)
             .ok_or(Operand(*replace))?;
+        let actual = Self::from_paths(probe, key, condition, taken, other);
+        actual.check_placement(text, literals)?;
+        if actual != self {
+            return Err(Mapping {
+                expected: self,
+                actual,
+            });
+        }
+        Ok(())
+    }
+
+    // The guard is already known to be BT or BF. Only the fallthrough
+    // executes the replacement load.
+    fn from_paths(probe: u32, key: u32, condition: &I, taken: u32, other: u32) -> Self {
         let (equal, different) = if matches!(condition, I::Bt { .. }) {
             (taken, other)
         } else {
             (other, taken)
         };
+        Self {
+            probe,
+            key,
+            equal,
+            different,
+        }
+    }
+
+    fn check_placement(
+        self,
+        text: ByteSpan,
+        literals: &[(u32, [u8; 4])],
+    ) -> Result<(), Sh2ChoiceError> {
+        use Sh2ChoiceError::Placement;
+        let Self {
+            probe,
+            equal,
+            different,
+            ..
+        } = self;
         let outside = |address: u32| {
             !(text.first()..=text.last()).contains(&address)
                 && !literals.iter().any(|(at, _)| *at == address & !3)
@@ -151,18 +185,55 @@ impl Sh2LongwordChoice {
         {
             return Err(Placement);
         }
-        let actual = Self {
-            probe,
-            key,
-            equal,
-            different,
-        };
-        if actual != self {
-            return Err(Mapping {
-                expected: self,
-                actual,
-            });
-        }
         Ok(())
     }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(4)]
+fn guard_and_placement() {
+    let bt: bool = kani::any();
+    let condition = if bt {
+        I::Bt { disp: 0 }
+    } else {
+        I::Bf { disp: 0 }
+    };
+    let key: u32 = kani::any();
+    let sample: u32 = kani::any();
+    let probe: u32 = kani::any();
+    let taken: u32 = kani::any();
+    let other: u32 = kani::any();
+    let choice = Sh2LongwordChoice::from_paths(probe, key, &condition, taken, other);
+    assert_eq!(choice.probe, probe);
+    assert_eq!(choice.key, key);
+    let dest = if sample == choice.key {
+        choice.equal
+    } else {
+        choice.different
+    };
+    assert_eq!(dest, if bt == (sample == key) { taken } else { other });
+
+    // Compare complete byte intervals with the halfword and longword
+    // start checks under the decoder's text and literal alignments.
+    let pc: u32 = kani::any();
+    let width: u32 = kani::any();
+    let literal: u32 = kani::any();
+    let end = u64::from(pc) + u64::from(width);
+    kani::assume(pc % 2 == 0 && width % 2 == 0 && width > 0 && end <= 1 << 32 && literal % 4 == 0);
+    let free = |address: u32, length: u64| {
+        let start = u64::from(address);
+        let stop = start + length;
+        let pool = u64::from(literal);
+        start % length == 0
+            && stop <= 1 << 32
+            && (start >= end || stop <= u64::from(pc))
+            && (start >= pool + 4 || stop <= pool)
+    };
+    let text = ByteSpan::new(pc, width).unwrap();
+    let got = choice.check_placement(text, &[(literal, [0; 4])]);
+    assert_eq!(
+        got.is_ok(),
+        free(probe, 4) && free(taken, 2) && free(other, 2)
+    );
 }

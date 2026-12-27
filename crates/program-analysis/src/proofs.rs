@@ -2,3 +2,4 @@
 mod flow;
 mod lanes;
 mod operands;
+mod registers;

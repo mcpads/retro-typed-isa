@@ -1,5 +1,8 @@
 //! Conservative register facts along paths through a closed routine.
 
+#[cfg(kani)]
+mod proofs;
+
 use crate::{ReadyError, RegisterProfile, invalid_register, paths, writes};
 use std::{hash::Hash, ops::RangeInclusive};
 use typed_isa_core::{LocatedPoint, PathAction, PathError, PathPolicy, PathStep, StorageRelation};
