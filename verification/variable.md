@@ -100,11 +100,13 @@ for other near forms. Source overruns must fail both encoding and decoding.
 
 Kani checks both NEC near CALL paths for every CS, IP and signed word.
 The [V30 harness](kani/variable/x86.rs) calls the public semantic API.
-The [V30MZ harness](../crates/v30mz/src/semantics/proofs.rs) checks the
-native bytes against E8 followed by the little-endian displacement. It
-calls the profile's opcode validator and semantic analysis directly on
-the V-series form. The differential checks also exercise the public
-V30MZ instruction constructor.
+The [V30MZ harnesses](../crates/v30mz/src/semantics/proofs.rs) split the
+check at the instruction value. For every displacement, `validate_call`
+requires the public constructor to return exactly the requested native
+CALL form and displacement. Starting with that representation,
+`call_relative` checks E8 followed by the little-endian displacement,
+the profile's opcode gate and the public `V30Mz::semantics` result.
+The differential checks exercise construction and semantics together.
 
 The [80386 harnesses](kani/intel.rs) use 66-prefixed CALL rel32
 in 16-bit code and 66-prefixed JNE rel8 in 32-bit code. Both vary CS
