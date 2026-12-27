@@ -100,4 +100,40 @@ theorem power_inputs (bo : Fin 32) :
   revert bo
   decide
 
+-- Motorola MPCFPE32B, table 4-20. Drop the low bit and
+-- enumerate the nine rows, including aliases of the ignored bits.
+-- 'one' tests CTR *before* decrement.
+def branchOption (bo : Fin 32) (cr one : Bool) : Bool :=
+  match bo.val / 2 with
+  | 0 => !cr && !one
+  | 1 => !cr && one
+  | 2 | 3 => !cr
+  | 4 => cr && !one
+  | 5 => cr && one
+  | 6 | 7 => cr
+  | 8 | 12 => !one
+  | 9 | 13 => one
+  | _ => true
+
+-- The full truth table repeats the same four decisions for every
+-- setting of its three unused input bits.
+set_option maxHeartbeats 2000000 in
+theorem power_table : ∀ bo x : Fin 32,
+    power bo.val x.val = branchOption bo (x.val.testBit 0) (x.val.testBit 1) := by
+  decide
+
+theorem power_counter (bo : Fin 32) (cr : Bool) (ctr : BitVec 32) :
+    power bo.val (cr.toNat + 2 * (ctr - 1 == 0).toNat) =
+      branchOption bo cr (ctr == 1) := by
+  have one : (ctr - 1 == 0) = (ctr == 1) := by
+    apply Bool.eq_iff_iff.mpr
+    simp [BitVec.sub_eq_iff_eq_add]
+  rw [one]
+  generalize (ctr == 1) = b
+  cases cr <;> cases b
+  · exact power_table bo 0
+  · exact power_table bo 2
+  · exact power_table bo 1
+  · exact power_table bo 3
+
 end FlagTests

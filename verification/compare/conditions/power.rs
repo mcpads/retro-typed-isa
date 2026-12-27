@@ -66,9 +66,30 @@ fn branch(bo: u8, bi: u8, absolute: bool, link: bool, expected: Expected) {
     }
 }
 
+// Motorola MPCFPE32B table 4-20. Bit positions in a nibble are the
+// observations (CR, CTR after decrement is zero) = 00, 10, 01, 11.
+// The static facts reveal the required inputs but cannot distinguish
+// opposite tests of the same bit. Check the incoming table separately.
+fn decisions(bo: u8) -> u32 {
+    let nibble = match bo {
+        0..=1 => 0b0001,
+        2..=3 => 0b0100,
+        4..=7 => 0b0101,
+        8..=9 => 0b0010,
+        10..=11 => 0b1000,
+        12..=15 => 0b1010,
+        16..=17 | 24..=25 => 0b0011,
+        18..=19 | 26..=27 => 0b1100,
+        20..=23 | 28..=31 => 0b1111,
+        _ => unreachable!(),
+    };
+    nibble * 0x1111_1111
+}
+
 pub(super) fn compare(rows: &mut Rows) {
     for bo in 0..32 {
         let expected = Expected::read(rows, "power", bo);
+        assert_eq!(expected.truth, decisions(bo), "PowerPC decision BO={bo}");
         for bi in 0..32 {
             for absolute in [false, true] {
                 for link in [false, true] {

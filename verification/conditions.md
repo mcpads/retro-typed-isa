@@ -23,6 +23,16 @@ input. A flag is required exactly when some pair of inputs differing
 only at that flag changes the decision. Agreement on all required bits
 is sufficient for the same decision. A constant predicate needs none.
 
+[Comparison](lean/Proofs/Comparison.lean) checks 58 selectors against
+integer order. For words in `[0, 2h)`, subtract the unsigned operands,
+wrap once on borrow, and interpret the result in `[-h, h)`. Compute
+overflow separately from the exact signed difference. The proof
+relates the resulting flags to equality and unsigned order, plus
+signed order for ARM, Jcc, MC68000, V810 and TLCS-900/H. The Zilog
+and 6502 families contribute equality and unsigned carry tests.
+This states what the conditions mean given those flags. It makes
+no claim about which earlier instructions set them.
+
 The [Rust receiver](compare/conditions/flags.rs) gives each decoded
 name a meaning, checks the polarity against the table and compares
 the set of unconditional reads to the required bits. Opposite predicates

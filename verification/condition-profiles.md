@@ -77,8 +77,12 @@ An annulled slot must preserve them.
 
 ## Gekko and PowerPC 750CL
 
-The [IBM BC table](https://www.ibm.com/docs/en/aix/7.1.0?topic=set-bc-branch-conditional-instruction)
-defines the CR test and the count test after decrement. [Compare both profiles](compare/conditions/power.rs)
+[Motorola table 4-20](https://bitsavers.trailing-edge.com/components/motorola/PowerPC/2001_MPCFPE32B_PowerPC_Programming_Environments_Manual_Rev_2.pdf#page=173)
+defines the CR test and the count test after decrement. The [Lean
+proof](lean/Proofs/FlagTests.lean) checks the nine rows against the
+bit equations and relates a zero after decrement to an initial CTR
+of one. The receiver checks all four decisions per BO independently
+of the input masks. [Compare both profiles](compare/conditions/power.rs)
 at PC 1000h with displacement +8, every BO and BI field and both values
 of AA and LK. Use the same [word and byte checks](compare/power_words.rs)
 as the address comparison. Check CR bit selection, CTR read and update, LR write,
