@@ -37,8 +37,17 @@ private theorem locate_spec (seen : Nat → Bool) (p : Nat → Prop)
 termination_by hi - lo
 decreasing_by all_goals omega
 
+-- When the next step moves by whole periods, the first miss in the other
+-- table implies a miss for every remaining start, including overlapping fields.
+theorem same_phase (offset step period width : Nat) (whole : period ∣ step)
+    (miss : width ≤ offset % period) (i : Nat) :
+    width ≤ (offset + i * step) % period := by
+  rwa [Nat.add_mod, Nat.mod_eq_zero_of_dvd (Nat.dvd_mul_left_of_dvd whole i),
+    Nat.add_zero, Nat.mod_mod]
+
 def search (n p a b width : Nat) : Option Nat :=
   if b % p < width then some 0
+  else if p ∣ a then none
   else
     let seen := fun k => hits k p a b width
     if seen n then some (locate seen 1 n) else none
@@ -49,6 +58,11 @@ theorem search_spec (n p a b width : Nat) (hn : 0 < n) (hp : 0 < p) (hw : 0 < wi
   split
   next zero => exact ⟨⟨hn, by simpa [hit] using zero⟩, fun _ _ => Nat.zero_le _⟩
   next miss =>
+    split
+    next whole =>
+      intro i inside
+      apply Nat.not_lt_of_ge (same_phase b a p width whole (Nat.le_of_not_lt miss) i)
+      simpa only [hit, Nat.add_comm] using inside.2
     have le : width ≤ p := by have := Nat.mod_lt b hp; omega
     have empty : ¬∃ i < 1, hit p a b width i := by
       rintro ⟨i, lt, yes⟩

@@ -84,6 +84,11 @@ impl StridedSpan {
         if offset % period < width {
             return Some(start);
         }
+        // A whole number of periods preserves this miss for every
+        // remaining start. This includes two fields of the same record.
+        if self.stride.is_multiple_of(other.stride) {
+            return None;
+        }
         // Within the other extent, a start x is covered when its offset
         // modulo the other stride is less than the other width. Adding
         // period-width carries into the next period exactly for a miss.
@@ -163,3 +168,6 @@ fn floor_sum(mut n: u128, mut period: u128, mut step: u128, mut offset: u128) ->
         std::mem::swap(&mut step, &mut period);
     }
 }
+
+#[cfg(kani)]
+mod proofs;
