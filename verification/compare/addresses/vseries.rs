@@ -1,11 +1,10 @@
 //! NEC V Series BR and CALL, V30MZ relative addressing. CS remains
 //! independent of IP, including when the source crosses the IP wrap.
-use super::{Case, Rows, bit_cases, placed, transfer};
+use super::{Case, Rows, bit_cases, transfer};
 use v30::{
     AnalysisPoint as At, CallTarget, CodeLocation, Condition, Instruction as Op, InterruptState,
-    JmpTarget, V30,
+    JmpTarget,
 };
-use v30mz::V30Mz;
 
 fn check(c: Case, opcode: u8) {
     let op = match opcode {
@@ -42,11 +41,10 @@ fn check(c: Case, opcode: u8) {
     );
     let word = c.word.to_le_bytes();
     let bytes = &word[..len];
-    let native = placed::<V30>(&at, bytes, op.clone());
-    let mz = placed::<V30Mz>(&at, bytes, v30mz::Instruction::new(op).unwrap());
-    for flow in [native.control_flow, mz.control_flow] {
+    for (profile, actual, facts) in super::nec::branches(&at, bytes) {
+        assert_eq!(actual, op, "{profile} {at:?} {bytes:x?}");
         transfer(
-            flow,
+            facts.control_flow,
             dest,
             (opcode == 0x75).then_some(next),
             (opcode == 0xe8).then_some(next),

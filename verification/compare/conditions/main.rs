@@ -6,6 +6,8 @@ mod arm_branch;
 mod classic;
 mod flags;
 mod mips;
+#[path = "../nec.rs"]
+mod nec;
 #[path = "../placement.rs"]
 mod placement;
 mod power;

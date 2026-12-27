@@ -82,6 +82,12 @@ It covers all short fields, all CALL displacements ending at IP zero and
 near bit cases elsewhere. Both profiles retain CS on a wrapping offset
 and consume the interrupt inhibition following STI.
 
+The [V-series checks](compare/nec.rs) compare `decode_one` with
+`decode_with_semantics` and exercise `semantics` on the standalone
+instruction. The selected branches reproduce the original bytes exactly,
+so the two analysis paths must use the same length. This condition need
+not hold for redundant prefixes or shortened displacements in other code.
+
 The [80386 source window](../reference/profiles/x86.md#intel-80386)
 depends on the code default. [Operand size](https://www.read.seas.harvard.edu/~kohler/class/aosref/i386.pdf#page=235)
 selects IP or EIP for a taken [Jcc](https://www.read.seas.harvard.edu/~kohler/class/aosref/i386.pdf#page=317)

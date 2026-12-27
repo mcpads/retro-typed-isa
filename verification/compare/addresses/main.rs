@@ -6,6 +6,8 @@ mod exchange;
 mod intel;
 mod m68k;
 mod mips;
+#[path = "../nec.rs"]
+mod nec;
 #[path = "../placement.rs"]
 mod placement;
 mod power;

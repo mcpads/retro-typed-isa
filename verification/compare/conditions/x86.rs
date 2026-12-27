@@ -127,10 +127,9 @@ fn intel(d: i8, expected: Expected, bytes: &[u8]) {
 pub(super) fn check(cc: u8, expected: Expected) {
     for d in i8::MIN..=i8::MAX {
         let bytes = [0x70 | cc, d as u8];
-        let (op, facts) = decode::<v30::V30>(&point(PC as u16), &bytes);
-        nec("V30", d, expected, op, facts);
-        let (op, facts) = decode::<v30mz::V30Mz>(&point(PC as u16), &bytes);
-        nec("V30MZ", d, expected, op.into_v_series(), facts);
+        for (profile, op, facts) in super::nec::branches(&point(PC as u16), &bytes) {
+            nec(profile, d, expected, op, facts);
+        }
         intel(d, expected, &bytes);
     }
 }

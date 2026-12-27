@@ -24,6 +24,8 @@ A profile can report one read for a whole flag register.
 [Short Jcc](compare/conditions/x86.rs) covers opcodes 70h through 7Fh,
 all signed displacements at 1234h:1000h with interrupts enabled. Exercise both NEC
 profiles separately and all four code and stack size pairs on 80386.
+For NEC, check the flag reads and edges from [both analysis paths](compare/nec.rs)
+against the same model.
 See the [V-Series manual](https://www.renesas.com/en/document/mah/16-bit-v-seriestm-instruction#page=48)
 and [V30MZ condition table](https://www.renesas.com/en/document/lbr/v30mztm-hardware-preliminary#page=77).
 
