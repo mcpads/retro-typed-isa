@@ -95,3 +95,11 @@ fn arm_condition_and_selector_boundaries() {
         arm_words::group(group, false);
     }
 }
+
+#[path = "../intel.rs"]
+mod intel_map;
+
+#[test]
+fn i386_modrm_map() {
+    intel_map::verify(false);
+}

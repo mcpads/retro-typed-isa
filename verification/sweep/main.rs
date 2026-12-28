@@ -110,3 +110,11 @@ mod mc68000;
 fn mc68000_all_extension_positions() {
     mc68000::verify(true);
 }
+
+#[path = "../intel.rs"]
+mod intel_map;
+
+#[test]
+fn i386_modrm_map() {
+    intel_map::verify(true);
+}
