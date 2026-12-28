@@ -277,6 +277,14 @@ form. Both spellings report the same storage, including for
 Table 3-1](https://docs.alexrp.com/mips/ee.pdf#page=62) and
 [the alias tests](../../crates/r5900/tests/cop0_aliases.rs).
 
+Word moves to COP0, COP1 and COP2 read the low four GPR bytes.
+The reverse writes eight bytes by sign extension. `QMFC2` and
+`QMTC2` use all sixteen. On the EE, Random, BadVAddr, Cause and
+PRId have no field writable by `MTC0`. BadPAddr is writable. Wired
+resets Random and Compare clears the timer interrupt in Cause.
+See [EE Core §3.2](https://docs.alexrp.com/mips/ee.pdf#page=64)
+and the [transfer matrix](../../crates/r5900/tests/coprocessor_transfers.rs).
+
 Use `Operands::TwoGeneral { destination, source }` for PEXT5 and PPAC5.
 Both use `rd, rt`, require `rs = 0`, and access 128-bit registers.
 PLZCW uses the same Rust operand type with `rd, rs`, requires `rt = 0`,

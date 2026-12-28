@@ -577,11 +577,12 @@ fn instruction_accesses(
             );
         }
         Operands::GeneralSource { source } => {
-            let full = matches!(
-                form,
-                InstructionForm::Pmthi | InstructionForm::PmthlLw | InstructionForm::Pmtlo
-            );
-            read_gpr(accesses, *source, if full { 16 } else { 8 });
+            let bytes = match form {
+                InstructionForm::Pmthi | InstructionForm::PmthlLw | InstructionForm::Pmtlo => 16,
+                _ if debug_register(form).is_some() => 4,
+                _ => 8,
+            };
+            read_gpr(accesses, *source, bytes);
             general_source_destination(form, accesses);
         }
         Operands::SignedImmediate {
@@ -731,14 +732,19 @@ fn instruction_accesses(
             );
             add_address_reference(references, *base, *offset);
         }
+        // EE Core manual chs. 4–5 and VU manual CTC2. A word
+        // comes from the low 32 bits and returns sign-extended to 64.
         Operands::SystemControl { general, control } => {
-            let location = system_control_location(*control);
             if form == InstructionForm::Mfc0 {
-                read(accesses, location, AccessOccurrence::Always);
+                read(
+                    accesses,
+                    system_control_location(*control),
+                    AccessOccurrence::Always,
+                );
                 write_gpr(accesses, *general, 8, AccessOccurrence::Always);
             } else {
-                read_gpr(accesses, *general, 8);
-                write(accesses, location, AccessOccurrence::Always);
+                read_gpr(accesses, *general, 4);
+                write_system_control(accesses, *control);
             }
         }
         Operands::Performance { general, counter } => {
@@ -751,7 +757,7 @@ fn instruction_accesses(
                 read(accesses, location, AccessOccurrence::Always);
                 write_gpr(accesses, *general, 8, AccessOccurrence::Always);
             } else {
-                read_gpr(accesses, *general, 8);
+                read_gpr(accesses, *general, 4);
                 write(accesses, location, AccessOccurrence::Always);
             }
         }
@@ -764,7 +770,7 @@ fn instruction_accesses(
                 );
                 write_gpr(accesses, *general, 8, AccessOccurrence::Always);
             } else {
-                read_gpr(accesses, *general, 8);
+                read_gpr(accesses, *general, 4);
                 write(
                     accesses,
                     Location::Floating(*floating),
@@ -781,7 +787,7 @@ fn instruction_accesses(
                 );
                 write_gpr(accesses, *general, 8, AccessOccurrence::Always);
             } else {
-                read_gpr(accesses, *general, 8);
+                read_gpr(accesses, *general, 4);
                 write(
                     accesses,
                     Location::FloatingControl(*control),
@@ -857,7 +863,7 @@ fn instruction_accesses(
                 read_vector_control(accesses, *control);
                 write_gpr(accesses, *general, 8, AccessOccurrence::Always);
             } else {
-                read_gpr(accesses, *general, 8);
+                read_gpr(accesses, *general, 4);
                 write_vector_control(accesses, *control);
             }
         }
@@ -1998,6 +2004,36 @@ fn add_vector_memory_references(
             );
         }
     }
+}
+
+// EE Core User's Manual §3.2. No field of Cause is writable through
+// MTC0 on the EE. A Compare write clears the timer interrupt in IP7.
+fn write_system_control(
+    accesses: &mut Vec<LocationAccess<Location>>,
+    register: SystemControlRegister,
+) {
+    use SystemControlRegister::*;
+    if matches!(
+        register,
+        Random | BadVirtualAddress | Cause | ProcessorRevision
+    ) {
+        return;
+    }
+    write(
+        accesses,
+        system_control_location(register),
+        AccessOccurrence::Always,
+    );
+    let implicit = match register {
+        Wired => Random,
+        Compare => Cause,
+        _ => return,
+    };
+    write(
+        accesses,
+        Location::SystemControl(implicit),
+        AccessOccurrence::Always,
+    );
 }
 
 fn tlb_entry_registers() -> [SystemControlRegister; 4] {
