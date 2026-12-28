@@ -8,6 +8,11 @@ const PC: u32 = 0x0880_0000;
 
 #[track_caller]
 fn check(owner: u32, slot: u32, allowed: bool) {
+    check_both(owner, slot, allowed, allowed);
+}
+
+#[track_caller]
+fn check_both(owner: u32, slot: u32, placement: bool, executed: bool) {
     let at = |pc| AnalysisPoint::new(pc, VfpuPrefixState::inactive());
     let a = decode_word(owner, PC).unwrap();
     let b = decode_word(slot, PC + 4).unwrap();
@@ -24,7 +29,7 @@ fn check(owner: u32, slot: u32, allowed: bool) {
     let graph = FlowGraph::<Allegrex>::propagate_with_slots(&code, at(PC), |_, _| true);
     assert_eq!(
         (assembled.is_ok(), graph.is_ok()),
-        (allowed, allowed),
+        (placement, executed),
         "{owner:08x} {slot:08x} assembly={:?} flow={:?}",
         assembled.err(),
         graph.err(),
@@ -55,7 +60,7 @@ fn call_slot_cannot_write_link_or_jalr_target() {
     check(0x0320_0009, 0x2419_0001, false); // JALR discards link
     check(0x0320_0009, 0x2400_0001, true); // writes to zero are discarded
     check(0x0320_0008, 0x2419_0001, true); // plain JR
-    check(0x0412_0004, LINK, true); // BLTZALL zero, annulled
+    check_both(0x0412_0004, LINK, false, true); // BLTZALL zero, annulled
     check(0x0410_0004, LINK, false); // BLTZAL zero still has an executed slot
 }
 
@@ -67,4 +72,31 @@ fn bc1_slot_forbids_ctc1_and_allows_cfc1() {
         check(owner, 0x4481_f800, true);
     }
     check(0x1020_0004, 0x44c1_f800, true);
+}
+
+#[test]
+fn folding_a_predicate_does_not_change_branch_placement() {
+    check(0x1022_0004, 0x5421_0002, false); // BEQ + BNEL r1,r1
+    check_both(0x5421_0004, 0x1022_0002, false, true);
+    check_both(0x5421_0004, 0x4500_0002, false, true);
+    check(0x5421_0004, 0x241f_0001, true);
+}
+
+#[test]
+fn fragments_and_data_do_not_supply_an_instruction() {
+    let branch = decode_word(0x0c00_0100, PC).unwrap();
+    let assignment = decode_word(0x241f_0001, PC + 8).unwrap();
+    Assembler::new().emit(branch.clone()).assemble(PC).unwrap();
+    Assembler::new()
+        .emit(branch.clone())
+        .data(vec![0; 4])
+        .emit(assignment.clone())
+        .assemble(PC)
+        .unwrap();
+    let entry = AnalysisPoint::new(PC, VfpuPrefixState::inactive());
+    let code = [(PC, branch), (PC + 8, assignment)];
+    assert!(matches!(
+        FlowGraph::<Allegrex>::propagate_with_slots(&code, entry, |_, _| true),
+        Err(typed_isa_core::FlowError::MissingSlot(0))
+    ));
 }

@@ -139,3 +139,38 @@ fn repeat_quad_operand_constraints() {
     let allowed = d < 64 && d / 4 % 8 != bank && quad_disjoint(d, s);
     assert_eq!(vfpu_storage::validate_repeat(&transform).is_ok(), allowed);
 }
+
+// ALLEGREX Instruction Manual p. 45. Any possible slot assignment to
+// either the captured target or the link is prohibited. Writes to the
+// zero register have no architectural destination.
+#[kani::proof]
+#[kani::unwind(3)]
+fn jalr_slot_registers() {
+    let register = || GeneralRegister::new(kani::any::<u8>() & 31).unwrap();
+    let source = register();
+    let link = register();
+    kani::assume(source != link);
+    let operand = register();
+    let owner = Instruction::JumpRegister {
+        source,
+        link: Some(link),
+    };
+    let write: bool = kani::any();
+    let mut facts = Vec::with_capacity(1);
+    if write {
+        let when = if kani::any() {
+            AccessOccurrence::Always
+        } else {
+            AccessOccurrence::Conditional
+        };
+        write_gpr(&mut facts, operand, when);
+    } else {
+        read_gpr(&mut facts, operand);
+    }
+    let expected = if write && operand.index() != 0 && (operand == source || operand == link) {
+        Err(SemanticError::DelaySlotWrite { register: operand })
+    } else {
+        Ok(())
+    };
+    assert_eq!(slot::validate(&owner, &Instruction::Nop, &facts), expected);
+}

@@ -112,7 +112,9 @@ A mandatory slot leads to all destinations of its owner. On a direct
 with an unresolved condition, the taken path reaches its target through
 the slot. The other path goes directly to PC + 8. The two paths remain
 distinct even if the taken target is also PC + 8. A statically annulled
-slot contributes no edge.
+slot contributes no edge. [MIPS assemblers](../profiles/mips.md#delay-slot-placement)
+can still reject the two adjacent words. [SH-2 literals](../profiles/superh.md#sh-2)
+require a single effective address across the owner's possible paths.
 
 A call or indirect transfer ends in an opaque exit at its executed slot.
 A likely call retains a separate bypass on the non-calling path.

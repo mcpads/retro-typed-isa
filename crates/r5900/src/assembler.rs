@@ -205,11 +205,23 @@ impl Assembler {
         }
 
         resolved_labels.sort_by(|left, right| left.name.cmp(&right.name));
-        for span in &instruction_spans {
+        for (index, span) in instruction_spans.iter().enumerate() {
             let point = crate::AnalysisPoint::new(span.location);
             let flow = crate::R5900::semantics(&span.instruction, &point)
                 .map_err(AssemblerError::Semantics)?
                 .control_flow;
+            // Enforce placement on adjacent instruction words even if the
+            // branch is known to annul its slot. Do not cross embedded data.
+            if let Some(next) = instruction_spans.get(index + 1)
+                && next.offset == span.offset + 4
+            {
+                crate::semantics::validate_slot(
+                    &span.instruction,
+                    &next.instruction,
+                    next.location,
+                )
+                .map_err(AssemblerError::Semantics)?;
+            }
             let Some((&target, kind)) = flow.action.direct_transfer() else {
                 continue;
             };

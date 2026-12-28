@@ -276,7 +276,7 @@ pub enum SemanticError {
         register: GeneralRegister,
     },
     /// A branch or jump occupies another transfer's delay slot.
-    #[error("control transfer in an executed delay slot")]
+    #[error("control transfer in a delay slot")]
     TransferInDelaySlot,
     /// A BC1 delay slot changes FCR31 with CTC1.
     #[error("CTC1 in the delay slot of a floating-point branch")]

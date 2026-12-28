@@ -39,6 +39,27 @@ See [IDT R30xx, Appendix A](https://cgi.cse.unsw.edu.au/~cs3231/doc/R3000.pdf),
 and the [EE Core manual, BEQL and BLTZALL](https://raw.githubusercontent.com/DarrenRainey/PS2-Programming-Docs/master/EE_Core_Instruction_Set_Manual.pdf).
 For BLTZALL, the operation on p. 42 explicitly nullifies the slot on false.
 
+## Delay-slot placement
+
+A branch is still a branch when its predicate is fixed. Assemblers check
+adjacent instruction spans. Allegrex, R5900 and VR4300 allow a fragment
+to end at a branch and do not infer instructions from embedded data.
+[Slot propagation](../analysis/flow.md) requires an instruction at each
+executed slot. A statically annulled slot creates no execution edge. For
+example, R5900 assembly rejects MTSA immediately after BNEL r1,r1, while
+propagation from that branch skips the MTSA entirely.
+
+The [R3000](https://cgi.cse.unsw.edu.au/~cs3231/doc/R3000.pdf#page=217)
+and [VR4300](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=369)
+prohibit a jump or branch in another transfer's slot. VR4300 also prohibits
+[ERET](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=434).
+[EE Core v6.0 p. 25](https://docs.alexrp.com/mips/ee.pdf#page=25)
+excludes all three plus SYNC.L, SYNC.P and CACHE. Its likely branches
+also exclude MTSA, MTSAB, MTSAH, TLBR, TLBWI and TLBWR. This check covers
+delay slots only. It does not check general CACHE synchronization, dual
+issue or pipeline timing. See the [placement tests](../../verification/modes/mips_slots.rs)
+and the [Allegrex operand rules](#allegrex).
+
 ## Partial loads and stores
 
 Use `MemoryLocation::resolve(base)` to obtain the selected byte range.
@@ -216,15 +237,14 @@ source, target, and destination prefixes are semantic context because they selec
 source components and destination masks without changing instruction identity.
 
 **Delay slots.** The [ALLEGREX manual](https://github.com/Decompollaborate/rabbitizer/files/11356332/ALLEGREX-Instruction_Manual-English.pdf#page=45)
-(pp. 13–18, 22–23, 31–32, 44–46) restricts executed slots. A JAL or
+(pp. 13–18, 22–23, 31–32, 44–46) restricts [slot placement](#delay-slot-placement). A JAL or
 linking sign branch protects R31. JALR protects both rs and rd, including
 rs when rd is zero. A possible write counts. A discarded write to zero
 and an impossible conditional move do not. BC1F/T and their likely forms
 prohibit CTC1. The [assembler](../../crates/allegrex/src/assembler.rs)
-checks adjacent instruction spans. It does not infer a slot past data or
-at the end of a fragment. [Slot propagation](../analysis/flow.md)
-requires each reached slot and applies the same restrictions even with an
-unrestricted caller policy. See [paired cases](../../verification/modes/psp_slots.rs).
+and reached-slot analysis enforce these rules even with an unrestricted
+caller policy. See [paired cases](../../verification/modes/psp_slots.rs)
+and [Kani register checks](../../crates/allegrex/src/semantics/effects.rs).
 
 **SEB.** [Page 108](https://github.com/Decompollaborate/rabbitizer/files/11356332/ALLEGREX-Instruction_Manual-English.pdf#page=108)
 prints the low function bit set. The profile uses the SPECIAL3 and BSHFL

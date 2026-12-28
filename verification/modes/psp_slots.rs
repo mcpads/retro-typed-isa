@@ -8,7 +8,17 @@ use typed_isa_core::{FlowError, FlowGraph, SequenceError};
 const PC: u32 = 0x0880_0000;
 
 #[track_caller]
-fn check(transfer: u32, slot: u32, expected: Option<SemanticError>) {
+pub(super) fn check(transfer: u32, slot: u32, expected: Option<SemanticError>) {
+    check_placement_and_flow(transfer, slot, expected.clone(), expected);
+}
+
+#[track_caller]
+fn check_placement_and_flow(
+    transfer: u32,
+    slot: u32,
+    placement: Option<SemanticError>,
+    executed: Option<SemanticError>,
+) {
     let owner = decode_word(transfer, PC).unwrap();
     let delay = decode_word(slot, PC + 4).unwrap();
     let assembly = Assembler::new()
@@ -20,7 +30,7 @@ fn check(transfer: u32, slot: u32, expected: Option<SemanticError>) {
         Err(AssemblerError::Semantics(e)) => Some(e),
         Err(e) => panic!("{transfer:08x} {slot:08x} {e}"),
     };
-    assert_eq!(actual, expected, "assembly {transfer:08x} {slot:08x}");
+    assert_eq!(actual, placement, "assembly {transfer:08x} {slot:08x}");
     let entry = AnalysisPoint::new(PC, VfpuPrefixState::inactive());
     let code = [(PC + 4, delay), (PC, owner)];
     let actual = match FlowGraph::<Allegrex>::propagate_with_slots(&code, entry, |_, _| true) {
@@ -28,7 +38,7 @@ fn check(transfer: u32, slot: u32, expected: Option<SemanticError>) {
         Err(FlowError::Semantics(SequenceError::Semantics { index: 0, source })) => Some(source),
         Err(e) => panic!("{transfer:08x} {slot:08x} {e}"),
     };
-    assert_eq!(actual, expected, "flow {transfer:08x} {slot:08x}");
+    assert_eq!(actual, executed, "flow {transfer:08x} {slot:08x}");
 }
 
 fn write_to(index: u32, changed: bool) -> Option<SemanticError> {
@@ -67,14 +77,19 @@ fn jalr_link_source_and_possible_slot_destination() {
 }
 
 #[test]
-fn regimm_links_include_fallthrough_slots_and_exclude_annulled_ones() {
+fn regimm_links_distinguish_placement_from_execution() {
     for kind in 0..4 {
         for rs in 0..31 {
             for d in 0..32 {
                 let link = 0x0410_0004 | kind << 16 | rs << 21;
                 let executes = rs != 0 || kind != 2;
                 let slot = 0x2400_ffff | d << 16;
-                check(link, slot, write_to(d, executes && d == 31));
+                check_placement_and_flow(
+                    link,
+                    slot,
+                    write_to(d, d == 31),
+                    write_to(d, executes && d == 31),
+                );
                 check(link - 0x0010_0000, slot, None);
             }
         }

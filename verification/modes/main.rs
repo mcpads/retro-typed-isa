@@ -146,6 +146,7 @@ fn nec_opcode_map() {
 mod forms;
 mod interrupts;
 mod m68k_state;
+mod mips_slots;
 mod powerpc_lanes;
 mod stack;
 mod v810;

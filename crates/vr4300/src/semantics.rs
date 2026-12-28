@@ -193,6 +193,16 @@ pub enum Reference {
 /// Failure to form sound VR4300 static facts.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SemanticError {
+    /// Two individually encodable instructions violate a delay-slot rule.
+    #[error("illegal {slot:?} slot for {transfer:?} at {location:#x}")]
+    IllegalDelaySlot {
+        /// Address of the instruction in the slot.
+        location: crate::CodeLocation,
+        /// Jump or branch owning this slot.
+        transfer: crate::InstructionForm,
+        /// Prohibited instruction at the next word.
+        slot: crate::InstructionForm,
+    },
     /// DMFC0 and DMTC0 have no defined transfer for a 32-bit CP0 register.
     #[error("undefined VR4300 doubleword transfer to or from 32-bit CP0 register {register:?}")]
     UndefinedCp0Doubleword {
@@ -291,6 +301,37 @@ pub(crate) fn semantics(
         location_accesses: accesses,
         static_references: references,
     })
+}
+
+// VR43xx User's Manual pp. 369 and 434. Classify by the original
+// instruction, including branches whose likely slot is certainly annulled.
+fn is_transfer(i: &Instruction) -> bool {
+    matches!(
+        i,
+        Instruction::Jump { .. }
+            | Instruction::JumpRegister { .. }
+            | Instruction::EqualityBranch { .. }
+            | Instruction::SignBranch { .. }
+            | Instruction::CoprocessorBranch { .. }
+    )
+}
+
+pub(crate) fn validate_slot(
+    transfer: &Instruction,
+    slot: &Instruction,
+    location: crate::CodeLocation,
+) -> Result<(), SemanticError> {
+    if is_transfer(transfer)
+        && (is_transfer(slot)
+            || matches!(slot, Instruction::Cp0(Cp0Operation::ReturnFromException)))
+    {
+        return Err(SemanticError::IllegalDelaySlot {
+            location,
+            transfer: transfer.form(),
+            slot: slot.form(),
+        });
+    }
+    Ok(())
 }
 
 fn control_flow(

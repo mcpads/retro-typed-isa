@@ -1,5 +1,6 @@
 //! Sony ALLEGREX Instruction Manual pp. 13–18, 22–23, 31–32 and
-//! 44–46. Apply these rules only to an executed slot.
+//! 44–46. Check adjacent instruction words during assembly and
+//! reached slots during propagation.
 use super::{
     AccessKind, AccessOccurrence, AnalysisPoint, GeneralRegister as R, Instruction as I, Location,
     LocationAccess, SemanticError, VfpuOperands, instruction_accesses, write_gpr,
@@ -16,6 +17,17 @@ fn protected(transfer: &I) -> Option<(R, Option<R>)> {
     }
 }
 
+fn is_transfer(i: &I) -> bool {
+    matches!(
+        i,
+        I::Jump { .. }
+            | I::JumpRegister { .. }
+            | I::EqualityBranch { .. }
+            | I::SignBranch { .. }
+            | I::FloatingBranch { .. }
+    ) || matches!(i, I::Vfpu(v) if matches!(v.operands(), VfpuOperands::Branch { .. }))
+}
+
 pub(super) fn validate(
     transfer: &I,
     slot: &I,
@@ -23,15 +35,7 @@ pub(super) fn validate(
 ) -> Result<(), SemanticError> {
     // A statically annulled branch is still a branch instruction when
     // placed in someone else's executed slot.
-    if matches!(
-        slot,
-        I::Jump { .. }
-            | I::JumpRegister { .. }
-            | I::EqualityBranch { .. }
-            | I::SignBranch { .. }
-            | I::FloatingBranch { .. }
-    ) || matches!(slot, I::Vfpu(v) if matches!(v.operands(), VfpuOperands::Branch { .. }))
-    {
+    if is_transfer(slot) {
         return Err(SemanticError::TransferInDelaySlot);
     }
     if matches!(transfer, I::FloatingBranch { .. })
@@ -63,6 +67,9 @@ pub(crate) fn validate_assembly(
     slot: &I,
     point: AnalysisPoint,
 ) -> Result<(), SemanticError> {
+    if !is_transfer(transfer) {
+        return Ok(());
+    }
     let mut accesses = Vec::new();
     if protected(transfer).is_some() {
         // Only possible GPR writes matter. Neither an incoming VFPU

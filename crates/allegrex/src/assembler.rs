@@ -251,14 +251,15 @@ impl Assembler {
         resolved_labels.sort_by(|left, right| left.name.cmp(&right.name));
         for (index, span) in instruction_spans.iter().enumerate() {
             let flow = crate::semantics::assembly_control_flow(&span.instruction, span.location)?;
-            if let Some(slot) = flow.delay_slot
-                && let Some(next) = instruction_spans.get(index + 1)
-                && next.location == slot.point.location
+            // The manual forbids placement even where a likely branch's
+            // condition statically annuls execution of the next word.
+            if let Some(next) = instruction_spans.get(index + 1)
+                && next.offset == span.offset + 4
             {
                 crate::semantics::slot::validate_assembly(
                     &span.instruction,
                     &next.instruction,
-                    slot.point,
+                    crate::AnalysisPoint::new(next.location, crate::VfpuPrefixState::unknown()),
                 )?;
             }
             let Some((&target, kind)) = flow.action.direct_transfer() else {

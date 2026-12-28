@@ -296,6 +296,16 @@ pub enum Reference {
 /// Failure to form sound R5900 static facts.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SemanticError {
+    /// Two individually encodable instructions violate a delay-slot rule.
+    #[error("illegal {slot:?} slot for {transfer:?} at {location:#x}")]
+    IllegalDelaySlot {
+        /// Address of the instruction in the slot.
+        location: crate::CodeLocation,
+        /// Jump or branch owning this slot.
+        transfer: crate::InstructionForm,
+        /// Prohibited instruction at the next word.
+        slot: crate::InstructionForm,
+    },
     /// A link would overwrite the register supplying the jump or branch input.
     #[error("link and source registers coincide at {register:?}")]
     AliasedLink {
@@ -378,6 +388,44 @@ pub(crate) fn semantics(
         location_accesses: accesses,
         static_references: references,
     })
+}
+
+// EE Core User's Manual v6.0 p. 25. The Branch-Likely category is a
+// property of the instruction even if its predicate can be simplified.
+fn is_transfer(i: &Instruction) -> bool {
+    matches!(
+        i.operands(),
+        Operands::BranchTwo { .. }
+            | Operands::BranchOne { .. }
+            | Operands::Branch { .. }
+            | Operands::Jump { .. }
+            | Operands::JumpRegister { .. }
+    )
+}
+
+pub(crate) fn validate_slot(
+    transfer: &Instruction,
+    slot: &Instruction,
+    location: crate::CodeLocation,
+) -> Result<(), SemanticError> {
+    use InstructionForm::*;
+    if is_transfer(transfer)
+        && (is_transfer(slot)
+            || slot.form() == Eret
+            || matches!(
+                slot.operands(),
+                Operands::Sync { .. } | Operands::Cache { .. }
+            )
+            || (is_likely_branch(transfer.form())
+                && matches!(slot.form(), Mtsa | Mtsab | Mtsah | Tlbr | Tlbwi | Tlbwr)))
+    {
+        return Err(SemanticError::IllegalDelaySlot {
+            location,
+            transfer: transfer.form(),
+            slot: slot.form(),
+        });
+    }
+    Ok(())
 }
 
 fn control_flow(
@@ -2443,6 +2491,15 @@ impl typed_isa_core::StaticSemantics for crate::R5900 {
         at: &Self::AnalysisPoint,
     ) -> Result<InstructionSemantics, Self::SemanticError> {
         semantics(instruction, *at)
+    }
+
+    fn refine_delay_slot(
+        transfer: &Instruction,
+        slot: &Instruction,
+        at: &AnalysisPoint,
+        _: &mut InstructionSemantics,
+    ) -> Result<(), SemanticError> {
+        validate_slot(transfer, slot, at.location)
     }
 
     fn storage_relation(left: &Self::Location, right: &Self::Location) -> StorageRelation {

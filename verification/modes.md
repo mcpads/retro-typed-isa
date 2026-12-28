@@ -57,6 +57,11 @@ The [MIPS driver](mips.rs) puts jumps at a region boundary. Its PC,
 sign-extended for VR4300, is `0x8ffffffc`. The separate COP1 products use
 `0x80000000` for VR4300 and `0x04000000` for Allegrex and R5900.
 
+[MIPS slot pairs](modes/mips_slots.rs) compare assembly placement with
+execution under an unrestricted caller policy. They include every R3000A
+jump or branch family, both VR4300 FR settings, Allegrex CPU, FPU and
+VFPU branches, and the R5900 restrictions specific to likely branches.
+
 ## Other fixed lengths
 
 - [SH-2](identity/superh.rs) and [SH-4](identity/superh/sh4_words.rs)

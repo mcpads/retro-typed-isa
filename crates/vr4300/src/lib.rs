@@ -73,6 +73,15 @@ macro_rules! implement_static_semantics {
                 semantics::semantics(instruction, *at, $status_fr)
             }
 
+            fn refine_delay_slot(
+                transfer: &Instruction,
+                slot: &Instruction,
+                at: &AnalysisPoint,
+                _: &mut InstructionSemantics,
+            ) -> Result<(), SemanticError> {
+                semantics::validate_slot(transfer, slot, at.location)
+            }
+
             fn invalidates_fallthrough_profile(
                 accesses: &[typed_isa_core::LocationAccess<Location>],
             ) -> bool {
