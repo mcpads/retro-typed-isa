@@ -125,3 +125,20 @@ mod nec_prefix;
 fn nec_string_prefixes() {
     nec_prefix::strings(true);
 }
+
+#[path = "../tlcs_families.rs"]
+mod tlcs_families;
+#[test]
+fn tlcs_memory_selectors() {
+    tlcs_families::addresses(true);
+}
+
+#[test]
+fn tlcs_register_selectors() {
+    tlcs_families::registers(true);
+}
+
+#[test]
+fn tlcs_primary_fields() {
+    tlcs_families::primary_fields(true);
+}

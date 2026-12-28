@@ -2,56 +2,15 @@
 //! prefix. Upper-case R lives in the second byte, even for LD r,R.
 use super::check;
 use tlcs900h::{
-    ArithmeticOperation as A, BitOperation as B, Condition::*, CurrentRegister,
     DestinationMemoryInstruction as D, DestinationMemoryOperation, Instruction as I,
     MemoryAddress::CurrentIndirect, OperandSize::*, RegisterEncoding::Current,
-    RegisterInstruction as R, RegisterOperation, ShiftOperation as S, SourceMemoryInstruction as M,
+    RegisterInstruction as R, RegisterOperation, SourceMemoryInstruction as M,
     SourceMemoryOperation, Tlcs900H,
 };
 
-const ALU: [A; 8] = [
-    A::Add,
-    A::AddCarry,
-    A::Subtract,
-    A::SubtractCarry,
-    A::And,
-    A::Xor,
-    A::Or,
-    A::Compare,
-];
-const SHIFT: [S; 8] = [
-    S::RotateLeftCircular,
-    S::RotateRightCircular,
-    S::RotateLeftCarry,
-    S::RotateRightCarry,
-    S::ShiftLeftArithmetic,
-    S::ShiftRightArithmetic,
-    S::ShiftLeftLogical,
-    S::ShiftRightLogical,
-];
-
-const CC: [tlcs900h::Condition; 16] = [
-    False,
-    LessThan,
-    LessOrEqual,
-    UnsignedLessOrEqual,
-    ParityEvenOrOverflow,
-    Minus,
-    Zero,
-    Carry,
-    True,
-    GreaterOrEqual,
-    GreaterThan,
-    UnsignedGreaterThan,
-    ParityOddOrNoOverflow,
-    Plus,
-    NotZero,
-    NotCarry,
-];
-
-fn reg(i: u8) -> CurrentRegister {
-    CurrentRegister::new(i).unwrap()
-}
+#[path = "../predicates/tlcs_ops.rs"]
+mod fields;
+use fields::{ALU, BITS, CC, SHIFT, reg};
 
 #[test]
 fn register_and_memory_directions() {
@@ -173,18 +132,6 @@ fn register_and_memory_directions() {
 
 #[test]
 fn bit_and_condition_selectors() {
-    let bits = [
-        B::AndCarry,
-        B::OrCarry,
-        B::XorCarry,
-        B::LoadCarry,
-        B::StoreCarry,
-        B::TestAndSet,
-        B::Reset,
-        B::Set,
-        B::Change,
-        B::Test,
-    ];
     for i in 0..8 {
         let d = |op, instruction| {
             check::<Tlcs900H>(
@@ -199,7 +146,7 @@ fn bit_and_condition_selectors() {
         for j in 0..8 {
             d(0x20 | j, D::LoadAddressWord(reg(j)));
             d(0x30 | j, D::LoadAddressLong(reg(j)));
-            for (code, operation) in (0..).zip(bits) {
+            for (code, operation) in (0..).zip(BITS) {
                 d(
                     0x80 | (code << 3) | j,
                     D::BitImmediate { operation, bit: j },

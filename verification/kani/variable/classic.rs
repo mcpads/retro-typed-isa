@@ -204,9 +204,7 @@ fn huc_block_fields() {
 
 // Toshiba CPU900H-21, -57, -85, -166. The two address bytes
 // supply all of the destination. Only CALL saves PC+3.
-#[kani::proof]
-#[kani::unwind(8)]
-fn absolute_tlcs() {
+fn absolute_tlcs(call: bool) {
     use tlcs900h::{AnalysisPoint, CurrentBank, Instruction, MainInstruction, Tlcs900H};
     let pc = kani::any::<u32>() & 0xff_ffff;
     let current_bank = if kani::any() {
@@ -219,7 +217,6 @@ fn absolute_tlcs() {
         current_bank,
     };
     let target: u16 = kani::any();
-    let call: bool = kani::any();
     let i = Instruction::Main(if call {
         MainInstruction::CallDirect16(target)
     } else {
@@ -233,4 +230,17 @@ fn absolute_tlcs() {
         None,
         call.then_some(at((pc + 3) % (1 << 24))),
     );
+}
+
+// Keep the selected opcode concrete on the stack-collecting path.
+#[kani::proof]
+#[kani::unwind(8)]
+fn absolute_tlcs_call() {
+    absolute_tlcs(true);
+}
+
+#[kani::proof]
+#[kani::unwind(8)]
+fn absolute_tlcs_jump() {
+    absolute_tlcs(false);
 }

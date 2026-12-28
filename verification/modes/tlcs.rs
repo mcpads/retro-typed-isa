@@ -28,8 +28,7 @@ fn register(size: OperandSize, r: RegisterEncoding, instruction: R) -> I {
     })
 }
 
-#[path = "../predicates/tlcs.rs"]
-mod map;
+use crate::tlcs_families::ldc as map;
 use map::control;
 
 #[test]

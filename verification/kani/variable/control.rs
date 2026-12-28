@@ -61,3 +61,52 @@ fn tlcs_ldc_word() {
 fn tlcs_ldc_long() {
     ldc(0xe8, OperandSize::Long);
 }
+
+// CPU900H-98. All three intervening bytes are ignored by the
+// processor and preserved by the byte-for-byte codec.
+#[kani::proof]
+#[kani::unwind(8)]
+fn tlcs_ldx() {
+    let [p, address, q, value, r]: [u8; 5] = kani::any();
+    let raw = [0xf7, p, address, q, value, r];
+    let expected = Instruction::Main(tlcs900h::MainInstruction::LoadExtract {
+        address,
+        value,
+        filler: [p, q, r],
+    });
+    let d = Tlcs900H::decode_one(&raw, &0).unwrap();
+    assert!(d.source().as_slice() == raw);
+    assert!(*d.instruction() == expected);
+    assert!(Tlcs900H::encode_one(&expected, &0).unwrap().as_slice() == raw);
+}
+
+// CPU900H-158. A 32-bit immediate occupies the four following bytes.
+#[kani::proof]
+#[kani::unwind(9)]
+fn tlcs_ld_long() {
+    let value: u32 = kani::any();
+    // Exhaust the eight prefixes separately to keep the dispatcher
+    // concrete while all 32 operand bits remain symbolic.
+    for n in 0..8 {
+        check_ld_long(n, value);
+    }
+}
+
+fn check_ld_long(n: u8, value: u32) {
+    let raw = [
+        0x40 + n,
+        value as u8,
+        (value >> 8) as u8,
+        (value >> 16) as u8,
+        (value >> 24) as u8,
+    ];
+    let expected = Instruction::Main(tlcs900h::MainInstruction::LoadCurrentImmediate {
+        destination: CurrentRegister::new(n).unwrap(),
+        size: OperandSize::Long,
+        value,
+    });
+    let d = Tlcs900H::decode_one(&raw, &0).unwrap();
+    assert!(d.source().as_slice() == raw);
+    assert!(*d.instruction() == expected);
+    assert!(Tlcs900H::encode_one(&expected, &0).unwrap().as_slice() == raw);
+}
