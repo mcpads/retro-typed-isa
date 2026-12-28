@@ -29,6 +29,7 @@ mod arm;
 mod byte;
 mod cop1;
 mod intel;
+mod m68k;
 mod mos;
 mod nec;
 mod vr;
