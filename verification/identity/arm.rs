@@ -38,13 +38,7 @@ fn reg(n: u16) -> Register {
     Register::new(n as u8).unwrap()
 }
 
-fn thumb(word: u16, insn: T) {
-    check::<Arm7TdmiThumb>(PC, &word.to_le_bytes(), insn);
-    check::<Arm946EsThumb>(PC, &word.to_le_bytes(), T5::Armv4T(insn));
-}
-
-#[test]
-fn thumb_register_roles() {
+fn thumb_words(mut thumb: impl FnMut(u16, T), mut extension: impl FnMut(u16, T5)) {
     use Alu::*;
     let ops = [
         And,
@@ -163,9 +157,8 @@ fn thumb_register_roles() {
     for m in 0..16 {
         thumb(0x4700 | m << 3, T::BranchExchange { source: reg(m) });
         if m != 15 {
-            check::<Arm946EsThumb>(
-                PC,
-                &(0x4780 | m << 3).to_le_bytes(),
+            extension(
+                0x4780 | m << 3,
                 T5::BranchLinkExchangeRegister { target: reg(m) },
             );
         }
@@ -189,10 +182,7 @@ fn thumb_register_roles() {
             }
         }
     }
-}
 
-#[test]
-fn thumb_literals_stack_and_branches() {
     for x in 0..256u16 {
         for d in 0..8 {
             let fields = d << 8 | x;
@@ -276,11 +266,7 @@ fn thumb_literals_stack_and_branches() {
                 offset: (x % 128) * 4,
             },
         );
-        check::<Arm946EsThumb>(
-            PC,
-            &(0xbe00 | x).to_le_bytes(),
-            T5::Breakpoint { comment: x as u8 },
-        );
+        extension(0xbe00 | x, T5::Breakpoint { comment: x as u8 });
         for (code, condition) in (0..14).zip(CONDITIONS) {
             thumb(
                 0xd000 | code << 8 | x,
@@ -299,6 +285,54 @@ fn thumb_literals_stack_and_branches() {
                 displacement: n * 2,
             },
         );
+    }
+}
+
+// DDI 0100I A6. A single halfword never suffices for BL or BLX (1).
+// These words are tested as incomplete inputs here. The full displacement
+// products are in verification/modes/arm.rs.
+#[test]
+fn thumb_first_halfwords() {
+    use typed_isa_core::TypedIsa;
+    let mut shared = vec![None; 65536];
+    let mut extra = vec![None; 65536];
+    thumb_words(
+        |word, i| assert!(shared[word as usize].replace(i).is_none()),
+        |word, i| assert!(extra[word as usize].replace(i).is_none()),
+    );
+    assert_eq!(shared.iter().flatten().count(), 55077);
+    assert_eq!(extra.iter().flatten().count(), 256 + 15);
+    for word in 0..=u16::MAX {
+        let bytes = word.to_le_bytes();
+        let common = shared[word as usize];
+        let extension = extra[word as usize];
+        assert!(common.is_none() || extension.is_none());
+        for pc in [PC, PC + 2] {
+            // Only BX PC reads PC as an exchange operand.
+            let aligned = pc == PC || word != 0x4778;
+            if let Some(i) = common.filter(|_| aligned) {
+                check::<Arm7TdmiThumb>(pc, &bytes, i);
+            } else {
+                assert!(
+                    Arm7TdmiThumb::decode_one(&bytes, &pc).is_err(),
+                    "v4T {word:04x} at {pc:x}"
+                );
+            }
+            if let Some(i) = common.map(T5::Armv4T).or(extension).filter(|_| aligned) {
+                check::<Arm946EsThumb>(pc, &bytes, i);
+            } else {
+                assert!(
+                    Arm946EsThumb::decode_one(&bytes, &pc).is_err(),
+                    "v5TE {word:04x} at {pc:x}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn thumb_branch_pairs() {
+    for n in -1024i16..1024 {
         for lo in [0u16, 1, 0x12a, 0x7fe, 0x7ff] {
             let hi = (0xf000 | (n as u16 & 0x7ff)).to_le_bytes();
             let disp = i32::from(n) * 4096 + i32::from(lo) * 2;

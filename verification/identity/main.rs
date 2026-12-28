@@ -1,6 +1,7 @@
-//! A selector and an operand tuple are independent inputs. Never obtain
-//! the encoder input from the decoder under test.
-use typed_isa_core::TypedIsa;
+//! Compare independently specified byte strings and instruction values.
+#[path = "../pair.rs"]
+mod pair;
+use pair::check;
 
 mod arm;
 mod game_boy;
@@ -19,17 +20,3 @@ mod tlcs;
 mod v810;
 mod vfpu;
 mod zilog;
-
-#[track_caller]
-fn check<P: TypedIsa>(pc: P::CodeLocation, bytes: &[u8], expected: P::Instruction) {
-    let encoded = P::encode_one(&expected, &pc);
-    let decoded = P::decode_one(bytes, &pc);
-    assert!(
-        encoded.as_ref().is_ok_and(|e| e.as_slice() == bytes)
-            && decoded
-                .as_ref()
-                .is_ok_and(|d| { d.instruction() == &expected && d.source().as_slice() == bytes }),
-        "{} at {pc:?}, expected {expected:?} <-> {bytes:02x?}, got {encoded:02x?} and {decoded:?}",
-        P::PROFILE_ID
-    );
-}

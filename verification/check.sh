@@ -15,6 +15,10 @@ check_identity() {
         --test encoding_boundaries --test source_semantics
 }
 
+check_modes() {
+    cargo test --quiet --locked --release --features profiles --test modes
+}
+
 check_lean() (
     cd lean
     lake build
@@ -153,6 +157,7 @@ check_kani() (
 
 compare_all() {
     check_identity
+    check_modes
     check_lean
     compare_rust
     compare_fields
@@ -166,7 +171,7 @@ compare_all() {
 }
 
 usage() {
-    echo "Usage: $0 [identity|lean|fields|addresses|conditions|assembly|analysis|effects|contracts|hooks|compare|setup-kani|kani [core|risc|variable|intel|assembly|analysis|effects|tables|contracts|hooks|all]|all]" >&2
+    echo "Usage: $0 [identity|modes|lean|fields|addresses|conditions|assembly|analysis|effects|contracts|hooks|compare|setup-kani|kani [core|risc|variable|intel|assembly|analysis|effects|tables|contracts|hooks|all]|all]" >&2
     exit 2
 }
 
@@ -175,6 +180,7 @@ if (( $# > 2 )) || { (( $# == 2 )) && [[ $1 != kani ]]; }; then
 fi
 case "${1:-all}" in
     identity) check_identity ;;
+    modes) check_modes ;;
     lean) check_lean ;;
     fields) check_lean; compare_fields ;;
     addresses) check_lean; compare_addresses ;;

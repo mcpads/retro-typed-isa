@@ -62,6 +62,11 @@ name = "identity"
 path = "identity/main.rs"
 required-features = ["profiles"]
 
+[[test]]
+name = "modes"
+path = "modes/main.rs"
+required-features = ["profiles"]
+
 [features]
 hooks = [
     "dep:checked-replacement", "dep:checked-trampoline", "dep:z80", "dep:v30",
