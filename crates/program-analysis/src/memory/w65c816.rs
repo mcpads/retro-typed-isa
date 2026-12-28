@@ -2,11 +2,10 @@
 //! carry into the next bank. Page and stack addressing use bank zero.
 use super::{Error, MemoryProfile, Operand, Parts, collect};
 use crate::{ByteSpan, RegisterAnalysis, RegisterProfile};
-use typed_isa_core::AccessKind;
 use w65c816::{
     AddressingMode::{self as Mode, *},
     AnalysisPoint, CpuMode, InstructionForm, Location, MemoryAddress, MemoryLocation, Mnemonic,
-    Operand as Arg, RegisterLocation as Reg,
+    Operand as Arg, RegisterLocation as Reg, StackWrap,
 };
 
 const PAGE: u32 = 0xff;
@@ -84,32 +83,18 @@ impl<F: Fn(Reg) -> Option<u32>> AddressInputs<F> {
         spans(sum & BANK, len, BANK)
     }
 
-    fn stack(&self, kind: AccessKind, len: u8) -> Result<Parts, Error> {
-        use Mnemonic::*;
-        let s = self.reg(Reg::StackPointer)?;
-        let emulation = self.mode == CpuMode::Emulation;
-        // See the undocumented behavior notes at
-        // https://github.com/gilyon/snes-tests/tree/main/cputest
-        if emulation && self.form.mnemonic == Plb && s == 0x1ff {
-            return Err(Error::Unsupported);
-        }
-        let page = emulation
-            && !matches!(self.form.mnemonic, Jsl | Pea | Pei | Per | Phd | Pld | Rtl)
-            && !(self.form.mnemonic == Jsr && self.form.mode == AbsoluteIndexedIndirectX);
-        let first = match kind {
-            AccessKind::Read => s + 1,
-            AccessKind::Write => s.wrapping_sub(u32::from(len) - 1),
-        };
-        if page {
-            spans(0x100 | (first & PAGE), len, PAGE)
-        } else {
-            spans(first & BANK, len, BANK)
-        }
-    }
-
-    fn resolve(&self, m: &MemoryLocation, kind: AccessKind) -> Result<Parts, Error> {
+    fn resolve(&self, m: &MemoryLocation) -> Result<Parts, Error> {
         use MemoryAddress::*;
         let len = m.byte_len();
+        if let Some((d, wrap)) = m.stack_offset() {
+            let s = self.reg(Reg::StackPointer)?;
+            let first = s.wrapping_add_signed(i32::from(d));
+            return match wrap {
+                StackWrap::PlbBoundary if s == 0x1ff => Err(Error::Unsupported),
+                StackWrap::PageOne => spans(0x100 | (first & PAGE), len, PAGE),
+                StackWrap::BankZero | StackWrap::PlbBoundary => spans(first & BANK, len, BANK),
+            };
+        }
         if let Some(start) = m.fixed_address() {
             return spans(start, len, SPACE);
         }
@@ -137,23 +122,11 @@ impl<F: Fn(Reg) -> Option<u32>> AddressInputs<F> {
                 let pc = (u32::from(*base) + self.index(AbsoluteIndexedIndirectX)?) & BANK;
                 spans((u32::from(self.program_bank) << 16) | pc, len, BANK)
             }
-            Effective {
-                mode: StackRelative,
-                operand: Arg::Byte(d),
-            }
-            | Pointer {
-                mode: StackRelativeIndirectIndexedY,
-                operand: Arg::Byte(d),
-            } => spans(
-                (self.reg(Reg::StackPointer)? + u32::from(*d)) & BANK,
-                len,
-                BANK,
-            ),
             Pointer {
                 mode,
                 operand: Arg::Byte(d),
             } => self.direct(*mode, *d, len),
-            Stack => self.stack(kind, len),
+            Stack | StackTransfer { .. } => unreachable!("stack offsets handled above"),
             // Unknown indirect data and fixed pointer fetches for which
             // the profile deliberately leaves a bank edge unresolved.
             Effective { .. } | Pointer { .. } => Err(Error::Unresolved),
@@ -187,7 +160,7 @@ where
         let Location::Memory(m) = &access.location else {
             return None;
         };
-        Some(inputs.resolve(m, access.kind))
+        Some(inputs.resolve(m))
     }))
 }
 

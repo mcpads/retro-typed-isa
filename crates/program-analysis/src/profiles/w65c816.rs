@@ -92,7 +92,10 @@ fn stack_after(i: &w::Instruction, at: &w::AnalysisPoint, s: u32) -> Option<u32>
         let w::Location::Memory(memory) = &access.location else {
             return None;
         };
-        if memory.address() != &w::MemoryAddress::Stack {
+        if !matches!(
+            memory.address(),
+            w::MemoryAddress::Stack | w::MemoryAddress::StackTransfer { .. }
+        ) {
             return None;
         }
         let width = u32::from(memory.byte_len());

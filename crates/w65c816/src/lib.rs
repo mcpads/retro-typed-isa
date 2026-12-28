@@ -72,7 +72,7 @@ pub use isa::{
 pub use semantics::{
     AccumulatorView, AnalysisPoint, Boundary, ControlFlow, IndirectBankRule, IndirectTarget,
     InstructionSemantics, Location, MemoryAddress, MemoryLocation, Reference, RegisterLocation,
-    ReturnAddressRule, SemanticError, StatusLocation,
+    ReturnAddressRule, SemanticError, StackWrap, StatusLocation,
 };
 
 /// W65C816 profiles whose accumulator and index widths are externally known.

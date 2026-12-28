@@ -84,6 +84,10 @@ overflow, misalignment and unresolved low-register SH-4 banks.
   emulation mode. The 30 rows compare the operand view, S, stack width,
   direction and N/Z effects. Kani checks [operand selection](../crates/w65c816/src/semantics/effects.rs)
   at all M/X combinations and also covers fixed-width bank and D operations.
+  For a page-wrapped frame and a bank-zero operand, Kani checks definite
+  alias answers at arbitrary S against individual byte addresses. The
+  [mode tests](modes/stack/mos.rs) also check when disagreement across
+  S values requires an unknown result.
 
 ## Register lists
 

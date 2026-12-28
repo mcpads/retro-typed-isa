@@ -42,3 +42,56 @@ fn stack_registers() {
     );
     assert_eq!(access(Phk), (RegisterLocation::ProgramBank, 1));
 }
+
+// WDC §7.1. For any incoming S in page one, a definite relation
+// between a page-wrapped frame and a bank-zero span must agree with
+// the individual bus addresses, even at a page crossing.
+#[kani::proof]
+#[kani::unwind(6)]
+fn stack_page_against_bank() {
+    let s = 256 + i16::from(kani::any::<u8>());
+    let n = i16::from(kani::any::<u8>() % 4) + 1;
+    let m = i16::from(kani::any::<u8>() % 4) + 1;
+    let offset = |len| if kani::any() { 1 } else { 1 - len };
+    let a = offset(n);
+    let b = if kani::any() {
+        offset(m)
+    } else {
+        i16::from(kani::any::<u8>())
+    };
+    let frame = MemoryLocation {
+        address: MemoryAddress::StackTransfer {
+            offset: a as i8,
+            wrap: StackWrap::PageOne,
+        },
+        byte_len: n as u8,
+    };
+    let bank = MemoryLocation {
+        address: if b > 1 {
+            MemoryAddress::Effective {
+                mode: AddressingMode::StackRelative,
+                operand: Operand::Byte(b as u8),
+            }
+        } else {
+            MemoryAddress::StackTransfer {
+                offset: b as i8,
+                wrap: StackWrap::BankZero,
+            }
+        },
+        byte_len: m as u8,
+    };
+    let result = memory_relation(&frame, &bank);
+    let mut shared = 0;
+    for i in 0..n {
+        let byte = 256 + ((s + a + i) & 255);
+        if s + b <= byte && byte < s + b + m {
+            shared += 1;
+        }
+    }
+    match result {
+        StorageRelation::Same => assert!(shared == n && shared == m),
+        StorageRelation::Disjoint => assert_eq!(shared, 0),
+        StorageRelation::Overlapping => assert!(shared != 0 && (shared != n || shared != m)),
+        StorageRelation::Unknown => {}
+    }
+}

@@ -120,9 +120,9 @@ fn prepare(mz: bool, raw: u8, locals: u16) -> Vec<u32> {
 
 fn wdc(profile: u32, opcode: u8) -> Vec<u32> {
     use w65c816::{
-        AccumulatorView, AnalysisPoint, CodeLocation, CpuMode as C, Location as L, MemoryAddress,
-        RegisterLocation as R, StatusLocation as S, W65C816M8X8, W65C816M8X16, W65C816M16X8,
-        W65C816M16X16, Width,
+        AccumulatorView, AnalysisPoint, CodeLocation, CpuMode as C, Location as L,
+        RegisterLocation as R, StackWrap, StatusLocation as S, W65C816M8X8, W65C816M8X16,
+        W65C816M16X8, W65C816M16X16, Width,
     };
     let point = |mode| AnalysisPoint::new(CodeLocation::new(0x83, 0x8012), mode);
     let bytes = [opcode];
@@ -142,7 +142,17 @@ fn wdc(profile: u32, opcode: u8) -> Vec<u32> {
         let (role, n) = match &a.location {
             L::Register(R::StackPointer) => (0, 0),
             L::Memory(m) => {
-                assert_eq!(*m.address(), MemoryAddress::Stack);
+                let offset = if a.kind == AccessKind::Read {
+                    1
+                } else {
+                    1 - i16::from(m.byte_len())
+                };
+                let wrap = if profile == 4 && offset != 0 {
+                    StackWrap::PageOne
+                } else {
+                    StackWrap::BankZero
+                };
+                assert_eq!(m.stack_offset(), Some((offset, wrap)));
                 (1, m.byte_len())
             }
             L::Register(R::Accumulator(AccumulatorView::Low)) => (2, 1),

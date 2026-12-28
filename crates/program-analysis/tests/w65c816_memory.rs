@@ -375,3 +375,65 @@ fn one_index_choice_wraps_its_word_and_the_other_stays_contiguous() {
         assert_eq!(result, expected, "{address:#x}");
     }
 }
+
+// WDC §7.1 lists eight emulation-mode exceptions to the page-one
+// limit. Model each stack cycle separately, then compare the exact
+// set of bytes on the graph. PEI and JSR (a,X) also fetch a pointer.
+#[test]
+fn emulation_frames_at_every_s() {
+    for (raw, n, wide) in [
+        (&[0x48][..], 1i32, false),
+        (&[0x68], -1, false),
+        (&[0xda], 1, false),
+        (&[0xfa], -1, false),
+        (&[0x5a], 1, false),
+        (&[0x7a], -1, false),
+        (&[0x08], 1, false),
+        (&[0x28], -1, false),
+        (&[0x8b], 1, false),
+        (&[0xab], -1, false),
+        (&[0x4b], 1, false),
+        (&[0x0b], 2, true),
+        (&[0x2b], -2, true),
+        (&[0xf4, 0x34, 0x12], 2, true),
+        (&[0xd4, 0x34], 2, true),
+        (&[0x62, 0, 0], 2, true),
+        (&[0x20, 0x34, 0x12], 2, false),
+        (&[0xfc, 0x34, 0x12], 2, true),
+        (&[0x22, 0x34, 0x12, 0x80], 3, true),
+        (&[0x60], -2, false),
+        (&[0x6b], -3, true),
+        (&[0, 0], 3, false),
+        (&[2, 0], 3, false),
+        (&[0x40], -3, false),
+    ] {
+        let kind = if n > 0 { Write } else { Read };
+        for s in 0x100u32..0x200 {
+            let parts = transfers(Emulation, raw, &[(SP, s), (DP, 0x2000), (X(Eight), 0)]);
+            let bytes: Vec<_> = parts
+                .into_iter()
+                .filter_map(|(k, b)| (kind == k).then_some(b))
+                .collect();
+            if raw[0] == 0xab && s == 0x1ff {
+                assert_eq!(bytes, [Err(Unsupported)]);
+                continue;
+            }
+            let mut expected: Vec<_> = (0..n.unsigned_abs())
+                .map(|i| {
+                    let a = if n > 0 { s - i } else { s + 1 + i };
+                    if wide { a } else { 0x100 + (a % 256) }
+                })
+                .collect();
+            let mut actual: Vec<_> = bytes
+                .into_iter()
+                .flat_map(|b| {
+                    let (lo, hi) = b.unwrap();
+                    lo..=hi
+                })
+                .collect();
+            expected.sort_unstable();
+            actual.sort_unstable();
+            assert_eq!(actual, expected, "{raw:02x?} S={s:04x}");
+        }
+    }
+}

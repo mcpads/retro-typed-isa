@@ -166,8 +166,11 @@ pub enum MemoryAddress {
         /// Index applied after pointer dereference.
         post_index: Option<IndexRegister>,
     },
-    /// Runtime stack storage in logical page 0x21.
+    /// Bytes descending from the incoming S in page $21, including
+    /// the temporary saves and restores of one block transfer.
     Stack,
+    /// Bytes ascending from S+1 in page $21, modulo 256.
+    StackPull,
     /// Memory stream selected by a block-transfer operand.
     Block {
         /// Initial logical address.
@@ -991,8 +994,18 @@ fn add_block_transfer_accesses(
         read_register(accesses, register);
         write_register(accesses, register);
     }
+    // The block restores A, X and Y from the three bytes it just saved.
+    // They lie below the initial S+1 of an ordinary pull.
     add_stack_access(accesses, AccessKind::Write, 3);
-    add_stack_access(accesses, AccessKind::Read, 3);
+    access(
+        accesses,
+        Location::Memory(MemoryLocation {
+            address: MemoryAddress::Stack,
+            byte_len: 3,
+        }),
+        AccessKind::Read,
+        AccessOccurrence::Always,
+    );
     for (initial, pattern, kind) in [
         (source, source_pattern, AccessKind::Read),
         (destination, destination_pattern, AccessKind::Write),
@@ -1026,7 +1039,10 @@ fn add_stack_access(accesses: &mut Vec<LocationAccess<Location>>, kind: AccessKi
     access(
         accesses,
         Location::Memory(MemoryLocation {
-            address: MemoryAddress::Stack,
+            address: match kind {
+                AccessKind::Write => MemoryAddress::Stack,
+                AccessKind::Read => MemoryAddress::StackPull,
+            },
             byte_len,
         }),
         kind,
@@ -1152,7 +1168,23 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
 }
 
 fn memory_relation(left: MemoryLocation, right: MemoryLocation) -> StorageRelation {
+    use MemoryAddress::{Stack, StackPull};
     use StorageRelation::*;
+    // The largest implicit frame is three bytes on the same page.
+    // At one incoming S the push and pull ranges never intersect.
+    if matches!(left.address, Stack | StackPull)
+        && matches!(right.address, Stack | StackPull)
+        && (1..=3).contains(&left.byte_len)
+        && (1..=3).contains(&right.byte_len)
+    {
+        return if left.address != right.address {
+            Disjoint
+        } else if left.byte_len == right.byte_len {
+            Same
+        } else {
+            Overlapping
+        };
+    }
     let (Some(a), Some(b)) = (logical_ranges(left), logical_ranges(right)) else {
         return Unknown;
     };

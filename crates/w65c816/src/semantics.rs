@@ -1,5 +1,8 @@
 //! Complete static meaning for the exact W65C816 width profiles.
 
+mod stack;
+pub use stack::StackWrap;
+
 #[cfg(kani)]
 mod arrival;
 
@@ -189,8 +192,15 @@ pub enum MemoryAddress {
         /// Encoded operand locating the pointer table.
         operand: Operand,
     },
-    /// Runtime stack storage in bank zero.
+    /// A single byte at the incoming S in bank zero.
     Stack,
+    /// Implicit stack transfer relative to the incoming S.
+    StackTransfer {
+        /// Initial offset of the byte range, before wrapping.
+        offset: i8,
+        /// Counter used during the transfer.
+        wrap: StackWrap,
+    },
     /// Source byte addressed by a block-move operation.
     BlockSource {
         /// Immediate source bank.
@@ -701,19 +711,37 @@ fn add_instruction_accesses<P: crate::W65C816Profile>(
             if instruction.mnemonic == Jsl {
                 read_register(accesses, RegisterLocation::ProgramBank);
             }
-            add_stack_write(accesses, if instruction.mnemonic == Jsl { 3 } else { 2 });
+            stack::access(
+                instruction,
+                mode,
+                accesses,
+                AccessKind::Write,
+                if instruction.mnemonic == Jsl { 3 } else { 2 },
+            );
         }
-        Rts => add_stack_read(accesses, 2),
-        Rtl => add_stack_read(accesses, 3),
+        Rts => stack::access(instruction, mode, accesses, AccessKind::Read, 2),
+        Rtl => stack::access(instruction, mode, accesses, AccessKind::Read, 3),
         Rti => {
-            add_stack_read(accesses, if mode == CpuMode::Emulation { 3 } else { 4 });
+            stack::access(
+                instruction,
+                mode,
+                accesses,
+                AccessKind::Read,
+                if mode == CpuMode::Emulation { 3 } else { 4 },
+            );
             write_pulled_status(accesses, mode);
         }
         Brk | Cop => {
             if mode != CpuMode::Emulation {
                 read_register(accesses, RegisterLocation::ProgramBank);
             }
-            add_stack_write(accesses, if mode == CpuMode::Emulation { 3 } else { 4 });
+            stack::access(
+                instruction,
+                mode,
+                accesses,
+                AccessKind::Write,
+                if mode == CpuMode::Emulation { 3 } else { 4 },
+            );
             read_pushed_status(accesses, mode);
             write_statuses(accesses, &[InterruptDisable, Decimal]);
             let kind = if instruction.mnemonic == Brk {
@@ -763,13 +791,13 @@ fn add_instruction_accesses<P: crate::W65C816Profile>(
                     occurrence: AccessOccurrence::Always,
                 });
             }
-            add_stack_write(accesses, 2);
+            stack::access(instruction, mode, accesses, AccessKind::Write, 2);
         }
         Php => {
             read_pushed_status(accesses, mode);
-            add_stack_write(accesses, 1);
+            stack::access(instruction, mode, accesses, AccessKind::Write, 1);
         }
-        Pha | Phb | Phd | Phk | Phx | Phy => add_push_access::<P>(instruction, accesses),
+        Pha | Phb | Phd | Phk | Phx | Phy => add_push_access::<P>(instruction, mode, accesses),
         Pla | Plb | Pld | Plp | Plx | Ply => add_pull_access::<P>(instruction, mode, accesses),
         Tax | Tay | Txa | Tya | Tsx | Txy | Tyx => add_transfer_access::<P>(instruction, accesses),
         Tcd | Tcs | Tdc | Tsc | Txs => add_wide_transfer_access(instruction, mode, accesses),
@@ -1128,18 +1156,6 @@ fn add_immediate_status_writes(
     }
 }
 
-fn add_stack_read(accesses: &mut Vec<LocationAccess<Location>>, byte_len: u8) {
-    read_register(accesses, RegisterLocation::StackPointer);
-    write_register(accesses, RegisterLocation::StackPointer);
-    read_memory(accesses, MemoryAddress::Stack, byte_len);
-}
-
-fn add_stack_write(accesses: &mut Vec<LocationAccess<Location>>, byte_len: u8) {
-    read_register(accesses, RegisterLocation::StackPointer);
-    write_register(accesses, RegisterLocation::StackPointer);
-    write_memory(accesses, MemoryAddress::Stack, byte_len);
-}
-
 // WDC §§2.7 and 7.1–7.3. Both directions use the same operand
 // view. Status pulls have their own mode-dependent effects.
 fn stack_register<P: crate::W65C816Profile>(mnemonic: Mnemonic) -> (RegisterLocation, u8) {
@@ -1166,11 +1182,12 @@ fn stack_register<P: crate::W65C816Profile>(mnemonic: Mnemonic) -> (RegisterLoca
 
 fn add_push_access<P: crate::W65C816Profile>(
     instruction: &Instruction,
+    mode: CpuMode,
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
     let (register, byte_len) = stack_register::<P>(instruction.mnemonic);
     read_register(accesses, register);
-    add_stack_write(accesses, byte_len);
+    stack::access(instruction, mode, accesses, AccessKind::Write, byte_len);
 }
 
 fn add_pull_access<P: crate::W65C816Profile>(
@@ -1179,12 +1196,12 @@ fn add_pull_access<P: crate::W65C816Profile>(
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
     if instruction.mnemonic == Mnemonic::Plp {
-        add_stack_read(accesses, 1);
+        stack::access(instruction, mode, accesses, AccessKind::Read, 1);
         write_pulled_status(accesses, mode);
         return;
     }
     let (register, byte_len) = stack_register::<P>(instruction.mnemonic);
-    add_stack_read(accesses, byte_len);
+    stack::access(instruction, mode, accesses, AccessKind::Read, byte_len);
     write_register(accesses, register);
     write_statuses(accesses, &[StatusLocation::Negative, StatusLocation::Zero]);
 }
@@ -1415,6 +1432,9 @@ fn add_fixed_references(
 }
 
 fn memory_relation(left: &MemoryLocation, right: &MemoryLocation) -> StorageRelation {
+    if let Some(relation) = stack::relation(left, right) {
+        return relation;
+    }
     match (left.fixed_address(), right.fixed_address()) {
         (Some(a), Some(b)) if a == b && left.byte_len == right.byte_len => StorageRelation::Same,
         (Some(a), Some(b)) => {
