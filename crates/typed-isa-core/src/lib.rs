@@ -508,7 +508,9 @@ pub trait StaticSemantics: TypedIsa + Sized {
         destination
     }
 
-    /// Determine whether two profile-owned locations can name common storage.
+    /// Compare two profile-owned locations under the same incoming register
+    /// values. For symbolic memory across instruction boundaries, first
+    /// account for any changes to the address registers or their banks.
     fn storage_relation(left: &Self::Location, right: &Self::Location) -> StorageRelation;
 }
 

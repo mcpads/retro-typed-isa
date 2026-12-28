@@ -101,8 +101,10 @@ pub enum MemoryAddress {
         /// Encoded pointer base.
         operand: Operand,
     },
-    /// Runtime stack storage in page one.
+    /// The byte at $0100 + the incoming S.
     Stack,
+    /// One byte in page one, offset from S modulo 256.
+    StackRelative(i8),
     /// Maskable-interrupt vector bytes.
     InterruptVector,
 }
@@ -652,16 +654,23 @@ fn read_pointer(
 fn add_stack_read(accesses: &mut Vec<LocationAccess<Location>>, byte_len: u8) {
     read_register(accesses, RegisterLocation::StackPointer);
     write_register(accesses, RegisterLocation::StackPointer);
-    for _ in 0..byte_len {
-        read_memory(accesses, MemoryAddress::Stack);
+    // Pull increments S before reading each byte.
+    for n in 1..=byte_len {
+        read_memory(accesses, MemoryAddress::StackRelative(n as i8));
     }
 }
 
 fn add_stack_write(accesses: &mut Vec<LocationAccess<Location>>, byte_len: u8) {
     read_register(accesses, RegisterLocation::StackPointer);
     write_register(accesses, RegisterLocation::StackPointer);
-    for _ in 0..byte_len {
-        write_memory(accesses, MemoryAddress::Stack);
+    // Push writes before decrementing S. Keep the entry byte explicit.
+    for n in 0..byte_len {
+        let byte = if n == 0 {
+            MemoryAddress::Stack
+        } else {
+            MemoryAddress::StackRelative(-(n as i8))
+        };
+        write_memory(accesses, byte);
     }
 }
 

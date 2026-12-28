@@ -103,8 +103,10 @@ pub enum MemoryAddress {
     De,
     /// Address held in HL.
     Hl,
-    /// Address held in SP.
+    /// Incoming SP, used by POP, returns and both sides of EX (SP).
     Sp,
+    /// Incoming SP minus two modulo 65536, used by PUSH, CALL and RST.
+    SpMinusTwo,
     /// Address held in IX or IY plus a signed displacement.
     IndexDisplacement {
         /// Selected index register.
@@ -902,7 +904,7 @@ fn add_call_stack(accesses: &mut Vec<LocationAccess<Location>>, occurrence: Acce
     access(
         accesses,
         Location::Memory {
-            address: MemoryAddress::Sp,
+            address: MemoryAddress::SpMinusTwo,
             byte_len: 2,
         },
         AccessKind::Write,
@@ -1206,15 +1208,27 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
         | (Location::Flag(_), Location::ByteRegister(ByteRegister::F)) => Overlapping,
         (
             Location::Memory {
-                address: MemoryAddress::Absolute(left),
-                byte_len: left_len,
+                address: a,
+                byte_len: n,
             },
             Location::Memory {
-                address: MemoryAddress::Absolute(right),
-                byte_len: right_len,
+                address: b,
+                byte_len: m,
             },
         ) => {
-            if ranges_overlap(*left, *left_len, *right, *right_len) {
+            let offset = |addr| match addr {
+                MemoryAddress::Sp => Some(0),
+                MemoryAddress::SpMinusTwo => Some(0xfffe),
+                _ => None,
+            };
+            let (x, y) = match (*a, *b) {
+                (MemoryAddress::Absolute(x), MemoryAddress::Absolute(y)) => (x, y),
+                _ => match (offset(*a), offset(*b)) {
+                    (Some(x), Some(y)) => (x, y),
+                    _ => return Unknown,
+                },
+            };
+            if ranges_overlap(x, *n, y, *m) {
                 Overlapping
             } else {
                 Disjoint
@@ -1226,8 +1240,7 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
             Location::Port(PortAddress::AccumulatorHighImmediateLow(_)),
             Location::Port(PortAddress::AccumulatorHighImmediateLow(_)),
         ) => Disjoint,
-        (Location::Memory { .. }, Location::Memory { .. })
-        | (Location::Port(_), Location::Port(_)) => Unknown,
+        (Location::Port(_), Location::Port(_)) => Unknown,
         (Location::Memory { .. }, _)
         | (_, Location::Memory { .. })
         | (Location::Port(_), _)

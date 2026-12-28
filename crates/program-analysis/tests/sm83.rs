@@ -241,7 +241,10 @@ fn memory_operands_are_resolved_at_the_access_and_unknowns_stay_visible() {
     assert_eq!(bytes(2), [(Direct(0), Read), (Direct(0), Write)]);
     assert_eq!(bytes(6), [(Direct(0xffff), Write)]);
     assert_eq!(bytes(7), [(Direct(0xffff), Write), (Direct(0), Write)]);
-    assert_eq!(bytes(8), [(Stack, Read), (Stack, Read)]);
+    assert_eq!(
+        bytes(8),
+        [(Stack, Read), (MemoryAddress::StackRelative(1), Read)]
+    );
     assert_eq!(bytes(9), [(RegisterIndirect(Hl), Write)]);
     assert!(f.memory_accesses(10).is_none());
     let unknown_carry = Facts::analyze(&code, 0, &[Register(C)]).unwrap();

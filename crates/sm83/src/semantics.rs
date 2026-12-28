@@ -78,8 +78,21 @@ pub enum MemoryAddress {
     RegisterIndirect(Register16),
     /// High-page address `0xFF00 + C`.
     HighPageC,
-    /// Runtime stack storage.
+    /// The byte at the incoming SP.
     Stack,
+    /// One byte at the incoming SP plus a signed offset, modulo 65536.
+    StackRelative(i8),
+}
+
+impl MemoryAddress {
+    /// Offset of a stack byte from the instruction's incoming SP.
+    pub const fn stack_offset(self) -> Option<i8> {
+        match self {
+            Self::Stack | Self::RegisterIndirect(Register16::Sp) => Some(0),
+            Self::StackRelative(n) => Some(n),
+            _ => None,
+        }
+    }
 }
 
 /// Architectural SM83 storage location.
@@ -289,11 +302,11 @@ fn add_instruction_accesses(
         JumpRelativeIf(condition, _) | JumpIf(condition, _) => read_condition(accesses, condition),
         CallIf(condition, _) => {
             read_condition(accesses, condition);
-            add_conditional_stack_write(accesses, 2);
+            stack_word(accesses, AccessKind::Write, AccessOccurrence::Conditional);
         }
         ReturnIf(condition) => {
             read_condition(accesses, condition);
-            add_conditional_stack_read(accesses, 2);
+            stack_word(accesses, AccessKind::Read, AccessOccurrence::Conditional);
         }
         DecimalAdjustA => {
             read_register(accesses, ByteRegister::A);
@@ -315,18 +328,18 @@ fn add_instruction_accesses(
         }
         Alu8(operation, operand) => add_alu_access(operation, Some(operand), accesses),
         Pop(register) => {
-            add_stack_read(accesses, 2);
+            stack_word(accesses, AccessKind::Read, AccessOccurrence::Always);
             write_stack_register(accesses, register);
         }
         Push(register) => {
             read_stack_register(accesses, register);
-            add_stack_write(accesses, 2);
+            stack_word(accesses, AccessKind::Write, AccessOccurrence::Always);
         }
         AluImmediate(operation, _) => add_alu_access(operation, None, accesses),
-        Call(_) | Restart(_) => add_stack_write(accesses, 2),
-        Return => add_stack_read(accesses, 2),
+        Call(_) | Restart(_) => stack_word(accesses, AccessKind::Write, AccessOccurrence::Always),
+        Return => stack_word(accesses, AccessKind::Read, AccessOccurrence::Always),
         ReturnFromInterrupt => {
-            add_stack_read(accesses, 2);
+            stack_word(accesses, AccessKind::Read, AccessOccurrence::Always);
             write_location(accesses, Location::InterruptMasterEnable);
             write_location(accesses, Location::InterruptEnablePending);
         }
@@ -591,65 +604,25 @@ const fn status_locations() -> [StatusLocation; 4] {
     [Zero, Subtract, HalfCarry, Carry]
 }
 
-fn add_stack_read(accesses: &mut Vec<LocationAccess<Location>>, byte_len: u8) {
-    read_stack_pointer(accesses);
-    write_stack_pointer(accesses);
-    for _ in 0..byte_len {
-        read_memory(accesses, MemoryAddress::Stack);
+// RGBDS gbz80(7), PUSH/POP, CALL/RET, RST. A push writes the
+// high byte first. A pop reads the low byte first. All transfers are words.
+fn stack_word(
+    accesses: &mut Vec<LocationAccess<Location>>,
+    kind: AccessKind,
+    when: AccessOccurrence,
+) {
+    for access in [AccessKind::Read, AccessKind::Write] {
+        access_with_occurrence(accesses, Location::StackPointer, access, when);
     }
-}
-
-fn add_stack_write(accesses: &mut Vec<LocationAccess<Location>>, byte_len: u8) {
-    read_stack_pointer(accesses);
-    write_stack_pointer(accesses);
-    for _ in 0..byte_len {
-        write_memory(accesses, MemoryAddress::Stack);
-    }
-}
-
-fn add_conditional_stack_read(accesses: &mut Vec<LocationAccess<Location>>, byte_len: u8) {
-    access_with_occurrence(
-        accesses,
-        Location::StackPointer,
-        AccessKind::Read,
-        AccessOccurrence::Conditional,
-    );
-    access_with_occurrence(
-        accesses,
-        Location::StackPointer,
-        AccessKind::Write,
-        AccessOccurrence::Conditional,
-    );
-    for _ in 0..byte_len {
-        access_with_occurrence(
-            accesses,
-            Location::Memory(MemoryAddress::Stack),
-            AccessKind::Read,
-            AccessOccurrence::Conditional,
-        );
-    }
-}
-
-fn add_conditional_stack_write(accesses: &mut Vec<LocationAccess<Location>>, byte_len: u8) {
-    access_with_occurrence(
-        accesses,
-        Location::StackPointer,
-        AccessKind::Read,
-        AccessOccurrence::Conditional,
-    );
-    access_with_occurrence(
-        accesses,
-        Location::StackPointer,
-        AccessKind::Write,
-        AccessOccurrence::Conditional,
-    );
-    for _ in 0..byte_len {
-        access_with_occurrence(
-            accesses,
-            Location::Memory(MemoryAddress::Stack),
-            AccessKind::Write,
-            AccessOccurrence::Conditional,
-        );
+    let bytes = match kind {
+        AccessKind::Write => [
+            MemoryAddress::StackRelative(-1),
+            MemoryAddress::StackRelative(-2),
+        ],
+        AccessKind::Read => [MemoryAddress::Stack, MemoryAddress::StackRelative(1)],
+    };
+    for byte in bytes {
+        access_with_occurrence(accesses, Location::Memory(byte), kind, when);
     }
 }
 
@@ -738,7 +711,11 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
         {
             StorageRelation::Disjoint
         }
-        (Memory(_), Memory(_)) => StorageRelation::Unknown,
+        (Memory(a), Memory(b)) => match (a.stack_offset(), b.stack_offset()) {
+            (Some(x), Some(y)) if x == y => StorageRelation::Same,
+            (Some(_), Some(_)) => StorageRelation::Disjoint,
+            _ => StorageRelation::Unknown,
+        },
         _ => StorageRelation::Disjoint,
     }
 }

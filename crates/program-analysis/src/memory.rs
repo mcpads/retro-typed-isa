@@ -9,8 +9,6 @@
 //! with [PreparedImage::verify_entries] or [MappedImage::verify_entries].
 
 use crate::{ByteSpan, RegisterAnalysis, RegisterProfile, alignment::Error};
-#[cfg(feature = "sm83")]
-use typed_isa_core::AccessKind;
 use typed_isa_core::LocationAccess;
 
 #[cfg(feature = "arm7tdmi")]
@@ -108,27 +106,13 @@ impl MemoryProfile for sm83::Sm83 {
         index: usize,
         read: impl Fn(&Self::Location) -> Option<u32> + Copy,
     ) -> Option<Vec<Operand<'a, Self::Location>>> {
-        use sm83::{Location::Memory, MemoryAddress, Register16};
+        use sm83::Location::Memory;
         let item = a.graph.facts().instructions().get(index)?;
-        let mut stack_offset = 0;
         Some(collect(&item.semantics.location_accesses, |access| {
             let Memory(address) = access.location else {
                 return None;
             };
-            let resolved = if address == MemoryAddress::Stack {
-                // RGBDS gbz80(7): PUSH decrements before writing,
-                // POP increments after reading.
-                let offset = stack_offset;
-                stack_offset += 1;
-                crate::profiles::sm83::pair_value(Register16::Sp, read).map(|sp| {
-                    match access.kind {
-                        AccessKind::Read => sp.wrapping_add(offset),
-                        AccessKind::Write => sp.wrapping_sub(offset + 1),
-                    }
-                })
-            } else {
-                crate::profiles::sm83::address(address, read)
-            };
+            let resolved = crate::profiles::sm83::address(address, read);
             Some(
                 resolved
                     .map(|n| (byte(n.into()), None))
@@ -136,6 +120,26 @@ impl MemoryProfile for sm83::Sm83 {
             )
         }))
     }
+}
+
+#[cfg(all(kani, feature = "sm83"))]
+#[kani::proof]
+fn sm83_stack_byte() {
+    use sm83::{Location::StackPointer, MemoryAddress as M};
+    let sp: u16 = kani::any();
+    let write: bool = kani::any();
+    let second: bool = kani::any();
+    let m = match (write, second) {
+        (true, false) => M::StackRelative(-1),
+        (true, true) => M::StackRelative(-2),
+        (false, false) => M::Stack,
+        (false, true) => M::StackRelative(1),
+    };
+    let address =
+        crate::profiles::sm83::address(m, |l| (*l == StackPointer).then_some(u32::from(sp)));
+    let i = u32::from(second);
+    let n = u32::from(sp) + if write { 65535 - i } else { i };
+    assert_eq!(address.map(u32::from), Some(n % 65536));
 }
 
 #[cfg(feature = "allegrex")]

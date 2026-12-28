@@ -304,6 +304,8 @@ impl<P, I, B, L, R> SequenceAnalysis<P, I, B, L, R> {
     }
 
     /// Could any instruction in the inventory read overlapping storage?
+    /// A symbolic address is relative to each instruction's own entry.
+    /// This query does not propagate register updates between instructions.
     pub fn may_read<S: StaticSemantics<Location = L>>(&self, location: &L) -> bool {
         self.instructions
             .iter()
@@ -311,6 +313,8 @@ impl<P, I, B, L, R> SequenceAnalysis<P, I, B, L, R> {
     }
 
     /// Could any instruction in the inventory write overlapping storage?
+    /// A symbolic address is relative to each instruction's own entry.
+    /// This query does not propagate register updates between instructions.
     pub fn may_write<S: StaticSemantics<Location = L>>(&self, location: &L) -> bool {
         self.instructions
             .iter()

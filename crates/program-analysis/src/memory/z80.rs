@@ -40,14 +40,8 @@ fn resolve(
         M::Bc => pair(Pair::Bc)?,
         M::De => pair(Pair::De)?,
         M::Hl => pair(Pair::Hl)?,
-        M::Sp => {
-            let sp = pair(Pair::Sp)?;
-            match op {
-                Push(_) | PushIx(_) | Call(_) | CallCond(..) | Rst(_) => sp.wrapping_sub(2),
-                Pop(_) | PopIx(_) | Ret | RetCond(_) | Reti | Retn | ExSPHL | ExSpIx(_) => sp,
-                _ => return Err(Error::Unsupported),
-            }
-        }
+        M::Sp => pair(Pair::Sp)?,
+        M::SpMinusTwo => pair(Pair::Sp)?.wrapping_sub(2),
         M::IndexDisplacement {
             index: r,
             displacement,
@@ -78,7 +72,7 @@ fn stack_word() {
     let (first, second) = resolve(
         |l| (*l == L::StackPointer).then_some(u32::from(sp)),
         &op,
-        M::Sp,
+        if push { M::SpMinusTwo } else { M::Sp },
         2,
     )
     .unwrap();

@@ -10,7 +10,6 @@ use rp2a03::{
     RegisterLocation::{self, StackPointer, X, Y},
     Rp2A03,
 };
-use typed_isa_core::AccessKind;
 
 impl MemoryProfile for Rp2A03 {
     fn operands_with<'a>(
@@ -20,24 +19,17 @@ impl MemoryProfile for Rp2A03 {
     ) -> Option<Vec<Operand<'a, Self::Location>>> {
         let item = a.graph.facts().instructions().get(index)?;
         let read = |r| u8::try_from(read(&Register(r))?).ok();
-        let mut stack_offset = 0;
         Some(collect(&item.semantics.location_accesses, |access| {
             let Memory(m) = access.location else {
                 return None;
             };
-            let result = resolve(m, access.kind, stack_offset, read);
-            if m == Stack {
-                stack_offset += 1;
-            }
-            Some(result)
+            Some(resolve(m, read))
         }))
     }
 }
 
 fn resolve(
     memory: MemoryAddress,
-    kind: AccessKind,
-    stack_offset: u8,
     read: impl Fn(RegisterLocation) -> Option<u8>,
 ) -> Result<Parts, Error> {
     let address = match memory {
@@ -67,13 +59,10 @@ fn resolve(
                 (byte(lo), Some(byte(hi)))
             });
         }
-        Stack => {
+        Stack | StackRelative(_) => {
             let s = read(StackPointer).ok_or(Error::Unresolved)?;
-            let offset = match kind {
-                AccessKind::Write => s.wrapping_sub(stack_offset),
-                AccessKind::Read => s.wrapping_add(stack_offset + 1),
-            };
-            0x100 | u16::from(offset)
+            let n = if let StackRelative(n) = memory { n } else { 0 };
+            0x100 | u16::from(s.wrapping_add_signed(n))
         }
     };
     Ok((byte(u32::from(address)), None))
@@ -92,20 +81,17 @@ fn page_addresses() {
         operand: Arg::Byte(base),
     };
     let expected = (u32::from(index) + u32::from(base)) % 256;
-    assert_eq!(
-        resolve(op, AccessKind::Read, 0, read),
-        Ok((byte(expected), None))
-    );
+    assert_eq!(resolve(op, read), Ok((byte(expected), None)));
     let delta = if pull {
         1 + i32::from(offset)
     } else {
         -i32::from(offset)
     };
     let addr = 256 + (i32::from(index) + delta).rem_euclid(256) as u32;
-    let kind = if pull {
-        AccessKind::Read
+    let mem = if delta == 0 {
+        Stack
     } else {
-        AccessKind::Write
+        StackRelative(delta as i8)
     };
-    assert_eq!(resolve(Stack, kind, offset, read), Ok((byte(addr), None)));
+    assert_eq!(resolve(mem, read), Ok((byte(addr), None)));
 }

@@ -179,6 +179,20 @@ fn sm83_stack_uses_predecrement_and_preserves_conditionality() {
     assert_eq!(seen(1), [(Write, 0), (Write, 0xffff)]);
     assert_eq!(seen(2), [(Read, 0xffff), (Read, 0)]);
     assert_eq!(seen(3), [(Write, 0), (Write, 0xffff)]);
+    for i in [1, 2, 3] {
+        let via_registers = a
+            .memory_accesses(i)
+            .unwrap()
+            .map(|a| (a.kind, a.location))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            via_registers,
+            seen(i)
+                .into_iter()
+                .map(|(kind, n)| (kind, sm83::MemoryAddress::Direct(n as u16)))
+                .collect::<Vec<_>>()
+        );
+    }
     assert!(
         a.memory_operands(3)
             .unwrap()

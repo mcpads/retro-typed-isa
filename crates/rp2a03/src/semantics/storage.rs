@@ -83,6 +83,7 @@ impl Indexed {
                 operand: Operand::Byte(n),
             } => (0, X, [n, n.wrapping_add(1)]),
             Stack => (0x100, StackPointer, [0, 0]),
+            StackRelative(n) => (0x100, StackPointer, [n as u8; 2]),
             _ => return None,
         };
         Some(Self {

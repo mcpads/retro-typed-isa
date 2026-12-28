@@ -186,3 +186,5 @@ fn stack_wrap_uses_the_descriptor_width() {
         assert_eq!(I386Code16::storage_relation(&region(size, 0), &top), Same);
     }
 }
+
+mod byte;

@@ -22,7 +22,9 @@ pub(crate) fn address(m: MemoryAddress, read: impl Fn(&Location) -> Option<u32>)
         MemoryAddress::Direct(n) => Some(n),
         MemoryAddress::RegisterIndirect(pair) => pair_value(pair, read),
         MemoryAddress::HighPageC => read(&Register(ByteRegister::C)).map(|c| 0xff00 | c as u16),
-        MemoryAddress::Stack => None,
+        MemoryAddress::Stack | MemoryAddress::StackRelative(_) => Some(
+            pair_value(Register16::Sp, read)?.wrapping_add_signed(i16::from(m.stack_offset()?)),
+        ),
     }
 }
 
@@ -34,8 +36,8 @@ impl RegisterAnalysis<Sm83> {
     }
 
     /// Byte accesses at a reachable SM83 graph index. Resolve register operands
-    /// from the incoming facts, before any HL update. Preserve unknown operands,
-    /// stack accesses and conditionality. This does not select a cartridge bank.
+    /// from the incoming facts, before any HL update. Use the incoming SP for stack
+    /// bytes. Preserve unknown operands and conditionality. This does not select a cartridge bank.
     pub fn memory_accesses(
         &self,
         index: usize,

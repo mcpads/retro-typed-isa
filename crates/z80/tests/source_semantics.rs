@@ -79,7 +79,7 @@ fn conditional_calls_and_returns_guard_stack_effects() {
     assert!(call.location_accesses.iter().any(|access| {
         access.location
             == Location::Memory {
-                address: MemoryAddress::Sp,
+                address: MemoryAddress::SpMinusTwo,
                 byte_len: 2,
             }
             && access.kind == AccessKind::Write
@@ -202,14 +202,18 @@ fn sequence_splits_backward_targets_and_preserves_calls_accesses_and_references(
         [(1, ReferenceKind::Read), (4, ReferenceKind::Write)]
     );
     let stack = Location::Memory {
-        address: MemoryAddress::Sp,
+        address: MemoryAddress::SpMinusTwo,
         byte_len: 2,
     };
     assert!(code.location_accesses().any(|(i, a)| i == 3
         && a.location == stack
         && a.occurrence == AccessOccurrence::Conditional
         && a.kind == AccessKind::Write));
-    assert!(code.may_read::<Z80>(&stack));
+    let pop = Location::Memory {
+        address: MemoryAddress::Sp,
+        byte_len: 2,
+    };
+    assert!(code.may_read::<Z80>(&pop));
     assert!(code.may_write::<Z80>(&stack));
     assert!(!code.may_write::<Z80>(&Location::ByteRegister(ByteRegister::H)));
     let port = Location::Port(z80::PortAddress::Bc);
