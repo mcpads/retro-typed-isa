@@ -1,6 +1,7 @@
 //! Relative branches in variable-length encodings.
 mod classic;
 mod conditions;
+mod control;
 mod x86;
 
 use typed_isa_core::{ControlAction, ControlFlow, ControlTarget};

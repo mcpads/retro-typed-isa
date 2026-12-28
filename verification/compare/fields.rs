@@ -1,5 +1,7 @@
 //! Each stream input names the instruction independently of its machine word.
 mod rows;
+#[path = "../predicates/tlcs.rs"]
+mod tlcs;
 #[path = "../predicates/vr.rs"]
 mod vr;
 use rows::Rows;
@@ -126,11 +128,59 @@ fn registers(rows: &mut Rows) {
     }
 }
 
+fn control_registers(rows: &mut Rows) {
+    use tlcs900h::{
+        CurrentRegister, Instruction, OperandSize::*, RegisterEncoding::Current,
+        RegisterInstruction::*, RegisterOperation, Tlcs900H,
+    };
+    use typed_isa_core::TypedIsa;
+    for (width, base, size) in [(1, 0xc8, Byte), (2, 0xd8, Word), (4, 0xe8, Long)] {
+        for r in 0..8u8 {
+            for control_code in 0..=255u8 {
+                for (dir, second, instruction) in [
+                    (1, 0x2e, LoadControl { control_code }),
+                    (0, 0x2f, StoreControl { control_code }),
+                ] {
+                    let raw = [base + r, second, control_code];
+                    let valid = tlcs::control(size, control_code);
+                    let input = [width, u32::from(r), u32::from(control_code), dir];
+                    rows.check(
+                        "tlcs-ldc",
+                        &input,
+                        [
+                            u32::from(raw[0]),
+                            u32::from(second),
+                            input[2],
+                            u32::from(valid),
+                        ],
+                    );
+                    let i = Instruction::Register(RegisterOperation {
+                        size,
+                        register: Current(CurrentRegister::new(r).unwrap()),
+                        instruction,
+                    });
+                    let d = Tlcs900H::decode_one(&raw, &0);
+                    let e = Tlcs900H::encode_one(&i, &0);
+                    if valid {
+                        let d = d.unwrap();
+                        assert_eq!(d.instruction(), &i);
+                        assert_eq!(d.source().as_slice(), raw);
+                        assert_eq!(e.unwrap().as_slice(), raw);
+                    } else {
+                        assert!(d.is_err() && e.is_err(), "{input:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn main() {
     assert_eq!(std::env::args().len(), 1);
     let mut rows = Rows::new();
     matrices(&mut rows);
     compares(&mut rows);
     registers(&mut rows);
+    control_registers(&mut rows);
     rows.finish("codec field");
 }

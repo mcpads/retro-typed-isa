@@ -27,3 +27,11 @@ fn v810_all_second_halfwords() {
     // jumps and eight extended operations with zero RFU fields.
     assert_eq!(admitted, 19 * 1024 * 65536 + 2 * 1024 * 32768 + 8 * 1024);
 }
+
+#[path = "../tlcs_addresses.rs"]
+mod tlcs_addresses;
+
+#[test]
+fn tlcs_all_direct24_and_register_displacements() {
+    tlcs_addresses::memory(true);
+}

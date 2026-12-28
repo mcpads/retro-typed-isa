@@ -26,6 +26,22 @@ each selector map has an independent census.
 cover every size variant, current-register selection, memory extension, condition,
 implicit stack access, and dummy or reserved selector boundary.
 
+## LDC control registers
+
+For both directions of `LDC`, the operand must fit inside one named
+register at its natural alignment. The [control register diagram, §3.2.5](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00115.pdf?did=7755&prodName=TMP95C061BDFG#page=9)
+crosses out the fourth byte of each DMA counter/mode row. The
+[selector map, p. 46](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=7)
+places the word counter at `20H + 4n` and the byte mode register at
+`22H + 4n`, for channels 0 through 3. The
+[TMP95C061B register widths, p. 19](https://media.digikey.com/pdf/Data%20Sheets/Toshiba%20PDFs/TLCS-900%2CH%20Series.pdf#page=26)
+confirm these widths.
+
+For example, `C8 2E 22` writes DMAM0. A byte at `23H` or a word at
+`22H` touches unmapped storage. Both the decoder and typed encoder
+reject these forms. [The field checks](../../verification/modes/tlcs.rs)
+also cover the reverse direction and extended register selectors.
+
 ## Register banks and aliases
 
 The [900/H register file](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00115.pdf?did=7755&prodName=TMP95C061BDFG#page=5)

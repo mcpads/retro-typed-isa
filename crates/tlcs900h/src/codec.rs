@@ -1411,15 +1411,22 @@ fn invalid_bit_operation(operation: BitOperation) -> EncodeError {
 }
 
 fn control_code_valid(code: u8, size: OperandSize) -> bool {
-    let width = match code {
-        0x00..=0x1f => OperandSize::Long,
-        0x20..=0x2f | 0x3c..=0x3d => OperandSize::Word,
-        _ => return false,
-    };
-    match size {
-        OperandSize::Byte => true,
-        OperandSize::Word => code & 1 == 0,
-        OperandSize::Long => width == OperandSize::Long && code & 3 == 0,
+    // CPU900H §3.2.5 and pp. 45–46. Each row at 20H..2FH has
+    // a word counter, a byte mode register and one unmapped byte.
+    // An aligned word starting at DMAM would include that hole.
+    let width = size.byte_len() as u8;
+    if code % width != 0 {
+        return false;
+    }
+    match code {
+        0x00..=0x1f => true, // DMAS0..3 and DMAD0..3
+        0x20..=0x2f => match code % 4 {
+            0 | 1 => size != OperandSize::Long,
+            2 => size == OperandSize::Byte,
+            _ => false,
+        },
+        0x3c..=0x3d => size != OperandSize::Long, // INTNEST
+        _ => false,
     }
 }
 

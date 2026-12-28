@@ -1,5 +1,6 @@
 import AnalysisInputs.Common
 import Proofs.CodecFields
+import Proofs.ControlRegisters
 
 open AnalysisInputs CodecFields
 
@@ -26,3 +27,9 @@ def main : IO Unit := do
     for d in [:32] do
       for src in [:32] do
         row "ee-registers" [id, d, src] [eeWord op d src]
+  for (width,primary) in [(1,0xc8),(2,0xd8),(4,0xe8)] do
+    for r in [:8] do
+      for cr in [:256] do
+        for toControl in [true,false] do
+          row "tlcs-ldc" [width,r,cr,flag toControl]
+            [primary+r, if toControl then 0x2e else 0x2f, cr, flag (ControlRegisters.admits width cr)]

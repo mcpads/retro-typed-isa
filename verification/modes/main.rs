@@ -32,7 +32,10 @@ mod intel;
 mod m68k;
 mod mos;
 mod nec;
+mod tlcs;
 mod vr;
 
 #[path = "../nec_address.rs"]
 mod nec_address;
+#[path = "../tlcs_addresses.rs"]
+mod tlcs_addresses;

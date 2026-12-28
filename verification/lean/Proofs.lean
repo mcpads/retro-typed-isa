@@ -10,6 +10,7 @@ import Proofs.Choices
 import Proofs.CodecFields
 import Proofs.Comparison
 import Proofs.Compression
+import Proofs.ControlRegisters
 import Proofs.Counted
 import Proofs.Cursor
 import Proofs.EqualityBranch
