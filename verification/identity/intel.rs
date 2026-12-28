@@ -191,3 +191,166 @@ fn extended_opcodes_have_distinct_source_and_destination() {
         }
     }
 }
+
+// Intel 80386 PRM, ch. 17, MOV to/from special registers. The GPR
+// comes from r/m, is always 32 bits and can be either source or target.
+#[test]
+fn special_register_moves() {
+    use Operand::{ControlRegister as Cr, DebugRegister as Dr, TestRegister as Tr};
+    use i386::{ControlRegister::*, DebugRegister::*, TestRegister::*};
+    for mode in [Code16, Code32] {
+        for operand_override in [false, true] {
+            let c = Case {
+                mode,
+                operand_override,
+                address_override: false,
+            };
+            for (rm, gpr) in (0..).zip(D) {
+                let g = Operand::GeneralRegister(G::Doubleword(gpr));
+                for (op, reg, special) in [
+                    (0x20, 0, Cr(Cr0)),
+                    (0x20, 2, Cr(Cr2)),
+                    (0x20, 3, Cr(Cr3)),
+                    (0x21, 0, Dr(Dr0)),
+                    (0x21, 1, Dr(Dr1)),
+                    (0x21, 2, Dr(Dr2)),
+                    (0x21, 3, Dr(Dr3)),
+                    (0x21, 6, Dr(Dr6)),
+                    (0x21, 7, Dr(Dr7)),
+                    (0x24, 6, Tr(Tr6)),
+                    (0x24, 7, Tr(Tr7)),
+                ] {
+                    let mr = 0xc0 | reg << 3 | rm;
+                    c.pair(&[0x0f, op, mr], Op::Move, vec![g.clone(), special.clone()]);
+                    c.pair(&[0x0f, op + 2, mr], Op::Move, vec![special, g.clone()]);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn string_widths_and_conditions() {
+    use Operand::Relative;
+    use i386::{Condition::*, OperandSize::*, RelativeDisplacement as Rel, StringOperation::*};
+    for mode in [Code16, Code32] {
+        for operand_override in [false, true] {
+            let c = Case {
+                mode,
+                operand_override,
+                address_override: false,
+            };
+            let wide = (mode == Code32) ^ operand_override;
+            for (op, operation) in [
+                (0x6c, Input),
+                (0x6e, Output),
+                (0xa4, Move),
+                (0xa6, Compare),
+                (0xaa, Store),
+                (0xac, Load),
+                (0xae, Scan),
+            ] {
+                for (w, width) in [(0, Byte), (1, if wide { Doubleword } else { Word })] {
+                    c.pair(&[op | w], Op::String { operation, width }, vec![]);
+                }
+            }
+            for (low, cond) in (0..).zip([
+                Overflow,
+                NotOverflow,
+                Below,
+                NotBelow,
+                Equal,
+                NotEqual,
+                BelowOrEqual,
+                Above,
+                Sign,
+                NotSign,
+                Parity,
+                NotParity,
+                Less,
+                GreaterOrEqual,
+                LessOrEqual,
+                Greater,
+            ]) {
+                for (rm, r) in (0..).zip(B) {
+                    c.pair(
+                        &[0x0f, 0x90 | low, 0xc0 | rm],
+                        Op::SetCondition(cond),
+                        vec![Operand::GeneralRegister(G::Byte(r))],
+                    );
+                }
+                let op = Op::ConditionalJump(cond);
+                c.pair(&[0x70 | low, 0xbf], op, vec![Relative(Rel::Byte(-65))]);
+                if wide {
+                    c.pair(
+                        &[0x0f, 0x80 | low, 0x45, 0x23, 0x01, 0x89],
+                        op,
+                        vec![Relative(Rel::Doubleword(0x8901_2345u32 as i32))],
+                    );
+                } else {
+                    c.pair(
+                        &[0x0f, 0x80 | low, 0x45, 0x23],
+                        op,
+                        vec![Relative(Rel::Word(0x2345))],
+                    );
+                }
+            }
+        }
+    }
+}
+
+// PRM §17.2, 32-bit addressing forms. Index 100 means no index.
+// Base 101 loses EBP only for mod=00 and then requires disp32.
+#[test]
+fn scaled_index_and_base_fields() {
+    use Displacement::{AbsoluteDoubleword, Byte, Doubleword};
+    for mode in [Code16, Code32] {
+        let c = Case {
+            mode,
+            operand_override: mode == Code16,
+            address_override: mode == Code16,
+        };
+        for (ss, scale) in (0..).zip([Scale::One, Scale::Two, Scale::Four, Scale::Eight]) {
+            for (i, ix) in (0..).zip(D) {
+                let index = if i == 4 {
+                    if ss != 0 {
+                        continue;
+                    } // Ignored scale has one canonical spelling.
+                    None
+                } else {
+                    Some(ScaledIndex::new(ix, scale).unwrap())
+                };
+                for (b, reg) in (0..).zip(D) {
+                    for md in 0..=2 {
+                        let sib = ss << 6 | i << 3 | b;
+                        let mut raw = vec![0x8b, md << 6 | 0x1c, sib];
+                        let (base, disp) = match (md, b) {
+                            (0, 5) => {
+                                raw.extend([0x45, 0x23, 0x01, 0x89]);
+                                (None, AbsoluteDoubleword(0x8901_2345))
+                            }
+                            (0, _) => (Some(reg), Displacement::None),
+                            (1, _) => {
+                                raw.push(0xbf);
+                                (Some(reg), Byte(-65))
+                            }
+                            _ => {
+                                raw.extend([0x45, 0x23, 0x01, 0x89]);
+                                (Some(reg), Doubleword(0x8901_2345u32 as i32))
+                            }
+                        };
+                        let ea = EffectiveAddress::bits32(base, index, disp, true).unwrap();
+                        c.pair(
+                            &raw,
+                            Op::Move,
+                            vec![
+                                Operand::GeneralRegister(G::Doubleword(Ebx)),
+                                Operand::Memory(MemoryOperand::new(Width::Doubleword, None, ea)),
+                            ],
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

@@ -6,9 +6,9 @@ cd "$(dirname "$0")"
 check_identity() {
     cargo test --quiet --locked --features profiles --test identity
     cargo test --quiet --locked --manifest-path ../Cargo.toml \
-        -p sh4 -p allegrex -p r5900 -p rp2a03 -p huc6280 -p w65c816 \
+        -p sh4 -p allegrex -p r5900 -p m68000 -p rp2a03 -p huc6280 -p w65c816 \
         --test source_conversions --test manual_cpu_fpu_coverage --test vmmul \
-        --test mmi_register_fields --test source_opcode_matrix \
+        --test manual_first_word_space --test mmi_register_fields --test source_opcode_matrix \
         --test manual_opcode_matrix --test wdc_opcode_matrix
     cargo test --quiet --locked --manifest-path ../Cargo.toml -p vr4300 --test profile_census
     cargo test --quiet --locked --manifest-path ../Cargo.toml -p z80 \

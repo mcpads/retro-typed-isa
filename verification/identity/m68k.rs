@@ -1,5 +1,10 @@
 //! Motorola M68000 Family Programmer's Reference Manual, §4.
+//! Motorola MC68000 User's Manual, 9th ed. §§2.2, 8. Retain only
+//! effective addresses and forms available on the original MC68000.
+//! https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf
+//! https://www.nxp.com/docs/en/reference-manual/MC68000UM.pdf
 use super::check;
+mod groups;
 use m68000::{
     AddressRegister::{self, *},
     AddressSize, BitNumber, BitOperation, CodeLocation,
@@ -13,13 +18,37 @@ use m68000::{
 const D: [DataRegister; 8] = [D0, D1, D2, D3, D4, D5, D6, D7];
 const A: [AddressRegister; 8] = [A0, A1, A2, A3, A4, A5, A6, A7];
 
-fn pair(word: u16, extensions: &[u16], insn: I) {
+fn instruction(word: u16, extensions: &[u16], insn: I) {
     let bytes: Vec<_> = std::iter::once(word)
         .chain(extensions.iter().copied())
         .flat_map(u16::to_be_bytes)
         .collect();
     check::<Mc68000>(CodeLocation::new(0x1000), &bytes, insn);
 }
+
+#[test]
+fn all_documented_first_words() {
+    let mut seen = [false; 65536];
+    let mut pair = |word: u16, extensions: &[u16], insn: I| {
+        assert!(
+            !std::mem::replace(&mut seen[usize::from(word)], true),
+            "duplicate {word:04x}"
+        );
+        instruction(word, extensions, insn);
+    };
+    move_reverses_only_the_destination_fields(&mut pair);
+    peripheral_register_direction(&mut pair);
+    register_shifts_and_decimal_arithmetic(&mut pair);
+    groups::branches_and_registers(&mut pair);
+    groups::addresses(&mut pair);
+    // The per-crate manual_first_word_space test also checks rejections.
+    assert_eq!(
+        seen.into_iter().filter(|&admitted| admitted).count(),
+        45_816
+    );
+}
+
+type Emit<'a> = dyn FnMut(u16, &[u16], I) + 'a;
 
 // Each EA has a mode, a register field, its meaning and any extension
 // words. Give the two sides different extension values and index types.
@@ -93,8 +122,7 @@ fn locations(source: bool) -> Vec<(u16, u16, Ea, Vec<u16>)> {
     items
 }
 
-#[test]
-fn move_reverses_only_the_destination_fields() {
+fn move_reverses_only_the_destination_fields(pair: &mut Emit<'_>) {
     let destinations = locations(false);
     for (code, size, value, tail) in [
         (1, Size::Byte, Immediate::Byte(0xa6), vec![0xa6]),
@@ -137,8 +165,7 @@ fn move_reverses_only_the_destination_fields() {
     }
 }
 
-#[test]
-fn peripheral_and_multiple_direction() {
+fn peripheral_register_direction(pair: &mut Emit<'_>) {
     for (s, size) in [(0, AddressSize::Word), (0x40, AddressSize::Long)] {
         for (n, address_register) in (0..).zip(A) {
             for (d, data_register) in (0..).zip(D) {
@@ -159,6 +186,14 @@ fn peripheral_and_multiple_direction() {
                     );
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn movem_mask_direction() {
+    for (s, size) in [(0, AddressSize::Word), (0x40, AddressSize::Long)] {
+        for (n, address_register) in (0..).zip(A) {
             // In predecrement mode bit 0 means A7. In every other
             // MOVEM mode bit 0 means D0.
             for i in 0..16 {
@@ -189,7 +224,7 @@ fn peripheral_and_multiple_direction() {
                         i,
                     ),
                 ] {
-                    pair(
+                    instruction(
                         op | s | n,
                         &[1 << bit],
                         I::MoveMultiple {
@@ -205,22 +240,12 @@ fn peripheral_and_multiple_direction() {
     }
 }
 
-#[test]
-fn shifts_bits_and_paired_arithmetic() {
+fn register_shifts_and_decimal_arithmetic(pair: &mut Emit<'_>) {
     use ShiftOperation::*;
     for (n, destination) in (0..).zip(D) {
         let addr = A[n as usize];
         for (code, operation) in (0..).zip([Arithmetic, Logical, RotateWithExtend, Rotate]) {
             for (bit, direction) in [(0, ShiftDirection::Right), (0x0100, ShiftDirection::Left)] {
-                pair(
-                    0xe0d0 | code << 9 | bit | n,
-                    &[],
-                    I::ShiftMemory {
-                        operation,
-                        direction,
-                        destination: Ea::AddressIndirect(addr),
-                    },
-                );
                 for (s, size) in (0..).zip([Size::Byte, Size::Word, Size::Long]) {
                     for (q, r) in (0..).zip(D) {
                         let amount = if q == 0 { 8 } else { q as u8 };
@@ -245,17 +270,6 @@ fn shifts_bits_and_paired_arithmetic() {
                 }
             }
         }
-        // A dynamic BTST with immediate EA has one byte-sized extension
-        // (one word on the wire). Neither form of SBCD has an extension.
-        pair(
-            0x013c | n << 9,
-            &[0x25],
-            I::Bit {
-                operation: BitOperation::Test,
-                bit_number: BitNumber::DataRegister(destination),
-                destination: Ea::Immediate(Immediate::Byte(0x25)),
-            },
-        );
         for (m, src) in (0..).zip(D) {
             let fields = n << 9 | m;
             for (bit, operands) in [
@@ -276,30 +290,6 @@ fn shifts_bits_and_paired_arithmetic() {
             ] {
                 pair(0x8100 | fields | bit, &[], I::SubtractDecimal { operands });
                 pair(0xc100 | fields | bit, &[], I::AddDecimal { operands });
-            }
-            let source = Ea::DataRegister(src);
-            for (bit, mul, div) in [
-                (0, MultiplicationSign::Unsigned, DivisionSign::Unsigned),
-                (0x100, MultiplicationSign::Signed, DivisionSign::Signed),
-            ] {
-                pair(
-                    0xc0c0 | bit | fields,
-                    &[],
-                    I::Multiply {
-                        sign: mul,
-                        source,
-                        destination,
-                    },
-                );
-                pair(
-                    0x80c0 | bit | fields,
-                    &[],
-                    I::Divide {
-                        sign: div,
-                        source,
-                        destination,
-                    },
-                );
             }
         }
     }
