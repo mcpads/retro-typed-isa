@@ -1,6 +1,4 @@
 use std::collections::BTreeMap;
-use typed_isa_core::StaticSemantics;
-
 use typed_isa_core::InstructionBytes;
 
 use crate::{
@@ -109,6 +107,41 @@ impl Assembler {
         &self,
         origin: crate::CodeLocation,
     ) -> Result<AssembledProgram, AssemblerError> {
+        let layout = self.resolve_layout(origin)?;
+        let placed_instructions =
+            verify_placed_program(layout.bytes(), origin).map_err(|error| match error {
+                ProgramVerificationError::Semantics { source, .. } => {
+                    AssemblerError::Semantics(source)
+                }
+                other => AssemblerError::Verify(other),
+            })?;
+        let instruction_spans: Vec<InstructionSpan> = placed_instructions
+            .iter()
+            .map(|placed| InstructionSpan {
+                offset: placed.offset,
+                location: placed.location,
+                bytes: InstructionBytes::new(
+                    layout.bytes[placed.offset..placed.offset + placed.byte_len].to_vec(),
+                )
+                .expect("encoded V30 instructions are non-empty"),
+                instruction: placed.instruction.clone(),
+            })
+            .collect();
+        for (span, placed) in instruction_spans.iter().zip(&placed_instructions) {
+            layout.check_transfer(&instruction_spans, span, &placed.control_flow)?;
+        }
+        Ok(AssembledProgram {
+            layout,
+            instruction_spans,
+            placed_instructions,
+        })
+    }
+
+    /// Resolves shared V-series bytes and labels for a CPU-specific assembler.
+    ///
+    /// The result has no execution or local control-flow guarantee. Use
+    /// [`Self::assemble`] to obtain a checked V30 program.
+    pub fn resolve_layout(&self, origin: CodeLocation) -> Result<ResolvedLayout, AssemblerError> {
         let mut resolved_labels = Vec::new();
         let (labels, byte_len) = self.collect_labels()?;
         crate::analysis::ensure_segment_capacity(origin, byte_len)
@@ -169,20 +202,6 @@ impl Assembler {
             );
         }
 
-        let placed_instructions =
-            verify_placed_program(&bytes, origin).map_err(AssemblerError::Verify)?;
-        let instruction_spans: Vec<InstructionSpan> = placed_instructions
-            .iter()
-            .map(|placed| InstructionSpan {
-                offset: placed.offset,
-                location: placed.location,
-                bytes: InstructionBytes::new(
-                    bytes[placed.offset..placed.offset + placed.byte_len].to_vec(),
-                )
-                .expect("encoded V30 instructions are non-empty"),
-                instruction: placed.instruction.clone(),
-            })
-            .collect();
         for (name, offset) in labels {
             let off = u16::try_from(offset)
                 .ok()
@@ -203,40 +222,10 @@ impl Assembler {
             });
         }
         resolved_labels.sort_by(|left, right| left.name.cmp(&right.name));
-        for span in &instruction_spans {
-            let point = crate::AnalysisPoint::new(span.location, crate::InterruptState::Unknown);
-            let flow = crate::V30::semantics(&span.instruction, &point)
-                .map_err(AssemblerError::Semantics)?
-                .control_flow;
-            let Some((&target, kind)) = flow.action.direct_transfer() else {
-                continue;
-            };
-            let target_location = target.location;
-            let site = typed_isa_core::LocalControlSite {
-                offset: span.offset,
-                source: span.location,
-                target: target_location,
-                kind,
-            };
-            let target_offset = (target_location.seg == origin.seg)
-                .then(|| target_location.off.checked_sub(origin.off))
-                .flatten()
-                .map(usize::from);
-            let _destination = typed_isa_core::validate_local_control_target::<_, _, ()>(
-                &instruction_spans,
-                &resolved_labels,
-                bytes.len(),
-                target_offset,
-                site,
-            )
-            .map_err(|error| AssemblerError::LocalControl(Box::new(error)))?;
-        }
-        Ok(AssembledProgram {
-            resolved_labels,
+        Ok(ResolvedLayout {
             origin,
+            resolved_labels,
             bytes,
-            instruction_spans,
-            placed_instructions,
         })
     }
 
@@ -292,11 +281,81 @@ fn relative_displacement(offset: usize, instruction_len: usize, target: usize) -
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// Verified native V30 bytes, labels, and placed-instruction metadata.
-pub struct AssembledProgram {
-    resolved_labels: Vec<typed_isa_core::ResolvedLabel<crate::CodeLocation>>,
+/// Shared V-series bytes and labels, before CPU-specific verification.
+pub struct ResolvedLayout {
+    resolved_labels: Vec<typed_isa_core::ResolvedLabel<CodeLocation>>,
     origin: CodeLocation,
     bytes: Vec<u8>,
+}
+
+impl ResolvedLayout {
+    /// Borrow all user-defined labels in name order, including data and end labels.
+    pub fn resolved_labels(&self) -> &[typed_isa_core::ResolvedLabel<crate::CodeLocation>] {
+        &self.resolved_labels
+    }
+
+    /// Returns the code location of the first byte.
+    pub fn origin(&self) -> crate::CodeLocation {
+        self.origin
+    }
+
+    /// Returns the canonical representative bytes.
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// Consumes the layout and returns its bytes.
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
+    }
+
+    /// Returns a resolved label code location.
+    pub fn label_location(&self, label: &str) -> Option<crate::CodeLocation> {
+        self.resolved_labels
+            .binary_search_by(|binding| binding.name.as_str().cmp(label))
+            .ok()
+            .map(|index| self.resolved_labels[index].location)
+    }
+
+    /// Checks one CPU-specific direct transfer against this layout.
+    /// The caller supplies the verified spans and the flow for the given span.
+    pub fn check_transfer<I>(
+        &self,
+        spans: &[typed_isa_core::InstructionSpan<CodeLocation, I>],
+        span: &typed_isa_core::InstructionSpan<CodeLocation, I>,
+        flow: &ControlFlow,
+    ) -> Result<(), AssemblerError> {
+        let Some((&target, kind)) = flow.action.direct_transfer() else {
+            return Ok(());
+        };
+        let target_location = target.location;
+        let site = typed_isa_core::LocalControlSite {
+            offset: span.offset,
+            source: span.location,
+            target: target_location,
+            kind,
+        };
+        let target_offset = (target_location.seg == self.origin.seg)
+            .then(|| target_location.off.checked_sub(self.origin.off))
+            .flatten()
+            .map(usize::from);
+        let _destination = typed_isa_core::validate_local_control_target::<_, _, ()>(
+            spans,
+            &self.resolved_labels,
+            self.bytes.len(),
+            target_offset,
+            site,
+        )
+        .map_err(|error| AssemblerError::LocalControl(Box::new(error)))?;
+
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+/// Verified native V30 bytes, labels, and placed-instruction metadata.
+pub struct AssembledProgram {
+    layout: ResolvedLayout,
     instruction_spans: Vec<InstructionSpan>,
     placed_instructions: Vec<PlacedInstruction>,
 }
@@ -307,22 +366,22 @@ pub type InstructionSpan = typed_isa_core::InstructionSpan<CodeLocation, Instruc
 impl AssembledProgram {
     /// Borrow all user-defined labels in name order, including data and end labels.
     pub fn resolved_labels(&self) -> &[typed_isa_core::ResolvedLabel<crate::CodeLocation>] {
-        &self.resolved_labels
+        self.layout.resolved_labels()
     }
 
-    /// Performs the origin operation.
+    /// Returns the code location of the first byte.
     pub fn origin(&self) -> crate::CodeLocation {
-        self.origin
+        self.layout.origin()
     }
 
     /// Returns the canonical representative bytes.
     pub fn bytes(&self) -> &[u8] {
-        &self.bytes
+        self.layout.bytes()
     }
 
     /// Consumes the assembled program and returns its bytes.
     pub fn into_bytes(self) -> Vec<u8> {
-        self.bytes
+        self.layout.into_bytes()
     }
 
     /// Returns verified instruction placements.
@@ -336,11 +395,8 @@ impl AssembledProgram {
     }
 
     /// Returns a resolved label code location.
-    pub fn label_location(&self, label: &str) -> Option<crate::CodeLocation> {
-        self.resolved_labels
-            .binary_search_by(|binding| binding.name.as_str().cmp(label))
-            .ok()
-            .map(|index| self.resolved_labels[index].location)
+    pub fn label_location(&self, label: &str) -> Option<CodeLocation> {
+        self.layout.label_location(label)
     }
 }
 
@@ -400,6 +456,3 @@ pub enum AssemblerError {
     /// The verify form.
     Verify(ProgramVerificationError),
 }
-
-#[allow(dead_code)]
-fn _keep_control_flow_name(_: ControlFlow) {}

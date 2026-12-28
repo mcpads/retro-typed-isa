@@ -1,8 +1,7 @@
 use crate::{
-    AnalysisPoint, CodeLocation, DecodeError, Instruction, InterruptState, V30, decode_bytes,
+    AnalysisPoint, CodeLocation, DecodeError, Instruction, InterruptState, decode_bytes,
     encode_bytes,
 };
-use typed_isa_core::StaticSemantics;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// A verified instruction, its segment-relative offset, and control-flow effect.
@@ -40,11 +39,12 @@ pub fn verify_placed_program(
         if reencoded != instruction_bytes {
             return Err(ProgramVerificationError::NonCanonicalEncoding { location });
         }
-        let control_flow = V30::semantics(
+        let control_flow = crate::semantics::for_extent(
             &decoded.instruction,
-            &AnalysisPoint::new(location, InterruptState::Unknown),
+            AnalysisPoint::new(location, InterruptState::Unknown),
+            decoded.byte_len,
         )
-        .expect("a canonically re-encoded instruction has static semantics")
+        .map_err(|source| ProgramVerificationError::Semantics { location, source })?
         .control_flow;
         instructions.push(PlacedInstruction {
             location,
@@ -71,6 +71,14 @@ pub(crate) fn ensure_segment_capacity(
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 /// Failure returned while decoding and verifying a placed native V30 byte stream.
 pub enum ProgramVerificationError {
+    /// An encodable instruction violates a V30 execution constraint.
+    #[error("invalid instruction at {location:?}: {source}")]
+    Semantics {
+        /// The affected code location.
+        location: CodeLocation,
+        /// Reason the instruction cannot supply sound static facts.
+        source: crate::SemanticError,
+    },
     #[error("program at {origin:?} with {byte_len} bytes crosses the 64 KiB code segment")]
     /// The code segment boundary form.
     CodeSegmentBoundary {

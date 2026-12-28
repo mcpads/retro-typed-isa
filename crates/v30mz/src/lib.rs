@@ -375,6 +375,13 @@ impl typed_isa_core::StaticSemantics for V30Mz {
     ) -> typed_isa_core::DecodedSemanticsResult<Self> {
         use typed_isa_core::SourceSemanticsError as Error;
         check_primary(source).map_err(Error::Decode)?;
+        if first_primary_opcode(source) == Some(0x9b) {
+            let decoded = <Self as typed_isa_core::TypedIsa>::decode_one(source, &at.location)
+                .map_err(Error::Decode)?;
+            let facts =
+                semantics::poll(at, decoded.source().len().get() - 1).map_err(Error::Semantics)?;
+            return Ok((decoded, facts));
+        }
         let (base, facts) =
             v30::V30::decode_with_semantics(source, at).map_err(|error| match error {
                 Error::Decode(e) => Error::Decode(base_decode_error(e)),
@@ -449,7 +456,7 @@ pub fn verify_placed_program(
             decoded.instruction(),
             &AnalysisPoint::new(location, InterruptState::Unknown),
         )
-        .expect("a canonically re-encoded V30MZ instruction has static semantics")
+        .map_err(|source| ProgramVerificationError::Semantics { location, source })?
         .control_flow;
         let byte_len = decoded.byte_len();
         instructions.push(PlacedInstruction {
@@ -467,6 +474,14 @@ pub fn verify_placed_program(
 /// A fail-closed reason that a placed V30MZ program was not statically verified.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ProgramVerificationError {
+    /// The instruction cannot supply static execution facts.
+    #[error("invalid instruction at {location:?}: {source}")]
+    Semantics {
+        /// The affected code location.
+        location: CodeLocation,
+        /// CPU-specific error at the instruction.
+        source: SemanticError,
+    },
     /// The program extends past the end of its starting 64 KiB code segment.
     #[error("program at {origin:?} with {byte_len} bytes crosses the 64 KiB code segment")]
     CodeSegmentBoundary {

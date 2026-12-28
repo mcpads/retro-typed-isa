@@ -68,11 +68,11 @@ impl Assembler {
     ) -> Result<AssembledProgram, AssemblerError> {
         let inner = self
             .inner
-            .assemble(origin)
+            .resolve_layout(origin)
             .map_err(AssemblerError::BaseAssembler)?;
         let instructions =
             verify_placed_program(inner.bytes(), origin).map_err(AssemblerError::Verify)?;
-        let instruction_spans = instructions
+        let instruction_spans: Vec<InstructionSpan> = instructions
             .iter()
             .map(|placed| InstructionSpan {
                 offset: placed.offset,
@@ -84,6 +84,11 @@ impl Assembler {
                 instruction: placed.instruction.clone(),
             })
             .collect();
+        for (span, placed) in instruction_spans.iter().zip(&instructions) {
+            inner
+                .check_transfer(&instruction_spans, span, &placed.control_flow)
+                .map_err(AssemblerError::BaseAssembler)?;
+        }
         Ok(AssembledProgram {
             inner,
             instruction_spans,
@@ -95,7 +100,7 @@ impl Assembler {
 /// Canonically encoded V30MZ bytes and their verified placement metadata.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AssembledProgram {
-    inner: v30::AssembledProgram,
+    inner: v30::ResolvedLayout,
     instruction_spans: Vec<InstructionSpan>,
     placed_instructions: Vec<PlacedInstruction>,
 }

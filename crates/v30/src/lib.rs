@@ -26,7 +26,7 @@ mod selector;
 mod semantics;
 
 pub use analysis::{PlacedInstruction, ProgramVerificationError, verify_placed_program};
-pub use assembler::{AssembledProgram, Assembler, AssemblerError, InstructionSpan};
+pub use assembler::{AssembledProgram, Assembler, AssemblerError, InstructionSpan, ResolvedLayout};
 pub use expected_write::ExpectedWriteVerifier;
 pub use form::{CanonicalInstruction, InstructionForm, Mnemonic, OperandForm, SemanticPrefix};
 pub use selector::{
@@ -369,7 +369,8 @@ impl typed_isa_core::StaticSemantics for V30 {
     ) -> typed_isa_core::DecodedSemanticsResult<Self> {
         let decoded = <Self as typed_isa_core::TypedIsa>::decode_one(source, &at.location)
             .map_err(typed_isa_core::SourceSemanticsError::Decode)?;
-        let facts = semantics::for_extent(decoded.instruction(), *at, decoded.source().len().get());
+        let facts = semantics::for_extent(decoded.instruction(), *at, decoded.source().len().get())
+            .map_err(typed_isa_core::SourceSemanticsError::Semantics)?;
         Ok((decoded, facts))
     }
 

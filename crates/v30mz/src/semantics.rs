@@ -20,7 +20,23 @@ pub(super) fn analyze(
     instruction: &VSeriesInstruction,
     at: &AnalysisPoint,
 ) -> Result<InstructionSemantics, SemanticError> {
+    if matches!(instruction, VSeriesInstruction::BusLock(inner) if matches!(inner.as_ref(),VSeriesInstruction::Wait))
+    {
+        return poll(at, 1);
+    }
     apply(instruction, at, v30::V30::semantics(instruction, at)?)
+}
+
+// A13761EJ1V0UM00 pp. 14–16, 20. BUSLOCKB stays high for a
+// non-transfer. The wait resumes after the actual prefix run and POLL.
+// Prefixes consume no interrupt-recognition steps of their own.
+pub(super) fn poll(
+    at: &AnalysisPoint,
+    prefixes: usize,
+) -> Result<InstructionSemantics, SemanticError> {
+    let mut opcode = *at;
+    opcode.location.off = opcode.location.off.wrapping_add(prefixes as u16);
+    v30::V30::semantics(&VSeriesInstruction::Wait, &opcode)
 }
 
 pub(super) fn apply(

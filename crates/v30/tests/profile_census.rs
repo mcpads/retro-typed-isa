@@ -71,7 +71,19 @@ fn every_semantic_form_has_a_canonical_typed_byte_vector() {
     for (form, vector) in forms.iter().zip(canonical) {
         assert_eq!(vector.form(), form);
         assert_eq!(encode_bytes(vector.instruction()).unwrap(), vector.bytes());
-        assert_semantics(vector.instruction());
+        // POLL p. 117 forbids the locked encoding in executable code.
+        if vector.bytes() == [0xf0, 0x9b] {
+            let at = AnalysisPoint::new(
+                v30::CodeLocation { seg: 0, off: 0 },
+                InterruptState::Unknown,
+            );
+            assert_eq!(
+                v30::V30::semantics(vector.instruction(), &at),
+                Err(v30::SemanticError::BusLockBeforePoll)
+            );
+        } else {
+            assert_semantics(vector.instruction());
+        }
         let decoded = decode_bytes(vector.bytes()).unwrap();
         assert_eq!(
             InstructionForm::of(&decoded.instruction).as_ref(),

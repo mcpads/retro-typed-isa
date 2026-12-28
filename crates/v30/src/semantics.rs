@@ -244,6 +244,9 @@ pub enum Reference {
 /// Failure to form sound native V-series static facts.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SemanticError {
+    /// NEC 16-bit V Series, POLL, p. 117.
+    #[error("BUSLOCK must not immediately precede POLL on V30")]
+    BusLockBeforePoll,
     /// The typed instruction is not executable in the selected base profile.
     #[error(transparent)]
     Encode(#[from] EncodeError),
@@ -266,7 +269,7 @@ pub(crate) fn semantics(
     at: AnalysisPoint,
 ) -> Result<InstructionSemantics, SemanticError> {
     let byte_len = crate::encode_bytes(instruction)?.len();
-    Ok(for_extent(instruction, at, byte_len))
+    for_extent(instruction, at, byte_len)
 }
 
 // The decoder and encoder each establish a nonempty instruction extent.
@@ -275,7 +278,11 @@ pub(crate) fn for_extent(
     instruction: &Instruction,
     at: AnalysisPoint,
     byte_len: usize,
-) -> InstructionSemantics {
+) -> Result<InstructionSemantics, SemanticError> {
+    if matches!(instruction, Instruction::BusLock(inner) if matches!(inner.as_ref(),Instruction::Wait))
+    {
+        return Err(SemanticError::BusLockBeforePoll);
+    }
     let next = successor(instruction, at, advance(at.location, byte_len));
     let mut accesses = Vec::new();
     let mut references = Vec::new();
@@ -287,11 +294,11 @@ pub(crate) fn for_extent(
         &mut accesses,
         &mut references,
     );
-    InstructionSemantics {
+    Ok(InstructionSemantics {
         control_flow: control_flow(instruction, at, next),
         location_accesses: accesses,
         static_references: references,
-    }
+    })
 }
 
 fn successor(
