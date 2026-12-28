@@ -150,8 +150,10 @@ pub enum OffsetAddress {
     StringSource(AddressSize),
     /// Destination index selected by the instruction address size.
     StringDestination(AddressSize),
-    /// `BX + zero-extended AL` used by `xlat`.
+    /// `BX + zero-extended AL` modulo 2^16 for 16-bit-address `xlat`.
     Translate,
+    /// `EBX + zero-extended AL` modulo 2^32 for 32-bit-address `xlat`.
+    Translate32,
 }
 
 /// Symbolic segmented 80386 memory storage.
@@ -770,7 +772,7 @@ fn derive_accesses(
             port_accesses(instruction, at, accesses, references)
         }
         Operation::String { operation, width } => {
-            string_accesses(instruction, operation, width, accesses)
+            string_accesses(instruction, at, operation, width, accesses)
         }
         Operation::SetCondition(condition) => {
             read_condition(accesses, condition, AccessOccurrence::Always);
@@ -1869,6 +1871,7 @@ fn port_accesses(
 
 fn string_accesses(
     instruction: &Instruction,
+    at: AnalysisPoint,
     operation: StringOperation,
     width: OperandSize,
     accesses: &mut Vec<LocationAccess<Location>>,
@@ -1893,7 +1896,7 @@ fn string_accesses(
         .effective_segment()
         .unwrap_or(SegmentRegister::Ds);
     let source = Location::Memory(MemoryLocation {
-        segment: SegmentSelection::Register(source_segment),
+        segment: segment_selection(source_segment, at),
         offset: OffsetAddress::StringSource(address_size),
         extent: MemoryExtent::Operand(MemoryWidth::from(width)),
     });
@@ -2121,9 +2124,15 @@ fn translate_accesses(
         .prefixes()
         .effective_segment()
         .unwrap_or(SegmentRegister::Ds);
-    let base = match effective_address_size(instruction) {
-        AddressSize::Bits16 => GeneralRegister::Word(Register16::Bx),
-        AddressSize::Bits32 => GeneralRegister::Doubleword(Register32::Ebx),
+    let (base, offset) = match effective_address_size(instruction) {
+        AddressSize::Bits16 => (
+            GeneralRegister::Word(Register16::Bx),
+            OffsetAddress::Translate,
+        ),
+        AddressSize::Bits32 => (
+            GeneralRegister::Doubleword(Register32::Ebx),
+            OffsetAddress::Translate32,
+        ),
     };
     for register in [base, GeneralRegister::Byte(Register8::Al)] {
         read(
@@ -2140,8 +2149,8 @@ fn translate_accesses(
     read(
         accesses,
         Location::Memory(MemoryLocation {
-            segment: SegmentSelection::Register(segment),
-            offset: OffsetAddress::Translate,
+            segment: segment_selection(segment, at),
+            offset,
             extent: MemoryExtent::Operand(MemoryWidth::Byte),
         }),
         AccessOccurrence::Always,
@@ -2151,7 +2160,6 @@ fn translate_accesses(
         Location::GeneralRegister(GeneralRegister::Byte(Register8::Al)),
         AccessOccurrence::Always,
     );
-    let _ = at;
 }
 
 fn store_ah_into_flags(accesses: &mut Vec<LocationAccess<Location>>) {
