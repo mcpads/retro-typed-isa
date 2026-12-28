@@ -256,6 +256,14 @@ Crate source for [`r5900`](../../crates/r5900/src/lib.rs)
 extensions, COP0, COP1, and VU0 macro-mode COP2 forms in the declared manuals. A
 direct code location is an aligned 32-bit EE address.
 
+`MFC0` and `MTC0` with selector zero and register 24 or 25 encode the
+named BPC or performance control transfers. Decoding chooses the named
+form. Both spellings report the same storage, including for
+`storage_relation` queries using `SystemControlRegister::Debug` or
+`SystemControlRegister::Performance`. See [EE Core User's Manual,
+Table 3-1](https://docs.alexrp.com/mips/ee.pdf#page=62) and
+[the alias tests](../../crates/r5900/tests/cop0_aliases.rs).
+
 Use `Operands::TwoGeneral { destination, source }` for PEXT5 and PPAC5.
 Both use `rd, rt`, require `rs = 0`, and access 128-bit registers.
 PLZCW uses the same Rust operand type with `rd, rs`, requires `rt = 0`,

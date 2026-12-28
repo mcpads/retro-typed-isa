@@ -732,20 +732,13 @@ fn instruction_accesses(
             add_address_reference(references, *base, *offset);
         }
         Operands::SystemControl { general, control } => {
+            let location = system_control_location(*control);
             if form == InstructionForm::Mfc0 {
-                read(
-                    accesses,
-                    Location::SystemControl(*control),
-                    AccessOccurrence::Always,
-                );
+                read(accesses, location, AccessOccurrence::Always);
                 write_gpr(accesses, *general, 8, AccessOccurrence::Always);
             } else {
                 read_gpr(accesses, *general, 8);
-                write(
-                    accesses,
-                    Location::SystemControl(*control),
-                    AccessOccurrence::Always,
-                );
+                write(accesses, location, AccessOccurrence::Always);
             }
         }
         Operands::Performance { general, counter } => {
@@ -2254,12 +2247,27 @@ fn add_reference(
     }
 }
 
+// MFC0 and MTC0 have zero in the low eleven bits. For rd=24 or
+// rd=25 this selects BPC or the performance event specifier.
+fn system_control_location(register: SystemControlRegister) -> Location {
+    match register {
+        SystemControlRegister::Debug => Location::Debug(DebugRegister::BreakpointControl),
+        SystemControlRegister::Performance => Location::PerformanceControl,
+        _ => Location::SystemControl(register),
+    }
+}
+
 pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRelation {
     use StorageRelation::*;
     if left == right {
         return Same;
     }
     match (left, right) {
+        (Location::SystemControl(reg), other) | (other, Location::SystemControl(reg))
+            if system_control_location(*reg) == *other =>
+        {
+            Same
+        }
         (Location::General(left), Location::General(right)) if left.register == right.register => {
             range_relation(
                 left.byte_offset,
