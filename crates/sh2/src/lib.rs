@@ -90,6 +90,15 @@ impl typed_isa_core::StaticSemantics for Sh2 {
         semantics::semantics(instruction, *at)
     }
 
+    fn refine_delay_slot(
+        transfer: &Instruction,
+        slot: &Instruction,
+        at: &CodeLocation,
+        facts: &mut InstructionSemantics,
+    ) -> Result<(), SemanticError> {
+        semantics::refine_delay_slot(transfer, slot, *at, facts)
+    }
+
     fn storage_relation(
         left: &Self::Location,
         right: &Self::Location,

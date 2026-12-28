@@ -270,4 +270,36 @@ pub(super) fn compare(rows: &mut Rows) {
             }
         }
     }
+    for pc in [u32::MAX - 3, u32::MAX - 1] {
+        for first in [0x8d00, 0x8f00] {
+            for owner in first..=first + 255 {
+                for op in [0x9300, 0x93ff, 0xd500, 0xd5ff, 0xc700, 0xc7ff] {
+                    rows.check(
+                        "sh2-slot",
+                        &[pc, owner.into(), op.into()],
+                        sh2_slot(pc, owner, op),
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn sh2_slot(pc: u32, owner: u16, op: u16) -> Vec<u32> {
+    use sh2::{Reference, SemanticError::UnresolvedSlotAddress, Sh2, decode_word};
+    let at = pc.wrapping_add(2);
+    let transfer = decode_word(owner).unwrap();
+    let slot = decode_word(op).unwrap();
+    let mut facts = Sh2::semantics(&slot, &at).unwrap();
+    match Sh2::refine_delay_slot(&transfer, &slot, &at, &mut facts) {
+        Err(UnresolvedSlotAddress { location }) if location == at => vec![0],
+        Err(e) => panic!("{e}"),
+        Ok(()) => {
+            assert_eq!(facts.static_references.len(), 1);
+            match facts.static_references[0].target {
+                Reference::Memory { address, byte_len } => vec![1, byte_len.into(), address],
+                Reference::Address(address) => vec![1, 0, address],
+            }
+        }
+    }
 }

@@ -8,6 +8,7 @@ def main : IO Unit := do
   wdc
   conversions
   superhEffects
+  sh2Slots
   multiple
   interrupts
   vfpu

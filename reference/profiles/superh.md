@@ -27,6 +27,23 @@ references under the architecture's alignment rules. Direct branches and linked
 transfers produce code targets. Every 16-bit word has an exact assigned-or-reserved
 classification, while placement errors remain errors.
 
+**PC-relative slots.** [MOV.W and MOV.L](https://www.renesas.com/en/document/mas/sh-1sh-2sh-dsp-software-manual#page=218)
+and [MOVA](https://www.renesas.com/en/document/mas/sh-1sh-2sh-dsp-software-manual#page=229)
+use the address after the slot's transfer plus two. For an ordinary
+instruction use `literal_pool_address(location)`. For a known successor use
+`delay_slot_literal_address(destination)`. Apply longword alignment **after**
+adding two. At 0x1000, `BRA 0x1020` with `MOV.W @(1,PC),R0` in its
+slot reads 0x1024. Executing the same load normally at 0x1002 reads 0x1008.
+
+[Slot propagation](../analysis/flow.md) updates both the memory operand and
+the static reference. It returns `UnresolvedSlotAddress` for an indirect
+destination or when BT/S or BF/S can produce two different effective
+addresses. The [register analysis](../../crates/program-analysis/src/profiles.rs)
+still excludes PC-relative slots because its literal pool lookup operates
+on ordinary instruction locations. Both SuperH profiles reject the
+[forbidden slot forms](https://www.renesas.com/en/document/mas/sh-1sh-2sh-dsp-software-manual#page=144)
+during slot propagation.
+
 **Semantic gate.** The manual instruction list supplies the form denominator and
 independent access facts. The gate includes every implicit register update and
 delay-slot restriction; an exhaustive match over the production instruction enum is
@@ -45,7 +62,8 @@ Neither a typed operation from another profile nor a correctly aligned
 address establishes defined FPU behavior. The
 [slot illegal instruction list](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=130)
 also prohibits both register and post-increment loads of SR in any delay
-slot. The unconditional slot check does not prove execution privilege.
+slot. SH-4 prohibits even the PC-relative MOV and MOVA forms allowed
+on SH-2. The unconditional slot check does not prove execution privilege.
 
 **Profile boundary and state.** The four `Sh4Pr*Sz*` profiles make FPSCR.PR and
 FPSCR.SZ part of instruction identity. SR.MD/RB and FPSCR.FR are required semantic

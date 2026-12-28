@@ -420,3 +420,20 @@ fn fp_bank_must_agree_at_rte_and_survive_the_integer_bank_restore() {
     check!(Sh4Pr0Sz0);
     check!(Sh4Pr0Sz1);
 }
+
+// Renesas SH-4 Software Manual p. 130. A permissive caller cannot
+// make a PC-relative MOV or MOVA valid in an executed branch slot.
+#[test]
+fn flow_rejects_pc_relative_slots_with_an_unrestricted_caller_policy() {
+    use sh4::Sh4Profile;
+    use typed_isa_core::FlowGraph;
+    let at = point(GeneralRegisterBank::Banked, FloatBank::Primary);
+    for word in [0x9200, 0xd3ff, 0xc701] {
+        let op = sh4::decode_word(word, sh4::Sh4Pr0Sz0::FPSCR).unwrap();
+        let code = [(0x1000, Instruction::Bra { disp: 14 }), (0x1002, op)];
+        assert!(
+            FlowGraph::<Sh4Pr0Sz0>::propagate_with_slots(&code, at, |_, _| true).is_err(),
+            "{word:04x}"
+        );
+    }
+}

@@ -1549,32 +1549,26 @@ impl Instruction {
         }
     }
 
-    /// Compute the literal pool address for PC-relative load instructions.
-    ///
-    /// `pc` is the address of this instruction itself.
+    /// Effective address of a PC-relative MOV.W, MOV.L or MOVA at an
+    /// ordinary instruction location. For an executed delay slot use
+    /// [`Self::delay_slot_literal_address`].
     pub fn literal_pool_address(&self, location: crate::CodeLocation) -> Option<u32> {
-        let pc = location;
+        self.pc_operand(location.wrapping_add(4))
+    }
+
+    /// Effective address in an executed delay slot. Supply the actual
+    /// destination of the delayed transfer (the next sequential instruction
+    /// after the slot if the branch falls through).
+    pub fn delay_slot_literal_address(&self, destination: crate::CodeLocation) -> Option<u32> {
+        self.pc_operand(destination.wrapping_add(2))
+    }
+
+    fn pc_operand(&self, pc: u32) -> Option<u32> {
         match self {
-            Self::MovLPcRel { disp, .. } => {
-                // addr = (PC & 0xFFFFFFFC) + 4 + disp * 4
-                Some(
-                    (pc & 0xFFFF_FFFC)
-                        .wrapping_add(4)
-                        .wrapping_add(u32::from(*disp) * 4),
-                )
+            Self::MovLPcRel { disp, .. } | Self::Mova { disp } => {
+                Some((pc & !3).wrapping_add(u32::from(*disp) * 4))
             }
-            Self::MovWPcRel { disp, .. } => {
-                // addr = PC + 4 + disp * 2  (no alignment)
-                Some(pc.wrapping_add(4).wrapping_add(u32::from(*disp) * 2))
-            }
-            Self::Mova { disp } => {
-                // addr = (PC & 0xFFFFFFFC) + 4 + disp * 4
-                Some(
-                    (pc & 0xFFFF_FFFC)
-                        .wrapping_add(4)
-                        .wrapping_add(u32::from(*disp) * 4),
-                )
-            }
+            Self::MovWPcRel { disp, .. } => Some(pc.wrapping_add(u32::from(*disp) * 2)),
             _ => None,
         }
     }

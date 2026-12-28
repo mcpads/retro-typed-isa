@@ -64,4 +64,21 @@ def superhEffects : IO Unit := do
         for code in [:8] do
           row "sh-update" [bank,m,n,code] (integer bank m n code)
 
+-- BT/S and BF/S at the last two aligned halfwords. The fallthrough
+-- and taken paths can be on different sides of the address-space seam.
+def sh2Slots : IO Unit := do
+  for pc in [0xfffffffc,0xfffffffe] do
+    let fall : Int := (pc/2 : Nat) + 2
+    for owner in [0x8d00,0x8f00] do
+      for field in [:256] do
+        let d := if field < 128 then (field : Int) else (field : Int) - 256
+        for op in [0x9300,0xd500,0xc700] do
+          for offset in [(0 : Nat),255] do
+            let aligned := op != 0x9300
+            let base := literal fall offset aligned
+            let taken := literal (fall+d) offset aligned
+            let bytes := if op == 0xc700 then 0 else if aligned then 4 else 2
+            row "sh2-slot" [pc,owner+field,op+offset]
+              (if base == taken then [1,bytes,base.toNat] else [0])
+
 end EffectInputs

@@ -59,6 +59,14 @@ for each bank. [Operand proofs](../crates/program-analysis/src/proofs/operands.r
 start with the two typed addresses and check both MAC reads including
 overflow, misalignment and unresolved low-register SH-4 banks.
 
+For [SH-2 PC-relative slots](../reference/profiles/superh.md#sh-2), Lean
+proves exactly when BT/S and BF/S yield a shared address modulo 2³².
+MOV.W requires zero displacement. A longword form can also coincide
+when the two destination addresses differ by two bytes. The 6,144 rows
+exercise every signed branch byte at both halfword alignments across
+wraparound, with literal fields zero and 255. [Kani](../crates/sh2/src/semantics/effects.rs)
+quantifies over aligned destinations and all literal fields.
+
 ## Stack and frame operations
 
 [StackEffects](lean/Proofs/StackEffects.lean) and the

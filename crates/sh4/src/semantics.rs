@@ -310,6 +310,11 @@ pub enum SemanticError {
         /// The form rejected by profile validation.
         form: crate::InstructionForm,
     },
+    /// The form cannot execute in a delayed transfer's slot.
+    IllegalDelaySlot {
+        /// Address occupied by the instruction in the slot.
+        location: CodeLocation,
+    },
     /// Analysis point decode state belongs to another exact SH-4 profile.
     ProfileStateMismatch {
         /// State required by the selected profile.
@@ -334,6 +339,9 @@ impl fmt::Display for SemanticError {
                     formatter,
                     "SH-4 {form:?} is invalid in the selected profile"
                 )
+            }
+            Self::IllegalDelaySlot { location } => {
+                write!(formatter, "illegal SH-4 delay slot at {location:#010x}")
             }
             Self::ProfileStateMismatch { expected, actual } => write!(
                 formatter,

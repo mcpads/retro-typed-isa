@@ -63,6 +63,10 @@ sign-extended for VR4300, is `0x8ffffffc`. The separate COP1 products use
   classify all 65,536 words per profile. The latter checks all four
   PR/SZ combinations. [F-group effects](modes/sh4_banks.rs) cross the
   general and floating banks, including unknown bank selections.
+  [Slot checks](modes/superh_slots.rs) classify each word again under a
+  delayed branch and cross the four SH-2 direct delayed branch fields
+  with the three PC-relative operands at two boundary PCs. See the
+  [proofs and effect rows](effects.md#sh-2-and-sh-4).
 - [Thumb](identity/arm.rs) uses both halfword placements on both CPUs.
   [Long branches](modes/arm.rs) check all 2,048² high and low field pairs
   for BL and BLX, the forbidden low bit and incomplete sequences.

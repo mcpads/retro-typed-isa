@@ -67,4 +67,26 @@ theorem distinct (f : Nat → Nat) (m n w : Nat) (hne : m ≠ n) :
 theorem preserve (f : Nat → Nat) (m n w r : Nat) (a : m ≠ r) (b : n ≠ r) :
     afterMac f m n w r = f r := by simp [afterMac, advance, a,b]
 
+-- SH-2 MOV / MOVA. Measure destinations in halfwords. After adding
+-- one halfword, MOV.L and MOVA use the start of its containing longword.
+-- Quantify over signed mathematical addresses, then serialize modulo 2^32.
+def literal (dest disp : Int) (aligned : Bool) : Int :=
+  if aligned then (4 * ((dest + 1) / 2 + disp)) % 4294967296
+  else (2 * (dest + 1 + disp)) % 4294967296
+
+-- Two possible successors of BT/S or BF/S can be merged for MOV.W
+-- only for displacement zero.
+theorem word_agreement (fall disp d : Int) (lo : -128 ≤ d) (hi : d < 128) :
+    literal (fall+d) disp false = literal fall disp false ↔ d = 0 := by
+  simp only [literal, Bool.false_eq_true, ↓reduceIte]
+  omega
+
+-- A transfer by one halfword in the right direction is also harmless
+-- for the aligned forms. This includes the word containing address zero.
+theorem long_agreement (fall disp d : Int) (lo : -128 ≤ d) (hi : d < 128) :
+    literal (fall+d) disp true = literal fall disp true ↔
+      d = 0 ∨ (d = 1 ∧ fall % 2 = 1) ∨ (d = -1 ∧ fall % 2 = 0) := by
+  simp only [literal, ↓reduceIte]
+  omega
+
 end SuperHEffects

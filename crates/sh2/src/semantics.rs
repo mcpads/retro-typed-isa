@@ -1,5 +1,8 @@
 //! Complete static meaning for the Hitachi SH-2 profile.
 
+#[cfg(kani)]
+mod effects;
+
 use typed_isa_core::{
     AccessKind, AccessOccurrence, ControlAction, ControlBoundary, ControlTarget, DelaySlot,
     DelaySlotExecution, LocationAccess, ReferenceKind, StaticReference, StorageRelation,
@@ -131,6 +134,18 @@ pub enum SemanticError {
         /// Rejected code location.
         location: CodeLocation,
     },
+    /// The instruction is one of the prohibited SH-2 slot forms.
+    #[error("illegal SH-2 delay slot at {location:#010x}")]
+    IllegalDelaySlot {
+        /// Address occupied by the instruction in the slot.
+        location: CodeLocation,
+    },
+    /// A PC-relative slot has no single statically determined address.
+    #[error("SH-2 delay slot at {location:#010x} needs a known PC-relative address")]
+    UnresolvedSlotAddress {
+        /// Address occupied by the instruction in the slot.
+        location: CodeLocation,
+    },
     /// The instruction's fields have no encoding in the SH-2 profile.
     #[error(transparent)]
     Encoding(#[from] crate::EncodeError),
@@ -169,6 +184,59 @@ pub(crate) fn semantics(
         location_accesses,
         static_references,
     })
+}
+
+// SH-1/SH-2/SH-DSP Software Manual pp. 144, 218 and 229. Only the
+// PC-relative operand changes. The point, ordinary successor, and
+// register effects still belong to the actual slot.
+fn slot_address(
+    transfer: &Instruction,
+    slot: &Instruction,
+    location: CodeLocation,
+) -> Result<Option<u32>, SemanticError> {
+    let Some(sequential) = slot.delay_slot_literal_address(location.wrapping_add(2)) else {
+        return Ok(None);
+    };
+    let unresolved = SemanticError::UnresolvedSlotAddress { location };
+    let address = transfer
+        .branch_target(location.wrapping_sub(2))
+        .and_then(|dest| slot.delay_slot_literal_address(dest))
+        .ok_or(unresolved)?;
+    if matches!(transfer, Instruction::Bts { .. } | Instruction::Bfs { .. })
+        && sequential != address
+    {
+        return Err(unresolved);
+    }
+    Ok(Some(address))
+}
+
+pub(crate) fn refine_delay_slot(
+    transfer: &Instruction,
+    slot: &Instruction,
+    location: CodeLocation,
+    facts: &mut InstructionSemantics,
+) -> Result<(), SemanticError> {
+    if slot.is_illegal_delay_slot() {
+        return Err(SemanticError::IllegalDelaySlot { location });
+    }
+    let Some(address) = slot_address(transfer, slot, location)? else {
+        return Ok(());
+    };
+    for access in &mut facts.location_accesses {
+        if let Location::Memory(MemoryLocation {
+            addressing: Addressing::PcRelative(old),
+            ..
+        }) = &mut access.location
+        {
+            *old = address;
+        }
+    }
+    for reference in &mut facts.static_references {
+        match &mut reference.target {
+            Reference::Address(old) | Reference::Memory { address: old, .. } => *old = address,
+        }
+    }
+    Ok(())
 }
 
 fn control_flow(instruction: &Instruction, at: CodeLocation) -> ControlFlow {

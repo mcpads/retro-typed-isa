@@ -31,6 +31,7 @@ mod nec;
 mod psp_prefix;
 mod psp_slots;
 mod sh4_banks;
+mod superh_slots;
 mod tlcs;
 mod vfpu_repeat;
 mod vfpu_storage;

@@ -140,6 +140,20 @@ macro_rules! implement_profile {
                 semantics::semantics::<Self>(instruction, *at)
             }
 
+            fn refine_delay_slot(
+                _transfer: &Instruction,
+                slot: &Instruction,
+                at: &AnalysisPoint,
+                _facts: &mut InstructionSemantics,
+            ) -> Result<(), SemanticError> {
+                if slot.is_illegal_delay_slot() {
+                    return Err(SemanticError::IllegalDelaySlot {
+                        location: at.location,
+                    });
+                }
+                Ok(())
+            }
+
             fn after_delay_slot(
                 destination: AnalysisPoint,
                 after: &AnalysisPoint,
