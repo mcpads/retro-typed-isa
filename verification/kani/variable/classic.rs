@@ -244,3 +244,19 @@ fn absolute_tlcs_call() {
 fn absolute_tlcs_jump() {
     absolute_tlcs(false);
 }
+
+// Zilog UM008011 pp. 295–316. A, the low immediate and BC vary
+// independently. Model the B decrement as a full bus subtraction.
+#[kani::proof]
+fn z80_port_lines() {
+    use z80::PortAddress::*;
+    let a: u8 = kani::any();
+    let bc: u16 = kani::any();
+    let low: u8 = kani::any();
+    let immediate = AccumulatorHighImmediateLow(low).resolve(a, bc);
+    assert!(immediate == 256 * u16::from(a) + u16::from(low));
+    assert!(Bc.resolve(a, bc) == bc);
+    let block = DecrementedBHighCLow.resolve(a, bc);
+    assert!(block == (i32::from(bc) - 256) as u16);
+    assert!(block != bc);
+}

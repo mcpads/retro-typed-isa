@@ -119,8 +119,25 @@ pub enum MemoryAddress {
 pub enum PortAddress {
     /// Immediate low byte with A supplying the high byte.
     AccumulatorHighImmediateLow(u8),
-    /// Full port address held in BC.
+    /// Full port address held in BC at the start of the transfer.
     Bc,
+    /// Block output uses the decremented B as A15..A8 and C as A7..A0.
+    DecrementedBHighCLow,
+}
+
+impl PortAddress {
+    /// Resolve one logical 16-bit port from the registers at instruction
+    /// entry. A repeating block instruction has one transfer per iteration.
+    pub const fn resolve(self, a: u8, bc: u16) -> u16 {
+        match self {
+            Self::AccumulatorHighImmediateLow(low) => u16::from_be_bytes([a, low]),
+            Self::Bc => bc,
+            Self::DecrementedBHighCLow => {
+                let [b, c] = bc.to_be_bytes();
+                u16::from_be_bytes([b.wrapping_sub(1), c])
+            }
+        }
+    }
 }
 
 /// Architectural Z80 storage location.
@@ -519,17 +536,7 @@ fn add_instruction_accesses(
         Rot(operation, operand) => add_rotate(operation, operand, accesses),
         Bit(_, operand) => {
             read_byte_operand(accesses, operand);
-            read_flag(accesses, Flag::Carry);
-            write_flags(
-                accesses,
-                &[
-                    Flag::Sign,
-                    Flag::Zero,
-                    Flag::HalfCarry,
-                    Flag::ParityOverflow,
-                    Flag::Subtract,
-                ],
-            );
+            write_flags(accesses, ALU_FLAGS_WITHOUT_CARRY);
         }
         Res(_, operand) | Set(_, operand) => {
             read_byte_operand(accesses, operand);
@@ -656,17 +663,7 @@ fn add_instruction_accesses(
         BitIxDisp(_, index, displacement) => {
             read_index(accesses, index);
             read_index_memory(accesses, index, displacement);
-            read_flag(accesses, Flag::Carry);
-            write_flags(
-                accesses,
-                &[
-                    Flag::Sign,
-                    Flag::Zero,
-                    Flag::HalfCarry,
-                    Flag::ParityOverflow,
-                    Flag::Subtract,
-                ],
-            );
+            write_flags(accesses, ALU_FLAGS_WITHOUT_CARRY);
         }
         ResIxDisp(_, index, displacement) | SetIxDisp(_, index, displacement) => {
             read_index(accesses, index);
@@ -763,7 +760,7 @@ fn add_block_output(accesses: &mut Vec<LocationAccess<Location>>) {
     );
     access(
         accesses,
-        Location::Port(PortAddress::Bc),
+        Location::Port(PortAddress::DecrementedBHighCLow),
         AccessKind::Write,
         AccessOccurrence::Always,
     );
@@ -1223,6 +1220,12 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
                 Disjoint
             }
         }
+        // Equality above handled identical low bytes. Neither an unknown
+        // accumulator nor any device wiring can change the logical low byte.
+        (
+            Location::Port(PortAddress::AccumulatorHighImmediateLow(_)),
+            Location::Port(PortAddress::AccumulatorHighImmediateLow(_)),
+        ) => Disjoint,
         (Location::Memory { .. }, Location::Memory { .. })
         | (Location::Port(_), Location::Port(_)) => Unknown,
         (Location::Memory { .. }, _)
