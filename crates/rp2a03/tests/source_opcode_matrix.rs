@@ -12,7 +12,7 @@
 //! The fixture is not generated from `OPCODE_TABLE`, `InstructionForm::all()`,
 //! `opcode_is_documented`, or the production decoder.
 
-use rp2a03::{Location, Rp2A03, StatusLocation, decode_bytes, encode_bytes};
+use rp2a03::{Instruction, Location, Operand, Rp2A03, StatusLocation, decode_bytes, encode_bytes};
 use typed_isa_core::{AccessKind, ControlAction, ControlBoundary, StaticSemantics};
 
 // D/U records whether MOS documents the selector. Each row is one hexadecimal
@@ -45,7 +45,7 @@ fn every_source_selector_has_the_expected_form_status_and_exact_lowering() {
         for (low_nibble, entry) in entries.into_iter().enumerate() {
             let opcode = ((high_nibble << 4) | low_nibble) as u8;
             let (status, expected_form) = entry.split_once(':').unwrap();
-            let source = [opcode, 0x41, 0x42];
+            let source = [opcode, 0x92, 0xB4];
             let decoded = decode_bytes(&source)
                 .unwrap_or_else(|error| panic!("source opcode ${opcode:02X}: {error}"));
             let actual_form = format!("{:?}:{:?}", decoded.mnemonic(), decoded.addressing_mode());
@@ -60,14 +60,23 @@ fn every_source_selector_has_the_expected_form_status_and_exact_lowering() {
                 "source opcode ${opcode:02X} has the wrong documentation status"
             );
 
-            let expected_len = source_form_len(expected_form);
+            let (operand, expected_len) = source_operand(expected_form);
+            let expected = Instruction::from_opcode(opcode, operand).unwrap();
+            assert_eq!(decoded, expected, "operand of ${opcode:02X}");
+            if status == "D" {
+                assert_eq!(
+                    Instruction::new(expected.mnemonic(), expected.addressing_mode(), operand),
+                    Ok(expected),
+                    "documented selector ${opcode:02X}"
+                );
+            }
             assert_eq!(
                 decoded.encoded_len(),
                 expected_len,
                 "source opcode ${opcode:02X} has the wrong length"
             );
             assert_eq!(
-                encode_bytes(&decoded).unwrap(),
+                encode_bytes(&expected).unwrap(),
                 source[..expected_len],
                 "source opcode ${opcode:02X} did not lower to its exact selector"
             );
@@ -75,18 +84,18 @@ fn every_source_selector_has_the_expected_form_status_and_exact_lowering() {
     }
 }
 
-fn source_form_len(form: &str) -> usize {
+fn source_operand(form: &str) -> (Operand, usize) {
     let mode = form.rsplit_once(':').unwrap().1;
     match mode {
-        "Implied" | "Accumulator" => 1,
+        "Implied" | "Accumulator" => (Operand::None, 1),
         "Immediate"
         | "ZeroPage"
         | "ZeroPageX"
         | "ZeroPageY"
-        | "Relative"
         | "ZeroPageIndexedIndirectX"
-        | "ZeroPageIndirectIndexedY" => 2,
-        "Absolute" | "AbsoluteX" | "AbsoluteY" | "AbsoluteIndirect" => 3,
+        | "ZeroPageIndirectIndexedY" => (Operand::Byte(0x92), 2),
+        "Relative" => (Operand::Relative(-110), 2),
+        "Absolute" | "AbsoluteX" | "AbsoluteY" | "AbsoluteIndirect" => (Operand::Word(0xB492), 3),
         _ => panic!("unknown source addressing mode {mode}"),
     }
 }

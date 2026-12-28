@@ -12,9 +12,9 @@
 //! catalog, documentation predicate, or decoder.
 
 use huc6280::{
-    AddressPattern, AnalysisPoint, DecodeError, HardwarePort, HuC6280, IndexRegister, Location,
-    MemoryAddress, MemoryLocation, Mnemonic, Reference, RegisterLocation, StatusLocation, TState,
-    decode_bytes, encode_bytes,
+    AddressPattern, AnalysisPoint, DecodeError, HardwarePort, HuC6280, IndexRegister, Instruction,
+    Location, MemoryAddress, MemoryLocation, Mnemonic, Operand, Reference, RegisterLocation,
+    StatusLocation, TState, decode_bytes, encode_bytes,
 };
 use typed_isa_core::{AccessKind, AccessOccurrence, ControlAction, ReferenceKind, StaticSemantics};
 
@@ -46,7 +46,7 @@ fn every_manual_selector_has_the_documented_form_and_exact_lowering() {
 
         for (low_nibble, entry) in entries.into_iter().enumerate() {
             let opcode = ((high_nibble << 4) | low_nibble) as u8;
-            let source = [opcode, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC];
+            let source = [opcode, 0x92, 0xB4, 0x56, 0x78, 0x9A, 0xBC];
 
             if entry == "U" {
                 assert_eq!(
@@ -67,10 +67,17 @@ fn every_manual_selector_has_the_documented_form_and_exact_lowering() {
             );
             assert!(decoded.opcode_is_documented());
 
-            let expected_len = manual_form_len(expected_form);
+            let (operand, expected_len) = manual_operand(expected_form);
+            let expected = Instruction::from_opcode(opcode, operand).unwrap();
+            assert_eq!(decoded, expected, "operand of ${opcode:02X}");
+            assert_eq!(
+                Instruction::new(expected.mnemonic(), expected.addressing_mode(), operand),
+                Ok(expected),
+                "documented selector ${opcode:02X}"
+            );
             assert_eq!(decoded.encoded_len(), expected_len);
             assert_eq!(
-                encode_bytes(&decoded).unwrap(),
+                encode_bytes(&expected).unwrap(),
                 source[..expected_len],
                 "manual opcode ${opcode:02X} did not lower exactly"
             );
@@ -214,28 +221,52 @@ fn manual_control_and_status_families_have_shared_meaning() {
     }));
 }
 
-fn manual_form_len(form: &str) -> usize {
+fn manual_operand(form: &str) -> (Operand, usize) {
     let mode = form.rsplit_once(':').unwrap().1;
     match mode {
-        "Implied" | "Accumulator" => 1,
+        "Implied" | "Accumulator" => (Operand::None, 1),
         "Immediate"
         | "ZeroPage"
         | "ZeroPageX"
         | "ZeroPageY"
         | "ZeroPageIndexedIndirectX"
         | "ZeroPageIndirectIndexedY"
-        | "ZeroPageIndirect"
-        | "Relative" => 2,
+        | "ZeroPageIndirect" => (Operand::Byte(0x92), 2),
+        "Relative" => (Operand::Relative(-110), 2),
         "Absolute"
         | "AbsoluteX"
         | "AbsoluteY"
         | "AbsoluteIndirect"
-        | "AbsoluteIndexedIndirectX"
-        | "ZeroPageRelative"
-        | "ImmediateZeroPage"
-        | "ImmediateZeroPageX" => 3,
-        "ImmediateAbsolute" | "ImmediateAbsoluteX" => 4,
-        "BlockTransfer" => 7,
+        | "AbsoluteIndexedIndirectX" => (Operand::Word(0xB492), 3),
+        "ZeroPageRelative" => (
+            Operand::ZeroPageRelative {
+                address: 0x92,
+                displacement: -76,
+            },
+            3,
+        ),
+        "ImmediateZeroPage" | "ImmediateZeroPageX" => (
+            Operand::ImmediateZeroPage {
+                immediate: 0x92,
+                address: 0xB4,
+            },
+            3,
+        ),
+        "ImmediateAbsolute" | "ImmediateAbsoluteX" => (
+            Operand::ImmediateAbsolute {
+                immediate: 0x92,
+                address: 0x56B4,
+            },
+            4,
+        ),
+        "BlockTransfer" => (
+            Operand::BlockTransfer {
+                source: 0xB492,
+                destination: 0x7856,
+                length: 0xBC9A,
+            },
+            7,
+        ),
         _ => panic!("unknown manual addressing mode {mode}"),
     }
 }

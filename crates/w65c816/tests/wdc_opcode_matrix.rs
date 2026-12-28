@@ -11,9 +11,10 @@ use typed_isa_core::{
     AccessKind, AccessOccurrence, ControlAction, ControlBoundary, StaticSemantics, StorageRelation,
 };
 use w65c816::{
-    AccumulatorView, AddressingMode, AnalysisPoint, Boundary, CpuMode, InstructionForm, Location,
-    Mnemonic, RegisterLocation, StatusLocation, W65C816M8X8, W65C816M8X16, W65C816M16X8,
-    W65C816M16X16, W65C816Profile, Width, WidthState, decode_bytes, encode_bytes,
+    AccumulatorView, AddressingMode, AnalysisPoint, Boundary, CpuMode, Instruction,
+    InstructionForm, Location, Mnemonic, Operand, RegisterLocation, StatusLocation, W65C816M8X8,
+    W65C816M8X16, W65C816M16X8, W65C816M16X16, W65C816Profile, Width, WidthState, decode_bytes,
+    encode_bytes,
 };
 
 const fn form(mnemonic: Mnemonic, mode: AddressingMode) -> InstructionForm {
@@ -318,39 +319,57 @@ const WDC_M8_X8_LENGTHS: [usize; 256] = [
     2, 2, 2, 2, 3, 2, 2, 2, 1, 3, 1, 1, 3, 3, 3, 4, // $F0-$FF
 ];
 
+// WDC §6.3.3.3. Determine the length from the printed M8/X8 matrix
+// and the two sets of width-sensitive immediate selectors.
+const ACCUMULATOR_IMMEDIATE_OPCODES: [u8; 8] = [0x09, 0x29, 0x49, 0x69, 0x89, 0xA9, 0xC9, 0xE9];
+const INDEX_IMMEDIATE_OPCODES: [u8; 4] = [0xA0, 0xA2, 0xC0, 0xE0];
+
 #[test]
 fn every_wdc_opcode_has_the_manual_form_length_and_exact_lowering() {
     for opcode in 0_u8..=u8::MAX {
-        let expected_form = WDC_OPCODE_MATRIX[usize::from(opcode)];
-        let expected_len = WDC_M8_X8_LENGTHS[usize::from(opcode)];
-        let source = [opcode, 0x41, 0x42, 0x43];
-
-        let decoded = decode_bytes(&source, WidthState::M8_X8)
-            .unwrap_or_else(|error| panic!("WDC opcode ${opcode:02X} did not decode: {error}"));
-
-        assert_eq!(
-            decoded.instruction.form(),
-            expected_form,
-            "WDC opcode ${opcode:02X} has the wrong instruction form"
-        );
-        assert_eq!(
-            decoded.len, expected_len,
-            "WDC opcode ${opcode:02X} has the wrong M=1/X=1 length"
-        );
-        assert_eq!(
-            encode_bytes(&decoded.instruction, WidthState::M8_X8).unwrap(),
-            source[..expected_len],
-            "WDC opcode ${opcode:02X} did not lower to its exact selector"
-        );
+        let form = WDC_OPCODE_MATRIX[usize::from(opcode)];
+        let source = [opcode, 0x92, 0xB4, 0x56];
+        for widths in [
+            WidthState::M8_X8,
+            WidthState::M8_X16,
+            WidthState::M16_X8,
+            WidthState::M16_X16,
+        ] {
+            let wide = (widths.accumulator == Width::Sixteen
+                && ACCUMULATOR_IMMEDIATE_OPCODES.contains(&opcode))
+                || (widths.index == Width::Sixteen && INDEX_IMMEDIATE_OPCODES.contains(&opcode));
+            let len = WDC_M8_X8_LENGTHS[usize::from(opcode)] + usize::from(wide);
+            let operand = match (form.mode, len) {
+                (AddressingMode::Relative8, 2) => Operand::Relative8(-110),
+                (AddressingMode::Relative16, 3) => Operand::Relative16(-19310),
+                (AddressingMode::BlockMove, 3) => Operand::BlockMove {
+                    destination_bank: 0x92,
+                    source_bank: 0xB4,
+                },
+                (_, 1) => Operand::None,
+                (_, 2) => Operand::Byte(0x92),
+                (_, 3) => Operand::Word(0xB492),
+                (_, 4) => Operand::Long(0x56B492),
+                _ => panic!("unexpected WDC length {len}"),
+            };
+            let expected = Instruction::new(form.mnemonic, form.mode, operand);
+            let decoded = decode_bytes(&source, widths).unwrap();
+            assert_eq!(
+                decoded.instruction, expected,
+                "WDC ${opcode:02X}, {widths:?}"
+            );
+            assert_eq!(decoded.len, len, "WDC ${opcode:02X}, {widths:?}");
+            assert_eq!(
+                encode_bytes(&expected, widths).unwrap(),
+                source[..len],
+                "WDC ${opcode:02X}, {widths:?}"
+            );
+        }
     }
 }
 
 #[test]
 fn manual_immediate_width_classes_follow_m_and_x() {
-    // WDC section 6.3.3.3 requires separate accumulator and index width state.
-    const ACCUMULATOR_IMMEDIATE_OPCODES: [u8; 7] = [0x09, 0x29, 0x49, 0x69, 0x89, 0xA9, 0xE9];
-    const INDEX_IMMEDIATE_OPCODES: [u8; 4] = [0xA0, 0xA2, 0xC0, 0xE0];
-
     for opcode in ACCUMULATOR_IMMEDIATE_OPCODES {
         assert_eq!(
             decode_bytes(&[opcode, 1], WidthState::M8_X16).unwrap().len,
