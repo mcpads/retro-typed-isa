@@ -105,3 +105,51 @@ fn control_views() {
     };
     assert_eq!(storage_relation(&a, &b), expected);
 }
+
+// TMP95C061B §3.2. Compare the interval formula with A0..A23
+// on every pair of bytes in two arbitrary direct transfers.
+#[kani::proof]
+#[kani::unwind(5)]
+fn data_bus() {
+    let transfer = || {
+        let addr = kani::any::<u32>() & 0xffffff;
+        let len = if kani::any() {
+            1u8
+        } else if kani::any() {
+            2
+        } else {
+            4
+        };
+        let [(x, first), (y, second)] = data_parts(addr, len);
+        assert_eq!(first + second, len);
+        assert_ne!(first, 0);
+        assert!(x + u32::from(first) <= 0x1000000);
+        assert!(y + u32::from(second) <= 0x1000000);
+        let i = kani::any::<u8>() % len;
+        let byte = if i < first {
+            x + u32::from(i)
+        } else {
+            y + u32::from(i - first)
+        };
+        assert_eq!(byte, (addr + u32::from(i)) % 0x1000000);
+        (addr, len)
+    };
+    let (x, n) = transfer();
+    let (y, m) = transfer();
+    let mut shared = 0u8;
+    for i in 0..n {
+        for j in 0..m {
+            if (x + u32::from(i)) % 0x1000000 == (y + u32::from(j)) % 0x1000000 {
+                shared += 1;
+            }
+        }
+    }
+    let expected = if shared == 0 {
+        StorageRelation::Disjoint
+    } else if shared == n && shared == m {
+        StorageRelation::Same
+    } else {
+        StorageRelation::Overlapping
+    };
+    assert_eq!(data_relation(x, n, y, m), expected);
+}

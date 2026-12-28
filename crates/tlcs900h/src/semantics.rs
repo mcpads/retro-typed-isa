@@ -172,7 +172,8 @@ pub enum EffectiveAddress {
 /// Statically resolved TLCS-900/H address reference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Reference {
-    /// Contiguous memory range.
+    /// Contiguous logical byte range. A transfer wrapping past
+    /// $ffffff contributes a second range beginning at zero.
     Memory {
         /// First referenced byte.
         address: u32,
@@ -1353,6 +1354,16 @@ fn direct_address(address: OperandAddress) -> Option<u32> {
     }
 }
 
+// CPU900H §3.1 and TMP95C061B §3.2. A0..A23 carry the data
+// address. The number of bytes encoding the starting address does
+// not constrain the remainder of the transfer.
+const DATA_SPACE: u32 = 1 << 24;
+
+fn data_parts(address: u32, len: u8) -> [(u32, u8); 2] {
+    let first = (DATA_SPACE - address).min(u32::from(len)) as u8;
+    [(address, first), (0, len - first)]
+}
+
 fn static_references(
     instruction: &Instruction,
     at: AnalysisPoint,
@@ -1388,14 +1399,19 @@ fn static_references(
         }) = access.location
             && let Some(address) = direct_address(operand)
         {
-            references.push(StaticReference {
-                target: Reference::Memory { address, byte_len },
-                kind: match access.kind {
-                    AccessKind::Read => ReferenceKind::Read,
-                    AccessKind::Write => ReferenceKind::Write,
-                },
-                occurrence: access.occurrence,
-            });
+            for (address, byte_len) in data_parts(address, byte_len) {
+                if byte_len == 0 {
+                    continue;
+                }
+                references.push(StaticReference {
+                    target: Reference::Memory { address, byte_len },
+                    kind: match access.kind {
+                        AccessKind::Read => ReferenceKind::Read,
+                        AccessKind::Write => ReferenceKind::Write,
+                    },
+                    occurrence: access.occurrence,
+                });
+            }
         }
     }
     references
@@ -1574,9 +1590,20 @@ fn memory_relation(left: MemoryLocation, right: MemoryLocation) -> StorageRelati
         direct_address(right_address_mode),
     ) {
         (Some(left_address), Some(right_address)) => {
-            range_relation(left_address, left.byte_len, right_address, right.byte_len)
+            data_relation(left_address, left.byte_len, right_address, right.byte_len)
         }
         _ => StorageRelation::Unknown,
+    }
+}
+
+fn data_relation(a: u32, n: u8, b: u32, m: u8) -> StorageRelation {
+    let distance = |from: u32, to: u32| to.wrapping_sub(from) & (DATA_SPACE - 1);
+    if a == b && n == m {
+        StorageRelation::Same
+    } else if distance(a, b) < u32::from(n) || distance(b, a) < u32::from(m) {
+        StorageRelation::Overlapping
+    } else {
+        StorageRelation::Disjoint
     }
 }
 

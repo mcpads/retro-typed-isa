@@ -108,6 +108,16 @@ pointer registers. Copies use XHL and XDE or XIY and XIX. Comparisons
 read A or WA and step just the selected source. Memory effects describe
 one element. The input value of BC determines a repeat's extent.
 
+## Direct data addresses
+
+The [16 MiB data space](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00115.pdf?did=7755&prodName=TMP95C061BDFG#page=4)
+uses [A0 through A23](https://media.digikey.com/pdf/Data%20Sheets/Toshiba%20PDFs/TLCS-900%2CH%20Series.pdf#page=12).
+For example, a longword starting at `$fffffd` covers three bytes there
+and one at zero. It has one memory location and two contiguous static
+references. Absolute operands encoded with one or two address bytes
+can still carry past `$ff` or `$ffff`. Device mapping and side effects
+remain external.
+
 ## Stack and register operands
 
 `MemoryLocation::stack_offset` compares locations at one incoming XSP.
