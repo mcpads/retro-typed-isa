@@ -594,7 +594,9 @@ pub enum Instruction {
     IncIx(IndexRegister),
     /// `DEC Ix/Iy`
     DecIx(IndexRegister),
-    /// `ADD Ix/Iy, rr`  (rr is Bc, De, Ix/Iy, or Sp)
+    /// `ADD IX,rr` or `ADD IY,rr`. The second operand encodes the pair selector.
+    /// Here [`Register16::Hl`] selects the same index as the first operand
+    /// (`DD 29` adds IX to IX, `FD 29` adds IY to IY).
     AddIxRR(IndexRegister, Register16),
     /// `LD Sp, Ix/Iy`
     LdSpIx(IndexRegister),

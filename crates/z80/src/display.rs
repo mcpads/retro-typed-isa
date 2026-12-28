@@ -299,6 +299,7 @@ impl fmt::Display for Instruction {
             Instruction::PopIx(reg) => write!(f, "POP {reg}"),
             Instruction::IncIx(reg) => write!(f, "INC {reg}"),
             Instruction::DecIx(reg) => write!(f, "DEC {reg}"),
+            Instruction::AddIxRR(reg, Register16::Hl) => write!(f, "ADD {reg}, {reg}"),
             Instruction::AddIxRR(reg, rr) => write!(f, "ADD {reg}, {rr}"),
             Instruction::LdSpIx(reg) => write!(f, "LD SP, {reg}"),
             Instruction::JpIx(reg) => write!(f, "JP ({reg})"),

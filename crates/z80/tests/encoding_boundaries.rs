@@ -63,3 +63,43 @@ fn documented_rotate_set_has_no_sll_value() {
     assert_eq!(encoded.len(), 7);
     assert!(!encoded.iter().any(|bytes| bytes == &[0xCB, 0x37]));
 }
+
+// Zilog UM0080, pp. 194 and 196. Field 10 selects the index named by
+// the prefix. Unprefixed ADD HL,rr retains the ordinary pair table.
+// https://www.zilog.com/docs/z80/um0080.pdf#page=208
+#[test]
+fn indexed_add_names_the_selected_pair() {
+    use IndexRegister::{Ix, Iy};
+    use z80::Register16::{Bc, De, Hl, Sp};
+
+    for (prefix, index, text) in [
+        (
+            0xdd,
+            Ix,
+            ["ADD IX, BC", "ADD IX, DE", "ADD IX, IX", "ADD IX, SP"],
+        ),
+        (
+            0xfd,
+            Iy,
+            ["ADD IY, BC", "ADD IY, DE", "ADD IY, IY", "ADD IY, SP"],
+        ),
+    ] {
+        for ((op, pair), assembly) in [(0x09, Bc), (0x19, De), (0x29, Hl), (0x39, Sp)]
+            .into_iter()
+            .zip(text)
+        {
+            let bytes = [prefix, op];
+            let expected = Instruction::AddIxRR(index, pair);
+            assert_eq!(encode_bytes(&expected).unwrap(), bytes);
+            assert_eq!(decode_bytes(&bytes).unwrap().into_instruction(), expected);
+            assert_eq!(expected.to_string(), assembly);
+        }
+    }
+    assert_eq!(
+        decode_bytes(&[0x29])
+            .unwrap()
+            .into_instruction()
+            .to_string(),
+        "ADD HL, HL"
+    );
+}

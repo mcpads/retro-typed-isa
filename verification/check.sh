@@ -11,6 +11,8 @@ check_identity() {
         --test mmi_register_fields --test source_opcode_matrix \
         --test manual_opcode_matrix --test wdc_opcode_matrix
     cargo test --quiet --locked --manifest-path ../Cargo.toml -p vr4300 --test profile_census
+    cargo test --quiet --locked --manifest-path ../Cargo.toml -p z80 \
+        --test encoding_boundaries --test source_semantics
 }
 
 check_lean() (

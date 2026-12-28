@@ -241,3 +241,25 @@ fn decimal_adjust_reads_the_operation_direction_without_overwriting_it() {
         assert!(has(&facts, Location::ByteRegister(ByteRegister::A), kind));
     }
 }
+
+// UM0080 ADD IX,rr / ADD IY,rr. In DD 29 and FD 29 both inputs
+// name the index, so neither half of HL may appear as an input.
+#[test]
+fn indexed_self_add_only_reads_the_selected_pair() {
+    use ByteRegister::*;
+    for (prefix, index) in [(0xdd, [IxHigh, IxLow]), (0xfd, [IyHigh, IyLow])] {
+        let op = z80::decode_bytes(&[prefix, 0x29])
+            .unwrap()
+            .into_instruction();
+        let facts = Z80::semantics(&op, &0).unwrap();
+        for byte in [H, L, IxHigh, IxLow, IyHigh, IyLow] {
+            for kind in [AccessKind::Read, AccessKind::Write] {
+                assert_eq!(
+                    has(&facts, Location::ByteRegister(byte), kind),
+                    index.contains(&byte),
+                    "{op:?}, {byte:?}, {kind:?}"
+                );
+            }
+        }
+    }
+}
