@@ -640,6 +640,27 @@ impl TypedIsa for R5900 {
     }
 }
 
+// VU User's Manual 6.0 §5.1.3, p. 201. Accept directions available
+// in at least one VU0 state. Interlocking changes timing only.
+fn validate_vector_control(
+    form: InstructionForm,
+    control: VectorControlRegister,
+) -> Result<(), ConstructionError> {
+    use VectorControlRegister as C;
+    let allowed = match form {
+        InstructionForm::Cfc2 => control != C::CALL_ADDRESS_ONE,
+        InstructionForm::Ctc2 => {
+            !matches!(control, C::MAC | C::TASK_PROGRAM_COUNTER | C::VPU_STATUS)
+        }
+        _ => unreachable!("a vector control transfer must be CFC2 or CTC2"),
+    };
+    if allowed {
+        Ok(())
+    } else {
+        Err(ConstructionError::InvalidVectorControlAccess { form, control })
+    }
+}
+
 pub(crate) fn validate_operands(
     form: InstructionForm,
     operands: &Operands,
@@ -852,6 +873,9 @@ pub(crate) fn validate_operands(
     {
         return Err(ConstructionError::InvalidFloatingControlWrite);
     }
+    if let Operands::VectorControlTransfer { control, .. } = operands {
+        validate_vector_control(form, *control)?;
+    }
     Ok(())
 }
 
@@ -1041,11 +1065,15 @@ fn decode_operands(descriptor: &Descriptor, word: u32, address: u32) -> Option<O
             base: rs(),
             offset: word as u16 as i16,
         },
-        OperandLayout::VectorControlTransfer => Operands::VectorControlTransfer {
-            general: rt(),
-            control: VectorControlRegister::new(((word >> 11) & 31) as u8)?,
-            interlock: VectorInterlock::from_bit(word as u8),
-        },
+        OperandLayout::VectorControlTransfer => {
+            let control = VectorControlRegister::new(((word >> 11) & 31) as u8)?;
+            validate_vector_control(descriptor.form, control).ok()?;
+            Operands::VectorControlTransfer {
+                general: rt(),
+                control,
+                interlock: VectorInterlock::from_bit(word as u8),
+            }
+        }
         OperandLayout::VectorFloatingTransfer => Operands::VectorFloatingTransfer {
             general: rt(),
             vector: vector_fs(),

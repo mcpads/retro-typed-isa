@@ -263,6 +263,16 @@ and accesses only the low 64 bits. See the EE Core Instruction Set
 Manual 6.0, pp. 202, 215 and 254, and the
 [register-field tests](../../crates/r5900/tests/mmi_register_fields.rs).
 
+For `CFC2` and `CTC2`, `VectorControlRegister::new` checks the selector.
+`Instruction::new` also checks the direction and returns
+`ConstructionError::InvalidVectorControlAccess` for a read of CMSAR1 (31)
+or a write to MAC (17), TPC (26) or VPU-STAT (29). The decoder rejects
+the same words with either interlock bit. A transfer permitted only
+while VU0 is stopped remains encodable. This check cannot establish the
+current state of either VU. See the [VU User's Manual 6.0, §5.1.3,
+p. 201](https://raw.githubusercontent.com/DarrenRainey/PS2-Programming-Docs/master/VU_Users_Manual.pdf#page=201)
+and [the direction matrix](../../crates/r5900/tests/vector_control.rs).
+
 **Locations and flow.** Locations cover 128-bit GPR storage and its operand views,
 HI/LO banks, SA, CP0 and performance state, FPRs and floating control, VU0 vector
 floating and integer registers, ACC, scalar control values, vector status fields,

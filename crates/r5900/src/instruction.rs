@@ -975,8 +975,8 @@ pub struct Instruction {
 impl Instruction {
     /// Constructs an instruction when `operands` match the selected form.
     ///
-    /// This also enforces form-specific restrictions such as the FCR31-only
-    /// write target of `ctc1`.
+    /// This also enforces the FCR31-only write target of `ctc1` and the
+    /// static access directions of `cfc2` and `ctc2`.
     pub fn new(form: InstructionForm, operands: Operands) -> Result<Self, ConstructionError> {
         crate::codec::validate_operands(form, &operands)?;
         Ok(Self { form, operands })
@@ -1009,4 +1009,12 @@ pub enum ConstructionError {
     /// `ctc1` attempts to write an FPU control register other than FCR31.
     #[error("CTC1 only accepts FCR31")]
     InvalidFloatingControlWrite,
+    /// The requested transfer direction is unavailable in every VU0 state.
+    #[error("{form:?} cannot access COP2 control register {}", control.index())]
+    InvalidVectorControlAccess {
+        /// The requested control transfer.
+        form: InstructionForm,
+        /// The selected VU control register.
+        control: VectorControlRegister,
+    },
 }
