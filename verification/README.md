@@ -9,6 +9,7 @@ and [CPU](condition-kani.md) implementations. Only
 
 | Evidence | What a successful run establishes |
 | --- | --- |
+| [Instruction identity](identity.md) | Manual bytes decode to the named operands, and independently constructed instructions encode to those bytes. |
 | [Lean proofs](lean/Proofs.lean) | The stated properties hold for all inputs satisfying the hypotheses of the mathematical models. |
 | [Basic comparisons](compare/main.rs), [addresses](addresses.md), [conditions](conditions.md), [assembly](assembly.md), [analysis](analysis.md), [instruction effects](effects.md), [contracts](contracts.md) and [hooks](hooks.md) | The public Rust APIs agree with the executable Lean models on the generated cases. |
 | [Kani harnesses](kani/lib.rs) | The assertions hold on the Rust paths and input domains described below, including loop unwinding checks. |
@@ -27,26 +28,29 @@ repository root. The Lean project selects [Lean 4.30.0](lean/lean-toolchain)
 and uses its standard library.
 
 ```sh
+verification/check.sh identity
 verification/check.sh lean
 verification/check.sh compare
 verification/check.sh setup-kani
 verification/check.sh kani
 ```
 
+- `identity` runs the [source-based codec checks](identity.md) with Rust alone.
 - `lean` builds the models, replays them with `leanchecker` and checks
   [axiom dependencies](lean/Audit.lean). Only `propext`, `Classical.choice`
   and `Quot.sound` are admitted. Proof holes and native axioms fail the check.
-- `compare` runs `lean` first, then streams [cases](lean/Cases.lean) to
+- `compare` runs `identity` and `lean`, then streams [cases](lean/Cases.lean) to
   the Rust comparison tool. A dash in place of the decimal value count
   denotes an unavailable finite list. Empty lists are invalid. The receiver
   checks each [input position](compare/domain.rs) in the scheduled order
   and requires the end marker. Equal windows in distinct templates can
   occur more than once. It also runs
-  the [branch and PC-relative comparisons](addresses.md),
+  the [instruction field checks](identity.md#field-models),
+  [branch and PC-relative comparisons](addresses.md),
   [condition cases](conditions.md), [assembly cases](assembly.md), [analysis cases](analysis.md),
   [instruction effects](effects.md),
   [contract cases](contracts.md) and [hook cases](hooks.md).
-- `addresses`, `conditions`, `assembly`, `analysis`, `effects`, `contracts` and `hooks` each run the Lean checks and their respective
+- `fields`, `addresses`, `conditions`, `assembly`, `analysis`, `effects`, `contracts` and `hooks` each run the Lean checks and their respective
   comparison alone.
 - `setup-kani` installs Kani 0.69.0, its bundle and its Rust toolchain
   under the ignored `verification/.tools/`. The install needs network access
@@ -65,8 +69,8 @@ operand ranges that complement the public byte comparisons.
 
 | Kani group | Coverage |
 | --- | --- |
-| `core` | [Memory](#kani-input-domains), [ARM MOV](conditions.md#arm7tdmi) and [ARM7TDMI, PS1, PSP, SH-2, SH-4, SM83, RP2A03 and W65C816](addresses.md#kani-domains) |
-| `risc` | [VR4300, R5900, ARM946E-S, V810, Gekko and PowerPC 750CL](risc.md) |
+| `core` | [VMMUL](identity.md#field-models), [Memory](#kani-input-domains), [ARM MOV](conditions.md#arm7tdmi) and [ARM7TDMI, PS1, PSP, SH-2, SH-4, SM83, RP2A03 and W65C816](addresses.md#kani-domains) |
+| `risc` | [Comparison and MMI fields](identity.md#field-models), [VR4300, R5900, ARM946E-S, V810, Gekko and PowerPC 750CL](risc.md) |
 | `variable` | [Z80, HuC6280, TLCS-900/H, MC68000, V30 and V30MZ](variable.md) |
 | `intel` | [80386](variable.md#v30-v30mz-and-80386) public encoders, condition inputs and private control flow |
 | `assembly` | [Local control targets and incoming states](assembly.md), [path worklist](paths.md) |
