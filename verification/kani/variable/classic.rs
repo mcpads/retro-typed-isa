@@ -161,3 +161,43 @@ fn ldar_word() {
 fn ldar_long() {
     ldar(true);
 }
+
+// Hudson S8-88..100. The six operand bytes are three independent
+// little-endian words. A zero length has its own physical encoding.
+#[kani::proof]
+#[kani::unwind(8)]
+fn huc_block_fields() {
+    use huc6280::{AddressingMode::BlockTransfer, HuC6280, Instruction, Mnemonic::*, Operand};
+    use typed_isa_core::TypedIsa;
+    let (source, destination, length): (u16, u16, u16) = kani::any();
+    let operands = Operand::BlockTransfer {
+        source,
+        destination,
+        length,
+    };
+    for (code, operation) in [
+        (0x73, Tii),
+        (0xc3, Tdd),
+        (0xd3, Tin),
+        (0xe3, Tia),
+        (0xf3, Tai),
+    ] {
+        let wire = [
+            code,
+            source as u8,
+            (source >> 8) as u8,
+            destination as u8,
+            (destination >> 8) as u8,
+            length as u8,
+            (length >> 8) as u8,
+        ];
+        let expected = Instruction::from_opcode(code, operands).unwrap();
+        assert!(expected.mnemonic() == operation && expected.addressing_mode() == BlockTransfer);
+        assert!(expected.operand() == operands);
+        let encoded = HuC6280::encode_one(&expected, &0x8000).unwrap();
+        assert!(encoded.as_slice() == wire);
+        let decoded = HuC6280::decode_one(&wire, &0x8000).unwrap();
+        assert!(decoded.source().as_slice() == wire);
+        assert!(*decoded.instruction() == expected);
+    }
+}

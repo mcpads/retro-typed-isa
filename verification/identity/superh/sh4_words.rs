@@ -132,7 +132,7 @@ fn verify<P: TypedIsa<Instruction = Instruction, CodeLocation = u32>>(
     for word in 0..=u16::MAX {
         let bytes = word.to_le_bytes();
         match &table[word as usize] {
-            Some(i) => check::<P>(0x1000, &bytes, i.clone()),
+            Some(i) => check::<P>(0x1000, &bytes, *i),
             None => assert!(
                 P::decode_one(&bytes, &0x1000).is_err(),
                 "{} {word:04x}",

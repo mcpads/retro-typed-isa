@@ -26,5 +26,7 @@ fn unencodable<P: TypedIsa>(pc: P::CodeLocation, instruction: P::Instruction) {
         P::PROFILE_ID
     );
 }
+mod byte;
 mod cop1;
+mod mos;
 mod vr;
