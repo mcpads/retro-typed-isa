@@ -1,0 +1,26 @@
+//! PSX-SPX, "GTE Command Summary (sorted by real opcode bits)".
+use psx_r3000a::GteOpcode as G;
+pub(super) const COMMANDS: [(u32, G); 22] = [
+    (1, G::Rtps),
+    (6, G::Nclip),
+    (12, G::Op),
+    (0x10, G::Dpcs),
+    (0x11, G::Intpl),
+    (0x12, G::Mvmva),
+    (0x13, G::Ncds),
+    (0x14, G::Cdp),
+    (0x16, G::Ncdt),
+    (0x1b, G::Nccs),
+    (0x1c, G::Cc),
+    (0x1e, G::Ncs),
+    (0x20, G::Nct),
+    (0x28, G::Sqr),
+    (0x29, G::Dcpl),
+    (0x2a, G::Dpct),
+    (0x2d, G::Avsz3),
+    (0x2e, G::Avsz4),
+    (0x30, G::Rtpt),
+    (0x3d, G::Gpf),
+    (0x3e, G::Gpl),
+    (0x3f, G::Ncct),
+];

@@ -40,3 +40,55 @@ mod vr;
 mod nec_address;
 #[path = "../tlcs_addresses.rs"]
 mod tlcs_addresses;
+
+#[path = "../powerpc.rs"]
+mod powerpc;
+
+#[test]
+fn powerpc_quantized_offsets() {
+    powerpc::quantized_offsets(false);
+}
+
+#[test]
+fn powerpc_floating_modes() {
+    powerpc::floating(false);
+}
+
+#[test]
+fn powerpc_primary_modes() {
+    powerpc::primary(false);
+}
+
+#[test]
+fn powerpc_extended_modes() {
+    powerpc::extended(false);
+}
+
+#[path = "../mips.rs"]
+mod mips;
+#[test]
+fn psx_modes() {
+    mips::psx(false);
+}
+
+#[test]
+fn vr4300_except_cop1_modes() {
+    mips::vr4300(false);
+}
+
+mod vu;
+
+#[test]
+fn ee_except_cop1_cop2_modes() {
+    mips::ee(false);
+}
+
+#[test]
+fn allegrex_vfpu_modes() {
+    mips::vfpu(false);
+}
+
+#[test]
+fn allegrex_except_cop1_vfpu_modes() {
+    mips::allegrex(false);
+}

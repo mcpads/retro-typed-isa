@@ -3,7 +3,10 @@
 //! https://cgi.cse.unsw.edu.au/~cs3231/doc/R3000.pdf
 //! https://psx-spx.consoledev.net/geometrytransformationenginegte/
 use super::check;
-use psx_r3000a::{GteCommand, GteOpcode as G, Instruction as I, PsxR3000A, Register};
+use psx_r3000a::{GteCommand, Instruction as I, PsxR3000A, Register};
+
+#[path = "../mips/gte.rs"]
+mod gte;
 
 fn word(bits: u32, ins: I) {
     check::<PsxR3000A>(0x8001_0000, &bits.to_le_bytes(), ins);
@@ -11,31 +14,7 @@ fn word(bits: u32, ins: I) {
 
 #[test]
 fn gte_real_and_fake_commands() {
-    let operations = [
-        (1, G::Rtps),
-        (6, G::Nclip),
-        (12, G::Op),
-        (0x10, G::Dpcs),
-        (0x11, G::Intpl),
-        (0x12, G::Mvmva),
-        (0x13, G::Ncds),
-        (0x14, G::Cdp),
-        (0x16, G::Ncdt),
-        (0x1b, G::Nccs),
-        (0x1c, G::Cc),
-        (0x1e, G::Ncs),
-        (0x20, G::Nct),
-        (0x28, G::Sqr),
-        (0x29, G::Dcpl),
-        (0x2a, G::Dpct),
-        (0x2d, G::Avsz3),
-        (0x2e, G::Avsz4),
-        (0x30, G::Rtpt),
-        (0x3d, G::Gpf),
-        (0x3e, G::Gpl),
-        (0x3f, G::Ncct),
-    ];
-    for (fun, opcode) in operations {
+    for (fun, opcode) in gte::COMMANDS {
         // The five-bit fake opcode, sf, mx, v and cv are contiguous.
         // Bits 12..11 and 9..6 remain clear. The limit bit is bit 10.
         for fields in 0..4096u32 {

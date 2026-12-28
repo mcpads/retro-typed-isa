@@ -35,3 +35,53 @@ mod tlcs_addresses;
 fn tlcs_all_direct24_and_register_displacements() {
     tlcs_addresses::memory(true);
 }
+
+#[path = "../powerpc.rs"]
+mod powerpc;
+
+#[test]
+fn powerpc_all_quantized_offsets() {
+    powerpc::quantized_offsets(true);
+}
+
+#[test]
+fn powerpc_floating_sweep() {
+    powerpc::floating(true);
+}
+
+#[test]
+fn powerpc_primary_sweep() {
+    powerpc::primary(true);
+}
+
+#[test]
+fn powerpc_extended_sweep() {
+    powerpc::extended(true);
+}
+
+#[path = "../mips.rs"]
+mod mips;
+#[test]
+fn psx_sweep() {
+    mips::psx(true);
+}
+
+#[test]
+fn vr4300_except_cop1_sweep() {
+    mips::vr4300(true);
+}
+
+#[test]
+fn ee_except_cop1_cop2_sweep() {
+    mips::ee(true);
+}
+
+#[test]
+fn allegrex_vfpu_sweep() {
+    mips::vfpu(true);
+}
+
+#[test]
+fn allegrex_except_cop1_vfpu_sweep() {
+    mips::allegrex(true);
+}
