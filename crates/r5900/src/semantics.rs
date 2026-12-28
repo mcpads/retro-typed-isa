@@ -922,21 +922,33 @@ fn instruction_accesses(
             broadcast,
         } => {
             read_vector(accesses, *left, *destination_mask);
-            read_vector(accesses, *right, lane_mask(*broadcast));
+            if *destination_mask != VectorDestinationMask::NONE {
+                read_vector(accesses, *right, lane_mask(*broadcast));
+            }
             vector_accumulator_input(form, *destination_mask, accesses);
             write_vector(accesses, *destination, *destination_mask);
-            vector_flags(form, *destination_mask, accesses);
+            vector_flags(form, accesses);
         }
         Operands::VectorTwo {
             destination_mask,
             destination,
             source,
         } => {
-            read_vector(accesses, *source, *destination_mask);
-            vector_scalar_input(form, accesses);
+            // VMR32 uses the next source field for each selected
+            // destination (MR32 on p. 183, VMR32 on p. 286).
+            let input = if form == InstructionForm::Vmr32 {
+                let mask = destination_mask.bits();
+                VectorDestinationMask::from_field((mask >> 1) | ((mask & 1) << 3))
+            } else {
+                *destination_mask
+            };
+            read_vector(accesses, *source, input);
+            if *destination_mask != VectorDestinationMask::NONE {
+                vector_scalar_input(form, accesses);
+            }
             vector_accumulator_input(form, *destination_mask, accesses);
             write_vector(accesses, *destination, *destination_mask);
-            vector_flags(form, *destination_mask, accesses);
+            vector_flags(form, accesses);
         }
         Operands::VectorAccumulatorPair {
             destination_mask,
@@ -946,16 +958,18 @@ fn instruction_accesses(
             read_vector(accesses, *left, *destination_mask);
             read_vector(accesses, *right, *destination_mask);
             vector_accumulator_update(form, *destination_mask, accesses);
-            vector_flags(form, *destination_mask, accesses);
+            vector_flags(form, accesses);
         }
         Operands::VectorAccumulatorSource {
             destination_mask,
             source,
         } => {
             read_vector(accesses, *source, *destination_mask);
-            vector_scalar_input(form, accesses);
+            if *destination_mask != VectorDestinationMask::NONE {
+                vector_scalar_input(form, accesses);
+            }
             vector_accumulator_update(form, *destination_mask, accesses);
-            vector_flags(form, *destination_mask, accesses);
+            vector_flags(form, accesses);
         }
         Operands::VectorAccumulatorBroadcast {
             destination_mask,
@@ -964,9 +978,11 @@ fn instruction_accesses(
             broadcast,
         } => {
             read_vector(accesses, *left, *destination_mask);
-            read_vector(accesses, *right, lane_mask(*broadcast));
+            if *destination_mask != VectorDestinationMask::NONE {
+                read_vector(accesses, *right, lane_mask(*broadcast));
+            }
             vector_accumulator_update(form, *destination_mask, accesses);
-            vector_flags(form, *destination_mask, accesses);
+            vector_flags(form, accesses);
         }
         Operands::VectorIntegerThree {
             destination,
@@ -1030,21 +1046,13 @@ fn instruction_accesses(
             read_vector(accesses, *left, lane_mask(*left_lane));
             read_vector(accesses, *right, lane_mask(*right_lane));
             write_vector_control(accesses, VectorControlRegister::QUOTIENT);
-            write(
-                accesses,
-                Location::VectorState(VectorState::StatusFlags),
-                AccessOccurrence::Always,
-            );
+            update_vector_status(accesses);
         }
         Operands::VectorFieldSource { source, lane } => {
             read_vector(accesses, *source, lane_mask(*lane));
             if form == InstructionForm::Vsqrt {
                 write_vector_control(accesses, VectorControlRegister::QUOTIENT);
-                write(
-                    accesses,
-                    Location::VectorState(VectorState::StatusFlags),
-                    AccessOccurrence::Always,
-                );
+                update_vector_status(accesses);
             } else {
                 random_source_accesses(form, accesses);
             }
@@ -1054,8 +1062,10 @@ fn instruction_accesses(
             destination,
             source,
         } => {
-            read_vector_integer(accesses, *source);
-            write_vector(accesses, *destination, *destination_mask);
+            if *destination_mask != VectorDestinationMask::NONE {
+                read_vector_integer(accesses, *source);
+                write_vector(accesses, *destination, *destination_mask);
+            }
         }
         Operands::VectorFloatingToInteger {
             destination,
@@ -1069,7 +1079,10 @@ fn instruction_accesses(
             destination_mask,
             destination,
         } => {
-            read_vector_control(accesses, VectorControlRegister::RANDOM);
+            // RNEXT advances R independently of dest. RGET only copies.
+            if form == InstructionForm::Vrnext || *destination_mask != VectorDestinationMask::NONE {
+                read_vector_control(accesses, VectorControlRegister::RANDOM);
+            }
             if form == InstructionForm::Vrnext {
                 write_vector_control(accesses, VectorControlRegister::RANDOM);
             }
@@ -1080,11 +1093,10 @@ fn instruction_accesses(
             read_vector(accesses, *left, xyz);
             if form == InstructionForm::Vclip {
                 read_vector(accesses, *right, lane_mask(VectorLane::W));
-                write(
-                    accesses,
-                    Location::VectorState(VectorState::ClippingFlags),
-                    AccessOccurrence::Always,
-                );
+                // CLIP shifts the previous three judgments into history.
+                let flags = Location::VectorState(VectorState::ClippingFlags);
+                read(accesses, flags, AccessOccurrence::Always);
+                write(accesses, flags, AccessOccurrence::Always);
             } else {
                 read_vector(accesses, *right, xyz);
                 write(
@@ -1092,7 +1104,7 @@ fn instruction_accesses(
                     Location::VectorState(VectorState::Accumulator(xyz)),
                     AccessOccurrence::Always,
                 );
-                vector_flags(form, xyz, accesses);
+                vector_flags(form, accesses);
             }
         }
         Operands::VectorThreeXyz {
@@ -1109,7 +1121,7 @@ fn instruction_accesses(
                 AccessOccurrence::Always,
             );
             write_vector(accesses, *destination, xyz);
-            vector_flags(form, xyz, accesses);
+            vector_flags(form, accesses);
         }
         Operands::VectorMicroCall { target } => {
             write(
@@ -1465,6 +1477,9 @@ fn vector_integer_memory(
     accesses: &mut Vec<LocationAccess<Location>>,
     references: &mut Vec<StaticReference<Reference>>,
 ) {
+    if lanes == VectorDestinationMask::NONE {
+        return;
+    }
     read_vector_integer(accesses, base);
     let memory = Location::VectorMemory(VectorMemoryLocation {
         address: VectorMemoryAddress {
@@ -1496,6 +1511,11 @@ fn vector_local_memory_update(
     let load = matches!(form, InstructionForm::Vlqd | InstructionForm::Vlqi);
     let decrement = matches!(form, InstructionForm::Vlqd | InstructionForm::Vsqd);
     read_vector_integer(accesses, base);
+    if lanes == VectorDestinationMask::NONE {
+        // Auto-update lies outside the per-field conditions.
+        write_vector_integer(accesses, base);
+        return;
+    }
     let memory = Location::VectorMemory(VectorMemoryLocation {
         address: VectorMemoryAddress {
             base,
@@ -1511,8 +1531,10 @@ fn vector_local_memory_update(
         write(accesses, memory, AccessOccurrence::Always);
     }
     write_vector_integer(accesses, base);
-    if base.index() == 0 {
-        add_vector_memory_references(references, if decrement { 0x0ff0 } else { 0 }, lanes, !load);
+    // The VU0 address map also contains VU1 registers (p. 18).
+    // No modulo-4-KiB rule establishes an address for (--VI00).
+    if base.index() == 0 && !decrement {
+        add_vector_memory_references(references, 0, lanes, !load);
     }
 }
 
@@ -1528,7 +1550,7 @@ fn vector_three_accesses(
     read_vector(accesses, right, lanes);
     vector_accumulator_input(form, lanes, accesses);
     write_vector(accesses, destination, lanes);
-    vector_flags(form, lanes, accesses);
+    vector_flags(form, accesses);
 }
 
 fn vector_scalar_input(form: InstructionForm, accesses: &mut Vec<LocationAccess<Location>>) {
@@ -1571,6 +1593,9 @@ fn vector_accumulator_input(
     lanes: VectorDestinationMask,
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
+    if lanes == VectorDestinationMask::NONE {
+        return;
+    }
     if matches!(
         form,
         InstructionForm::Vmadd
@@ -1595,6 +1620,9 @@ fn vector_accumulator_update(
     lanes: VectorDestinationMask,
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
+    if lanes == VectorDestinationMask::NONE {
+        return;
+    }
     if matches!(
         form,
         InstructionForm::Vmadda
@@ -1619,23 +1647,24 @@ fn vector_accumulator_update(
     );
 }
 
-fn vector_flags(
-    form: InstructionForm,
-    lanes: VectorDestinationMask,
-    accesses: &mut Vec<LocationAccess<Location>>,
-) {
+fn vector_flags(form: InstructionForm, accesses: &mut Vec<LocationAccess<Location>>) {
     if vector_flag_form(form) {
+        // VU §3.3.1. Inactive FMAC units clear their flags, so even a
+        // partial arithmetic result replaces all sixteen MAC bits.
         write(
             accesses,
-            Location::VectorState(VectorState::MacFlags(lanes)),
+            Location::VectorState(VectorState::MacFlags(VectorDestinationMask::XYZW)),
             AccessOccurrence::Always,
         );
-        write(
-            accesses,
-            Location::VectorState(VectorState::StatusFlags),
-            AccessOccurrence::Always,
-        );
+        update_vector_status(accesses);
     }
+}
+
+fn update_vector_status(accesses: &mut Vec<LocationAccess<Location>>) {
+    // VU §3.3.2. Sticky flags accumulate prior results by logical OR.
+    let status = Location::VectorState(VectorState::StatusFlags);
+    read(accesses, status, AccessOccurrence::Always);
+    write(accesses, status, AccessOccurrence::Always);
 }
 
 fn random_source_accesses(form: InstructionForm, accesses: &mut Vec<LocationAccess<Location>>) {
@@ -2350,30 +2379,22 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
         {
             Same
         }
-        (
-            Location::VectorControl(VectorControlRegister::STATUS),
-            Location::VectorState(VectorState::StatusFlags),
-        )
-        | (
-            Location::VectorState(VectorState::StatusFlags),
-            Location::VectorControl(VectorControlRegister::STATUS),
-        )
-        | (
-            Location::VectorControl(VectorControlRegister::MAC),
-            Location::VectorState(VectorState::MacFlags(_)),
-        )
-        | (
-            Location::VectorState(VectorState::MacFlags(_)),
-            Location::VectorControl(VectorControlRegister::MAC),
-        )
-        | (
-            Location::VectorControl(VectorControlRegister::CLIPPING),
-            Location::VectorState(VectorState::ClippingFlags),
-        )
-        | (
-            Location::VectorState(VectorState::ClippingFlags),
-            Location::VectorControl(VectorControlRegister::CLIPPING),
-        ) => Overlapping,
+        // VU §§5.1.2–5.1.3. The upper zero padding is not storage.
+        (Location::VectorControl(control), Location::VectorState(flags))
+        | (Location::VectorState(flags), Location::VectorControl(control)) => {
+            match (*control, *flags) {
+                (VectorControlRegister::STATUS, VectorState::StatusFlags)
+                | (VectorControlRegister::CLIPPING, VectorState::ClippingFlags)
+                | (
+                    VectorControlRegister::MAC,
+                    VectorState::MacFlags(VectorDestinationMask::XYZW),
+                ) => Same,
+                (VectorControlRegister::MAC, VectorState::MacFlags(fields)) => {
+                    lane_relation(VectorDestinationMask::XYZW, fields)
+                }
+                _ => Disjoint,
+            }
+        }
         (Location::Memory(left), Location::Memory(right)) => left.relation(*right),
         (Location::VectorMemory(left), Location::VectorMemory(right)) => {
             if left.address == right.address {

@@ -23,6 +23,7 @@ mod arm32;
 mod byte;
 mod cop1;
 mod ee_bytes;
+mod ee_storage;
 mod intel;
 mod m68k;
 mod mos;
@@ -72,6 +73,7 @@ fn vr4300_except_cop1_modes() {
 }
 
 mod vu;
+mod vu_effects;
 
 #[test]
 fn ee_except_cop1_cop2_modes() {

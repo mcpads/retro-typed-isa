@@ -331,6 +331,20 @@ current state of either VU. See the [VU User's Manual 6.0, §5.1.3,
 p. 201](https://raw.githubusercontent.com/DarrenRainey/PS2-Programming-Docs/master/VU_Users_Manual.pdf#page=201)
 and [the direction matrix](../../crates/r5900/tests/vector_control.rs).
 
+VU0 uses the [field operations and flags](https://raw.githubusercontent.com/DarrenRainey/PS2-Programming-Docs/master/VU_Users_Manual.pdf#page=39)
+in §§3.3, 4 and 6. `VMR32.x` reads Y, then Y reads Z, Z reads W and W
+reads X. A flag-setting FMAC operation replaces every MAC field, clearing
+those of inactive units. Sticky status and clipping history read the prior
+state. A full MAC view names the same storage as control register 17.
+An empty destination suppresses per-field accesses. Address updates and
+`VRNEXT` still update their independent state.
+
+For `VLQD` and `VSQD` with VI00, the symbolic quadword offset is −1.
+There is no resolved local-memory address. The [VU0 address map](https://raw.githubusercontent.com/DarrenRainey/PS2-Programming-Docs/master/VU_Users_Manual.pdf#page=18)
+also includes VU1 registers. The 4 KiB RAM size alone cannot justify a
+wrap to `0x0FF0`. See the [mask checks](../../verification/modes/vu_effects.rs)
+and [storage comparisons](../../verification/modes/ee_storage.rs).
+
 `PSRAH` and `PSRLH` preserve all five encoded shift bits. Counts 16–31
 return `SemanticError::UndefinedHalfwordShift` and fail assembly. The
 [EE Core manual, pp. 264 and 267](https://raw.githubusercontent.com/DarrenRainey/PS2-Programming-Docs/master/EE_Core_Instruction_Set_Manual.pdf#page=264)

@@ -157,7 +157,7 @@ fn sony_quadword_load_exposes_full_gpr_and_static_memory_range() {
 }
 
 #[test]
-fn sony_vu_fmac_preserves_destination_lane_and_flag_masks() {
+fn sony_vu_fmac_writes_selected_data_and_clears_inactive_mac_flags() {
     let semantics = semantics(0x4b02_08e8); // vadd.x VF3, VF1, VF2
     let x = VectorDestinationMask::new(VectorLane::X.destination_bits()).unwrap();
     let vf3 = VectorFloatingRegister::new(3).unwrap();
@@ -170,7 +170,7 @@ fn sony_vu_fmac_preserves_destination_lane_and_flag_masks() {
             && access.kind == AccessKind::Write
     }));
     assert!(semantics.location_accesses.iter().any(|access| {
-        access.location == Location::VectorState(VectorState::MacFlags(x))
+        access.location == Location::VectorState(VectorState::MacFlags(VectorDestinationMask::XYZW))
             && access.kind == AccessKind::Write
     }));
 }
