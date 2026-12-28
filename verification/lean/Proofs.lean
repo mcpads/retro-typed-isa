@@ -34,6 +34,7 @@ import Proofs.Machine
 import Proofs.MipsControl
 import Proofs.MipsJump
 import Proofs.MipsSlot
+import Proofs.MovemWords
 import Proofs.Multiple
 import Proofs.Outputs
 import Proofs.PartialFlags

@@ -15,6 +15,9 @@ use typed_isa_core::{
     AccessOccurrence::Conditional,
 };
 
+#[path = "m68000_memory/movem.rs"]
+mod movem;
+
 fn point(mode: PrivilegeMode) -> AnalysisPoint {
     AnalysisPoint::new(CodeLocation::new(0x1000), mode)
 }
