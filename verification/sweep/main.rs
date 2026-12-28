@@ -102,3 +102,11 @@ fn arm_block_branch_and_coprocessor_sweep() {
         arm_words::group(group, true);
     }
 }
+
+#[path = "../mc68000.rs"]
+mod mc68000;
+
+#[test]
+fn mc68000_all_extension_positions() {
+    mc68000::verify(true);
+}
