@@ -71,3 +71,30 @@ fn stack_transfer() {
     }
     assert_eq!(found, 7);
 }
+
+// CPU900H-46. Compare the actual byte enumeration to half-open
+// intervals. The relation is independent of the separate selector gate.
+#[kani::proof]
+#[kani::unwind(5)]
+fn control_views() {
+    let view = || {
+        let code: u8 = kani::any();
+        let (size, width) = match kani::any::<u8>() {
+            0 => (OperandSize::Byte, 1),
+            1 => (OperandSize::Word, 2),
+            _ => (OperandSize::Long, 4),
+        };
+        let start = u16::from(code);
+        (control_location(code, size), start, start + width)
+    };
+    let (a, x, y) = view();
+    let (b, l, r) = view();
+    let expected = if x == l && y == r {
+        StorageRelation::Same
+    } else if y <= l || r <= x {
+        StorageRelation::Disjoint
+    } else {
+        StorageRelation::Overlapping
+    };
+    assert_eq!(storage_relation(&a, &b), expected);
+}

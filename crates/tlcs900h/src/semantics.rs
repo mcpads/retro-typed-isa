@@ -128,8 +128,12 @@ pub enum Location {
     Flags,
     /// Carry flag addressed independently by carry instructions.
     CarryFlag,
-    /// One encoded control register.
+    /// Byte view at a control-register selector.
     ControlRegister(u8),
+    /// Word view starting at a control-register selector.
+    ControlRegisterWord(u8),
+    /// Longword view starting at a control-register selector.
+    ControlRegisterLong(u8),
     /// Stable implicit state used by an instruction family.
     Implicit(ImplicitState),
     /// Symbolic memory storage.
@@ -703,14 +707,14 @@ fn register_accesses(
             read(accesses, target, AccessOccurrence::Always);
             write(
                 accesses,
-                Location::ControlRegister(control_code),
+                control_location(control_code, operation.size),
                 AccessOccurrence::Always,
             );
         }
         StoreControl { control_code } => {
             read(
                 accesses,
-                Location::ControlRegister(control_code),
+                control_location(control_code, operation.size),
                 AccessOccurrence::Always,
             );
             write(accesses, target, AccessOccurrence::Always);
@@ -1403,6 +1407,25 @@ fn add_access(
     }
 }
 
+fn control_location(code: u8, size: OperandSize) -> Location {
+    match size {
+        OperandSize::Byte => Location::ControlRegister(code),
+        OperandSize::Word => Location::ControlRegisterWord(code),
+        OperandSize::Long => Location::ControlRegisterLong(code),
+    }
+}
+
+// CPU900H-46. Control selectors are byte offsets in their own address
+// space. General-register bank selection has no effect on these views.
+fn control_span(location: Location) -> Option<(u32, u8)> {
+    match location {
+        Location::ControlRegister(c) => Some((c.into(), 1)),
+        Location::ControlRegisterWord(c) => Some((c.into(), 2)),
+        Location::ControlRegisterLong(c) => Some((c.into(), 4)),
+        _ => None,
+    }
+}
+
 pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRelation {
     use StorageRelation::*;
     if left == right {
@@ -1410,6 +1433,9 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
     }
     if let (Some(a), Some(b)) = (register_span(*left), register_span(*right)) {
         return register_relation(a, b);
+    }
+    if let (Some((a, m)), Some((b, n))) = (control_span(*left), control_span(*right)) {
+        return range_relation(a, m, b, n);
     }
     use ImplicitState::{InterruptMask, RegisterFilePointer};
     match (left, right) {

@@ -68,12 +68,16 @@ fn control_register_access_width_and_direction() {
                     if (compact || general(code, width)) && control(size, control_code) {
                         check::<Tlcs900H>(0, &raw, i);
                         let facts = Tlcs900H::semantics(&i, &AnalysisPoint::new(0)).unwrap();
+                        let expected = match size {
+                            Byte => Location::ControlRegister(control_code),
+                            Word => Location::ControlRegisterWord(control_code),
+                            Long => Location::ControlRegisterLong(control_code),
+                        };
                         assert!(
                             facts
                                 .location_accesses
                                 .iter()
-                                .any(|a| a.location == Location::ControlRegister(control_code)
-                                    && a.kind == access)
+                                .any(|a| a.location == expected && a.kind == access)
                         );
                         valid += 1;
                     } else {

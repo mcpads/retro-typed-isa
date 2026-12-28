@@ -42,6 +42,11 @@ For example, `C8 2E 22` writes DMAM0. A byte at `23H` or a word at
 reject these forms. [The field checks](../../verification/modes/tlcs.rs)
 also cover the reverse direction and extended register selectors.
 
+The selector is a byte offset. `Location::ControlRegister`,
+`ControlRegisterWord` and `ControlRegisterLong` retain the width of an
+LDC access. For example, byte 1 overlaps word 0 and is disjoint from
+word 2. Word 0 and longword 0 also overlap.
+
 ## Bit selectors
 
 The [register form](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00124.pdf?did=7765&prodName=TMP95C061BDFG#page=8)

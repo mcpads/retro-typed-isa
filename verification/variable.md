@@ -30,6 +30,17 @@ and signed byte. BBS7 starts with T set and varies the zero-page operand.
 
 ## TLCS-900/H
 
+For [LDC](../reference/profiles/tlcs900h.md#ldc-control-registers),
+[Lean](lean/Proofs/ControlRegisters.lean) derives the three sets of
+selector starts from named register spans and excludes every DMA hole.
+The field stream covers both directions at all eight compact registers.
+[Kani](kani/variable/control.rs) checks all control codes at compact
+register 7 for each direction and width. A second
+[harness](../crates/tlcs900h/src/semantics/effects.rs) compares the
+storage relation of arbitrary control views to half-open intervals.
+The [75 by 75 matrix](../crates/tlcs900h/tests/control_storage.rs)
+compares actual access facts with physical byte sets.
+
 [Toshiba JR and JRL](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00121.pdf?did=7761&prodName=TMP95C061BDFG#page=5)
 use PC + 2 and PC + 3. [CALR](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=19)
 uses PC + 3 for both the relative base and the return site.
