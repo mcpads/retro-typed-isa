@@ -102,7 +102,11 @@ index.
 
 By default calls, delayed transfers, indirect control, boundaries and loss
 of the selected profile stop traversal. `propagate_with_slots` can follow
-a delay slot when the caller certifies its ordinary facts at this placement.
+a delay slot admitted by the caller. Before recording its facts, the
+graph supplies the transfer, slot, slot entry point and standalone facts
+to `StaticSemantics::refine_delay_slot`. A profile can reject the operand
+pair or refine the references and accesses. The default leaves the facts
+unchanged. The caller must account for any remaining placement constraints.
 A mandatory slot leads to all destinations of its owner. On a direct
 [branch-likely instruction](../profiles/mips.md#branches-with-a-fixed-outcome)
 with an unresolved condition, the taken path reaches its target through

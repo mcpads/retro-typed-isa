@@ -117,8 +117,9 @@ where
     }
 
     /// Follow each delay slot on the paths where it executes. Supply an
-    /// architecture policy that certifies the slot's standalone facts apply at
-    /// this placement, including PC-relative behavior. The slot must be an
+    /// policy that admits the slot at this placement. The profile then
+    /// checks or refines its facts with [StaticSemantics::refine_delay_slot].
+    /// The caller must cover any remaining context. The slot must be an
     /// ordinary instruction with a known context, with no independent arrival
     /// on any reached path. An annulled arm of a direct branch bypasses
     /// the slot. A call ends at its executed slot with an opaque exit.
@@ -155,10 +156,10 @@ where
         let mut preds = vec![Vec::new(); code.len()];
         let mut opaque = Vec::new();
         let mut exits = Vec::new();
-        let mut input = Vec::new();
+        let mut input: Vec<usize> = Vec::new();
         let mut slot_owners = Vec::new();
         while let Some((i, point, incoming)) = queue.pop_front() {
-            let owner = incoming.as_ref().map(|(index, _, _)| *index);
+            let owner: Option<usize> = incoming.as_ref().map(|(index, _, _)| *index);
             if let Some((previous, old_owner)) = seen.get(&i) {
                 if previous != &point {
                     return Err(FlowError::ConflictingEntry(i));
@@ -169,9 +170,19 @@ where
                 continue;
             }
             seen.insert(i, (point.clone(), owner));
-            let facts = semantics(&code[i].1, &point).map_err(|source| {
+            let mut facts = semantics(&code[i].1, &point).map_err(|source| {
                 FlowError::Semantics(SequenceError::Semantics { index: i, source })
             })?;
+            if let Some(transfer) = owner {
+                if !admits.is_some_and(|allows| allows(&code[i].1, &point)) {
+                    return Err(FlowError::UnsafeSlot(i));
+                }
+                // Owners are in discovery order, code is in input order.
+                S::refine_delay_slot(&code[input[transfer]].1, &code[i].1, &point, &mut facts)
+                    .map_err(|source| {
+                        FlowError::Semantics(SequenceError::Semantics { index: i, source })
+                    })?;
+            }
             let flow = &facts.control_flow;
             let lost = S::invalidates_fallthrough_profile(&facts.location_accesses);
             let ordinary =
@@ -234,11 +245,7 @@ where
             }
             let id = reached.len();
             if let Some((_, stop, destinations)) = incoming {
-                if lost
-                    || !ordinary
-                    || flow.delay_slot.is_some()
-                    || !admits.is_some_and(|allows| allows(&code[i].1, &point))
-                {
+                if lost || !ordinary || flow.delay_slot.is_some() {
                     return Err(FlowError::UnsafeSlot(i));
                 }
                 blocked = stop;

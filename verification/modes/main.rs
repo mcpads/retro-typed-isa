@@ -29,6 +29,7 @@ mod m68k;
 mod mos;
 mod nec;
 mod psp_prefix;
+mod psp_slots;
 mod sh4_banks;
 mod tlcs;
 mod vfpu_repeat;

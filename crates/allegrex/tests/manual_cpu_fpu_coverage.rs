@@ -343,3 +343,24 @@ fn assert_reserved(word: u32) {
         "word {word:#010x} did not fail closed"
     );
 }
+
+// Sony ALLEGREX p. 108 prints the low function bit as one. The
+// SPECIAL3 and BSHFL maps on p. 135 select function 32 and sa 16,
+// consistent with PSPDEV as. Exercise every rt/rd pair and its neighbor.
+#[test]
+fn seb_uses_the_bshfl_function_and_sa_table() {
+    use allegrex::{ByteTransformOperation, GeneralRegister};
+    for rt in 0..32 {
+        for rd in 0..32 {
+            let word = 0x7c00_0420 | rt << 16 | rd << 11;
+            let i = Instruction::ByteTransform {
+                operation: ByteTransformOperation::SignExtendByte,
+                destination: GeneralRegister::new(rd as u8).unwrap(),
+                source: GeneralRegister::new(rt as u8).unwrap(),
+            };
+            assert_eq!(decode_word(word, ADDRESS), Ok(i.clone()));
+            assert_eq!(encode_word(&i, ADDRESS), Ok(word));
+            assert_reserved(word | 1);
+        }
+    }
+}

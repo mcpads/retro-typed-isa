@@ -215,6 +215,23 @@ VFPU manuals. A direct code location is an aligned 32-bit address. The current V
 source, target, and destination prefixes are semantic context because they select
 source components and destination masks without changing instruction identity.
 
+**Delay slots.** The [ALLEGREX manual](https://github.com/Decompollaborate/rabbitizer/files/11356332/ALLEGREX-Instruction_Manual-English.pdf#page=45)
+(pp. 13–18, 22–23, 31–32, 44–46) restricts executed slots. A JAL or
+linking sign branch protects R31. JALR protects both rs and rd, including
+rs when rd is zero. A possible write counts. A discarded write to zero
+and an impossible conditional move do not. BC1F/T and their likely forms
+prohibit CTC1. The [assembler](../../crates/allegrex/src/assembler.rs)
+checks adjacent instruction spans. It does not infer a slot past data or
+at the end of a fragment. [Slot propagation](../analysis/flow.md)
+requires each reached slot and applies the same restrictions even with an
+unrestricted caller policy. See [paired cases](../../verification/modes/psp_slots.rs).
+
+**SEB.** [Page 108](https://github.com/Decompollaborate/rabbitizer/files/11356332/ALLEGREX-Instruction_Manual-English.pdf#page=108)
+prints the low function bit set. The profile uses the SPECIAL3 and BSHFL
+tables on [p. 135](https://github.com/Decompollaborate/rabbitizer/files/11356332/ALLEGREX-Instruction_Manual-English.pdf#page=135),
+function 32 and sa 16. The [selector tests](../../crates/allegrex/tests/manual_cpu_fpu_coverage.rs)
+also reject the other low bit for all 1,024 register pairs.
+
 **PSP COP0 status transfers.** The codecs preserve all five selector
 bits of `MFC0` and `MTC0`. [YAPSPD §4.3.1](https://uofw.github.io/upspd/docs/hardware/psp_doc.pdf#page=38)
 lists BadVAddr, PRId, SCCode and CPUId as read-only. Static analysis

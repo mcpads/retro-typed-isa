@@ -37,8 +37,9 @@ and external effects. The ordinary graph and liveness still stop at calls.
 The scalar Allegrex convention requires inactive VFPU prefixes and
 integer instructions throughout. It excludes conditional links, LL/SC,
 CACHE, coprocessor and vector instructions. The slot follows the same
-scalar restrictions. R31 must contain the return address at the call
-boundary, and JR samples its target before its slot. A word loaded on
+scalar restrictions. [Allegrex link instructions](../profiles/mips.md#allegrex)
+protect R31 against a slot write. A JALR slot must also leave the source
+GPR alone. JR samples its target before its slot. A word loaded on
 Allegrex is available to the next instruction. Use
 `verify_allegrex_with_words` for writable word contracts or little-endian
 LW literals and `verify_allegrex_region` for caller fragments. The caller

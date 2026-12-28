@@ -2,6 +2,7 @@
 
 #[cfg(kani)]
 mod effects;
+pub(crate) mod slot;
 mod vfpu_storage;
 
 use typed_isa_core::{
@@ -274,6 +275,18 @@ pub enum SemanticError {
         /// Register selected for both operands.
         register: GeneralRegister,
     },
+    /// A branch or jump occupies another transfer's delay slot.
+    #[error("control transfer in an executed delay slot")]
+    TransferInDelaySlot,
+    /// A BC1 delay slot changes FCR31 with CTC1.
+    #[error("CTC1 in the delay slot of a floating-point branch")]
+    FloatingControlInBranchSlot,
+    /// A link instruction's delay slot may change a protected register.
+    #[error("delay slot can write protected register {register:?}")]
+    DelaySlotWrite {
+        /// Link register or the JALR source.
+        register: GeneralRegister,
+    },
     /// The typed instruction is not encodable by the exact profile.
     #[error(transparent)]
     Encode(#[from] EncodeError),
@@ -380,14 +393,14 @@ fn validate_static_operands(instruction: &Instruction) -> Result<(), SemanticErr
 
 // Assembly checks only the direct action. Unknown VFPU prefixes cannot prove
 // storage-effect legality for every form, but do not select direct destinations.
-pub(crate) fn assembly_control_action(
+pub(crate) fn assembly_control_flow(
     instruction: &Instruction,
     location: crate::CodeLocation,
-) -> Result<ControlAction<AnalysisPoint, IndirectTarget, Boundary>, SemanticError> {
+) -> Result<ControlFlow, SemanticError> {
     validate_static_operands(instruction)?;
     let next = AnalysisPoint::new(location.wrapping_add(4), VfpuPrefixState::unknown());
     let after_slot = AnalysisPoint::new(location.wrapping_add(8), VfpuPrefixState::unknown());
-    Ok(control_flow(instruction, next, after_slot).action)
+    Ok(control_flow(instruction, next, after_slot))
 }
 
 fn successor(
@@ -2151,6 +2164,15 @@ impl typed_isa_core::StaticSemantics for Allegrex {
         at: &Self::AnalysisPoint,
     ) -> Result<InstructionSemantics, Self::SemanticError> {
         semantics(instruction, *at)
+    }
+
+    fn refine_delay_slot(
+        transfer: &Instruction,
+        instruction: &Instruction,
+        _at: &AnalysisPoint,
+        facts: &mut InstructionSemantics,
+    ) -> Result<(), SemanticError> {
+        slot::validate(transfer, instruction, &facts.location_accesses)
     }
 
     fn after_delay_slot(destination: AnalysisPoint, after: &AnalysisPoint) -> AnalysisPoint {

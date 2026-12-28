@@ -151,6 +151,8 @@ impl Assembler {
     }
 
     /// Resolves labels, lowers instructions, and records executable instruction spans.
+    /// When the next span occupies an executed delay slot, checks the
+    /// pair's operand restrictions. A fragment may end before its slot.
     pub fn assemble(
         &self,
         origin: crate::CodeLocation,
@@ -247,10 +249,19 @@ impl Assembler {
         }
 
         resolved_labels.sort_by(|left, right| left.name.cmp(&right.name));
-        for span in &instruction_spans {
-            let action =
-                crate::semantics::assembly_control_action(&span.instruction, span.location)?;
-            let Some((&target, kind)) = action.direct_transfer() else {
+        for (index, span) in instruction_spans.iter().enumerate() {
+            let flow = crate::semantics::assembly_control_flow(&span.instruction, span.location)?;
+            if let Some(slot) = flow.delay_slot
+                && let Some(next) = instruction_spans.get(index + 1)
+                && next.location == slot.point.location
+            {
+                crate::semantics::slot::validate_assembly(
+                    &span.instruction,
+                    &next.instruction,
+                    slot.point,
+                )?;
+            }
+            let Some((&target, kind)) = flow.action.direct_transfer() else {
                 continue;
             };
             let target_location = target.location;

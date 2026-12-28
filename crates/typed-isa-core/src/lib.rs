@@ -496,6 +496,20 @@ pub trait StaticSemantics: TypedIsa + Sized {
         false
     }
 
+    /// Check a transfer and an executed slot together. Profiles may refine
+    /// the slot's standalone accesses and references in place, for example
+    /// when a PC-relative address uses the branch destination. Preserve
+    /// the slot's own point and control flow. The default retains all facts.
+    /// A caller's slot policy can restrict admission further.
+    fn refine_delay_slot(
+        _transfer: &Self::Instruction,
+        _slot: &Self::Instruction,
+        _at: &Self::AnalysisPoint,
+        _facts: &mut ProfileSemantics<Self>,
+    ) -> Result<(), Self::SemanticError> {
+        Ok(())
+    }
+
     /// Refine a destination using the ordinary fallthrough of an executed
     /// delay slot. A bypass keeps its original context. Preserve the
     /// destination's code location.

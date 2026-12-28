@@ -170,8 +170,10 @@ fn both_slots_contribute_to_nested_depth_and_preserved_values() {
 }
 
 #[test]
-fn jalr_samples_its_source_before_the_slot_and_requires_the_declared_target() {
-    // ORI t0,zero,$2000 / JALR ra,t0 / ORI t0,zero,$3000.
+fn jalr_rejects_a_slot_write_to_its_source_even_if_the_target_was_sampled() {
+    use program_analysis::calls::Error;
+    use typed_isa_core::{FlowError, PathError, SequenceError};
+    // Sony ALLEGREX p. 45. ORI t0,$2000 / JALR ra,t0 / ORI t0,$3000.
     let body = code(
         0x1000,
         &[
@@ -180,6 +182,40 @@ fn jalr_samples_its_source_before_the_slot_and_requires_the_declared_target() {
             0x3408_2000,
             0x0100_f809,
             0x3408_3000,
+            RESTORE,
+            RETURN,
+            FREE,
+        ],
+    );
+    let calls = [(0x100c, 0x2000)];
+    let f = function(&body).with_indirect_calls(&calls);
+    let result = verify_allegrex(&[f, ext()], 16, |_| false);
+    assert!(
+        matches!(
+            result,
+            Err(Error::Path {
+                entry: 0x1000,
+                source: PathError::Flow(FlowError::Semantics(SequenceError::Semantics {
+                    index: 4,
+                    source: allegrex::SemanticError::DelaySlotWrite { register },
+                })),
+            }) if register.index() == 8
+        ),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn jalr_requires_the_declared_target_with_an_unrelated_slot_write() {
+    // Preserve t0 in the slot. The address placed in t1 is not the target.
+    let body = code(
+        0x1000,
+        &[
+            ALLOC,
+            SAVE,
+            0x3408_2000,
+            0x0100_f809,
+            0x3409_3000,
             RESTORE,
             RETURN,
             FREE,
