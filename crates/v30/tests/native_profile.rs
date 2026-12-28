@@ -87,17 +87,44 @@ fn v30_bit_operations_preserve_width_and_index_source() {
         },
     );
 
-    for reserved in [
-        &[0x0f, 0x10, 0xc8][..],
-        &[0x0f, 0x18, 0xc0, 0x08],
-        &[0x0f, 0x19, 0xc0, 0x10],
-        &[0x0f, 0x28, 0xc8],
-        &[0x8e, 0xc8],
-    ] {
+    for reserved in [&[0x0f, 0x10, 0xc8][..], &[0x0f, 0x28, 0xc8], &[0x8e, 0xc8]] {
         assert!(matches!(
             decode_bytes(reserved),
             Err(DecodeError::ReservedSelector { .. })
         ));
+    }
+}
+
+// NEC V Series, §1.3.9 and TEST1, CLR1, SET1, NOT1. The address
+// wraps inside the operand. Preserve every source byte separately.
+#[test]
+fn ignored_high_bit_address_bits_are_aliases() {
+    for (op, target, width) in [
+        (0x18, Operand::Reg8(Register8::AL), 8),
+        (0x19, Operand::Reg16(Register16::AX), 16),
+    ] {
+        for (n, raw) in (0..4).flat_map(|n| (0..=255).map(move |raw| (n, raw))) {
+            let instruction = |address| {
+                let bit = BitIndex::Immediate(address);
+                let target = target.clone();
+                match n {
+                    0 => Instruction::Test1 { target, bit },
+                    1 => Instruction::Clr1 { target, bit },
+                    2 => Instruction::Set1 { target, bit },
+                    _ => Instruction::Not1 { target, bit },
+                }
+            };
+            let code = op + 2 * n;
+            let original = [0x0f, code, 0xc0, raw];
+            let expected = instruction(raw % width);
+            let canonical = [0x0f, code, 0xc0, raw % width];
+            assert_eq!(encode_bytes(&expected).unwrap(), canonical);
+            assert_eq!(encode_bytes(&instruction(raw)).is_ok(), raw < width);
+            let d = decode_bytes(&original).unwrap();
+            assert_eq!(d.instruction, expected, "{original:02x?}");
+            assert_eq!(d.source_bytes(), original);
+            assert_eq!(d.byte_len, 4);
+        }
     }
 }
 

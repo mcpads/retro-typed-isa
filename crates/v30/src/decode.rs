@@ -297,11 +297,10 @@ fn decode_v30_0f(bytes: &[u8], cs_ip: SegOff) -> Instruction {
                 let Some(&value) = bytes.get(immediate_offset) else {
                     return unknown_v30(cs_ip, sec);
                 };
-                let maximum = if size == OpSize::Byte { 7 } else { 15 };
-                if value > maximum {
-                    return unknown_v30(cs_ip, sec);
-                }
-                (BitIndex::Immediate(value), immediate_offset + 1)
+                // NEC V Series §1.3.9. The bit address is local to
+                // the operand. The unmasked byte survives in the source.
+                let mask = if size == OpSize::Byte { 7 } else { 15 };
+                (BitIndex::Immediate(value & mask), immediate_offset + 1)
             } else {
                 (BitIndex::Cl, 3 + used)
             };

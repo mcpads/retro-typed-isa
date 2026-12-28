@@ -260,9 +260,10 @@ pub struct BitFieldLengthError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// An immediate or register-supplied bit index.
 pub enum BitIndex {
-    /// The cl form.
+    /// Low three or four bits of CL, according to operand width.
     Cl,
-    /// The immediate form.
+    /// Effective bit address, 0–7 for bytes or 0–15 for words.
+    /// Ignored high bits belong to the original source encoding.
     Immediate(u8),
 }
 
