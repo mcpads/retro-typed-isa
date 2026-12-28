@@ -5,9 +5,10 @@
 A decoder and encoder can exchange two instructions and still return the
 original bytes on every round trip. Start with an instruction diagram,
 a byte sequence at a known PC, and a separately constructed typed operand
-tuple. [The shared check](identity/main.rs) encodes that tuple, decodes the
+tuple. [The shared check](pair.rs) checks the form and encodes that tuple, decodes the
 supplied bytes, and checks the decoded instruction and consumed byte span.
-It never feeds one result into the other check.
+It never feeds one result into the other check. See [mode and operand
+products](modes.md) for additional inputs and alias checks.
 
 For example, [SH-4 FCNVSD and FCNVDS](../crates/sh4/tests/source_conversions.rs)
 have opposite FPUL directions. The word `0xF0AD` in double precision must
@@ -57,7 +58,7 @@ state, exceptions or physical device behavior.
 ## Field models
 
 [Lean](lean/Proofs/CodecFields.lean) relates named operands to bit slices
-in both directions. [The generator](lean/CodecCases.lean) emits 36,224
+in both directions. [The generator](lean/CodecCases.lean) emits 54,656
 rows. [Rust](compare/fields.rs) checks the entire input schedule and the
 absence of extra rows. Each family also has a symbolic encoding check.
 
@@ -66,8 +67,11 @@ absence of extra rows. Each family also has a symbolic encoding check.
 | [VMMUL](../crates/allegrex/tests/vmmul.rs) | 384 rows. All 128 left selectors for each of P, T and Q, with the other two banks distinct. Only VS bit 5 is inverted. [Kani core](kani/vmmul.rs) varies all three seven-bit selectors. This covers wire fields, including combinations outside canonical assembly spellings. |
 | [PEXT5, PPAC5, PLZCW](../crates/r5900/tests/mmi_register_fields.rs) | 3,072 rows. For every register pair, check the selected source and reject all 31 nonzero values of the other source field. [Kani risc](kani/risc/identity.rs) checks all encoded register pairs. |
 | [VR4300 C.cond.fmt](../crates/vr4300/tests/profile_census.rs) | 32,768 rows. Two formats, 16 predicates, 32 × 32 register pairs. Check both FR modes and all 32 values of bits 10–6. [Kani risc](kani/risc/identity.rs) checks encoding, decoding and rejection over the same fields. |
+| [TLCS-900/H LDC](lean/Proofs/ControlRegisters.lean) | 12,288 rows. Three widths × eight compact registers × 256 control codes × two directions. [Kani variable](kani/variable/control.rs) fixes compact register 7 and checks each width separately. |
+| [PS1 COP0](lean/Proofs/MipsControl.lean) | 2,048 rows. Two 32-entry register fields and both directions. Separate exception, presence and write permission. [Kani core](kani/branch/mips.rs) also rejects every nonzero low field. |
+| [EE CFC2 and CTC2](lean/Proofs/MipsControl.lean) | 4,096 rows. All register pairs, directions and interlock settings. [Kani risc](kani/risc/identity.rs) checks selector availability, construction and bytes. [The VU product](modes/vu.rs) covers decoding. |
 
-The Lean results concern the arithmetic definitions. Rust comparisons
+The Lean results concern the stated arithmetic and register layout definitions. Rust comparisons
 connect those definitions to the public API on the listed inputs. Kani
 uses symbolic operands and explicit byte formulas with unwinding checks
 enabled. The [predicate names](predicates/vr.rs) are shared by the Rust

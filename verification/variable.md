@@ -28,6 +28,10 @@ the cleared T flag on successors for all three input T states.
 [Kani](kani/variable/classic.rs) checks DJNZ and BBS7 with every PC
 and signed byte. BBS7 starts with T set and varies the zero-page operand.
 
+Separate [block-transfer and port harnesses](kani/variable/classic.rs)
+vary three 16-bit words together for each HuC6280 block transfer and
+check Z80 port addressing, including the B decrement before block output.
+
 ## TLCS-900/H
 
 For [LDC](../reference/profiles/tlcs900h.md#ldc-control-registers),

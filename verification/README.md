@@ -10,6 +10,7 @@ and [CPU](condition-kani.md) implementations. Only
 | Evidence | What a successful run establishes |
 | --- | --- |
 | [Instruction identity](identity.md) | Manual bytes decode to the named operands, and independently constructed instructions encode to those bytes. |
+| [Mode and operand products](modes.md), [variable lengths](operands.md) | Cross register, mode and width fields. Check rejection of reserved bytes and impossible typed operands. |
 | [Lean proofs](lean/Proofs.lean) | The stated properties hold for all inputs satisfying the hypotheses of the mathematical models. |
 | [Basic comparisons](compare/main.rs), [addresses](addresses.md), [conditions](conditions.md), [assembly](assembly.md), [analysis](analysis.md), [instruction effects](effects.md), [contracts](contracts.md) and [hooks](hooks.md) | The public Rust APIs agree with the executable Lean models on the generated cases. |
 | [Kani harnesses](kani/lib.rs) | The assertions hold on the Rust paths and input domains described below, including loop unwinding checks. |
@@ -29,6 +30,7 @@ and uses its standard library.
 
 ```sh
 verification/check.sh identity
+verification/check.sh modes
 verification/check.sh lean
 verification/check.sh compare
 verification/check.sh setup-kani
@@ -36,10 +38,13 @@ verification/check.sh kani
 ```
 
 - `identity` runs the [source-based codec checks](identity.md) with Rust alone.
+- `modes` runs the [routine products](modes.md) with Rust in release mode.
+  Run `verification/check.sh sweep` separately for the long products.
+  It is excluded from `compare`, `all` and the normal CI jobs.
 - `lean` builds the models, replays them with `leanchecker` and checks
   [axiom dependencies](lean/Audit.lean). Only `propext`, `Classical.choice`
   and `Quot.sound` are admitted. Proof holes and native axioms fail the check.
-- `compare` runs `identity` and `lean`, then streams [cases](lean/Cases.lean) to
+- `compare` runs `identity`, `modes` and `lean`, then streams [cases](lean/Cases.lean) to
   the Rust comparison tool. A dash in place of the decimal value count
   denotes an unavailable finite list. Empty lists are invalid. The receiver
   checks each [input position](compare/domain.rs) in the scheduled order
@@ -62,15 +67,16 @@ verification/check.sh kani
   `verification/check.sh kani risc`. The groups are listed below.
 - `verification/check.sh all` runs the Lean checks, all comparisons and
   all Kani groups after setup. [CI](../.github/workflows/verification.yml)
-  runs the groups in separate jobs.
+  runs the groups in separate jobs and checks formatting, Clippy and
+  all-feature tests in the parent Rust workspace.
 
 See [condition checks by group](condition-kani.md) for the symbolic
 operand ranges that complement the public byte comparisons.
 
 | Kani group | Coverage |
 | --- | --- |
-| `core` | [VMMUL](identity.md#field-models), [Memory](#kani-input-domains), [ARM MOV](conditions.md#arm7tdmi) and [ARM7TDMI, PS1, PSP, SH-2, SH-4, SM83, RP2A03 and W65C816](addresses.md#kani-domains) |
-| `risc` | [Comparison and MMI fields](identity.md#field-models), [VR4300, R5900, ARM946E-S, V810, Gekko and PowerPC 750CL](risc.md) |
+| `core` | [VMMUL and PS1 COP0](identity.md#field-models), [Memory](#kani-input-domains), [ARM MOV](conditions.md#arm7tdmi) and [ARM7TDMI, PS1, PSP, SH-2, SH-4, SM83, RP2A03 and W65C816](addresses.md#kani-domains) |
+| `risc` | [Comparison, MMI and VU0 fields](identity.md#field-models), [VR4300, R5900, ARM946E-S, V810, Gekko and PowerPC 750CL](risc.md) |
 | `variable` | [Z80, HuC6280, TLCS-900/H, MC68000, V30 and V30MZ](variable.md) |
 | `intel` | [80386](variable.md#v30-v30mz-and-80386) public encoders, condition inputs and private control flow |
 | `assembly` | [Local control targets and incoming states](assembly.md), [path worklist](paths.md) |

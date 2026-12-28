@@ -77,6 +77,13 @@ condition. It also checks JR and JAL with a split 10 + 15 sweep.
 including rejection of a set low bit. Two separate harnesses check the
 typed transfers for all even PCs and representable signed byte distances.
 
+For [CHCW](../reference/profiles/v810.md), a separate harness in the
+same file selects any byte of a 1-, 2- or 4-byte transfer, an arbitrary
+32-bit value of the shared base register and a signed displacement.
+It checks the aligned byte against the six 256-byte pages of the cache
+image, including wrapping at the end of the address space. For an
+unknown relation, low bytes 0 and 255 must witness different answers.
+
 ## Gekko and PowerPC 750CL
 
 [Table 2-46 of the Gekko manual](https://doc.kodewerx.org/documents/gekko_user_manual.pdf#page=113)
@@ -97,3 +104,11 @@ particular, the 750CL byte API can bypass the public word functions.
 with any word-aligned PC, any target, both flags and the B or BC
 form. BC varies all five bits of each BO and BI field. Out-of-range
 and unaligned targets must fail.
+
+The [paired-single checks](modes/powerpc_lanes.rs) use one bit for each
+logical component. The [750CL overlap harness](kani/risc/power.rs)
+uses two signed 12-bit offsets with zero base, all GQR indices, load or
+store fields, and one or two elements. A shared type field requires the
+same element width. Separate fields can choose 1, 2 or 4 bytes
+independently. See the [profile](../reference/profiles/powerpc-gekko-750cl.md)
+for the storage views.
