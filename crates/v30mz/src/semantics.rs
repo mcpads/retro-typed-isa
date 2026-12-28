@@ -54,6 +54,21 @@ pub(super) fn apply(
         other => other,
     };
     match op {
+        // The MZ uses the second byte as a radix (NEC hardware
+        // manual, p. 15). WSCpuTest corroborates vector zero for
+        // CVTBD with a zero divisor. Preserve the actual next IP.
+        Aam { base: 0 } => {
+            let resume = facts.control_flow.fallthrough.expect("V30 CVTBD continues");
+            let entry = v30::divide_error_entry(resume);
+            // Leave AX unchanged. The arithmetic flags still lose
+            // their previous values (WSCpuTest testAamSingle).
+            facts.location_accesses.retain(|a| {
+                a.location != Location::Register16(crate::Register16::AX) || a.kind != Write
+            });
+            facts.location_accesses.extend(entry.location_accesses);
+            facts.control_flow = entry.control_flow;
+            facts.static_references = entry.static_references;
+        }
         // FPO1 retains its full encoding and fallthrough but acts as NOP,
         // even when its ModR/M byte describes a memory operand.
         Esc { .. } => {

@@ -267,7 +267,7 @@ pub enum BitIndex {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-/// A checked five-bit ESC operation selector.
+/// A checked six-bit ESC operation selector.
 pub struct EscapeOpcode(u8);
 
 impl EscapeOpcode {
@@ -289,13 +289,13 @@ impl TryFrom<u8> for EscapeOpcode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("{value} is not a 6-bit V30 ESC operation")]
-/// Returned when an ESC selector exceeds five bits.
+/// Returned when an ESC selector exceeds six bits.
 pub struct EscapeOpcodeError {
     value: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-/// A checked six-bit FPO2 operation selector.
+/// A checked four-bit FPO2 operation selector.
 pub struct Fpo2Opcode(u8);
 
 impl Fpo2Opcode {
@@ -317,7 +317,7 @@ impl TryFrom<u8> for Fpo2Opcode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("{value} is not a 4-bit V30 FPO2 operation")]
-/// Returned when an FPO2 selector exceeds six bits.
+/// Returned when an FPO2 selector exceeds four bits.
 pub struct Fpo2OpcodeError {
     value: u8,
 }
@@ -1077,12 +1077,12 @@ pub enum InstructionKind {
     Das,
     /// The aam form.
     Aam {
-        /// The effective-address base.
+        /// Encoded CVTBD radix. Zero has profile-specific behavior.
         base: u8,
     },
     /// The aad form.
     Aad {
-        /// The effective-address base.
+        /// Encoded CVTDB byte. Native V30 uses decimal even for other values.
         base: u8,
     },
     /// The enter form.

@@ -435,7 +435,6 @@ fn control_flow(instruction: &Instruction, at: AnalysisPoint, next: AnalysisPoin
         Instruction::Div { .. } | Instruction::Idiv { .. } => {
             trap_flow(Boundary::DivideError, 0, next, true)
         }
-        Instruction::Aam { base } if *base == 0 => trap_flow(Boundary::DivideError, 0, next, false),
         Instruction::Hlt => ControlFlow {
             action: ControlAction::Boundary(ControlBoundary::Wait {
                 kind: Boundary::Halt,
@@ -934,14 +933,13 @@ fn instruction_accesses(
             read_flag(accesses, Flag::Carry, occurrence);
             write_arithmetic_flags(accesses, occurrence);
         }
-        Aam { base } => {
+        Aam { .. } => {
+            // Native V30 captures, SingleStepTests/v30 2ba1d259,
+            // D4.MOO.gz. Even D4 00 continues and writes AX. The MZ
+            // profile handles its distinct zero divisor at entry.
             read_register8(accesses, Register8::AL, occurrence);
-            if *base == 0 {
-                exception_accesses(0, occurrence, accesses, references);
-            } else {
-                write_register16(accesses, Register16::AX, occurrence);
-                write_arithmetic_flags(accesses, occurrence);
-            }
+            write_register16(accesses, Register16::AX, occurrence);
+            write_arithmetic_flags(accesses, occurrence);
         }
         Aad { .. } => {
             read_register16(accesses, Register16::AX, occurrence);
@@ -1459,6 +1457,26 @@ fn pop_stack(
         occurrence,
     );
     write_register16(accesses, Register16::SP, occurrence);
+}
+
+/// Common V-series vector-zero entry for a known divide error.
+///
+/// Supply the point saved for resumption, including the physical
+/// instruction length. Operand reads belong to the triggering instruction.
+pub fn divide_error_entry(resume: AnalysisPoint) -> InstructionSemantics {
+    let mut location_accesses = Vec::new();
+    let mut static_references = Vec::new();
+    exception_accesses(
+        0,
+        AccessOccurrence::Always,
+        &mut location_accesses,
+        &mut static_references,
+    );
+    InstructionSemantics {
+        control_flow: trap_flow(Boundary::DivideError, 0, resume, false),
+        location_accesses,
+        static_references,
+    }
 }
 
 fn exception_accesses(
