@@ -79,7 +79,23 @@ ordinary load or uniform register effect is assumed for those encodings.
 Each [operand](../../crates/allegrex/tests/vfpu_views.rs) has its own shape.
 Apply the destination mask to the scalar result of VDOT or the expanded
 result of VH2F. VHDP and VHTFM supply the last coordinate implicitly.
-VCMP writes active result bits and bits 4 and 5. VCMOV selector 6 tests
-each lane's bit. Selector 7 retains its encoding and yields
-`SemanticError::UnspecifiedMoveCondition`. See the [PSPDEV operation descriptions](https://pspdev.github.io/vfpu-docs/)
-and [predicate tests](../../crates/allegrex/tests/vfpu_predicates.rs).
+
+## Condition selectors
+
+[Sony VFPU User's Manual §2.6](https://github.com/Decompollaborate/rabbitizer/files/11356333/VFPU-Users_Manual-English.pdf#page=20)
+defines six VFPU_CC bits. VCMP writes the active result bits and bits
+4 and 5. `VfpuConditionBit` preserves all eight encodings on the wire.
+Use `is_condition_bit()` to test whether a selector names storage.
+
+- [BVF, BVFL, BVT and BVTL](https://github.com/Decompollaborate/rabbitizer/files/11356335/VFPU-Instruction_Manual-English.pdf#page=11)
+  select one physical bit. Assembly and static semantics return
+  `UnspecifiedBranchCondition` for 6 and 7.
+- [VCMOVT/F](https://github.com/Decompollaborate/rabbitizer/files/11356335/VFPU-Instruction_Manual-English.pdf#page=58)
+  use selector 6 to test the bit for each active lane. The manual gives
+  no predicate for selector 7. This profile conservatively returns
+  `UnspecifiedMoveCondition` for it. See also [PSPDEV](https://pspdev.github.io/vfpu-docs/).
+
+The [selector products](../../verification/modes/vfpu_conditions.rs)
+cover each branch displacement and all scalar through quad move register
+pairs, including aliases. [Predicate tests](../../crates/allegrex/tests/vfpu_predicates.rs)
+also check the assembler and whole-register overlap.

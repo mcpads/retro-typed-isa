@@ -84,7 +84,16 @@ fn unspecified_move_selector_round_trips_without_normal_facts() {
     for w in [0xd2a7_8088, 0xd2af_8088] {
         let i = decode_word(w, POINT.location).unwrap();
         assert_eq!(encode_word(&i, POINT.location), Ok(w));
-        assert!(Allegrex::semantics(&i, &POINT).is_err());
+        assert_eq!(
+            Allegrex::semantics(&i, &POINT),
+            Err(allegrex::SemanticError::UnspecifiedMoveCondition)
+        );
+        assert!(matches!(
+            allegrex::Assembler::new().emit(i).assemble(POINT.location),
+            Err(allegrex::AssemblerError::Semantics(
+                allegrex::SemanticError::UnspecifiedMoveCondition
+            ))
+        ));
     }
 }
 
@@ -112,5 +121,41 @@ fn homogeneous_transform_supplies_the_final_coordinate() {
             }
         }
         assert_eq!(mask, expected);
+    }
+}
+
+// VFPU User's Manual §2.6, pp. 19–21, VFPU_CC has six bits.
+// VFPU Instruction Manual, pp. 11–14, BVF/T(L) index the register
+// directly. The per-lane VCMOV rule does not apply.
+#[test]
+fn condition_branch_requires_a_physical_bit() {
+    for kind in 0..4 {
+        for bit in 0..8 {
+            let word = 0x4900_0004 | bit << 18 | kind << 16;
+            let op = decode_word(word, POINT.location).unwrap();
+            assert_eq!(encode_word(&op, POINT.location), Ok(word));
+            let facts = Allegrex::semantics(&op, &POINT);
+            let assembled = allegrex::Assembler::new().emit(op).assemble(POINT.location);
+            assert_eq!(
+                (facts.is_ok(), assembled.is_ok()),
+                (bit < 6, bit < 6),
+                "{word:08x}"
+            );
+            if let Ok(facts) = facts {
+                assert_eq!(cc(&facts, Read), 1 << bit);
+            }
+        }
+    }
+}
+
+#[test]
+fn no_physical_overlap_claim_for_a_move_selector() {
+    use typed_isa_core::StorageRelation::{Overlapping, Unknown};
+    let whole = L::VfpuControl(C::Condition);
+    for i in 0..8 {
+        let bit = L::VfpuCondition(allegrex::VfpuConditionBit::new(i).unwrap());
+        let expected = if i < 6 { Overlapping } else { Unknown };
+        assert_eq!(Allegrex::storage_relation(&whole, &bit), expected, "{i}");
+        assert_eq!(Allegrex::storage_relation(&bit, &whole), expected, "{i}");
     }
 }

@@ -209,7 +209,11 @@ fn r3000a_no_jump_in_a_branch_slot() {
         for slot in owners.iter().copied().chain([ADDIU]) {
             let a = decode_word(owner, PC).unwrap();
             let b = decode_word(slot, PC + 4).unwrap();
-            let denied = match Assembler::new().emit(a.clone()).emit(b.clone()).assemble(PC) {
+            let denied = match Assembler::new()
+                .emit(a.clone())
+                .emit(b.clone())
+                .assemble(PC)
+            {
                 Ok(_) => false,
                 Err(AssemblerError::ControlFlowInDelaySlot {
                     branch_address: PC,

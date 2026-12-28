@@ -238,7 +238,7 @@ pub enum Location {
     },
     /// One VFPU control register.
     VfpuControl(VfpuControlRegister),
-    /// One bit within the VFPU condition control register.
+    /// One bit within the VFPU condition control register (0 through 5).
     VfpuCondition(VfpuConditionBit),
     /// Stable implicit state.
     Implicit(ImplicitState),
@@ -293,6 +293,12 @@ pub enum SemanticError {
     /// VCMOVT/F selector 7 has an encoding but no specified move rule.
     #[error("unspecified VFPU conditional move selector 7")]
     UnspecifiedMoveCondition,
+    /// BVF/T(L) directly select a bit of the six-bit VFPU_CC register.
+    #[error("VFPU branch selector {selector} has no corresponding condition bit")]
+    UnspecifiedBranchCondition {
+        /// Encoded three-bit selector, 6 or 7.
+        selector: u8,
+    },
     /// VHTFM2.P, VHTFM3.T and VHTFM4.Q cannot target registers 64 through 127.
     #[error("prohibited destination {destination:?} for {operation:?}")]
     InvalidVhtfmDestination {
@@ -351,11 +357,6 @@ pub(crate) fn semantics(
     validate_static_operands(instruction)?;
 
     if let Instruction::Vfpu(instruction) = instruction {
-        if matches!(instruction.operands(),
-            VfpuOperands::ConditionalMove { condition, .. } if condition.index() == 7
-        ) {
-            return Err(SemanticError::UnspecifiedMoveCondition);
-        }
         validate_prefixes(instruction, at.prefixes)?;
     }
     let next = successor(instruction, at, at.location.wrapping_add(4));
@@ -375,7 +376,19 @@ pub(crate) fn semantics(
 
 fn validate_static_operands(instruction: &Instruction) -> Result<(), SemanticError> {
     match instruction {
-        Instruction::Vfpu(instruction) => vfpu_storage::validate_repeat(instruction),
+        // VFPU User's Manual §2.6, Instruction Manual pp. 11–14 and
+        // 58–73. Only VCMOV has a special meaning for selector 6.
+        Instruction::Vfpu(instruction) => match instruction.operands() {
+            VfpuOperands::Branch { condition, .. } if !condition.is_condition_bit() => {
+                Err(SemanticError::UnspecifiedBranchCondition {
+                    selector: condition.index(),
+                })
+            }
+            VfpuOperands::ConditionalMove { condition, .. } if condition.index() == 7 => {
+                Err(SemanticError::UnspecifiedMoveCondition)
+            }
+            _ => vfpu_storage::validate_repeat(instruction),
+        },
         Instruction::JumpRegister {
             source,
             link: Some(rd),
@@ -2122,6 +2135,14 @@ fn add_reference(
 
 pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRelation {
     use StorageRelation::*;
+    // Public callers may construct a location from a raw selector.
+    // Only six of its eight encodings name physical storage.
+    if [left, right]
+        .iter()
+        .any(|p| matches!(p, Location::VfpuCondition(k) if !k.is_condition_bit()))
+    {
+        return Unknown;
+    }
     if left == right {
         return Same;
     }

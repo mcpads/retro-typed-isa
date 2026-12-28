@@ -145,7 +145,9 @@ impl VfpuControlRegister {
     }
 }
 
-/// One of the eight VFPU condition-code bits addressable by branch and move.
+/// Three-bit VFPU condition selector. Values 0 through 5 name
+/// VFPU_CC bits. VCMOVT/F use 6 for per-component selection.
+/// The wire representation also preserves unspecified selectors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VfpuConditionBit(u8);
 
@@ -158,6 +160,11 @@ impl VfpuConditionBit {
     /// Returns the encoded register index.
     pub const fn index(self) -> u8 {
         self.0
+    }
+
+    /// Whether this field denotes a physical bit of VFPU_CC.
+    pub const fn is_condition_bit(self) -> bool {
+        self.0 < 6
     }
 
     /// Performs the from field operation.
