@@ -280,7 +280,7 @@ fn thumb_words(mut thumb: impl FnMut(u16, T), mut extension: impl FnMut(u16, T5)
 // products are in verification/modes/arm.rs.
 #[test]
 fn thumb_first_halfwords() {
-    use typed_isa_core::TypedIsa;
+    use crate::pair::reject;
     let mut shared = vec![None; 65536];
     let mut extra = vec![None; 65536];
     thumb_words(
@@ -300,18 +300,12 @@ fn thumb_first_halfwords() {
             if let Some(i) = common.filter(|_| aligned) {
                 check::<Arm7TdmiThumb>(pc, &bytes, i);
             } else {
-                assert!(
-                    Arm7TdmiThumb::decode_one(&bytes, &pc).is_err(),
-                    "v4T {word:04x} at {pc:x}"
-                );
+                reject::<Arm7TdmiThumb>(pc, &bytes);
             }
             if let Some(i) = common.map(T5::Armv4T).or(extension).filter(|_| aligned) {
                 check::<Arm946EsThumb>(pc, &bytes, i);
             } else {
-                assert!(
-                    Arm946EsThumb::decode_one(&bytes, &pc).is_err(),
-                    "v5TE {word:04x} at {pc:x}"
-                );
+                reject::<Arm946EsThumb>(pc, &bytes);
             }
         }
     }

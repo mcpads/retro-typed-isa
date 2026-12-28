@@ -15,3 +15,13 @@ pub(crate) fn check<P: TypedIsa>(pc: P::CodeLocation, bytes: &[u8], expected: P:
         P::PROFILE_ID
     );
 }
+
+#[track_caller]
+pub(crate) fn reject<P: TypedIsa>(pc: P::CodeLocation, bytes: &[u8]) {
+    let decoded = P::decode_one(bytes, &pc);
+    assert!(
+        decoded.is_err(),
+        "{} at {pc:?}, unexpected {bytes:02x?} -> {decoded:?}",
+        P::PROFILE_ID
+    );
+}

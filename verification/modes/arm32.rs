@@ -1,11 +1,9 @@
 //! ARM DDI 0100E §§4.1, 5 and DDI 0100I A3–A5. Pre-v6 operand
 //! constraints apply even when the operation would be predicated off.
 use super::{check, reject, unencodable};
+use crate::arm_words::conditions::CONDITIONS;
 use arm7tdmi::{Arm7TdmiArm as V4, ArmInstruction as A, Condition::Always, Register};
 use arm946e_s::{Arm946EsArm as V5, ArmInstruction as B};
-#[path = "../arm_conditions.rs"]
-mod conditions;
-use conditions::CONDITIONS;
 mod banks;
 mod multiply;
 mod transfer;
@@ -39,27 +37,7 @@ fn extension(word: u32, i: B, admitted: bool) {
     }
 }
 
-fn operations() -> [arm7tdmi::DataOperation; 16] {
-    use arm7tdmi::DataOperation::*;
-    [
-        And,
-        ExclusiveOr,
-        Subtract,
-        ReverseSubtract,
-        Add,
-        AddWithCarry,
-        SubtractWithCarry,
-        ReverseSubtractWithCarry,
-        Test,
-        TestEquivalence,
-        Compare,
-        CompareNegative,
-        Or,
-        Move,
-        BitClear,
-        MoveNot,
-    ]
-}
+use crate::arm_words::operations;
 
 #[test]
 fn rotated_immediates() {

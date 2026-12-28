@@ -5,15 +5,7 @@ mod pair;
 use pair::check;
 use typed_isa_core::TypedIsa;
 
-#[track_caller]
-fn reject<P: TypedIsa>(pc: P::CodeLocation, bytes: &[u8]) {
-    let decoded = P::decode_one(bytes, &pc);
-    assert!(
-        decoded.is_err(),
-        "{} at {pc:?}, unexpected {bytes:02x?} -> {decoded:?}",
-        P::PROFILE_ID
-    );
-}
+use pair::reject;
 
 #[track_caller]
 fn unencodable<P: TypedIsa>(pc: P::CodeLocation, instruction: P::Instruction) {
@@ -92,4 +84,14 @@ fn allegrex_vfpu_modes() {
 #[test]
 fn allegrex_except_cop1_vfpu_modes() {
     mips::allegrex(false);
+}
+
+#[path = "../arm_words.rs"]
+mod arm_words;
+
+#[test]
+fn arm_condition_and_selector_boundaries() {
+    for group in 0..8 {
+        arm_words::group(group, false);
+    }
 }

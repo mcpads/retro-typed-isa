@@ -85,3 +85,20 @@ fn allegrex_vfpu_sweep() {
 fn allegrex_except_cop1_vfpu_sweep() {
     mips::allegrex(true);
 }
+
+#[path = "../arm_words.rs"]
+mod arm_words;
+
+#[test]
+fn arm_arithmetic_and_transfer_sweep() {
+    for group in 0..4 {
+        arm_words::group(group, true);
+    }
+}
+
+#[test]
+fn arm_block_branch_and_coprocessor_sweep() {
+    for group in 4..8 {
+        arm_words::group(group, true);
+    }
+}
