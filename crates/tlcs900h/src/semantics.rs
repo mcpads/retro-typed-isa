@@ -2,6 +2,7 @@
 
 #[cfg(kani)]
 mod effects;
+mod stack;
 
 use typed_isa_core::{
     AccessKind, AccessOccurrence, ControlAction, ControlBoundary, ControlTarget, LocationAccess,
@@ -154,8 +155,14 @@ pub struct MemoryLocation {
 pub enum EffectiveAddress {
     /// Address explicitly encoded by an instruction operand.
     Operand(OperandAddress),
-    /// System-stack storage addressed through the architectural stack pointer.
+    /// System-stack read beginning at the incoming XSP.
     Stack,
+    /// System-stack write below the incoming XSP by the access width.
+    StackPush,
+    /// The stack operation and the explicit address both update XSP.
+    /// Some holds the explicit address and None names the implicit stack
+    /// access. Their ordering is outside this profile.
+    StackWithUpdate(Option<OperandAddress>),
     /// Four-byte vector entry at the product's vector base plus four times the number.
     SoftwareInterruptVector(u8),
     /// Legacy block destination. Copies use the corresponding current indirect operand.
@@ -231,6 +238,7 @@ pub(crate) fn semantics(
     };
     let mut accesses = Vec::new();
     instruction_accesses(instruction, at, &mut accesses);
+    stack::simultaneous(instruction, &mut accesses);
     Ok(InstructionSemantics {
         control_flow: control_flow(instruction, at, next),
         static_references: static_references(instruction, at, &accesses),
@@ -1315,7 +1323,10 @@ fn stack_access(
     add_access(
         accesses,
         Location::Memory(MemoryLocation {
-            address: EffectiveAddress::Stack,
+            address: match kind {
+                AccessKind::Write => EffectiveAddress::StackPush,
+                AccessKind::Read => EffectiveAddress::Stack,
+            },
             byte_len,
         }),
         kind,
@@ -1445,6 +1456,12 @@ fn control_span(location: Location) -> Option<(u32, u8)> {
 
 pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRelation {
     use StorageRelation::*;
+    if let (Location::Memory(a), Location::Memory(b)) = (left, right)
+        && (matches!(a.address, EffectiveAddress::StackWithUpdate(_))
+            || matches!(b.address, EffectiveAddress::StackWithUpdate(_)))
+    {
+        return Unknown;
+    }
     if left == right {
         return Same;
     }
@@ -1527,6 +1544,9 @@ fn register_relation((left, left_len): (u8, u8), (right, right_len): (u8, u8)) -
 }
 
 fn memory_relation(left: MemoryLocation, right: MemoryLocation) -> StorageRelation {
+    if let (Some(a), Some(b)) = (left.stack_offset(), right.stack_offset()) {
+        return range_relation(a as u32, left.byte_len, b as u32, right.byte_len);
+    }
     if left.address == right.address {
         return StorageRelation::Overlapping;
     }

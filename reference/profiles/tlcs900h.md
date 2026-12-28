@@ -110,6 +110,15 @@ one element. The input value of BC determines a repeat's extent.
 
 ## Stack and register operands
 
+`MemoryLocation::stack_offset` compares locations at one incoming XSP.
+`EffectiveAddress::Stack` begins at XSP. `StackPush` begins one transfer
+width below it. [XSP operands](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=4)
+with compact selector 7 or extended code FC also retain their signed
+displacements and encoded one-, two- or four-byte adjustments.
+For PUSH, POP and CALL with another automatic XSP update, the profile
+keeps the individual memory facts as `StackWithUpdate` and leaves their
+relative order and address overlap unresolved.
+
 [SWI, p. 148](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00123.pdf?did=7763&prodName=TMP95C061BDFG#page=34)
 saves SR and the next PC in a six-byte frame. It reads the four-byte
 entry selected by the instruction. `EffectiveAddress::SoftwareInterruptVector`

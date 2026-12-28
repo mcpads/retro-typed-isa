@@ -36,7 +36,8 @@ fn tlcs(bytes: &[u8], bank: u8) -> Vec<u32> {
             }
             L::Memory(m) => (
                 match m.address {
-                    EffectiveAddress::Stack => 1,
+                    EffectiveAddress::Stack if a.kind == AccessKind::Read => 1,
+                    EffectiveAddress::StackPush if a.kind == AccessKind::Write => 1,
                     EffectiveAddress::Operand(MemoryAddress::CurrentIndirect(r)) => {
                         16 + u32::from(r.index())
                     }

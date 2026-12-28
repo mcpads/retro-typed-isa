@@ -14,10 +14,6 @@ use typed_isa_core::{
 #[test]
 fn all_eight_vectors_and_reti_preserve_the_frame_contract() {
     let mut failures = [0; 5];
-    let stack = L::Memory(MemoryLocation {
-        address: EffectiveAddress::Stack,
-        byte_len: 6,
-    });
     let xsp = L::Implicit(ImplicitState::StackPointer);
     let nest = L::ControlRegisterWord(0x3c);
     for bank in [
@@ -34,6 +30,14 @@ fn all_eight_vectors_and_reti_preserve_the_frame_contract() {
             };
             for vector in 0..=8 {
                 let entry = vector < 8;
+                let stack = L::Memory(MemoryLocation {
+                    address: if entry {
+                        EffectiveAddress::StackPush
+                    } else {
+                        EffectiveAddress::Stack
+                    },
+                    byte_len: 6,
+                });
                 let (code, instruction, action) = if entry {
                     (
                         0xf8 + vector,

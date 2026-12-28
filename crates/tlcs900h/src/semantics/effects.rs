@@ -37,8 +37,10 @@ fn stack_transfer() {
         1
     } else if kani::any() {
         2
-    } else {
+    } else if kani::any() {
         4
+    } else {
+        6
     };
     let when = if kani::any() {
         AccessOccurrence::Always
@@ -63,7 +65,12 @@ fn stack_transfer() {
             Location::Memory(m) => {
                 assert_eq!(a.kind, kind);
                 assert_eq!(m.byte_len, len);
-                assert!(matches!(m.address, EffectiveAddress::Stack));
+                let start = if kind == AccessKind::Read {
+                    0
+                } else {
+                    -i32::from(len)
+                };
+                assert_eq!(m.stack_offset(), Some(start));
                 found |= 4;
             }
             _ => panic!("unexpected stack effect"),

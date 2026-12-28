@@ -98,7 +98,7 @@ fn stack_push_names_stack_state_without_fabricating_a_general_register() {
     assert!(result.location_accesses.iter().any(|access| {
         access.location
             == Location::Memory(MemoryLocation {
-                address: EffectiveAddress::Stack,
+                address: EffectiveAddress::StackPush,
                 byte_len: 2,
             })
             && access.kind == AccessKind::Write

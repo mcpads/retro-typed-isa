@@ -33,6 +33,17 @@ fn memory(address: EffectiveAddress, byte_len: u8) -> Location {
     Location::Memory(MemoryLocation { address, byte_len })
 }
 
+fn stack(kind: AccessKind, width: u8) -> Location {
+    memory(
+        if kind == Write {
+            EffectiveAddress::StackPush
+        } else {
+            EffectiveAddress::Stack
+        },
+        width,
+    )
+}
+
 fn effect(
     location: Location,
     kind: AccessKind,
@@ -84,7 +95,7 @@ fn push_and_pop_transfer_bytes_for_a_and_f_but_words_for_sr() {
                     effect(register, reg_kind, Always),
                     effect(XSP, Read, Always),
                     effect(XSP, Write, Always),
-                    effect(memory(EffectiveAddress::Stack, width), stack_kind, Always),
+                    effect(stack(stack_kind, width), stack_kind, Always),
                 ],
             );
         }
@@ -108,7 +119,7 @@ fn calr_saves_the_three_byte_instructions_return_site_as_a_longword() {
         &[
             effect(XSP, Read, Always),
             effect(XSP, Write, Always),
-            effect(memory(EffectiveAddress::Stack, 4), Write, Always),
+            effect(stack(Write, 4), Write, Always),
         ],
     );
 }
@@ -140,7 +151,7 @@ fn link_saves_the_frame_register_and_unlk_restores_through_its_input_value() {
                 effect(frame, Write, Always),
                 effect(XSP, Read, Always),
                 effect(XSP, Write, Always),
-                effect(memory(EffectiveAddress::Stack, 4), Write, Always),
+                effect(stack(Write, 4), Write, Always),
             ],
         );
         check_effects(
@@ -246,7 +257,7 @@ fn call_and_ret_guard_the_stack_and_the_transfer_with_the_same_condition() {
             let mut expected = vec![
                 effect(XSP, Read, when),
                 effect(XSP, Write, when),
-                effect(memory(EffectiveAddress::Stack, 4), kind, when),
+                effect(stack(kind, 4), kind, when),
             ];
             if cc != 8 {
                 expected.push(effect(Location::Flags, Read, Always));
