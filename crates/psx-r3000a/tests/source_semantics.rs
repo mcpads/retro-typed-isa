@@ -4,26 +4,14 @@
 use std::collections::BTreeSet;
 
 use psx_r3000a::{
-    Cop0StatusField, GteCommand, GteControlRegister, GteDataRegister, GteOpcode, IndirectTarget,
-    Instruction, Location, PsxR3000A, Register,
+    Cop0StatusField, GteCommand, GteDataRegister, GteOpcode, IndirectTarget, Instruction, Location,
+    PsxR3000A, Register,
 };
 use typed_isa_core::{
     AccessKind, AccessOccurrence, ControlAction, ControlTarget, DelaySlotExecution, StaticSemantics,
 };
 
 const PC: u32 = 0x8001_0000;
-
-fn command(opcode: GteOpcode) -> Instruction {
-    Instruction::Gte(GteCommand {
-        opcode,
-        fake: 0,
-        shift_fraction: true,
-        matrix: 0,
-        vector: 0,
-        control_vector: 0,
-        limit_unsigned: false,
-    })
-}
 
 fn data_accesses(instruction: &Instruction, kind: AccessKind) -> BTreeSet<u8> {
     PsxR3000A::semantics(instruction, &PC)
@@ -37,16 +25,41 @@ fn data_accesses(instruction: &Instruction, kind: AccessKind) -> BTreeSet<u8> {
         .collect()
 }
 
-fn control_reads(instruction: &Instruction) -> BTreeSet<u8> {
-    PsxR3000A::semantics(instruction, &PC)
-        .unwrap()
-        .location_accesses
-        .into_iter()
-        .filter_map(|access| match (access.kind, access.location) {
-            (AccessKind::Read, Location::GteControl(register)) => Some(register.index()),
-            _ => None,
-        })
-        .collect()
+// PSX-SPX, GTE Command Encoding and the MVMVA equation. Translation
+// selector 2 can still affect FLAG even though the final MAC sum drops
+// the first term. The last matrix uses red, IR0, RT13 and RT22.
+fn mvmva_inputs(matrix: u8, vector: u8, translation: u8) -> (u32, u32) {
+    let mut data = [0b11, 0b11 << 2, 0b11 << 4, 0b111 << 9][vector as usize];
+    let mut control = if matrix == 3 {
+        data |= (1 << 6) | (1 << 8);
+        (1 << 1) | (1 << 2)
+    } else {
+        0b11111 << (8 * matrix)
+    };
+    if translation < 3 {
+        control |= 0b111 << (5 + 8 * translation);
+    }
+    (data, control)
+}
+
+fn mask(registers: &[u8]) -> u32 {
+    registers.iter().fold(0, |bits, i| bits | (1 << i))
+}
+
+fn command_ports(cmd: GteCommand) -> [u32; 4] {
+    let mut ports = [0; 4];
+    let facts = PsxR3000A::semantics(&Instruction::Gte(cmd), &PC).unwrap();
+    for a in facts.location_accesses {
+        assert_eq!(a.occurrence, AccessOccurrence::Always, "{cmd:?}");
+        let (bank, index) = match a.location {
+            Location::GteData(d) => (0, d.index()),
+            Location::GteControl(c) => (1, c.index()),
+            other => panic!("unexpected {other:?} in {cmd:?}"),
+        };
+        let slot = bank + 2 * usize::from(a.kind == AccessKind::Write);
+        ports[slot] |= 1 << index;
+    }
+    ports
 }
 
 #[test]
@@ -201,34 +214,36 @@ fn every_sony_gte_command_has_its_calculation_inputs_outputs_and_flag() {
         ROWS.iter().map(|row| row.opcode).collect::<BTreeSet<_>>(),
         GteOpcode::ALL.into_iter().collect()
     );
+    // The five fake opcode bits are ignored. Only MVMVA uses the
+    // matrix/vector selectors. sf and lm change results, never the ports.
     for row in ROWS {
-        let instruction = command(row.opcode);
-        assert_eq!(
-            data_accesses(&instruction, AccessKind::Read),
-            row.data_reads.iter().copied().collect(),
-            "{:?} data reads",
-            row.opcode
-        );
-        assert_eq!(
-            data_accesses(&instruction, AccessKind::Write),
-            row.data_writes.iter().copied().collect(),
-            "{:?} data writes",
-            row.opcode
-        );
-        assert_eq!(
-            control_reads(&instruction),
-            row.control_reads.iter().copied().collect(),
-            "{:?} control reads",
-            row.opcode
-        );
-        let semantics = PsxR3000A::semantics(&instruction, &PC).unwrap();
-        assert!(
-            semantics
-                .location_accesses
-                .iter()
-                .any(|access| access.kind == AccessKind::Write
-                    && access.location == Location::GteControl(GteControlRegister::FLAG))
-        );
+        let default = (mask(row.data_reads), mask(row.control_reads));
+        if row.opcode == GteOpcode::Mvmva {
+            assert_eq!(default, mvmva_inputs(0, 0, 0));
+        }
+        for selectors in 0u8..64 {
+            let matrix = selectors / 16;
+            let vector = selectors / 4 % 4;
+            let control_vector = selectors % 4;
+            let (data, control) = if row.opcode == GteOpcode::Mvmva {
+                mvmva_inputs(matrix, vector, control_vector)
+            } else {
+                default
+            };
+            let expected = [data, control, mask(row.data_writes), 1 << 31];
+            for modifiers in 0u8..128 {
+                let cmd = GteCommand {
+                    opcode: row.opcode,
+                    matrix,
+                    vector,
+                    control_vector,
+                    fake: modifiers / 4,
+                    shift_fraction: modifiers & 2 != 0,
+                    limit_unsigned: modifiers & 1 != 0,
+                };
+                assert_eq!(command_ports(cmd), expected, "{cmd:?}");
+            }
+        }
     }
 }
 
@@ -464,47 +479,6 @@ fn cop2_transfers_report_backing_registers_for_mirrors_fifos_and_read_only_ports
                             Location::Gpr(Register::T0) | Location::Memory(_)
                         ))
             );
-        }
-    }
-}
-
-#[test]
-fn mvmva_matrix_inputs_are_independent_of_vector_and_translation_selection() {
-    // The last selector uses red, IR0, RT13 and RT22. None of the three
-    // ordinary matrices supplies this set of dependencies.
-    for matrix in 0..4 {
-        for vector in 0..4 {
-            for control_vector in 0..4 {
-                let i = Instruction::Gte(GteCommand {
-                    opcode: GteOpcode::Mvmva,
-                    matrix,
-                    vector,
-                    control_vector,
-                    fake: 0,
-                    shift_fraction: false,
-                    limit_unsigned: false,
-                });
-                let mut data = BTreeSet::from_iter(
-                    [vec![0, 1], vec![2, 3], vec![4, 5], vec![9, 10, 11]][vector as usize]
-                        .iter()
-                        .copied(),
-                );
-                if matrix == 3 {
-                    data.extend([6, 8]);
-                }
-                assert_eq!(data_accesses(&i, AccessKind::Read), data, "{i:?}");
-                let mut control: BTreeSet<_> = match matrix {
-                    0 => (0..=4).collect(),
-                    1 => (8..=12).collect(),
-                    2 => (16..=20).collect(),
-                    _ => BTreeSet::from([1, 2]),
-                };
-                if control_vector != 3 {
-                    let first = 5 + 8 * control_vector;
-                    control.extend(first..=first + 2);
-                }
-                assert_eq!(control_reads(&i), control, "{i:?}");
-            }
         }
     }
 }

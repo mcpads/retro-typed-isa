@@ -27,6 +27,24 @@ fn psx_fields() {
                 m.simple::<P>(i, matches!(rd,3|5..=9|11..=31));
             }
             for i in [
+                I::Mfc2 { rt, rd },
+                I::Mtc2 { rt, rd },
+                I::Cfc2 { rt, rd },
+                I::Ctc2 { rt, rd },
+                I::Lwc2 {
+                    rt: rd,
+                    base: rt,
+                    offset: i16::MIN,
+                },
+                I::Swc2 {
+                    rt: rd,
+                    base: rt,
+                    offset: i16::MAX,
+                },
+            ] {
+                m.simple::<P>(i, rd < 32);
+            }
+            for i in [
                 I::Sll {
                     rt,
                     rd: rt,
@@ -166,6 +184,51 @@ fn ee_fields() {
         ] {
             let i = I::new(form, ops).unwrap();
             target::<P>(&mut m, i, HERE, 0, t % 4 == 0);
+        }
+    }
+    m.finish();
+}
+
+// PSX-SPX, GTE Command Encoding. A selector may be functionally
+// ignored, but it must still fit its physical field.
+#[test]
+fn psx_gte_fields() {
+    use psx_r3000a::{GteCommand, GteOpcode, Instruction as I, PsxR3000A as P};
+    let mut m = Mismatches::default();
+    for opcode in GteOpcode::ALL {
+        let command = GteCommand {
+            opcode,
+            fake: 31,
+            shift_fraction: true,
+            matrix: 3,
+            vector: 3,
+            control_vector: 3,
+            limit_unsigned: true,
+        };
+        for value in 0..=u8::MAX {
+            m.simple::<P>(
+                I::Gte(GteCommand {
+                    fake: value,
+                    ..command
+                }),
+                value < 32,
+            );
+            for fields in [
+                GteCommand {
+                    matrix: value,
+                    ..command
+                },
+                GteCommand {
+                    vector: value,
+                    ..command
+                },
+                GteCommand {
+                    control_vector: value,
+                    ..command
+                },
+            ] {
+                m.simple::<P>(I::Gte(fields), value < 4);
+            }
         }
     }
     m.finish();
