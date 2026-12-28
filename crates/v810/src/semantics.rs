@@ -1,8 +1,8 @@
 //! Complete static meaning for the NEC V810 profile.
 
 use typed_isa_core::{
-    AccessKind, AccessOccurrence, ControlAction, ControlBoundary, ControlTarget, LocationAccess,
-    ReferenceKind, StaticReference, StorageRelation,
+    AccessKind, AccessOccurrence, ByteSelection, ControlAction, ControlBoundary, ControlTarget,
+    LocationAccess, ReferenceKind, RelativeBytes, StaticReference, StorageRelation,
 };
 
 use crate::{
@@ -111,6 +111,12 @@ pub enum Location {
     Memory(MemoryLocation),
     /// Implicit bit-string memory stream.
     BitStringMemory(BitStringMemory),
+    /// Internal instruction data and tags affected by CHCW dump, restore or clear.
+    InstructionCache,
+    /// Memory occupied by a CHCW dump or restore (NEC U10082E Fig. 7-2).
+    /// The incoming register value masked with 0xffff_ff00 selects the
+    /// first byte. The 1,024 data bytes precede 512 bytes of tag entries.
+    CacheImage(Register),
 }
 
 /// Statically resolved non-control V810 address.
@@ -345,6 +351,16 @@ fn add_instruction_accesses(
         } => {
             read_register(accesses, source);
             write_system(accesses, destination);
+            // §2.2.7. R0 disables the cache. Another source could request
+            // a dump (ICD), restore (ICR) or clear (ICC). The transfer
+            // directions are alternatives and their addresses are symbolic.
+            if destination == SystemRegister::Chcw && source != Register::ZERO {
+                for location in [Location::InstructionCache, Location::CacheImage(source)] {
+                    for kind in [AccessKind::Read, AccessKind::Write] {
+                        access(accesses, location, kind, AccessOccurrence::Conditional);
+                    }
+                }
+            }
         }
         Instruction::StoreSystemRegister {
             source,
@@ -874,17 +890,18 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
             StorageRelation::Overlapping
         }
         (Location::Memory(left), Location::Memory(right)) => memory_relation(*left, *right),
-        (Location::Memory(mem), Location::BitStringMemory(_))
-        | (Location::BitStringMemory(_), Location::Memory(mem))
-            if mem.space == AddressSpace::Io =>
+        (Location::CacheImage(source), Location::Memory(m))
+        | (Location::Memory(m), Location::CacheImage(source)) => image_relation(*source, *m),
+        (Location::Memory(m), Location::BitStringMemory(_))
+        | (Location::BitStringMemory(_), Location::Memory(m))
+            if m.space == AddressSpace::Io =>
         {
             StorageRelation::Disjoint
         }
-        (Location::Memory(_), Location::BitStringMemory(_))
-        | (Location::BitStringMemory(_), Location::Memory(_))
-        | (Location::BitStringMemory(_), Location::BitStringMemory(_)) => StorageRelation::Unknown,
-        (Location::Memory(_) | Location::BitStringMemory(_), _)
-        | (_, Location::Memory(_) | Location::BitStringMemory(_)) => StorageRelation::Disjoint,
+        (
+            Location::Memory(_) | Location::BitStringMemory(_) | Location::CacheImage(_),
+            Location::Memory(_) | Location::BitStringMemory(_) | Location::CacheImage(_),
+        ) => StorageRelation::Unknown,
         _ => StorageRelation::Disjoint,
     }
 }
@@ -893,31 +910,38 @@ fn memory_relation(left: MemoryLocation, right: MemoryLocation) -> StorageRelati
     if left.space != right.space {
         return StorageRelation::Disjoint;
     }
-    if left.base == Register::ZERO
-        && right.base == Register::ZERO
-        && matches!(left.byte_len, 1 | 2 | 4)
-        && matches!(right.byte_len, 1 | 2 | 4)
+    if left.base != right.base
+        || !matches!(left.byte_len, 1 | 2 | 4)
+        || !matches!(right.byte_len, 1 | 2 | 4)
     {
-        range_relation(
-            aligned_address(left.displacement, left.byte_len),
-            left.byte_len,
-            aligned_address(right.displacement, right.byte_len),
-            right.byte_len,
-        )
-    } else {
-        StorageRelation::Unknown
+        return StorageRelation::Unknown;
     }
+    let block = |m: MemoryLocation| RelativeBytes {
+        displacement: m.displacement,
+        width: m.byte_len,
+        selection: ByteSelection::Aligned,
+    };
+    block(left).relation(block(right), (left.base == Register::ZERO).then_some(0))
 }
 
-fn range_relation(left: u32, left_len: u8, right: u32, right_len: u8) -> StorageRelation {
-    if left == right && left_len == right_len {
-        StorageRelation::Same
-    } else if (0..u32::from(left_len)).any(|left_offset| {
-        (0..u32::from(right_len))
-            .any(|right_offset| left.wrapping_add(left_offset) == right.wrapping_add(right_offset))
-    }) {
+fn image_relation(source: Register, m: MemoryLocation) -> StorageRelation {
+    if m.space == AddressSpace::Io {
+        return StorageRelation::Disjoint;
+    }
+    if source != m.base || !matches!(m.byte_len, 1 | 2 | 4) {
+        return StorageRelation::Unknown;
+    }
+    // Both image boundaries are multiples of every transfer width.
+    // An aligned block intersects the image iff the unmasked address
+    // belongs to it. Bound the offset from SA over all low bytes.
+    let lo = i32::from(m.displacement);
+    let hi = lo + if source == Register::ZERO { 0 } else { 255 };
+    const SIZE: i32 = 128 * (8 + 4);
+    if hi < 0 || lo >= SIZE {
+        StorageRelation::Disjoint
+    } else if lo >= 0 && hi < SIZE {
         StorageRelation::Overlapping
     } else {
-        StorageRelation::Disjoint
+        StorageRelation::Unknown
     }
 }

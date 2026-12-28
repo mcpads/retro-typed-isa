@@ -166,3 +166,39 @@ fn check_nop(op: Instruction, pc: u32, n: i8) {
     );
     assert!(facts.control_flow.delay_slot.is_none());
 }
+
+// NEC U10082E §§2.2.7, 3.2 and Fig. 7-2. Check one arbitrary byte
+// of an aligned transfer against all six pages of the cache image.
+#[kani::proof]
+fn v810_cache_image() {
+    use typed_isa_core::StorageRelation::*;
+    use v810::{AddressSpace, Location, MemoryLocation, Register};
+    let base = Register::new(1).unwrap();
+    let displacement: i16 = kani::any();
+    let raw: u32 = kani::any();
+    let byte_len = match kani::any::<u8>() {
+        0 => 1,
+        1 => 2,
+        _ => 4,
+    };
+    let byte: u8 = kani::any();
+    kani::assume(byte < byte_len);
+    let memory = Location::Memory(MemoryLocation {
+        space: AddressSpace::Memory,
+        base,
+        displacement,
+        byte_len,
+    });
+    let selected = |value: u32| {
+        let width = u32::from(byte_len);
+        let effective = value.wrapping_add_signed(i32::from(displacement));
+        let address = effective / width * width + u32::from(byte);
+        ((address >> 8).wrapping_sub(value >> 8) & 0x00ff_ffff) < 6
+    };
+    match V810::storage_relation(&Location::CacheImage(base), &memory) {
+        Overlapping => assert!(selected(raw)),
+        Disjoint => assert!(!selected(raw)),
+        Unknown => assert!(selected(0) != selected(255)),
+        Same => unreachable!(),
+    }
+}
