@@ -310,7 +310,7 @@ pub enum MemoryAddress {
         /// Pre/post-index and write-back rule.
         index: IndexMode,
     },
-    /// ARM block-transfer address range.
+    /// Block transfer, including Thumb multiple, PUSH and POP.
     ArmBlock {
         /// Base register storage.
         base: RegisterLocation,
@@ -331,7 +331,8 @@ pub enum MemoryAddress {
         /// Already scaled byte offset.
         offset: u16,
     },
-    /// Stack range selected by SP.
+    /// Legacy stack range with no explicit bank or indexing direction.
+    /// Current Thumb PUSH and POP produce [Self::ArmBlock].
     Stack,
     /// First byte of PC-relative storage. For a rotated word read this is
     /// the aligned word, see [ArmInstruction::pc_relative_address].
@@ -1946,7 +1947,15 @@ fn stack_transfer(
 ) {
     read_register(accesses, at, Register::SP, occurrence);
     let memory = Location::Memory(MemoryLocation {
-        address: MemoryAddress::Stack,
+        // DDI 0100I A7.1.49–50, LDMIA SP! and STMDB SP!.
+        address: MemoryAddress::ArmBlock {
+            base: at.register_location(Register::SP),
+            addressing: if load {
+                BlockAddressing::IncrementAfter
+            } else {
+                BlockAddressing::DecrementBefore
+            },
+        },
         width: MemoryWidth::Known(count * 4),
     });
     if load {
@@ -2159,22 +2168,41 @@ fn register_identity(location: RegisterLocation) -> Option<Register> {
 }
 
 fn memory_relation(left: MemoryLocation, right: MemoryLocation) -> StorageRelation {
-    let (MemoryAddress::Literal(left_address), MemoryAddress::Literal(right_address)) =
-        (left.address, right.address)
-    else {
-        return StorageRelation::Unknown;
+    use MemoryAddress::{ArmBlock, Literal};
+    use StorageRelation::*;
+    let (MemoryWidth::Known(n), MemoryWidth::Known(m)) = (left.width, right.width) else {
+        return Unknown;
     };
-    let (MemoryWidth::Known(left_len), MemoryWidth::Known(right_len)) = (left.width, right.width)
-    else {
-        return StorageRelation::Unknown;
+    if n == 0 || m == 0 {
+        return Unknown;
+    }
+    let (n, m) = (u32::from(n), u32::from(m));
+    // With a shared incoming base the same translation applies to both
+    // spans. Different banks can hold equal pointers or unrelated ones.
+    let (a, b) = match (left.address, right.address) {
+        (Literal(a), Literal(b)) => (a, b),
+        (
+            ArmBlock {
+                base: x,
+                addressing: s,
+            },
+            ArmBlock {
+                base: y,
+                addressing: t,
+            },
+        ) if x == y => {
+            let (Some(a), Some(b)) = (s.first_byte_offset(n), t.first_byte_offset(m)) else {
+                return Unknown;
+            };
+            (a as u32, b as u32)
+        }
+        _ => return Unknown,
     };
-    let overlaps = (0..u32::from(left_len)).any(|offset| {
-        let byte = left_address.wrapping_add(offset);
-        (0..u32::from(right_len)).any(|other| byte == right_address.wrapping_add(other))
-    });
-    if overlaps {
-        StorageRelation::Overlapping
+    if a == b && n == m {
+        Same
+    } else if a.wrapping_sub(b) < m || b.wrapping_sub(a) < n {
+        Overlapping
     } else {
-        StorageRelation::Disjoint
+        Disjoint
     }
 }

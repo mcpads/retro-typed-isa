@@ -465,6 +465,22 @@ pub enum BlockAddressing {
 }
 
 impl BlockAddressing {
+    /// Byte offset of the lowest address from the incoming base.
+    /// ARM DDI 0100I A5.4 admits one through sixteen words here.
+    /// The caller decides whether to permit 32-bit address wrap.
+    pub const fn first_byte_offset(self, byte_len: u32) -> Option<i32> {
+        if byte_len == 0 || byte_len > 64 || !byte_len.is_multiple_of(4) {
+            return None;
+        }
+        let n = byte_len as i32;
+        Some(match self {
+            Self::IncrementAfter => 0,
+            Self::IncrementBefore => 4,
+            Self::DecrementAfter => 4 - n,
+            Self::DecrementBefore => -n,
+        })
+    }
+
     pub(crate) const fn from_fields(pre_index: bool, add: bool) -> Self {
         match (pre_index, add) {
             (false, false) => Self::DecrementAfter,

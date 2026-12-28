@@ -218,6 +218,52 @@ fn arm_list(fiq: bool, ne: bool, bits: u32, mask: u16) -> Vec<u32> {
     out
 }
 
+fn thumb_frame(fiq: bool, pop: bool, mask: u16) -> Vec<u32> {
+    use arm7tdmi::{AnalysisPoint, Arm7TdmiThumb, Location, ProcessorMode, Register};
+    use arm946e_s::Arm946EsThumb;
+    let at = AnalysisPoint::thumb(
+        0x0300_0000,
+        if fiq {
+            ProcessorMode::Fiq
+        } else {
+            ProcessorMode::Irq
+        },
+    );
+    let raw = (if pop { 0xbc00 } else { 0xb400 } | mask).to_le_bytes();
+    let sp = at.register_location(Register::SP);
+    let base = Location::Register(sp);
+    macro_rules! inspect {
+        ($cpu:ty,$method:ident) => {{
+            let d = <$cpu>::decode_one(&raw, &at.location).unwrap();
+            let a = RegisterAnalysis::<$cpu>::analyze_with_inputs(
+                &[(at.location, *d.instruction())],
+                at,
+                &[base],
+                &[(base, BASE)],
+            )
+            .unwrap();
+            let ops = a.$method(0).unwrap();
+            assert_eq!(ops.len(), 1);
+            let op = &ops[0];
+            let t = op.transfer.unwrap();
+            assert_eq!(t.rotate_right_bits, 0);
+            assert_eq!(t.effective_address, t.bytes.first());
+            assert_eq!(op.source.occurrence, AccessOccurrence::Always);
+            vec![
+                register(sp),
+                t.bytes.first(),
+                t.bytes.last(),
+                a.after(0, &base).unwrap().constant.unwrap(),
+                (op.source.kind == AccessKind::Write).into(),
+            ]
+        }};
+    }
+    let v4 = inspect!(Arm7TdmiThumb, arm7_memory_operands);
+    let v5 = inspect!(Arm946EsThumb, arm946_memory_operands);
+    assert_eq!(v4, v5, "{raw:02x?} {at:?}");
+    v4
+}
+
 fn masks() -> impl Iterator<Item = u16> {
     std::iter::once(0).chain((0..16).map(|i| 1 << i)).chain([
         0x0101, 0x2001, 0x5555, 0xaaaa, 0x6000, 0xc000, 0x7fff, 0xffff,
@@ -248,6 +294,17 @@ pub(super) fn compare(rows: &mut Rows) {
                         arm_list(fiq, ne, bits, mask),
                     );
                 }
+            }
+        }
+    }
+    for fiq in [false, true] {
+        for pop in [false, true] {
+            for mask in 1..512 {
+                rows.check(
+                    "thumb-frame",
+                    &[fiq.into(), pop.into(), mask.into()],
+                    thumb_frame(fiq, pop, mask),
+                );
             }
         }
     }

@@ -134,18 +134,8 @@ impl<'a> Instruction<'a> {
         let width = u32::from(len);
         let start = match memory.address {
             Literal(storage) => self.literal(at.location, storage)?,
-            Stack => {
-                let sp = input(at.register_location(Register::SP), read)?;
-                return block(
-                    sp,
-                    if kind == AccessKind::Write {
-                        BlockAddressing::DecrementBefore
-                    } else {
-                        BlockAddressing::IncrementAfter
-                    },
-                    width,
-                );
-            }
+            // A bare legacy Stack lacks a bank and an addressing mode.
+            Stack => return Err(Error::Unsupported),
             ArmBlock { base, addressing } => return block(input(base, read)?, addressing, width),
             ArmMode2 { .. }
             | ArmMode3 { .. }
@@ -184,17 +174,10 @@ impl<'a> Instruction<'a> {
 }
 
 fn block(base: u32, addressing: BlockAddressing, width: u32) -> Result<Transfer, Error> {
-    use BlockAddressing::*;
-    if width == 0 || !width.is_multiple_of(4) {
-        return Err(Error::Unsupported);
-    }
-    let start = match addressing {
-        IncrementAfter => Some(base),
-        IncrementBefore => base.checked_add(4),
-        DecrementAfter => base.checked_sub(width - 4),
-        DecrementBefore => base.checked_sub(width),
-    }
-    .ok_or(Error::Overflow)?;
+    let delta = addressing
+        .first_byte_offset(width)
+        .ok_or(Error::Unsupported)?;
+    let start = base.checked_add_signed(delta).ok_or(Error::Overflow)?;
     Ok(Transfer {
         effective_address: start,
         bytes: alignment::check(start, width, 4)?,

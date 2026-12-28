@@ -87,6 +87,13 @@ register in the list. The stored base value would be unpredictable even
 when the addresses are known. Thumb LDMIA may load its base.
 See DDI 0100I A5.1–3 and A7.1.23, .27, .45 and .57.
 
+[Thumb PUSH and POP](https://documentation-service.arm.com/static/5f8dacc8f86e16515cdb865a)
+(A7.1.49–50) use `MemoryAddress::ArmBlock` with the selected R13
+bank, just like STMDB SP! and LDMIA SP!. The old `Stack` variant
+cannot express this distinction. `BlockAddressing::first_byte_offset`
+takes the byte length and returns the displacement of the lowest word.
+Blocks with distinct bases have unknown memory overlap.
+
 **Semantic gate.** ARM and Thumb instruction tables have separate denominators. The
 gate covers predication, banked and status registers, register-list order,
 PC-as-operand rules, memory writeback, interworking, and every PC-writing form.

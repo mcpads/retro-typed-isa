@@ -53,6 +53,18 @@ theorem block_bytes (base b : Int) (up before : Bool) (count : Nat) (positive : 
     unfold lo lowest address at *
     cases up <;> cases before <;> simp at * <;> omega
 
+-- DDI 0100I A7.1.49–50. A POP from the old SP starts just beyond
+-- a PUSH. A POP after the PUSH returns to the same word addresses.
+theorem thumb_stack (sp : Int) (count : Nat) (pos : 0 < count) :
+    let pushed := lowest sp false true count
+    let popped := lowest sp true false count
+    let updated := sp - 4 * count
+    pushed + 4 * count = popped ∧
+    lowest updated true false count = pushed ∧
+    updated + 4 * count = sp := by
+  simp [lowest, address]
+  omega
+
 def alignedWord (a : Nat) := a / 4 * 4
 def rotation (a : Nat) (load : Bool) := if load then 8 * (a % 4) else 0
 

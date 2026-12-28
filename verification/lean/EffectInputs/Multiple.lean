@@ -53,6 +53,16 @@ def armBlock (fiq ne : Bool) (bits mask : Nat) :=
   [1,lo,lo+len-1,next,flag (!load),flag ne,flag branch+flag restore] ++
     (regs ++ address ++ guard ++ status).eraseDups.mergeSort
 
+-- The R bit contributes one word irrespective of whether it selects
+-- LR or PC. Apply the stack operation to the SP for the chosen bank.
+def thumbFrame (fiq pop : Bool) (mask : Nat) :=
+  let mode : Arm.Banks.Mode := if fiq then .fiq else .irq
+  let count := (selected mask.testBit 9).length
+  let width := 4 * count
+  let lo := if pop then start else start-width
+  let after := if pop then start+width else start-width
+  [armId mode 13,lo,lo+width-1,after,flag (!pop)]
+
 def multiple : IO Unit := do
   for mode in [:3] do
     for w in [2,4] do
@@ -64,5 +74,10 @@ def multiple : IO Unit := do
       for bits in [:32] do
         for mask in masks do
           row "arm-list" [flag fiq,flag ne,bits,mask] (armBlock fiq ne bits mask)
+
+  for fiq in [false,true] do
+    for pop in [false,true] do
+      for mask in [1:512] do
+        row "thumb-frame" [flag fiq,flag pop,mask] (thumbFrame fiq pop mask)
 
 end EffectInputs

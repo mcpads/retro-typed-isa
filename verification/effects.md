@@ -111,3 +111,10 @@ including empty, all singletons, alternating masks and the full list.
   for AL and [register enumeration](../crates/arm7tdmi/src/semantics/effects.rs)
   on arbitrary masks. The Rust storage view exposes an aggregate range.
   The register-to-byte assignment is a Lean model property.
+- [Thumb PUSH and POP](https://documentation-service.arm.com/static/5f8dacc8f86e16515cdb865a)
+  (A7.1.49–50). All 511 nonempty lists in each direction and IRQ/FIQ
+  give 2,044 rows. Both ARM7TDMI and ARM946E-S must match the selected
+  bank, memory extent, direction and final SP. [Lean](lean/Proofs/Transfers.lean)
+  distinguishes addresses relative to a common incoming SP from those
+  of a POP after a PUSH. [Kani](../crates/arm7tdmi/src/semantics/effects.rs)
+  compares block overlaps for all pairs of P/U modes and word counts.
