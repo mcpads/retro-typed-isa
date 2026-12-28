@@ -49,13 +49,20 @@ Rejection alone says nothing about a chip's response.
 | [ARM7TDMI and ARM946E-S in ARM state](arm_words.rs) | All 16 conditions × 8 groups × 2²⁵ low bits at `0x04000004`. Interpret the unconditional extension column separately. [Additional transfers](modes/arm32/transfer.rs) vary placement. |
 | [Gekko and 750CL](powerpc.rs) | [Primary fields](powerpc/primary.rs), [extended forms](powerpc/extended.rs), floating forms and quantized offsets. Branches use a nonzero CIA near wrap. [Special registers](powerpc/spr.rs) distinguish the two profiles. |
 | [PSX R3000A](mips/psx.rs) | All 64 primary opcodes. [GTE](mips/gte.rs) retains ignored bits. [Port tests](../crates/psx-r3000a/tests/source_semantics.rs) vary command modifiers separately. |
-| [VR4300 FR=0 and FR=1](mips/vr4300.rs) | 63 primary opcodes plus [COP1](modes/vr.rs). Pairing depends on operand width and operation. Odd singles remain reachable in FR=0. |
+| [VR4300 FR=0 and FR=1](mips/vr4300.rs) | 63 primary opcodes plus [COP1](modes/vr.rs). With FR=0, word transfers can select odd FGRs. Single- and double-precision arithmetic both require even FPRs. See the [transfer and arithmetic examples](../reference/profiles/mips.md#vr4300). |
 | [Allegrex](mips/allegrex.rs) | CPU, [VFPU](mips/vfpu.rs) and [COP1](modes/cop1.rs) partitions, [slot operands](modes/psp_slots.rs), [VFPU conditions](modes/vfpu_conditions.rs) and [repeat operands](effects.md#allegrex-vfpu). The wire checks include fields outside canonical assembly syntax. |
 | [R5900](mips/ee.rs) | 62 primary opcodes plus [COP1](modes/cop1.rs) and [VU0 macros](modes/vu.rs). Control-register direction and interlock are separate inputs. |
 
 The [MIPS driver](mips.rs) puts jumps at a region boundary. Its PC,
 sign-extended for VR4300, is `0x8ffffffc`. The separate COP1 products use
 `0x80000000` for VR4300 and `0x04000000` for Allegrex and R5900.
+
+The VR4300 profiles admit different word counts for three primary opcodes.
+For each of `LDC1` and `SDC1`, FR=1 adds 16 choices of `ft` × 32 bases × 65,536
+offsets. For COP1, the additional 281,088 words come from two doubleword
+transfers (2 × 32 × 16), eight three-register forms (8 × (32³ − 16³))
+and 66 two-register forms (66 × (32² − 16²)). Word transfers, FPU
+control transfers and branches contribute no difference.
 
 [MIPS slot pairs](modes/mips_slots.rs) compare assembly placement with
 execution under an unrestricted caller policy. They include every R3000A

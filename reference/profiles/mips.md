@@ -191,6 +191,19 @@ aligned 64-bit virtual address. A general Status write makes the successor profi
 unavailable unless FR is independently established; ERET preserves the selected FR
 profile while restoring its architectural control state.
 
+[NEC p. 557](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=557)
+distinguishes the general registers of the FPU (FGRs) used for data transfers
+from the logical floating-point registers (FPRs) used for computation.
+With FR=0, `MFC1`, `MTC1`, `LWC1` and `SWC1` can select either 32-bit half
+of a pair. Doubleword transfers must select the even FGR in the pair.
+All computational instructions, including single-precision arithmetic,
+require even FPRs.
+For example, the [profile test](../../crates/vr4300/tests/profile_census.rs) accepts
+`0x44010800` ([MFC1](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=594)
+from FGR 1) with FR=0. It accepts `0x46041040`
+([ADD.S](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=560)
+with destination FPR 1) only with FR=1.
+
 [`C.cond.fmt` (NEC p. 565)](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=565)
 compares `fs` (bits 15–11) with `ft` (20–16). Bits 10–6 must be zero.
 FR=0 requires both inputs to be even. FR=1 also allows odd inputs.
