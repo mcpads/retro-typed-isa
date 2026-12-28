@@ -10,6 +10,10 @@ pub mod predicate;
 
 #[cfg(feature = "codecs")]
 mod branch;
+#[cfg(feature = "direct")]
+mod direct;
+#[cfg(feature = "extensions")]
+mod extensions;
 #[cfg(feature = "intel")]
 mod intel;
 #[cfg(feature = "risc")]

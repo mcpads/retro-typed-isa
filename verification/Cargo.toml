@@ -79,6 +79,8 @@ path = "sweep/main.rs"
 required-features = ["profiles"]
 
 [features]
+direct = ["dep:tlcs900h"]
+extensions = ["dep:m68000", "dep:i386"]
 hooks = [
     "dep:checked-replacement", "dep:checked-trampoline", "dep:z80", "dep:v30",
     "dep:w65c816", "w65c816/expected-write", "dep:expected-write", "dep:sh2", "dep:psx-r3000a",

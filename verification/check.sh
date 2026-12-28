@@ -94,10 +94,10 @@ check_kani() (
     local selected="${1:-all}"
     local manifest=../Cargo.toml
     local -a run=(cargo kani --lib --output-format terse)
-    local -a groups=(core risc variable intel assembly analysis effects tables contracts hooks)
+    local -a groups=(core risc variable intel direct extensions assembly analysis effects tables contracts hooks)
     case "$selected" in
         all) ;;
-        core|risc|variable|intel|assembly|analysis|effects|tables|contracts|hooks) groups=("$selected") ;;
+        core|risc|variable|intel|direct|extensions|assembly|analysis|effects|tables|contracts|hooks) groups=("$selected") ;;
         *) usage ;;
     esac
     if [[ -x "$tools/bin/cargo-kani" ]]; then
@@ -147,6 +147,11 @@ check_kani() (
                 "${run[@]}" --manifest-path "$manifest" -p program-analysis \
                     --no-default-features --harness bounds::strided::proofs::
                 ;;
+            direct) "${run[@]}" --features direct --harness direct:: ;;
+            extensions)
+                "${run[@]}" --features extensions --harness extensions::
+                "${run[@]}" --manifest-path "$manifest" -p i386 --harness codec::operand_boundary::
+                ;;
             intel)
                 "${run[@]}" --features intel --harness intel::
                 "${run[@]}" --manifest-path "$manifest" -p i386 --harness semantics::proofs::
@@ -171,7 +176,7 @@ compare_all() {
 }
 
 usage() {
-    echo "Usage: $0 [identity|modes|sweep|lean|fields|addresses|conditions|assembly|analysis|effects|contracts|hooks|compare|setup-kani|kani [core|risc|variable|intel|assembly|analysis|effects|tables|contracts|hooks|all]|all]" >&2
+    echo "Usage: $0 [identity|modes|sweep|lean|fields|addresses|conditions|assembly|analysis|effects|contracts|hooks|compare|setup-kani|kani [core|risc|variable|intel|direct|extensions|assembly|analysis|effects|tables|contracts|hooks|all]|all]" >&2
     exit 2
 }
 

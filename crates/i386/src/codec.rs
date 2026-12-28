@@ -1,3 +1,6 @@
+#[cfg(kani)]
+mod operand_boundary;
+
 use crate::{
     Address16Base, AddressSize, BinaryOperation, BitOperation, CodeMode, Condition,
     ControlRegister, CoprocessorOperation, CoprocessorRegister, DebugRegister, DescriptorOperation,
