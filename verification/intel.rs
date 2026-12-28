@@ -19,6 +19,7 @@ use i386::{
     MemoryWidth as Width, Operand as Arg, Operation as Op, Prefix, PrefixSequence,
     SegmentRegister::{self, *},
 };
+use typed_isa_core::TypedIsa;
 
 const SEGMENTS: [(u8, SegmentRegister); 6] = [
     (0x26, Es),
@@ -147,6 +148,14 @@ impl Form {
             built.unwrap_or_else(|e| panic!("{:?} {bytes:02x?} {op:?} {args:?}: {e:?}", self.mode));
         assert_eq!(got.source_bytes(), bytes);
         for ins in [got.instruction(), &typed] {
+            let (here, other) = match self.mode {
+                Code16 => (i386::I386Code16::form(ins), i386::I386Code32::form(ins)),
+                Code32 => (i386::I386Code32::form(ins), i386::I386Code16::form(ins)),
+            };
+            assert!(other.is_err(), "{bytes:02x?} {ins:?}");
+            let form = here.unwrap();
+            assert_eq!(form.operation(), op);
+            assert_eq!(form.operands().len(), args.len());
             assert!(
                 ins.code_mode() == self.mode
                     && ins.prefixes() == &self.prefixes

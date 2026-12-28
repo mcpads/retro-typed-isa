@@ -136,6 +136,7 @@ pub(super) fn verify(d: u32, n: u32, xo: u32) {
     if let Some(expected) = expected {
         check::<PowerPc750Cl>(0, &bytes, expected.clone());
         if matches!(n, 560..=575 | 1011 | 1012 | 1018) {
+            assert!(PowerPcGekko::form(&expected).is_err(), "{expected:?}");
             assert!(PowerPcGekko::encode_one(&expected, &0).is_err());
             assert!(PowerPcGekko::decode_one(&bytes, &0).is_err());
         } else {

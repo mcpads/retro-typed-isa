@@ -1,18 +1,7 @@
 //! Compare independently specified byte strings and instruction values.
 #[path = "../pair.rs"]
 mod pair;
-use typed_isa_core::TypedIsa;
-
-#[track_caller]
-fn check<P: TypedIsa>(pc: P::CodeLocation, bytes: &[u8], expected: P::Instruction) {
-    let form = P::form(&expected);
-    assert!(
-        form.is_ok(),
-        "{} rejected {bytes:02x?} as {expected:?} before placement, got {form:?}",
-        P::PROFILE_ID
-    );
-    pair::check::<P>(pc, bytes, expected);
-}
+use pair::check;
 
 mod arm;
 mod game_boy;

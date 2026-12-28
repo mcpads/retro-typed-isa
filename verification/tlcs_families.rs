@@ -40,7 +40,7 @@ fn verify(raw: &[u8], expected: Option<(I, usize, bool)>) -> bool {
             return true;
         }
         assert!(
-            Tlcs900H::encode_one(&i, &0).is_err(),
+            Tlcs900H::form(&i).is_err() && Tlcs900H::encode_one(&i, &0).is_err(),
             "unexpected {i:?} at {raw:02x?}"
         );
     }

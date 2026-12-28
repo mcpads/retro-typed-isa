@@ -5,7 +5,7 @@
 use typed_isa_core::{
     AccessKind::{Read, Write},
     AccessOccurrence::{Always, Conditional},
-    StaticSemantics,
+    StaticSemantics, TypedIsa,
 };
 use v30::{
     AnalysisPoint, CodeLocation, Instruction as I, InterruptState, Location, OffsetAddress,
@@ -122,6 +122,7 @@ impl Prefixes {
         }
 
         if both_profiles {
+            assert_eq!(V30::form(&i).is_ok(), valid, "V30 {input:02x?} {i:?}");
             let decoded = v30::decode_bytes(input);
             assert_eq!(decoded.is_ok(), valid, "V30 {input:02x?}");
             if let Ok(d) = decoded {
@@ -152,6 +153,7 @@ impl Prefixes {
         let encodable = valid && !matches!(self.repeat, Some(0x64 | 0x65));
         assert_eq!(typed.is_ok(), encodable, "{input:02x?}");
         if let Ok(typed) = typed {
+            assert!(V30Mz::form(&typed).is_ok(), "{input:02x?} {typed:?}");
             assert_eq!(v30mz::encode_bytes(&typed).unwrap(), preferred);
         }
     }

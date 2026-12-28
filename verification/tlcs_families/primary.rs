@@ -35,9 +35,11 @@ pub(crate) fn primary_fields(full: bool) {
             _ => reject::<Tlcs900H>(0, &[6, n, 0, 0, 0, 0, 0, 0, 0, 0]),
         }
         if n >= 7 {
+            assert!(Tlcs900H::form(&I::Main(EnableInterrupt(n))).is_err());
             assert!(Tlcs900H::encode_one(&I::Main(EnableInterrupt(n)), &0).is_err());
         }
         if n >= 8 {
+            assert!(Tlcs900H::form(&I::Main(SoftwareInterrupt(n))).is_err());
             assert!(Tlcs900H::encode_one(&I::Main(SoftwareInterrupt(n)), &0).is_err());
         }
         primary(&[9, n], PushImmediateByte(n));

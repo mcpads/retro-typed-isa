@@ -388,6 +388,7 @@ pub(crate) fn vr4300(full: bool) {
                 // select individual 32-bit halves, including odd ft.
                 if matches!(op, 53 | 61) && t % 2 == 1 {
                     assert!(Paired::decode_one(&bytes, &PC).is_err(), "{word:08x}");
+                    assert!(Paired::form(&i).is_err(), "{i:?}");
                     assert!(Paired::encode_one(&i, &PC).is_err(), "{i:?}");
                 } else {
                     check::<Paired>(PC, &bytes, i);

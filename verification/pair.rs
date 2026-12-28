@@ -4,6 +4,12 @@ use typed_isa_core::TypedIsa;
 
 #[track_caller]
 pub(crate) fn check<P: TypedIsa>(pc: P::CodeLocation, bytes: &[u8], expected: P::Instruction) {
+    let form = P::form(&expected);
+    assert!(
+        form.is_ok(),
+        "{} rejected {bytes:02x?} as {expected:?} before placement, got {form:?}",
+        P::PROFILE_ID
+    );
     let encoded = P::encode_one(&expected, &pc);
     let decoded = P::decode_one(bytes, &pc);
     assert!(
