@@ -42,6 +42,25 @@ For example, `C8 2E 22` writes DMAM0. A byte at `23H` or a word at
 reject these forms. [The field checks](../../verification/modes/tlcs.rs)
 also cover the reverse direction and extended register selectors.
 
+## Bit selectors
+
+The [register form](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00124.pdf?did=7765&prodName=TMP95C061BDFG#page=8)
+encodes four bits even for a byte. The raw codec preserves all 16 values.
+For a byte and an immediate selector of 8 through 15, the following
+rules apply to static semantics and checked assembly.
+
+* [STCF, p. 145](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00123.pdf?did=7763&prodName=TMP95C061BDFG#page=31)
+  leaves the byte unchanged. An index supplied by A can select either
+  half of the range, so the byte write is conditional. An immediate
+  memory selector is three bits and always fits.
+* [ANDCF, p. 53](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=14),
+  ORCF, XORCF and LDCF specify an undefined result. The profile returns
+  `SemanticError::UnsupportedByteBit`.
+* [BIT, p. 54](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=15),
+  RES, SET, CHG and TSET give no rule for selecting a bit beyond the
+  operand. The profile conservatively returns the same error. This
+  leaves hardware behavior open.
+
 ## Register banks and aliases
 
 The [900/H register file](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00115.pdf?did=7755&prodName=TMP95C061BDFG#page=5)

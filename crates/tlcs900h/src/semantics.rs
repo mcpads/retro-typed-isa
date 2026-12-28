@@ -173,6 +173,14 @@ pub enum Reference {
 /// Failure to form sound TLCS-900/H static facts.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SemanticError {
+    /// The four-bit selector does not name a bit of the byte operand.
+    #[error("{operation:?} has no defined byte result for bit {bit}")]
+    UnsupportedByteBit {
+        /// Operation selecting the bit.
+        operation: BitOperation,
+        /// Encoded bit number in 8..=15.
+        bit: u8,
+    },
     /// The typed instruction is not encodable in the exact profile.
     #[error(transparent)]
     Encode(#[from] EncodeError),
@@ -195,6 +203,22 @@ pub(crate) fn semantics(
     at: AnalysisPoint,
 ) -> Result<InstructionSemantics, SemanticError> {
     let bytes = crate::encode_bytes(instruction)?;
+    // The #4 field is valid for both sizes (CPU900H-163). The notes
+    // for the carry operations distinguish an undefined result from
+    // STCF's unchanged byte. Do not wrap the index modulo eight or
+    // infer a result for other operations outside the target width.
+    if let Instruction::Register(RegisterOperation {
+        size: OperandSize::Byte,
+        instruction:
+            RegisterInstruction::CarryImmediate { operation, bit }
+            | RegisterInstruction::BitImmediate { operation, bit },
+        ..
+    }) = *instruction
+        && bit >= 8
+        && operation != BitOperation::StoreCarry
+    {
+        return Err(SemanticError::UnsupportedByteBit { operation, bit });
+    }
     let next = AnalysisPoint {
         location: at.location.wrapping_add(bytes.len() as u32) & 0x00ff_ffff,
         current_bank: successor_bank(instruction, at.current_bank),
@@ -653,16 +677,27 @@ fn register_accesses(
             );
             write(accesses, Location::Flags, AccessOccurrence::Always);
         }
+        // CPU900H-145. A known out-of-byte STCF leaves the register
+        // untouched. An accumulator index can select either outcome.
+        CarryImmediate {
+            operation: BitOperation::StoreCarry,
+            bit,
+        } if operation.size == OperandSize::Byte && bit >= 8 => {}
         CarryImmediate { operation, .. } | BitImmediate { operation, .. } => {
-            bit_operation(accesses, target, operation)
+            bit_operation(accesses, target, operation, AccessOccurrence::Always)
         }
-        CarryAccumulator(operation) => {
+        CarryAccumulator(bit_op) => {
             read(
                 accesses,
                 Location::Implicit(ImplicitState::Accumulator),
                 AccessOccurrence::Always,
             );
-            bit_operation(accesses, target, operation);
+            let store = if operation.size == OperandSize::Byte {
+                AccessOccurrence::Conditional
+            } else {
+                AccessOccurrence::Always
+            };
+            bit_operation(accesses, target, bit_op, store);
         }
         LoadControl { control_code } => {
             read(accesses, target, AccessOccurrence::Always);
@@ -1029,7 +1064,8 @@ fn destination_memory_accesses(
             AccessOccurrence::Always,
         ),
         CarryAccumulator(bit) | BitImmediate { operation: bit, .. } => {
-            if matches!(operation.instruction, CarryAccumulator(_)) {
+            let variable = matches!(operation.instruction, CarryAccumulator(_));
+            if variable {
                 read(
                     accesses,
                     Location::Implicit(ImplicitState::Accumulator),
@@ -1043,6 +1079,11 @@ fn destination_memory_accesses(
                     byte_len: 1,
                 }),
                 bit,
+                if variable {
+                    AccessOccurrence::Conditional
+                } else {
+                    AccessOccurrence::Always
+                },
             )
         }
         LoadFromCurrent { size, source } => {
@@ -1157,6 +1198,7 @@ fn bit_operation(
     accesses: &mut Vec<LocationAccess<Location>>,
     target: Location,
     operation: BitOperation,
+    carry_store: AccessOccurrence,
 ) {
     match operation {
         BitOperation::AndCarry
@@ -1171,7 +1213,8 @@ fn bit_operation(
         }
         BitOperation::StoreCarry => {
             read(accesses, Location::CarryFlag, AccessOccurrence::Always);
-            read_write(accesses, target);
+            read(accesses, target, AccessOccurrence::Always);
+            write(accesses, target, carry_store);
         }
         BitOperation::Reset | BitOperation::Set | BitOperation::Change => {
             read_write(accesses, target)
