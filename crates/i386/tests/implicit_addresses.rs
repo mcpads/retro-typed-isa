@@ -76,7 +76,7 @@ fn xlat_table_lookup_tracks_address_size_independently_of_operand_size() {
                     assert!(reads.next().is_none());
                     assert_eq!(read.occurrence, Always);
                     assert!(matches!(read.location, Location::Memory(MemoryLocation{segment,extent:MemoryExtent::Operand(Byte),..}) if segment==selection));
-                    read.location.clone()
+                    read.location
                 });
                 for (a, b) in [(0, 1), (1, 0)] {
                     assert_eq!(

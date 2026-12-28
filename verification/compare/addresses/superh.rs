@@ -165,7 +165,7 @@ pub fn compare(rows: &mut Rows) {
         let a = sh2::EncodeError::TwelveBitDisplacementOutOfRange { displacement: disp };
         let b = sh4::EncodeError::TwelveBitDisplacementOutOfRange { displacement: disp };
         for op in [S2::Bra { disp }, S2::Bsr { disp }] {
-            assert_eq!(Sh2::encode_one(&op, &0), Err(a.clone()));
+            assert_eq!(Sh2::encode_one(&op, &0), Err(a));
         }
         for op in [S4::Bra { disp }, S4::Bsr { disp }] {
             assert_eq!(Sh4::encode_one(&op, &0), Err(b.clone()));
