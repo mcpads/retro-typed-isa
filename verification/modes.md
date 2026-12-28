@@ -27,7 +27,8 @@ verification/check.sh sweep
   test threads unless `RUST_TEST_THREADS` is set. Budget tens of minutes
   or more. Neither `compare` nor `all` includes this step.
 
-To replay one long test, use its Rust test name. Keep `--ignored`.
+The verification workspace retains overflow checks and debug assertions
+in release mode. To replay one long test, keep `--ignored`.
 
 ```sh
 cargo test --locked --release --manifest-path verification/Cargo.toml \

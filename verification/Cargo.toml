@@ -9,6 +9,12 @@ license = "MIT"
 # Keep the verification tools out of consumer builds and feature unification.
 [workspace]
 
+# Optimize the large field products while checking every iterator and
+# field calculation. This profile applies only to verification builds.
+[profile.release]
+overflow-checks = true
+debug-assertions = true
+
 [lib]
 path = "kani/lib.rs"
 

@@ -18,7 +18,7 @@ fn first_halfword_partition() {
     bit_strings_and_system_registers(&mut short);
     immediates_and_control(&mut short);
     assert_eq!(assigned.iter().filter(|&&yes| yes).count(), 27246);
-    for (first, admitted) in (0u16..).zip(assigned) {
+    for (first, admitted) in (0..=u16::MAX).zip(assigned) {
         if !admitted {
             use typed_isa_core::TypedIsa;
             // The complement includes prefixes requiring another halfword.

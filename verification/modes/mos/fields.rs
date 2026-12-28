@@ -25,7 +25,7 @@ fn rp2a03_typed_product() {
         _ => O::Byte(0xcb),
     };
     let operands = [O::None, O::Byte(0xcb), O::Relative(-53), O::Word(0x8137)];
-    for (code, (_, f)) in (0u8..).zip(nes::SOURCE) {
+    for (code, (_, f)) in (0..=u8::MAX).zip(nes::SOURCE) {
         for x in operands {
             let i = Instruction::from_opcode(code, x);
             assert_eq!(i.is_ok(), x == legal(f.mode), "{f:?} {x:?}");
@@ -94,7 +94,7 @@ fn hudson_typed_product() {
         BlockTransfer => ops[7],
         _ => ops[1],
     };
-    for (code, row) in (0u8..).zip(hudson::MANUAL) {
+    for (code, row) in (0..=u8::MAX).zip(hudson::MANUAL) {
         for x in ops {
             let i = Instruction::from_opcode(code, x);
             assert_eq!(
