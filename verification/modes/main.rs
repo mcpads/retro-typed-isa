@@ -5,8 +5,6 @@ mod pair;
 use pair::check;
 use typed_isa_core::TypedIsa;
 
-mod arm;
-
 #[track_caller]
 fn reject<P: TypedIsa>(pc: P::CodeLocation, bytes: &[u8]) {
     let decoded = P::decode_one(bytes, &pc);
@@ -26,8 +24,14 @@ fn unencodable<P: TypedIsa>(pc: P::CodeLocation, instruction: P::Instruction) {
         P::PROFILE_ID
     );
 }
+
+mod arm;
 mod byte;
 mod cop1;
 mod intel;
 mod mos;
+mod nec;
 mod vr;
+
+#[path = "../nec_address.rs"]
+mod nec_address;

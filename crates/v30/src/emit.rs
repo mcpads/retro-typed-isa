@@ -62,6 +62,34 @@ pub fn emit(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
     emit_inner(kind)
 }
 
+// The opcode has one width bit for both operands. A ModR/M register
+// number carries no width and a memory operand has no width field at all.
+fn require_same_width(a: &Operand, b: &Operand) -> Result<(), EmitError> {
+    fn width(op: &Operand) -> Result<OpSize, EmitError> {
+        Ok(match op {
+            Operand::Reg8(_) | Operand::Imm8(_) => OpSize::Byte,
+            Operand::Reg16(_) | Operand::Imm16(_) | Operand::Sreg(_) => OpSize::Word,
+            Operand::Mem(m) => m.size,
+            Operand::Rel8(_) | Operand::Rel16(_) | Operand::Far { .. } => {
+                return Err(EmitError::Invalid);
+            }
+        })
+    }
+    if width(a)? != width(b)? {
+        return Err(EmitError::Invalid);
+    }
+    Ok(())
+}
+
+// Fixed word forms also use the word address tag for far pointers,
+// address calculation and external operations, regardless of transfer size.
+fn emit_word_mem_rm(mem: &Mem, reg_field: u8) -> Result<Vec<u8>, EmitError> {
+    if mem.size != OpSize::Word {
+        return Err(EmitError::Invalid);
+    }
+    emit_mem_rm(mem, reg_field)
+}
+
 fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
     match kind {
         InstructionKind::Nop => Ok(vec![0x90]),
@@ -129,7 +157,7 @@ fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
                 let mut out = vec![0xFF];
                 match op {
                     Operand::Reg16(_) => out.extend(emit_reg_rm(op, 4)?),
-                    Operand::Mem(m) => out.extend(emit_mem_rm(m, 4)?),
+                    Operand::Mem(m) => out.extend(emit_word_mem_rm(m, 4)?),
                     _ => return Err(EmitError::Invalid),
                 }
                 Ok(out)
@@ -137,7 +165,7 @@ fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
             JmpTarget::IndirectFar(m) => {
                 // Group 5 0xFF /5 = indirect far JMP m16:16; memory only.
                 let mut out = vec![0xFF];
-                out.extend(emit_mem_rm(m, 5)?);
+                out.extend(emit_word_mem_rm(m, 5)?);
                 Ok(out)
             }
         },
@@ -156,7 +184,7 @@ fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
                 let mut out = vec![0xFF];
                 match op {
                     Operand::Reg16(_) => out.extend(emit_reg_rm(op, 2)?),
-                    Operand::Mem(m) => out.extend(emit_mem_rm(m, 2)?),
+                    Operand::Mem(m) => out.extend(emit_word_mem_rm(m, 2)?),
                     _ => return Err(EmitError::Invalid),
                 }
                 Ok(out)
@@ -164,7 +192,7 @@ fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
             CallTarget::IndirectFar(m) => {
                 // Group 5 0xFF /3 = indirect far CALL m16:16; memory only.
                 let mut out = vec![0xFF];
-                out.extend(emit_mem_rm(m, 3)?);
+                out.extend(emit_word_mem_rm(m, 3)?);
                 Ok(out)
             }
         },
@@ -206,14 +234,14 @@ fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
             src: Operand::Mem(m),
         } => {
             let mut out = vec![0xFF];
-            out.extend(emit_mem_rm(m, 6)?);
+            out.extend(emit_word_mem_rm(m, 6)?);
             Ok(out)
         }
         InstructionKind::Pop {
             dest: Operand::Mem(m),
         } => {
             let mut out = vec![0x8F];
-            out.extend(emit_mem_rm(m, 0)?);
+            out.extend(emit_word_mem_rm(m, 0)?);
             Ok(out)
         }
         InstructionKind::Push {
@@ -312,17 +340,17 @@ fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
         // LEA r16, m (0x8D /r)
         InstructionKind::Lea { dest, src } => {
             let mut out = vec![0x8D];
-            out.extend(emit_mem_rm(src, dest.0)?);
+            out.extend(emit_word_mem_rm(src, dest.0)?);
             Ok(out)
         }
         InstructionKind::Les { dest, src } => {
             let mut out = vec![0xC4];
-            out.extend(emit_mem_rm(src, dest.0)?);
+            out.extend(emit_word_mem_rm(src, dest.0)?);
             Ok(out)
         }
         InstructionKind::Lds { dest, src } => {
             let mut out = vec![0xC5];
-            out.extend(emit_mem_rm(src, dest.0)?);
+            out.extend(emit_word_mem_rm(src, dest.0)?);
             Ok(out)
         }
 
@@ -517,7 +545,7 @@ fn emit_external_operation(
             out.push(modrm_byte(0b11, function, register.index()));
         }
         FloatingPointOperand::Memory(memory) => {
-            out.extend(emit_mem_rm(memory, function)?);
+            out.extend(emit_word_mem_rm(memory, function)?);
         }
     }
     Ok(out)
@@ -933,6 +961,7 @@ fn emit_reg_rm(op: &Operand, reg_field: u8) -> Result<Vec<u8>, EmitError> {
 /// 4. sreg ↔ r/m16 → 0x8C / 0x8E
 /// 5. r ↔ r/m → 0x88-0x8B
 fn emit_mov(dest: &Operand, src: &Operand) -> Result<Vec<u8>, EmitError> {
+    require_same_width(dest, src)?;
     // 1. AL/AX <-> [moffs16] (Disp16); prepend a segment override when present.
     match (dest, src) {
         (Operand::Reg8(Reg8(0)), Operand::Mem(m)) if m.base == MemBase::Direct => {
@@ -1068,6 +1097,7 @@ impl EmitAluOp {
 /// 3. Direct r <-> r/m forms: a register source prefers r/m <- r (`base+0/1`),
 ///    otherwise a register destination uses r <- r/m (`base+2/3`).
 fn emit_alu(op: EmitAluOp, dest: &Operand, src: &Operand) -> Result<Vec<u8>, EmitError> {
+    require_same_width(dest, src)?;
     let base = op.base_opcode();
 
     // 1. AL/AX <-> imm short form, the shortest encoding.
@@ -1145,6 +1175,7 @@ fn emit_alu(op: EmitAluOp, dest: &Operand, src: &Operand) -> Result<Vec<u8>, Emi
 /// 2. r/m <-> imm (Group 3 0xF6/0xF7 /0), with no sign-extended alternative.
 /// 3. Direct r <-> r/m (0x84/0x85).
 fn emit_test(a: &Operand, b: &Operand) -> Result<Vec<u8>, EmitError> {
+    require_same_width(a, b)?;
     // 1. AL/AX <-> imm short form (0xA8/0xA9).
     match (a, b) {
         (Operand::Reg8(Reg8(0)), Operand::Imm8(v)) => return Ok(vec![0xA8, *v]),
@@ -1277,6 +1308,7 @@ fn emit_mov_acc_moffs(opcode: u8, mem: &Mem) -> Result<Vec<u8>, EmitError> {
 /// Encodes XCHG canonically, preferring `XCHG AX, r16` short form (0x90+rw) when a=AX.
 /// The b=AX order uses the general form to preserve operand order; others use 0x86/0x87 /r.
 fn emit_xchg(a: &Operand, b: &Operand) -> Result<Vec<u8>, EmitError> {
+    require_same_width(a, b)?;
     // 1. `XCHG AX, r16` short form (0x90+rw) when a=AX and b is another 16-bit GPR.
     //    `XCHG r16, AX` (b=AX) uses the general r/m, r form (0x87 /r).
     if let (Operand::Reg16(Reg16(0)), Operand::Reg16(other)) = (a, b)
