@@ -22,6 +22,7 @@ mod arm;
 mod arm32;
 mod byte;
 mod cop1;
+mod ee_bytes;
 mod intel;
 mod m68k;
 mod mos;

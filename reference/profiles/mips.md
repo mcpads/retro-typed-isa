@@ -304,11 +304,22 @@ See [EE Core §3.2](https://docs.alexrp.com/mips/ee.pdf#page=64)
 and the [transfer matrix](../../crates/r5900/tests/coprocessor_transfers.rs).
 
 Use `Operands::TwoGeneral { destination, source }` for PEXT5 and PPAC5.
-Both use `rd, rt`, require `rs = 0`, and access 128-bit registers.
+Both use `rd, rt`, require `rs = 0` and write all 16 bytes. PEXT5
+reads the low halfword of each word. PPAC5 needs bits in every byte.
 PLZCW uses the same Rust operand type with `rd, rs`, requires `rt = 0`,
 and accesses only the low 64 bits. See the EE Core Instruction Set
 Manual 6.0, pp. 202, 215 and 254, and the
 [register-field tests](../../crates/r5900/tests/mmi_register_fields.rs).
+
+A single instruction can report several disjoint ranges of one GPR or
+product register. Packed extracts, copies, interleaves and shifts report
+the selected bytes. Word-value restrictions also consume sign-extension
+bytes. A variable shift uses the union over possible shift counts.
+`PMTHL.LW` preserves the upper word of each doubleword in HI and LO.
+`PHMADH` and `PHMSBH` clobber both product registers, including fields
+with undefined results, without reading their old values. See
+[EE Core, pp. 209–212 and 244](https://raw.githubusercontent.com/DarrenRainey/PS2-Programming-Docs/master/EE_Core_Instruction_Set_Manual.pdf#page=209)
+and the [byte masks](../../verification/modes/ee_bytes.rs).
 
 For `CFC2` and `CTC2`, `VectorControlRegister::new` checks the selector.
 `Instruction::new` also checks the direction and returns

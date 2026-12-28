@@ -90,13 +90,16 @@ fn source_and_destination_cover_only_the_documented_register_bytes() {
                 _ => None,
             })
             .collect();
-        assert_eq!(
-            accesses,
-            [
-                (Read, g(source), 0, width, Always),
-                (Write, g(8), 0, width, Always)
-            ],
-            "{word:08x}"
-        );
+        // PEXT5 (p. 202) expands the bottom halfword of each word.
+        // PPAC5 (p. 254) needs bits in every source byte, including bit 31.
+        let mut expected = if word == 0x7003_4788 {
+            [0, 4, 8, 12]
+                .map(|offset| (Read, g(source), offset, 2, Always))
+                .to_vec()
+        } else {
+            vec![(Read, g(source), 0, width, Always)]
+        };
+        expected.push((Write, g(8), 0, width, Always));
+        assert_eq!(accesses, expected, "{word:08x}");
     }
 }

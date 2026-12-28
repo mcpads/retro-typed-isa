@@ -1,5 +1,8 @@
 //! Complete static meaning for the Sony/Toshiba R5900 profile.
 
+mod slices;
+use slices::{LOW_HALFWORDS, LOW_WORDS, Slices};
+
 use typed_isa_core::{
     AccessKind, AccessOccurrence, ByteSelection, ControlAction, ControlBoundary, ControlTarget,
     DelaySlot, DelaySlotExecution, LocationAccess, ReferenceKind, RelativeBytes, StaticReference,
@@ -521,8 +524,9 @@ fn instruction_accesses(
             right,
         } => {
             let width = if is_scalar_three_general(form) { 8 } else { 16 };
-            read_gpr(accesses, *left, width);
-            read_gpr(accesses, *right, width);
+            let (rs, rt) = slices::pair(form, width);
+            rs.read_gpr(accesses, *left);
+            rt.read_gpr(accesses, *right);
             write_gpr(accesses, *destination, width, destination_occurrence);
             packed_product_accesses(form, accesses);
             if form == InstructionForm::Qfsrv {
@@ -539,7 +543,12 @@ fn instruction_accesses(
             } else {
                 16
             };
-            read_gpr(accesses, *source, width);
+            let input = match form {
+                InstructionForm::Pcpyh => Slices::repeated(0, 2, 8),
+                InstructionForm::Pext5 => LOW_HALFWORDS,
+                _ => Slices::single(0, width),
+            };
+            input.read_gpr(accesses, *source);
             write_gpr(accesses, *destination, width, AccessOccurrence::Always);
         }
         Operands::GeneralPair { left, right } => {
@@ -549,7 +558,16 @@ fn instruction_accesses(
             );
             let width = if packed { 16 } else { 8 };
             read_gpr(accesses, *left, width);
-            read_gpr(accesses, *right, width);
+            // PDIVBW broadcasts rt[15:0] across four dividends (p. 192).
+            read_gpr(
+                accesses,
+                *right,
+                if form == InstructionForm::Pdivbw {
+                    2
+                } else {
+                    width
+                },
+            );
             if packed {
                 write_product_full(accesses, AccessOccurrence::Always);
             } else {
@@ -604,22 +622,10 @@ fn instruction_accesses(
         Operands::ShiftImmediate {
             destination,
             source,
-            ..
+            amount,
         } => {
-            let width = if matches!(
-                form,
-                InstructionForm::Psllh
-                    | InstructionForm::Psllw
-                    | InstructionForm::Psrah
-                    | InstructionForm::Psraw
-                    | InstructionForm::Psrlh
-                    | InstructionForm::Psrlw
-            ) {
-                16
-            } else {
-                8
-            };
-            read_gpr(accesses, *source, width);
+            let (input, width) = slices::immediate_shift(form, amount.value());
+            input.read_gpr(accesses, *source);
             write_gpr(accesses, *destination, width, AccessOccurrence::Always);
         }
         Operands::ShiftVariable {
@@ -627,17 +633,27 @@ fn instruction_accesses(
             source,
             amount,
         } => {
-            let width = if matches!(
+            let packed = matches!(
                 form,
                 InstructionForm::Psllvw | InstructionForm::Psravw | InstructionForm::Psrlvw
-            ) {
-                16
+            );
+            if packed {
+                LOW_WORDS.read_gpr(accesses, *source);
+                Slices::repeated(0, 1, 8).read_gpr(accesses, *amount);
             } else {
-                8
-            };
-            read_gpr(accesses, *source, width);
-            read_gpr(accesses, *amount, width);
-            write_gpr(accesses, *destination, width, AccessOccurrence::Always);
+                read_gpr(
+                    accesses,
+                    *source,
+                    if form == InstructionForm::Sllv { 4 } else { 8 },
+                );
+                read_gpr(accesses, *amount, 1);
+            }
+            write_gpr(
+                accesses,
+                *destination,
+                if packed { 16 } else { 8 },
+                AccessOccurrence::Always,
+            );
         }
         Operands::Multiply {
             destination,
@@ -660,7 +676,8 @@ fn instruction_accesses(
                     | InstructionForm::Maddu
                     | InstructionForm::Maddu1
             ) {
-                read_product_bank(accesses, upper);
+                // MADD[U][1] concatenates one low word from HI and LO.
+                Slices::single(if upper { 8 } else { 0 }, 4).products(accesses, AccessKind::Read);
             }
             write_product_bank(accesses, upper, AccessOccurrence::Always);
             if let Some(destination) = destination {
@@ -720,7 +737,8 @@ fn instruction_accesses(
             read_gpr(accesses, *source, 8);
         }
         Operands::SourceImmediate { source, .. } => {
-            read_gpr(accesses, *source, 8);
+            // MTSAB and MTSAH inspect four and three low bits, respectively.
+            read_gpr(accesses, *source, 1);
             write(accesses, Location::ShiftAmount, AccessOccurrence::Always);
         }
         Operands::Cache { base, offset } => {
@@ -1628,24 +1646,16 @@ fn random_source_accesses(form: InstructionForm, accesses: &mut Vec<LocationAcce
 }
 
 fn packed_product_accesses(form: InstructionForm, accesses: &mut Vec<LocationAccess<Location>>) {
-    if matches!(
-        form,
-        InstructionForm::Phmadh
-            | InstructionForm::Phmsbh
-            | InstructionForm::Pmaddh
-            | InstructionForm::Pmadduw
-            | InstructionForm::Pmaddw
-            | InstructionForm::Pmsubh
-            | InstructionForm::Pmsubw
-    ) {
-        read_product_full(accesses);
-        write_product_full(accesses, AccessOccurrence::Always);
-    } else if matches!(
-        form,
-        InstructionForm::Pmulth | InstructionForm::Pmultuw | InstructionForm::Pmultw
-    ) {
-        write_product_full(accesses, AccessOccurrence::Always);
+    use InstructionForm::*;
+    match form {
+        Pmaddh | Pmsubh => read_product_full(accesses),
+        Pmadduw | Pmaddw | Pmsubw => LOW_WORDS.products(accesses, AccessKind::Read),
+        // PHMADH and PHMSBH leave the other words undefined (pp. 210, 212).
+        // They clobber both banks without consuming the old products.
+        Phmadh | Phmsbh | Pmulth | Pmultuw | Pmultw => {}
+        _ => return,
     }
+    write_product_full(accesses, AccessOccurrence::Always);
 }
 
 fn general_destination_source(form: InstructionForm, accesses: &mut Vec<LocationAccess<Location>>) {
@@ -1657,11 +1667,12 @@ fn general_destination_source(form: InstructionForm, accesses: &mut Vec<Location
         InstructionForm::Mfsa => read(accesses, Location::ShiftAmount, AccessOccurrence::Always),
         InstructionForm::Pmfhi => read_product_register_full(accesses, ProductRegister::Hi),
         InstructionForm::Pmflo => read_product_register_full(accesses, ProductRegister::Lo),
-        InstructionForm::PmfhlLh
-        | InstructionForm::PmfhlLw
-        | InstructionForm::PmfhlSh
-        | InstructionForm::PmfhlSlw
-        | InstructionForm::PmfhlUw => read_product_full(accesses),
+        InstructionForm::PmfhlLh => LOW_HALFWORDS.products(accesses, AccessKind::Read),
+        InstructionForm::PmfhlLw | InstructionForm::PmfhlSlw => {
+            LOW_WORDS.products(accesses, AccessKind::Read)
+        }
+        InstructionForm::PmfhlSh => read_product_full(accesses),
+        InstructionForm::PmfhlUw => Slices::repeated(4, 4, 8).products(accesses, AccessKind::Read),
         form => read(
             accesses,
             Location::Debug(debug_register(form).unwrap()),
@@ -1706,7 +1717,7 @@ fn general_source_destination(form: InstructionForm, accesses: &mut Vec<Location
             }),
             AccessOccurrence::Always,
         ),
-        InstructionForm::PmthlLw => write_product_full(accesses, AccessOccurrence::Always),
+        InstructionForm::PmthlLw => LOW_WORDS.products(accesses, AccessKind::Write),
         InstructionForm::Pmtlo => write(
             accesses,
             Location::Product(ProductStorage {
@@ -1779,17 +1790,7 @@ fn write_floating(accesses: &mut Vec<LocationAccess<Location>>, register: Floati
 }
 
 fn read_gpr(accesses: &mut Vec<LocationAccess<Location>>, register: GeneralRegister, byte_len: u8) {
-    if register != GeneralRegister::ZERO {
-        read(
-            accesses,
-            Location::General(GeneralStorage {
-                register,
-                byte_offset: 0,
-                byte_len,
-            }),
-            AccessOccurrence::Always,
-        );
-    }
+    Slices::single(0, byte_len).read_gpr(accesses, register);
 }
 
 fn write_gpr(
@@ -1808,12 +1809,6 @@ fn write_gpr(
             }),
             occurrence,
         );
-    }
-}
-
-fn read_product_bank(accesses: &mut Vec<LocationAccess<Location>>, upper: bool) {
-    for register in [ProductRegister::Hi, ProductRegister::Lo] {
-        read_product_half(accesses, register, upper);
     }
 }
 
