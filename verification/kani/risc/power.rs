@@ -67,3 +67,68 @@ fn i_form() {
 fn b_form() {
     lower(true);
 }
+
+// IBM 750CL, Tables 2-19 and 2-20. Each symbolic operand selects a
+// direction, an index, an element count and a signed displacement.
+// Keep the bytes in an arbitrary legal GQR configuration independent
+// except where the two instructions read the same type field.
+#[kani::proof]
+#[kani::unwind(3)]
+fn power_quantized_overlap() {
+    use powerpc_gekko_750cl::{
+        Location, MemoryAddress, MemoryLocation, MemoryWidth, PairedSingleWidth, PowerPc750Cl,
+        QuantizationRegister, QuantizationSource as Q,
+    };
+    use typed_isa_core::{StaticSemantics, StorageRelation::*};
+    fn data() -> (Location, u8, i32, i32) {
+        let selector = kani::any::<u8>() & 15;
+        let register = QuantizationRegister::new(selector & 7).unwrap();
+        let source = if selector < 8 {
+            Q::Load(register)
+        } else {
+            Q::Store(register)
+        };
+        let single: bool = kani::any();
+        let offset = kani::any::<i16>() >> 4;
+        let location = Location::Memory(MemoryLocation {
+            address: MemoryAddress::BaseOffset { base: None, offset },
+            width: MemoryWidth::Quantized {
+                source,
+                width: if single {
+                    PairedSingleWidth::Single
+                } else {
+                    PairedSingleWidth::Pair
+                },
+            },
+        });
+        (
+            location,
+            selector,
+            i32::from(offset),
+            if single { 1 } else { 2 },
+        )
+    }
+    let (a, i, x, n) = data();
+    let (b, j, y, m) = data();
+    let pair = |sa: i32, sb: i32| {
+        let last_a = x + sa * n - 1;
+        let last_b = y + sb * m - 1;
+        if x == y && last_a == last_b {
+            1
+        } else if x > last_b || y > last_a {
+            2
+        } else {
+            4
+        }
+    };
+    let shared = pair(1, 1) | pair(2, 2) | pair(4, 4);
+    let distinct = pair(1, 2) | pair(1, 4) | pair(2, 1) | pair(2, 4) | pair(4, 1) | pair(4, 2);
+    let possible = shared | if i == j { 0 } else { distinct };
+    let expected = match possible {
+        1 => Same,
+        2 => Disjoint,
+        4 => Overlapping,
+        _ => Unknown,
+    };
+    assert_eq!(PowerPc750Cl::storage_relation(&a, &b), expected);
+}

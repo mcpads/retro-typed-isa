@@ -64,7 +64,7 @@ pub use instruction::{
 };
 pub use semantics::{
     AnalysisPoint, Boundary, ControlFlow, ImplicitState, IndirectTarget, InstructionSemantics,
-    IntegerExceptionField, Location, MemoryAddress, MemoryLocation, MemoryWidth,
+    IntegerExceptionField, Location, MemoryAddress, MemoryLocation, MemoryWidth, PairedSingleLane,
     QuantizationSource, Reference, SemanticError,
 };
 pub use typed_isa_core::InstructionSpan;

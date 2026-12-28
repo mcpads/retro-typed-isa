@@ -141,6 +141,16 @@ pub enum IntegerExceptionField {
     StringByteCount,
 }
 
+/// A logical component of an FPR used by a paired-single instruction.
+/// The physical layout relative to a double is unspecified.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PairedSingleLane {
+    /// Component selected by the 0 forms.
+    Ps0,
+    /// Component selected by the 1 forms.
+    Ps1,
+}
+
 /// PowerPC architectural storage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Location {
@@ -160,6 +170,8 @@ pub enum Location {
     },
     /// One 64-bit floating-point or paired-single register.
     FloatingRegister(FloatingRegister),
+    /// One selected component of a paired-single register.
+    PairedSingle(FloatingRegister, PairedSingleLane),
     /// Whole 32-bit condition register.
     ConditionRegister,
     /// One four-bit condition-register field.
@@ -182,6 +194,8 @@ pub enum Location {
     TimeBase(TimeBaseRegister),
     /// One graphics quantization register.
     QuantizationRegister(QuantizationRegister),
+    /// The LD or ST type and scale fields in one GQR.
+    QuantizationFields(QuantizationSource),
     /// Stable implicit state.
     Implicit(ImplicitState),
     /// Symbolic memory storage.
@@ -593,8 +607,8 @@ fn non_memory_operand_accesses(
         }
         _ if is_compare_form(form) => {
             write_operand(accesses, instruction.operands()[0]);
-            for operand in &instruction.operands()[1..] {
-                read_operand(accesses, *operand);
+            for index in 1..instruction.operands().len() {
+                read_input(accesses, instruction, index);
             }
             if is_floating_compare_form(form) {
                 read_write(accesses, Location::FloatingStatusControl);
@@ -629,12 +643,12 @@ fn non_memory_operand_accesses(
         }
         _ => {
             let mut wrote_destination = false;
-            for operand in instruction.operands() {
+            for (index, operand) in instruction.operands().iter().enumerate() {
                 if !wrote_destination && operand_can_be_destination(*operand) {
                     write_operand(accesses, *operand);
                     wrote_destination = true;
                 } else {
-                    read_operand(accesses, *operand);
+                    read_input(accesses, instruction, index);
                 }
             }
         }
@@ -642,6 +656,33 @@ fn non_memory_operand_accesses(
     if updates_floating_status(form) {
         read_write(accesses, Location::FloatingStatusControl);
     }
+}
+
+// IBM 750CL paired-single equations. Indices use typed operand order
+// D,A,C,B for A-form sums and multiply-adds. Both sums add A0 to B1.
+fn read_input(
+    accesses: &mut Vec<LocationAccess<Location>>,
+    instruction: &Instruction,
+    index: usize,
+) {
+    use InstructionForm::*;
+    use PairedSingleLane::*;
+    let operand = instruction.operands()[index];
+    let lane = match (instruction.form(), index) {
+        (PsCmpo0 | PsCmpu0 | PsMerge00, _) | (PsMerge01, 1) | (PsMerge10, 2) => Ps0,
+        (PsCmpo1 | PsCmpu1 | PsMerge11, _) | (PsMerge10, 1) | (PsMerge01, 2) => Ps1,
+        (PsSum0 | PsSum1, 1) | (PsSum1 | PsMuls0 | PsMadds0, 2) => Ps0,
+        (PsSum0 | PsSum1, 3) | (PsSum0 | PsMuls1 | PsMadds1, 2) => Ps1,
+        _ => return read_operand(accesses, operand),
+    };
+    let Operand::FloatingRegister(reg) = operand else {
+        unreachable!("validated paired-single source")
+    };
+    read(
+        accesses,
+        Location::PairedSingle(reg, lane),
+        AccessOccurrence::Always,
+    );
 }
 
 fn control_and_system_accesses(

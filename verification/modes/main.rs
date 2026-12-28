@@ -145,3 +145,4 @@ mod interrupts;
 mod m68k_state;
 mod stack;
 mod v810;
+mod powerpc_lanes;

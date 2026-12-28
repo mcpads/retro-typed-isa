@@ -138,10 +138,17 @@ pub(super) fn accesses(
             );
             Location::GeneralRegisterRangeSelectedByXer { first }
         }
-        MemoryWidth::Quantized { source, .. } => {
-            let (QuantizationSource::Load(r) | QuantizationSource::Store(r)) = source;
-            read(accesses, Location::QuantizationRegister(r), Always);
-            operand_location(data).expect("quantized transfer has a floating register")
+        MemoryWidth::Quantized { source, width } => {
+            read(accesses, Location::QuantizationFields(source), Always);
+            let Operand::FloatingRegister(reg) = data else {
+                unreachable!("quantized transfer has a floating register")
+            };
+            // W=1 stores only PS0. A W=1 load also sets PS1 to 1.0.
+            if !load && width == PairedSingleWidth::Single {
+                Location::PairedSingle(reg, PairedSingleLane::Ps0)
+            } else {
+                Location::FloatingRegister(reg)
+            }
         }
         MemoryWidth::Known(_) => operand_location(data).expect("scalar transfer has a register"),
         MemoryWidth::CacheBlock => unreachable!(),

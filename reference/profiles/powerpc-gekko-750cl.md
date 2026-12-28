@@ -27,6 +27,19 @@ save registers. Neither trap form nor TLBIE writes its input GPR.
 See the instruction descriptions in the [Gekko manual](https://doc.kodewerx.org/documents/gekko_user_manual.pdf)
 and [750CL manual](https://fail0verflow.com/media/files/ppc_750cl.pdf).
 
+**Paired-single operands.** `Location::PairedSingle(fpr, lane)` names
+PS0 or PS1. Each overlaps its containing FPR. The two lanes are disjoint.
+The profile makes no conversion between a paired value and a double
+([750CL p. 83](https://fail0verflow.com/media/files/ppc_750cl.pdf#page=83)).
+Comparisons, merges, sums and scalar products read the selected lanes.
+Both [sums](https://doc.kodewerx.org/documents/gekko_user_manual.pdf#page=530)
+add A.PS0 to B.PS1. C supplies the destination's other component.
+A [W=1 store](https://doc.kodewerx.org/documents/gekko_user_manual.pdf#page=497)
+reads only PS0. A [W=1 load](https://doc.kodewerx.org/documents/gekko_user_manual.pdf#page=493)
+overwrites both components because it sets PS1 to 1.0. These facts
+assume the paired instruction is enabled. Scalar instructions that
+depend on HID2 retain whole-register effects.
+
 **Status transfers.** `Location::FloatingStatusBit(BitIndex)` uses IBM
 numbering (FX is bit 0). MCRFS reads the selected field and clears its
 exception bits. MTFSB0/1 and MTFSF(I) omit reserved bit 20 and the
@@ -58,8 +71,10 @@ or SDA. See [Gekko p. 2-7](https://doc.kodewerx.org/documents/gekko_user_manual.
 and [750CL §2.1.1](https://fail0verflow.com/media/files/ppc_750cl.pdf).
 
 `MemoryWidth::Quantized { width, source }` replaces the tuple form.
-`QuantizationSource::Load(gqr)` selects LD_TYPE and
-`QuantizationSource::Store(gqr)` selects ST_TYPE. The storage comparison
+`Location::QuantizationFields(source)` reads the type and scale fields
+for one direction. `QuantizationSource::Load(gqr)` selects the LD fields
+and `QuantizationSource::Store(gqr)` selects the ST fields. Both views
+overlap the corresponding whole GQR and its SPR alias. The storage comparison
 checks all admitted element widths (1, 2 and 4 bytes). Two accesses share
 the same choice only for the same register and direction. See the
 [750CL manual, tables 2-19 and 2-20](https://fail0verflow.com/media/files/ppc_750cl.pdf).

@@ -77,6 +77,23 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
         | (Location::SegmentRegister(_), Location::Implicit(ImplicitState::SegmentRegisters)) => {
             Overlapping
         }
+        (Location::PairedSingle(r, _), Location::FloatingRegister(whole))
+        | (Location::FloatingRegister(whole), Location::PairedSingle(r, _))
+            if r == whole =>
+        {
+            Overlapping
+        }
+        (Location::QuantizationFields(fields), whole)
+        | (whole, Location::QuantizationFields(fields)) => {
+            let (QuantizationSource::Load(q) | QuantizationSource::Store(q)) = *fields;
+            if *whole == Location::QuantizationRegister(q)
+                || *whole == Location::SpecialPurposeRegister(quantization_spr(q))
+            {
+                Overlapping
+            } else {
+                Disjoint
+            }
+        }
         (Location::QuantizationRegister(left), Location::SpecialPurposeRegister(right))
         | (Location::SpecialPurposeRegister(right), Location::QuantizationRegister(left)) => {
             if quantization_spr(*left) == *right {
@@ -167,21 +184,49 @@ fn memory_relation(a: MemoryLocation, b: MemoryLocation) -> StorageRelation {
     if x == y && a.width == b.width {
         return Same;
     }
-    let low = (base == [None, None]).then_some(0);
-    // Table 2-20: 8-bit and 16-bit integers or 32-bit floats. Only
-    // accesses that use the very same GQR field share an element size.
-    let options = |width| match width {
-        MemoryWidth::Quantized { width, source } => {
-            let n = if width == PairedSingleWidth::Pair {
-                2
-            } else {
-                1
-            };
-            (Some(source), [n, 2 * n, 4 * n])
+    let elements = |w| match w {
+        PairedSingleWidth::Single => 1,
+        PairedSingleWidth::Pair => 2,
+    };
+    // Table 2-20. The possible byte lengths are {1,2,4} and {2,4,8}.
+    // With equal starts, one shared type and different element counts
+    // force a proper overlap. Independent types allow both equal and
+    // unequal lengths. Equal widths and starts were handled above.
+    if let (
+        MemoryWidth::Quantized {
+            width: u,
+            source: s,
+        },
+        MemoryWidth::Quantized {
+            width: v,
+            source: t,
+        },
+    ) = (a.width, b.width)
+    {
+        if x == y {
+            return if s == t { Overlapping } else { Unknown };
         }
-        MemoryWidth::Known(n) | MemoryWidth::Sequence(n) => (None, [n, 0, 0]),
-        MemoryWidth::CacheBlock => (None, [32, 0, 0]),
-        MemoryWidth::XerSelectedSequence => (None, [0; 3]),
+        // For distinct starts only the earlier operand must reach
+        // the later one. Its shortest and longest widths are attainable.
+        let min = u16::from(elements(if x < y { u } else { v }));
+        let distance = x.abs_diff(y);
+        return if distance < min {
+            Overlapping
+        } else if distance >= 4 * min {
+            Disjoint
+        } else {
+            Unknown
+        };
+    }
+    let low = (base == [None, None]).then_some(0);
+    let options = |width| match width {
+        MemoryWidth::Quantized { width, .. } => {
+            let n = elements(width);
+            [n, 2 * n, 4 * n]
+        }
+        MemoryWidth::Known(n) | MemoryWidth::Sequence(n) => [n, 0, 0],
+        MemoryWidth::CacheBlock => [32, 0, 0],
+        MemoryWidth::XerSelectedSequence => [0; 3],
     };
     let span = |displacement, width, kind| RelativeBytes {
         displacement,
@@ -192,14 +237,9 @@ fn memory_relation(a: MemoryLocation, b: MemoryLocation) -> StorageRelation {
             ByteSelection::Contiguous
         },
     };
-    let (left, sizes) = options(a.width);
-    let (right, others) = options(b.width);
     let mut result = None;
-    for (i, size) in sizes.into_iter().enumerate().filter(|(_, n)| *n > 0) {
-        for (j, n) in others.into_iter().enumerate().filter(|(_, n)| *n > 0) {
-            if left.is_some() && left == right && i != j {
-                continue;
-            }
+    for size in options(a.width).into_iter().filter(|n| *n > 0) {
+        for n in options(b.width).into_iter().filter(|n| *n > 0) {
             let relation = span(x, size, a.width).relation(span(y, n, b.width), low);
             if result.is_some_and(|previous| previous != relation) {
                 return Unknown;
