@@ -26,6 +26,7 @@ import Proofs.LocalControl
 import Proofs.Machine
 import Proofs.MipsJump
 import Proofs.MipsSlot
+import Proofs.Multiple
 import Proofs.Outputs
 import Proofs.PartialFlags
 import Proofs.Paths
@@ -39,6 +40,8 @@ import Proofs.Replay
 import Proofs.Routes
 import Proofs.Segmented
 import Proofs.Settlement
+import Proofs.StackEffects
+import Proofs.SuperHEffects
 import Proofs.ThumbLink
 import Proofs.Transfers
 import Proofs.V810

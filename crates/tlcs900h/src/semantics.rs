@@ -1,5 +1,8 @@
 //! Complete static meaning for the TLCS-900/H instruction profile.
 
+#[cfg(kani)]
+mod effects;
+
 use typed_isa_core::{
     AccessKind, AccessOccurrence, ControlAction, ControlBoundary, ControlTarget, LocationAccess,
     ReferenceKind, StaticReference, StorageRelation,

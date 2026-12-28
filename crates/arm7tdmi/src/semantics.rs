@@ -3,6 +3,9 @@
 #[cfg(kani)]
 mod arrival;
 
+#[cfg(kani)]
+mod effects;
+
 mod status;
 pub use status::StatusLayout;
 

@@ -10,7 +10,7 @@ and [CPU](condition-kani.md) implementations. Only
 | Evidence | What a successful run establishes |
 | --- | --- |
 | [Lean proofs](lean/Proofs.lean) | The stated properties hold for all inputs satisfying the hypotheses of the mathematical models. |
-| [Basic comparisons](compare/main.rs), [addresses](addresses.md), [conditions](conditions.md), [assembly](assembly.md), [analysis](analysis.md), [contracts](contracts.md) and [hooks](hooks.md) | The public Rust APIs agree with the executable Lean models on the generated cases. |
+| [Basic comparisons](compare/main.rs), [addresses](addresses.md), [conditions](conditions.md), [assembly](assembly.md), [analysis](analysis.md), [instruction effects](effects.md), [contracts](contracts.md) and [hooks](hooks.md) | The public Rust APIs agree with the executable Lean models on the generated cases. |
 | [Kani harnesses](kani/lib.rs) | The assertions hold on the Rust paths and input domains described below, including loop unwinding checks. |
 
 The Lean definitions are handwritten. Only the differential checks connect
@@ -44,8 +44,9 @@ verification/check.sh kani
   occur more than once. It also runs
   the [branch and PC-relative comparisons](addresses.md),
   [condition cases](conditions.md), [assembly cases](assembly.md), [analysis cases](analysis.md),
+  [instruction effects](effects.md),
   [contract cases](contracts.md) and [hook cases](hooks.md).
-- `addresses`, `conditions`, `assembly`, `analysis`, `contracts` and `hooks` each run the Lean checks and their respective
+- `addresses`, `conditions`, `assembly`, `analysis`, `effects`, `contracts` and `hooks` each run the Lean checks and their respective
   comparison alone.
 - `setup-kani` installs Kani 0.69.0, its bundle and its Rust toolchain
   under the ignored `verification/.tools/`. The install needs network access
@@ -69,6 +70,7 @@ operand ranges that complement the public byte comparisons.
 | `variable` | [Z80, HuC6280, TLCS-900/H, MC68000, V30 and V30MZ](variable.md) |
 | `intel` | [80386](variable.md#v30-v30mz-and-80386) public encoders, condition inputs and private control flow |
 | `assembly` | [Local control targets and incoming states](assembly.md), [path worklist](paths.md) |
+| `effects` | [Register lists, stack transfers and SH-4 conversions](effects.md) |
 | `analysis` | [Register choices, CPU memory operands, slots, frames and translation windows](analysis-kani.md#analysis) |
 | `tables` | [First common byte for equal and mixed strides](analysis-kani.md#tables) |
 | `contracts` | [Register facts, required writes, calls, dispatch and image ownership](contracts-kani.md) |

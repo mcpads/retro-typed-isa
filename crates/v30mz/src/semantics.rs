@@ -1,6 +1,9 @@
 //! V30MZ-specific effects from NEC A13761EJ1V0UM00, pp. 15–16, 27–29 and 40.
 
 #[cfg(kani)]
+mod effects;
+
+#[cfg(kani)]
 mod proofs;
 
 use crate::{
@@ -136,15 +139,19 @@ fn shift_effects(facts: &mut InstructionSemantics, count: ShiftCount, rotate: bo
 
 // A13761EJ1V0UM00 p. 15. PREPARE uses only the low five level bits on
 // the MZ. Keep the original byte in the instruction and its encoding.
+fn normalized_level(level: u8) -> Option<u8> {
+    (level > 31).then_some(level & 31)
+}
+
 fn effective_prepare(instruction: &VSeriesInstruction) -> Option<VSeriesInstruction> {
     use VSeriesInstruction::{BusLock, Enter};
     match instruction {
         Enter {
             frame_size,
             nesting_level,
-        } if *nesting_level > 31 => Some(Enter {
+        } => normalized_level(*nesting_level).map(|level| Enter {
             frame_size: *frame_size,
-            nesting_level: nesting_level & 31,
+            nesting_level: level,
         }),
         BusLock(inner) => effective_prepare(inner).map(|enter| BusLock(Box::new(enter))),
         _ => None,

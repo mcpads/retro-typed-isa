@@ -1,3 +1,6 @@
+#[cfg(kani)]
+mod effects;
+
 use thiserror::Error;
 
 use crate::instruction::{

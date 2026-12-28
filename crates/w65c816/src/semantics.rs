@@ -4,6 +4,9 @@
 mod arrival;
 
 #[cfg(kani)]
+mod effects;
+
+#[cfg(kani)]
 mod proofs;
 
 use core::fmt;
@@ -1137,28 +1140,35 @@ fn add_stack_write(accesses: &mut Vec<LocationAccess<Location>>, byte_len: u8) {
     write_memory(accesses, MemoryAddress::Stack, byte_len);
 }
 
-fn add_push_access<P: crate::W65C816Profile>(
-    instruction: &Instruction,
-    accesses: &mut Vec<LocationAccess<Location>>,
-) {
-    let (register, byte_len) = match instruction.mnemonic {
-        Mnemonic::Pha => (
+// WDC §§2.7 and 7.1–7.3. Both directions use the same operand
+// view. Status pulls have their own mode-dependent effects.
+fn stack_register<P: crate::W65C816Profile>(mnemonic: Mnemonic) -> (RegisterLocation, u8) {
+    use Mnemonic::*;
+    match mnemonic {
+        Pha | Pla => (
             accumulator_register(P::WIDTHS.accumulator),
             width_bytes(P::WIDTHS.accumulator),
         ),
-        Mnemonic::Phb => (RegisterLocation::DataBank, 1),
-        Mnemonic::Phd => (RegisterLocation::DirectPage, 2),
-        Mnemonic::Phk => (RegisterLocation::ProgramBank, 1),
-        Mnemonic::Phx => (
+        Phb | Plb => (RegisterLocation::DataBank, 1),
+        Phd | Pld => (RegisterLocation::DirectPage, 2),
+        Phk => (RegisterLocation::ProgramBank, 1),
+        Phx | Plx => (
             RegisterLocation::X(P::WIDTHS.index),
             width_bytes(P::WIDTHS.index),
         ),
-        Mnemonic::Phy => (
+        Phy | Ply => (
             RegisterLocation::Y(P::WIDTHS.index),
             width_bytes(P::WIDTHS.index),
         ),
         _ => unreachable!(),
-    };
+    }
+}
+
+fn add_push_access<P: crate::W65C816Profile>(
+    instruction: &Instruction,
+    accesses: &mut Vec<LocationAccess<Location>>,
+) {
+    let (register, byte_len) = stack_register::<P>(instruction.mnemonic);
     read_register(accesses, register);
     add_stack_write(accesses, byte_len);
 }
@@ -1168,36 +1178,15 @@ fn add_pull_access<P: crate::W65C816Profile>(
     mode: CpuMode,
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
-    let (register, byte_len, flags) = match instruction.mnemonic {
-        Mnemonic::Pla => (
-            accumulator_register(P::WIDTHS.accumulator),
-            width_bytes(P::WIDTHS.accumulator),
-            true,
-        ),
-        Mnemonic::Plb => (RegisterLocation::DataBank, 1, true),
-        Mnemonic::Pld => (RegisterLocation::DirectPage, 2, true),
-        Mnemonic::Plx => (
-            RegisterLocation::X(P::WIDTHS.index),
-            width_bytes(P::WIDTHS.index),
-            true,
-        ),
-        Mnemonic::Ply => (
-            RegisterLocation::Y(P::WIDTHS.index),
-            width_bytes(P::WIDTHS.index),
-            true,
-        ),
-        Mnemonic::Plp => {
-            add_stack_read(accesses, 1);
-            write_pulled_status(accesses, mode);
-            return;
-        }
-        _ => unreachable!(),
-    };
+    if instruction.mnemonic == Mnemonic::Plp {
+        add_stack_read(accesses, 1);
+        write_pulled_status(accesses, mode);
+        return;
+    }
+    let (register, byte_len) = stack_register::<P>(instruction.mnemonic);
     add_stack_read(accesses, byte_len);
     write_register(accesses, register);
-    if flags {
-        write_statuses(accesses, &[StatusLocation::Negative, StatusLocation::Zero]);
-    }
+    write_statuses(accesses, &[StatusLocation::Negative, StatusLocation::Zero]);
 }
 
 fn add_transfer_access<P: crate::W65C816Profile>(

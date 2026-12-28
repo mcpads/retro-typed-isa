@@ -1,6 +1,9 @@
 //! Complete native V-series static meaning shared by V30-family exact profiles.
 
 #[cfg(kani)]
+mod effects;
+
+#[cfg(kani)]
 mod proofs;
 
 use typed_isa_core::{

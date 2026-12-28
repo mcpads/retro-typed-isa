@@ -1,0 +1,91 @@
+# Instruction effects from manual fields
+
+Run `verification/check.sh effects` for Lean and the public Rust comparison.
+Run `verification/check.sh kani effects` for CPU implementation checks and
+`verification/check.sh kani analysis` for the derived SuperH addresses.
+Each [Lean input](lean/EffectInputs.lean) is enumerated again by the
+[Rust receiver](compare/effects/main.rs). It checks keys, result fields
+and the end of the stream. A matched row checks only the named projection.
+No bus timing, memory contents or hardware exceptions are inferred.
+
+## SH-2 and SH-4
+
+[Renesas SH-4 Table 7.10 and §§9.28–9.29](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=182)
+give FCNVSD from FPUL with low byte AD and FCNVDS to FPUL with BD.
+[SuperHEffects](lean/Proofs/SuperHEffects.lean) proves that the fields
+distinguish the two directions and that each pair fits. The
+[384 cases](compare/effects/superh.rs) vary both opcodes, all 16 selectors,
+all four PR/SZ profiles and three floating-bank contexts. Require PR=1,
+SZ=0 and an even selector. Check both lanes, FPUL, exception cause and
+flag writes. The [manual-word tests](../crates/sh4/tests/source_conversions.rs)
+also start directly from the two typed forms, so a symmetric reversal
+cannot pass by round trip.
+
+[SH-2 MAC](https://www.renesas.com/en/document/mas/sh-1sh-2sh-dsp-software-manual#page=205)
+and [SH-4 MAC](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=345)
+read through Rn, advance it, then read through Rm. Lean proves the
+same-register case advances twice and reads consecutive operands.
+The 6,144 [integer cases](lean/EffectInputs/SuperH.lean) cover every
+Rm/Rn pair on SH-2 and two known SH-4 banks, MOV.B/W/L with predecrement
+or postincrement and MAC.W/L. Compare symbolic storage sets, a **multiset**
+of resolved spans and both resulting GPR facts. Check preservation of all
+other initialized GPRs. The storage protocol does not order distinct reads.
+
+Kani checks the [F-group decoder and encoder](../crates/sh4/src/codec/effects.rs)
+against the two manual fields and [DR lane selection](../crates/sh4/src/semantics/effects.rs)
+for each bank. [Operand proofs](../crates/program-analysis/src/proofs/operands.rs)
+start with a typed postincrement fact and check both MAC reads including
+overflow, misalignment and unresolved low-register SH-4 banks.
+
+## Stack and frame operations
+
+[StackEffects](lean/Proofs/StackEffects.lean) and the
+[stack receiver](compare/effects/stack.rs) use these sources.
+
+- [Toshiba CALL/CALR](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=18),
+  [LINK and MULA](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00121.pdf?did=7761&prodName=TMP95C061BDFG#page=19),
+  [POP/PUSH, RET and UNLK](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00123.pdf?did=7763&prodName=TMP95C061BDFG#page=5).
+  The 139 TLCS-900/H rows check A, F and SR, five CALR displacements,
+  all CALL and RET conditions, and eight current registers in four banks
+  for LINK, UNLK and MULA. MULA uses two distinct word pointers.
+  Kani checks [call control and stack effects](../crates/tlcs900h/src/semantics/effects.rs)
+  separately. The executable cases select the actual operand widths.
+- [NEC PREPARE pp. 120–121](https://www.renesas.com/en/document/mah/16-bit-v-seriestm-instruction#page=120)
+  and [V30MZ p. 15](https://www.renesas.com/en/document/lbr/v30mztm-hardware-preliminary#page=15).
+  Lean proves the saved word count and exact distances below the original
+  BP and SP. Expand every reported segment into individual words in 1,024
+  rows covering both variants, all raw levels, and local sizes 0 and 65535.
+  Kani checks [every byte in the signed displacement domain](../crates/v30/src/semantics/effects.rs)
+  and [MZ level normalization](../crates/v30mz/src/semantics/effects.rs).
+- [WDC W65C816S](https://www.westerndesigncenter.com/wdc/documentation/w65c816s.pdf#page=50).
+  Check PHA/PLA, PHX/PLX and PHY/PLY in all four native widths and
+  emulation mode. The 30 rows compare the operand view, S, stack width,
+  direction and N/Z effects. Kani checks [operand selection](../crates/w65c816/src/semantics/effects.rs)
+  at all M/X combinations and also covers fixed-width bank and D operations.
+
+## Register lists
+
+[Multiple](lean/Proofs/Multiple.lean) proves that the number of lower
+selected registers gives a strictly ordered, gap-free packing. Relate
+predecrement order to offsets from the final low address. For ARM, every
+byte in the aggregate span belongs to a selected register's word.
+The [public comparison](compare/effects/multiple.rs) uses 25 masks
+including empty, all singletons, alternating masks and the full list.
+
+- [MC68000 MOVEM](https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf#page=232)
+  uses 300 combinations of word and longword, predecrement store and
+  postincrement load, A2, USP and SSP. Check the decoded mask, register
+  effects including full-width word loads, element width, count, stride,
+  memory direction, resolved range and updated base. An empty mask
+  retains a zero-count operand without certifying an access.
+  [Kani](../crates/m68000/src/codec/effects.rs) checks every mask and
+  register for both MOVEM.L A7 encodings.
+- [ARM DDI 0100I A4 LDM/STM and A5.4](https://kib.kiev.ua/x86docs/ARM/ARMARMv5/DDI0100I.pdf#page=482).
+  The 3,200 ARM7TDMI cases vary IRQ/FIQ, AL/NE and every P/U/S/W/L
+  combination at SP. Check admission under the profile's defined-value
+  policy, user and current bank effects, SPSR restoration, branch category,
+  occurrence, range on execution and post-state of SP. Kani checks
+  [all 25 block fields below the fixed encoding](../crates/arm7tdmi/src/codec/effects.rs)
+  for AL and [register enumeration](../crates/arm7tdmi/src/semantics/effects.rs)
+  on arbitrary masks. The Rust storage view exposes an aggregate range.
+  The register-to-byte assignment is a Lean model property.

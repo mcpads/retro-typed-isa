@@ -1,3 +1,6 @@
+#[cfg(kani)]
+mod effects;
+
 use thiserror::Error;
 use typed_isa_core::{DecodedInstruction, InstructionBytes, TypedIsa};
 

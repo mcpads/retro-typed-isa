@@ -35,6 +35,11 @@ compare_analysis() {
         cargo run --quiet --locked --features analysis --bin analysis
 }
 
+compare_effects() {
+    (cd lean && lake env lean -DwarningAsError=true --run EffectCases.lean) |
+        cargo run --quiet --locked --features analysis --bin effects
+}
+
 compare_hooks() {
     (cd lean && lake env lean -DwarningAsError=true --run HooksCases.lean) |
         cargo run --quiet --locked --features hooks --bin hooks
@@ -68,10 +73,10 @@ check_kani() (
     local selected="${1:-all}"
     local manifest=../Cargo.toml
     local -a run=(cargo kani --lib --output-format terse)
-    local -a groups=(core risc variable intel assembly analysis tables contracts hooks)
+    local -a groups=(core risc variable intel assembly analysis effects tables contracts hooks)
     case "$selected" in
         all) ;;
-        core|risc|variable|intel|assembly|analysis|tables|contracts|hooks) groups=("$selected") ;;
+        core|risc|variable|intel|assembly|analysis|effects|tables|contracts|hooks) groups=("$selected") ;;
         *) usage ;;
     esac
     if [[ -x "$tools/bin/cargo-kani" ]]; then
@@ -96,6 +101,10 @@ check_kani() (
             assembly)
                 "${run[@]}" --manifest-path "$manifest" -p typed-isa-core --harness assembly::proofs:: --harness flow::paths::work::proofs::
                 "${run[@]}" --manifest-path "$manifest" -p w65c816 -p sh4 -p vr4300 -p arm7tdmi --harness semantics::arrival::
+                ;;
+            effects)
+                "${run[@]}" --manifest-path "$manifest" -p arm7tdmi -p m68000 -p sh4 \
+                    -p tlcs900h -p v30 -p v30mz -p w65c816 --harness ::effects::
                 ;;
             analysis)
                 "${run[@]}" --manifest-path "$manifest" -p program-analysis \
@@ -125,7 +134,7 @@ check_kani() (
 )
 
 usage() {
-    echo "Usage: $0 [lean|addresses|conditions|assembly|analysis|contracts|hooks|compare|setup-kani|kani [core|risc|variable|intel|assembly|analysis|tables|contracts|hooks|all]|all]" >&2
+    echo "Usage: $0 [lean|addresses|conditions|assembly|analysis|effects|contracts|hooks|compare|setup-kani|kani [core|risc|variable|intel|assembly|analysis|effects|tables|contracts|hooks|all]|all]" >&2
     exit 2
 }
 
@@ -138,11 +147,12 @@ case "${1:-all}" in
     conditions) check_lean; compare_conditions ;;
     assembly) check_lean; compare_assembly ;;
     analysis) check_lean; compare_analysis ;;
+    effects) check_lean; compare_effects ;;
     contracts) check_lean; compare_contracts ;;
     hooks) check_lean; compare_hooks ;;
-    compare) check_lean; compare_rust; compare_addresses; compare_conditions; compare_assembly; compare_analysis; compare_contracts; compare_hooks ;;
+    compare) check_lean; compare_rust; compare_addresses; compare_conditions; compare_assembly; compare_analysis; compare_effects; compare_contracts; compare_hooks ;;
     setup-kani) setup_kani ;;
     kani) check_kani "${2:-all}" ;;
-    all) check_lean; compare_rust; compare_addresses; compare_conditions; compare_assembly; compare_analysis; compare_contracts; compare_hooks; check_kani ;;
+    all) check_lean; compare_rust; compare_addresses; compare_conditions; compare_assembly; compare_analysis; compare_effects; compare_contracts; compare_hooks; check_kani ;;
     *) usage ;;
 esac

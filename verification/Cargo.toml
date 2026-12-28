@@ -47,6 +47,11 @@ name = "contracts"
 path = "compare/contracts/main.rs"
 required-features = ["contracts"]
 
+[[bin]]
+name = "effects"
+path = "compare/effects/main.rs"
+required-features = ["analysis"]
+
 [features]
 hooks = [
     "dep:checked-replacement", "dep:checked-trampoline", "dep:z80", "dep:v30",

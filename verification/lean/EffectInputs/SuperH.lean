@@ -1,0 +1,54 @@
+import EffectInputs.Stack
+import Proofs.SuperHEffects
+
+namespace EffectInputs
+open AnalysisInputs SuperHEffects
+
+def conversions : IO Unit := do
+  for state in [:4] do
+    for bank in [:3] do
+      for n in [:16] do
+        for sd in [true,false] do
+          let word := conversionWord n sd
+          let accepted := state == 2 && n%2 == 0
+          let lane := 16*bank+n
+          let operands := [fact lane 4 sd, fact (lane+1) 4 sd,
+                           fact 48 4 (!sd), fact 49 0 true, fact 50 0 true]
+          row "fpul" [state,bank,word]
+            (if accepted then [1,flag sd,n] ++ operands.mergeSort else [0])
+
+-- Integer bank 0 is the SH-2, 1 and 2 are the two known SH-4 banks.
+def physical (bank r : Nat) := if bank == 2 && r < 8 then 16+r else r
+def base (r : Nat) := 4096 + 64*r
+
+def integer (bank m n code : Nat) : List Nat :=
+  let p := physical bank
+  let f := base ∘ p
+  let mac := code ≥ 6
+  let store := code < 3
+  let w := [1,2,4,1,2,4,2,4][code]!
+  let src := p m
+  let dst := p n
+  let reg := if mac then rw src 4 ++ rw dst 4 ++ rw 96 4 ++ rw 97 4 ++ [fact 98 0 false]
+    else if store then fact src 4 false :: rw dst 4
+    else fact dst 4 true :: rw src 4
+  let mem := if mac then [fact (32+dst) w false, fact (32+src) w false]
+    else if store then [fact (64+dst) w true] else [fact (32+src) w false]
+  let after := fun r =>
+    if mac then afterMac f m n w r
+    else if store then if r == n then f r-w else f r
+    else if r == n then 0 else advance f m w r
+  let addresses := if mac then reads f m n w
+    else if store then [f n-w] else [f m]
+  let spans := addresses.mergeSort.flatMap fun start => [start,start+w-1,flag (decide store)]
+  -- A zero in the value position denotes an unknown loaded value.
+  [after m,after n,addresses.length] ++ spans ++ (reg ++ mem).eraseDups.mergeSort
+
+def superhEffects : IO Unit := do
+  for bank in [:3] do
+    for m in [:16] do
+      for n in [:16] do
+        for code in [:8] do
+          row "sh-update" [bank,m,n,code] (integer bank m n code)
+
+end EffectInputs
