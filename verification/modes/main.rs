@@ -34,6 +34,7 @@ mod m68k;
 mod mos;
 mod nec;
 mod tlcs;
+mod vfpu_storage;
 mod vr;
 
 #[path = "../nec_address.rs"]
