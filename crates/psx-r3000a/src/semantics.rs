@@ -329,13 +329,10 @@ pub(crate) fn checked_accesses(
     at: Option<CodeLocation>,
     references: &mut Vec<StaticReference<Reference>>,
 ) -> Result<Vec<LocationAccess<Location>>, SemanticError> {
-    // Unplaced register queries still require valid fields and aligned
-    // targets. Only reachability from a particular PC must wait for placement.
-    match crate::encode_word(instruction, at.unwrap_or(0)) {
-        Ok(_) => {}
-        Err(EncodeError::BranchOutOfRange { .. } | EncodeError::JumpRegionMismatch { .. })
-            if at.is_none() => {}
-        Err(error) => return Err(error.into()),
+    if let Some(pc) = at {
+        crate::encode_word(instruction, pc)?;
+    } else {
+        crate::codec::validate_unplaced(instruction)?;
     }
     if let Instruction::Jalr { rs, rd } = *instruction
         && rs == rd

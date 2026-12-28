@@ -8,11 +8,32 @@ struct Mismatches {
     form: usize,
     wire: usize,
     facts: usize,
+    first: Option<String>,
 }
 impl Mismatches {
     fn probe<P: TypedIsa>(&mut self, pc: P::CodeLocation, i: &P::Instruction, ok: bool) {
-        self.form += usize::from(P::form(i).is_ok() != ok);
-        self.wire += usize::from(P::encode_one(i, &pc).is_ok() != ok);
+        let form = P::form(i);
+        let bytes = P::encode_one(i, &pc);
+        self.form += usize::from(form.is_ok() != ok);
+        self.wire += usize::from(bytes.is_ok() != ok);
+        if self.first.is_none() && (form.is_ok() != ok || bytes.is_ok() != ok) {
+            self.first = Some(format!(
+                "{} {pc:?} {i:?}, expected admission {ok}, got {form:?} {bytes:02x?}",
+                P::PROFILE_ID
+            ));
+        }
+    }
+
+    fn facts<P: StaticSemantics>(&mut self, at: P::AnalysisPoint, i: &P::Instruction, ok: bool) {
+        if P::semantics(i, &at).is_ok() != ok {
+            self.facts += 1;
+            self.first.get_or_insert_with(|| {
+                format!(
+                    "{} {at:?} {i:?}, expected semantic admission {ok}",
+                    P::PROFILE_ID
+                )
+            });
+        }
     }
 
     fn simple<P: StaticSemantics<AnalysisPoint = u32> + TypedIsa<CodeLocation = u32>>(
@@ -21,7 +42,7 @@ impl Mismatches {
         ok: bool,
     ) {
         self.probe::<P>(0x4000, &i, ok);
-        self.facts += usize::from(P::semantics(&i, &0x4000).is_ok() != ok);
+        self.facts::<P>(0x4000, &i, ok);
     }
     #[track_caller]
     fn finish(self) {
@@ -70,7 +91,7 @@ fn z80_operand_classes() {
     let mut m = Mismatches::default();
     let mut test = |i, ok| {
         m.probe::<Z80>(0x4000, &i, ok);
-        m.facts += usize::from(Z80::semantics(&i, &0x4000).is_ok() != ok);
+        m.facts::<Z80>(0x4000, &i, ok);
     };
     for r in [A, B, C, D, E, H, L, IndirectHl] {
         for i in [InRC(r), OutCR(r)] {
@@ -207,3 +228,46 @@ fn intel_code_mode() {
     }
     m.finish();
 }
+
+mod mips;
+
+// ARM DDI 0100E, Thumb formats 18 and 19. Immediate BL has a signed
+// 23-bit halfword-aligned displacement on both chips.
+#[test]
+fn thumb_branch_fields() {
+    use arm7tdmi::{Arm7TdmiThumb as V4, ThumbInstruction as T};
+    use arm946e_s::{Arm946EsThumb as V5, ThumbInstruction as U};
+    let mut m = Mismatches::default();
+    for displacement in [
+        i32::MIN,
+        -0x400002,
+        -0x400000,
+        -3,
+        -2,
+        -1,
+        0,
+        1,
+        2,
+        0x3ffffe,
+        0x400000,
+        i32::MAX,
+    ] {
+        let ok = displacement % 2 == 0 && (-0x400000..0x400000).contains(&displacement);
+        let i = T::BranchLink { displacement };
+        m.probe::<V4>(0x0800_0000, &i, ok);
+        m.probe::<V5>(0x0800_0000, &U::Armv4T(i), ok);
+    }
+    let jump = T::BranchExchange {
+        source: arm7tdmi::Register::new(15).unwrap(),
+    };
+    assert!(V4::form(&jump).is_ok());
+    assert!(V4::encode_one(&jump, &0x4000).is_ok());
+    assert!(V4::encode_one(&jump, &0x4002).is_err());
+    let jump = U::Armv4T(jump);
+    assert!(V5::form(&jump).is_ok());
+    assert!(V5::encode_one(&jump, &0x4000).is_ok());
+    assert!(V5::encode_one(&jump, &0x4002).is_err());
+    m.finish();
+}
+
+mod powerpc;

@@ -134,6 +134,11 @@ pub trait TypedIsa {
     /// This is checked because some profiles retain non-executable values for
     /// source inspection. Such values are not instruction forms and must fail
     /// through the same boundary as byte lowering.
+    ///
+    /// Reject fields that cannot be encoded in this profile at any
+    /// placement. A successful result does not prove reachability from a
+    /// particular PC, the alignment of that PC or semantic admissibility.
+    /// Use [`Self::encode_one`] and [`StaticSemantics::semantics`] for those checks.
     fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError>;
 
     /// Decode the first instruction from `source`; trailing bytes are allowed.

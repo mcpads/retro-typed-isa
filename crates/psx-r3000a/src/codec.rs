@@ -114,6 +114,18 @@ pub fn decode_word(word: u32, location: crate::CodeLocation) -> Result<Instructi
     }
 }
 
+// Check all fields at an aligned origin. Only PC-dependent
+// reachability waits for placement.
+pub(crate) fn validate_unplaced(instruction: &Instruction) -> Result<(), EncodeError> {
+    match encode_word(instruction, 0) {
+        Ok(_)
+        | Err(EncodeError::BranchOutOfRange { .. } | EncodeError::JumpRegionMismatch { .. }) => {
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// Encode one PlayStation instruction as its natural 32-bit word.
 pub fn encode_word(
     instruction: &Instruction,

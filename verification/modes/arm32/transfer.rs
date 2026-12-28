@@ -8,6 +8,7 @@ use arm7tdmi::{
     IndexMode::{self, *},
     TransferWidth::*,
 };
+use typed_isa_core::TypedIsa;
 
 const INDEX: [(u32, IndexMode); 4] = [
     (0, PostIndexed),
@@ -147,22 +148,34 @@ fn extra_transfer_offsets() {
                         }
                         for (op, load) in [(0xd0, true), (0xf0, false)] {
                             let in_pair = |r| r == d || r == d + 1;
-                            let ok = address_ok
+                            let valid = address_ok
                                 && d < 14
                                 && d % 2 == 0
-                                && literal % 8 == 0
+                                && literal % 4 == 0
                                 && (!write || !in_pair(n))
                                 && (!load || !index_reg.is_some_and(in_pair));
-                            extension(
-                                word | op | bits,
-                                B::DoublewordTransfer {
-                                    condition: Always,
-                                    load,
-                                    first_register: reg(d),
-                                    address,
-                                },
-                                ok,
-                            );
+                            let i = B::DoublewordTransfer {
+                                condition: Always,
+                                load,
+                                first_register: reg(d),
+                                address,
+                            };
+                            let code: u32 = word | op | bits;
+                            if valid && n == 15 && index_reg.is_none() {
+                                // Literal alignment changes between the two ARM
+                                // placements. A legal unplaced form needs
+                                // at least one aligned placement.
+                                let bytes = code.to_le_bytes();
+                                reject::<V4>(PC, &bytes);
+                                let good = PC + literal % 8;
+                                let bad = good ^ 4;
+                                assert!(V5::form(&i).is_ok());
+                                check::<V5>(good, &bytes, i);
+                                reject::<V5>(bad, &bytes);
+                                assert!(V5::encode_one(&i, &bad).is_err());
+                            } else {
+                                extension(code, i, valid);
+                            }
                         }
                     };
                     for m in 0..16 {

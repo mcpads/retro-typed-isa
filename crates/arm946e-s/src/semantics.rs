@@ -203,7 +203,7 @@ pub(crate) fn arm_extension_control_flow(
     instruction: &ArmInstruction,
     at: AnalysisPoint,
 ) -> Result<ControlFlow, EncodeError> {
-    crate::codec::validate_doubleword_literal(instruction, at.location)?;
+    crate::codec::validate_doubleword_literal(instruction, Some(at.location))?;
     let next = AnalysisPoint::arm(at.location.wrapping_add(4), at.mode);
     let flow = match *instruction {
         ArmInstruction::Armv4T(_) => unreachable!(),

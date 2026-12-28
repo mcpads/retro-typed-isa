@@ -107,6 +107,9 @@ impl TypedIsa for Arm7TdmiArm {
     type EncodeError = EncodeError;
 
     fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError> {
+        encode_arm_bytes(instruction)?;
+        // All ARM placements have the same low two address bits.
+        validate_literal_alignment(instruction, 0)?;
         Ok(instruction.form())
     }
 
@@ -143,6 +146,7 @@ impl TypedIsa for Arm7TdmiThumb {
     type EncodeError = EncodeError;
 
     fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError> {
+        encode_thumb_bytes(instruction)?;
         Ok(instruction.form())
     }
 
@@ -210,6 +214,10 @@ fn validate_arm_placement(instruction: &ArmInstruction, pc: u32) -> Result<(), E
         instruction,
         crate::AnalysisPoint::arm(pc, crate::ProcessorMode::Unknown),
     )?;
+    validate_literal_alignment(instruction, pc)
+}
+
+fn validate_literal_alignment(instruction: &ArmInstruction, pc: u32) -> Result<(), EncodeError> {
     let Some(address) = instruction.pc_relative_address(pc) else {
         return Ok(());
     };

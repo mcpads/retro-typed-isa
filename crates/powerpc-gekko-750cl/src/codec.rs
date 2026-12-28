@@ -586,6 +586,16 @@ fn encode_branch_target(
     Ok(displacement as u32 & mask)
 }
 
+// Only relative branches can become reachable after moving the PC.
+// AA=1 still has to fit the sign-extended field relative to zero.
+fn validate_unplaced(instruction: &Instruction) -> Result<(), EncodeError> {
+    match encode_common_word(instruction, 0) {
+        Ok(_) => Ok(()),
+        Err(EncodeError::BranchOutOfRange { .. }) if !instruction.modifiers().absolute => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
 impl TypedIsa for PowerPc750Cl {
     const PROFILE_ID: &'static str = crate::POWERPC_750CL_PROFILE_ID;
 
@@ -596,6 +606,7 @@ impl TypedIsa for PowerPc750Cl {
     type EncodeError = EncodeError;
 
     fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError> {
+        validate_unplaced(instruction)?;
         Ok(instruction.form())
     }
 
@@ -629,6 +640,7 @@ impl TypedIsa for PowerPcGekko {
 
     fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError> {
         validate_gekko_encode(instruction)?;
+        validate_unplaced(instruction)?;
         Ok(instruction.form())
     }
 

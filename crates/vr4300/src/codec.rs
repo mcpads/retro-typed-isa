@@ -1679,8 +1679,16 @@ macro_rules! implement_profile {
             type EncodeError = EncodeError;
 
             fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError> {
-                validate_status_fr(instruction, $status_fr)?;
-                Ok(instruction.form())
+                // At a fixed aligned origin only reachability depends on the
+                // chosen PC. Target alignment and all operand fields still apply.
+                match encode_word(instruction, 0, $status_fr) {
+                    Ok(_)
+                    | Err(
+                        EncodeError::BranchOutOfRange { .. }
+                        | EncodeError::JumpRegionMismatch { .. },
+                    ) => Ok(instruction.form()),
+                    Err(error) => Err(error),
+                }
             }
 
             fn decode_one(

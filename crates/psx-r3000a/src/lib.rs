@@ -45,6 +45,7 @@ impl typed_isa_core::TypedIsa for PsxR3000A {
     type EncodeError = EncodeError;
 
     fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError> {
+        codec::validate_unplaced(instruction)?;
         Ok(instruction.form())
     }
 

@@ -10,9 +10,10 @@ use pair::reject;
 #[track_caller]
 fn unencodable<P: TypedIsa>(pc: P::CodeLocation, instruction: P::Instruction) {
     let encoded = P::encode_one(&instruction, &pc);
+    let form = P::form(&instruction);
     assert!(
-        encoded.is_err(),
-        "{} at {pc:?}, unexpected {instruction:?} -> {encoded:02x?}",
+        encoded.is_err() && form.is_err(),
+        "{} at {pc:?}, unexpected {instruction:?} -> {encoded:02x?}, {form:?}",
         P::PROFILE_ID
     );
 }
@@ -134,5 +135,4 @@ mod nec_map;
 fn nec_opcode_map() {
     nec_map::verify(false);
 }
-
 mod forms;

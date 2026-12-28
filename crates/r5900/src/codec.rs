@@ -616,7 +616,15 @@ impl TypedIsa for R5900 {
     type EncodeError = EncodeError;
 
     fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError> {
-        Ok(instruction.form())
+        // At a fixed aligned origin only reachability depends on the
+        // chosen PC. Target alignment and all operand fields still apply.
+        match encode_word(instruction, 0) {
+            Ok(_)
+            | Err(EncodeError::BranchOutOfRange { .. } | EncodeError::JumpRegionMismatch { .. }) => {
+                Ok(instruction.form())
+            }
+            Err(error) => Err(error),
+        }
     }
 
     fn decode_one(

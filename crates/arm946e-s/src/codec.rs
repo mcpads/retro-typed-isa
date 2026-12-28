@@ -109,6 +109,12 @@ impl TypedIsa for Arm946EsArm {
     type EncodeError = EncodeError;
 
     fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError> {
+        if let ArmInstruction::Armv4T(base) = instruction {
+            arm7tdmi::Arm7TdmiArm::form(base)?;
+        } else {
+            encode_arm_bytes(instruction)?;
+            validate_doubleword_literal(instruction, None)?;
+        }
         Ok(instruction.form())
     }
 
@@ -150,6 +156,7 @@ impl TypedIsa for Arm946EsThumb {
     type EncodeError = EncodeError;
 
     fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError> {
+        encode_thumb_bytes(instruction)?;
         Ok(instruction.form())
     }
 
@@ -709,11 +716,14 @@ fn validate_thumb_placement(instruction: &ThumbInstruction, pc: u32) -> Result<(
 // require a 64-bit aligned address. A dynamic base remains unresolved.
 pub(crate) fn validate_doubleword_literal(
     instruction: &ArmInstruction,
-    pc: u32,
+    pc: Option<u32>,
 ) -> Result<(), EncodeError> {
+    // ARM instructions can start at either word of a doubleword.
+    // Without placement only the low two bits are invariant.
+    let mask = if pc.is_some() { 7 } else { 3 };
     if let ArmInstruction::DoublewordTransfer { address, .. } = *instruction
-        && let Some(literal) = crate::semantics::pc_relative_mode3(pc, address)
-        && literal & 7 != 0
+        && let Some(literal) = crate::semantics::pc_relative_mode3(pc.unwrap_or(0), address)
+        && literal & mask != 0
     {
         return invalid("LDRD and STRD require an eight-byte aligned address");
     }
