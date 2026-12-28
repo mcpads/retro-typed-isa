@@ -43,8 +43,8 @@ fn rp2a03_physical_selectors_and_operands() {
             } else {
                 Instruction::from_opcode(code, operand).unwrap()
             };
-            assert_eq!((i.form(), i.operand(), i.opcode()), (f, operand, code));
             check::<Rp2A03>(0x8000, &[code, a, b][..len], i);
+            assert_eq!((i.form(), i.operand(), i.opcode()), (f, operand, code));
         }
     }
     assert_eq!(sizes, [47, 128, 81]);
@@ -111,8 +111,8 @@ fn huc6280_addresses_bits_and_test_masks() {
                 _ => unreachable!(),
             };
             let i = Instruction::new(f.mnemonic, f.mode, operand).unwrap();
-            assert_eq!((i.form(), i.operand(), i.opcode()), (f, operand, code));
             check::<HuC6280>(0x8000, &[code, a, b, c][..len], i);
+            assert_eq!((i.form(), i.operand(), i.opcode()), (f, operand, code));
         }
     }
     assert_eq!(sizes, [22, 44, 111, 72, 2, 0, 0, 5]);
