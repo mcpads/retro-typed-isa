@@ -484,12 +484,19 @@ fn add_instruction_accesses(
         }
         Syscall { .. } | Break { .. } => add_exception_accesses(accesses),
         Mfc0 { rt, rd } => {
-            read(accesses, Location::Cop0(cop0(rd)), AccessOccurrence::Always);
-            write_gpr(accesses, rt, AccessOccurrence::Always);
+            // PSX-SPX COP0 r16..r31: MFC0 leaves rt unchanged.
+            if rd < 16 {
+                read(accesses, Location::Cop0(cop0(rd)), AccessOccurrence::Always);
+                write_gpr(accesses, rt, AccessOccurrence::Always);
+            }
         }
         Mtc0 { rt, rd } => {
             read_gpr(accesses, rt);
-            write(accesses, Location::Cop0(cop0(rd)), AccessOccurrence::Always);
+            // Debug controls and SR are writable. CAUSE has
+            // software interrupt bits, unlike TAR, BadA, EPC and PRID.
+            if matches!(rd, 3 | 5 | 7 | 9 | 11..=13) {
+                write(accesses, Location::Cop0(cop0(rd)), AccessOccurrence::Always);
+            }
         }
         Rfe => {
             read(

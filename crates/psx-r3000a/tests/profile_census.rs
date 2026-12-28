@@ -25,7 +25,14 @@ fn every_primary_opcode_is_classified_by_the_profile() {
         0x0f, 0x10, 0x12, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x28, 0x29, 0x2a, 0x2b, 0x2e,
         0x32, 0x3a,
     ];
-    assert_selector_census(0..64, SUPPORTED, |opcode| u32::from(opcode) << 26);
+    assert_selector_census(0..64, SUPPORTED, |opcode| {
+        // Test the COP0 primary with Status. Index is absent on PS1.
+        if opcode == 0x10 {
+            0x4000_6000
+        } else {
+            u32::from(opcode) << 26
+        }
+    });
 }
 
 #[test]
@@ -43,7 +50,7 @@ fn every_special_regimm_and_coprocessor_selector_is_classified() {
 
     const COP0_TRANSFERS: &[u8] = &[0x00, 0x04];
     assert_selector_census(0..32, COP0_TRANSFERS, |selector| {
-        0x4000_0000 | u32::from(selector) << 21
+        0x4000_6000 | u32::from(selector) << 21
     });
     assert_eq!(decode_word(0x4200_0010, PC).unwrap(), Instruction::Rfe);
 
@@ -83,7 +90,7 @@ fn each_reserved_field_class_fails_closed() {
         0x0000_0060, // ADD with non-zero sa
         0x18_010000, // BLEZ with non-zero rt
         0x3c20_0000, // LUI with non-zero rs
-        0x4000_0001, // MFC0 with non-zero low field
+        0x4000_6001, // MFC0 with non-zero low field
         0x4800_0001, // MFC2 with non-zero low field
         0x4a00_0041, // GTE command with non-zero padding bit
     ];

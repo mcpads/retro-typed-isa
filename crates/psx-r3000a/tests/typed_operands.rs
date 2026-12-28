@@ -4,7 +4,7 @@ use typed_isa_core::StaticSemantics;
 
 #[test]
 fn typed_fields_are_checked_before_building_storage_locations() {
-    for rd in [0, 31, 32, 255] {
+    for rd in [0, 3, 31, 32, 255] {
         for i in [
             I::Mfc0 { rt: R::A0, rd },
             I::Mtc2 { rt: R::T1, rd },
@@ -15,7 +15,9 @@ fn typed_fields_are_checked_before_building_storage_locations() {
                 offset: 4,
             },
         ] {
-            assert_eq!(Cpu::semantics(&i, &0).is_ok(), rd < 32);
+            // COP0 index 0 traps even though the field fits.
+            let valid = rd < 32 && !matches!(i, I::Mfc0 { rd: 0, .. });
+            assert_eq!(Cpu::semantics(&i, &0).is_ok(), valid);
             assert!(!i.has_delay_slot());
             if rd >= 32 {
                 assert_eq!(i.written_gpr(), None);

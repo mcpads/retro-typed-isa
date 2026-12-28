@@ -120,7 +120,7 @@ fn expected(word: u32, s: u32, t: u32, low: u16) -> Option<I> {
         },
         15 if s == 0 => I::Lui { rt, immediate: low },
         16 if word == 0x4200_0010 => I::Rfe,
-        16 if low % 2048 == 0 => match s {
+        16 if low % 2048 == 0 && matches!(rd,3|5..=9|11..=31) => match s {
             0 => I::Mfc0 { rt, rd },
             4 => I::Mtc0 { rt, rd },
             _ => return None,

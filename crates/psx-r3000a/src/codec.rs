@@ -536,20 +536,27 @@ fn decode_regimm(word: u32, pc: u32) -> Result<Instruction, DecodeError> {
     }
 }
 
+// PSX-SPX, COP0 exception handling. Only the five absent virtual
+// memory registers trap. Registers 16..31 have inert encodings.
+fn reserved_cop0_register(rd: u8) -> bool {
+    matches!(rd, 0..=2 | 4 | 10)
+}
+
 fn decode_cop0(word: u32) -> Result<Instruction, DecodeError> {
     match rs_index(word) {
-        0x00 => {
-            require(word & 0x7ff == 0, word, "MFC0 low fields must be zero")?;
-            Ok(Instruction::Mfc0 {
-                rt: rt(word),
-                rd: rd_index(word),
-            })
-        }
-        0x04 => {
-            require(word & 0x7ff == 0, word, "MTC0 low fields must be zero")?;
-            Ok(Instruction::Mtc0 {
-                rt: rt(word),
-                rd: rd_index(word),
+        selector @ (0x00 | 0x04) => {
+            let rd = rd_index(word);
+            let rt = rt(word);
+            require(word & 0x7ff == 0, word, "MFC0/MTC0 low fields must be zero")?;
+            require(
+                !reserved_cop0_register(rd),
+                word,
+                "reserved PS1 COP0 register",
+            )?;
+            Ok(if selector == 0 {
+                Instruction::Mfc0 { rt, rd }
+            } else {
+                Instruction::Mtc0 { rt, rd }
             })
         }
         0x10 if word == 0x4200_0010 => Ok(Instruction::Rfe),
@@ -690,6 +697,9 @@ fn system_word(code: u32, function: u8) -> Result<u32, EncodeError> {
 
 fn cop_transfer(opcode: u8, selector: u8, rt: Register, rd: u8) -> Result<u32, EncodeError> {
     check_five_bit("coprocessor register", rd)?;
+    if opcode == 0x10 && reserved_cop0_register(rd) {
+        return Err(EncodeError::ReservedCop0Register { rd });
+    }
     Ok(u32::from(opcode) << 26
         | u32::from(selector) << 21
         | u32::from(rt.index()) << 16
@@ -880,6 +890,12 @@ pub enum DecodeError {
 /// Failure to encode one instruction or a placed instruction stream.
 #[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
 pub enum EncodeError {
+    /// Access would cause a Reserved Instruction exception on the PS1.
+    #[error("reserved PlayStation COP0 register {rd}")]
+    ReservedCop0Register {
+        /// Absent virtual memory register.
+        rd: u8,
+    },
     /// An executable code location is not four-byte aligned.
     #[error("code location {location:#010x} is not word-aligned")]
     UnalignedCodeLocation {

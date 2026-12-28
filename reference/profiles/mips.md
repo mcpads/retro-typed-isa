@@ -100,6 +100,14 @@ reachability at the supplied PC. Invalid fields return `SemanticError::Encode`.
 The unplaced `written_gpr` query rejects invalid fields with `None` and
 defers displacement and jump-region checks until placement.
 
+**PS1 COP0 transfers.** `MFC0` and `MTC0` with rd 0, 1, 2, 4 or 10
+raise a [Reserved Instruction exception](https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/#cop0r0r2-cop0r4-cop0r10-cop0r32r63-na).
+The decoder reports `ReservedEncoding` and the encoder reports
+`ReservedCop0Register`. [Numbers 16–31](https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/#cop0r16-r31-na)
+remain encodable. They have no COP0 storage and a read leaves the GPR
+unchanged. Writes to TAR, BadA, EPC and PRID have no COP0 destination.
+CAUSE bits 8–9 are writable. See the [selector matrix](../../crates/psx-r3000a/tests/cop0_transfers.rs).
+
 **Locations and flow.** Locations cover each GPR, HI, LO, implemented COP0 registers
 and status fields, GTE data and control registers, and symbolic memory. Register
 zero never reports an architectural write. Loads, unaligned merge operations, link

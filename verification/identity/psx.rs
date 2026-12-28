@@ -53,7 +53,14 @@ fn integer_and_coprocessor_fields() {
                 (0x4840_0000, I::Cfc2 { rt, rd }),
                 (0x48c0_0000, I::Ctc2 { rt, rd }),
             ] {
-                word(head | t << 16 | s << 11, ins);
+                let bits = head | t << 16 | s << 11;
+                if head >> 26 == 0x10 && matches!(rd, 0..=2 | 4 | 10) {
+                    // PSX-SPX, reserved virtual memory selectors.
+                    crate::pair::reject::<PsxR3000A>(0x8001_0000, &bits.to_le_bytes());
+                    assert!(psx_r3000a::encode_word(&ins, 0x8001_0000).is_err());
+                } else {
+                    word(bits, ins);
+                }
             }
             let base = rs;
             let offset = -0x3c57;
