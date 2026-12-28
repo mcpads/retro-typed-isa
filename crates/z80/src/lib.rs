@@ -58,6 +58,7 @@ impl typed_isa_core::TypedIsa for Z80 {
     type EncodeError = EncodeError;
 
     fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError> {
+        encode_bytes(instruction)?;
         Ok(instruction.form())
     }
 

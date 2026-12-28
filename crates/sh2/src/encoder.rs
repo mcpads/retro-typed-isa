@@ -4,7 +4,7 @@ use crate::codec::{DecodeError, decode_program};
 use crate::instruction::{Instruction, InstructionForm, Register};
 
 /// An SH-2 instruction cannot be represented by the declared 16-bit profile.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum EncodeError {
     /// The supplied instruction location is not two-byte aligned.
     #[error("SH-2 code location 0x{location:08X} is not two-byte aligned")]

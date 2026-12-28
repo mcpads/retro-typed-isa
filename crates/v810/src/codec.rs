@@ -548,6 +548,7 @@ impl TypedIsa for V810 {
     type EncodeError = EncodeError;
 
     fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError> {
+        encode_halfwords(instruction)?;
         Ok(instruction.form())
     }
 

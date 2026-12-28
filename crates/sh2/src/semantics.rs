@@ -1,7 +1,5 @@
 //! Complete static meaning for the Hitachi SH-2 profile.
 
-use core::fmt;
-
 use typed_isa_core::{
     AccessKind, AccessOccurrence, ControlAction, ControlBoundary, ControlTarget, DelaySlot,
     DelaySlotExecution, LocationAccess, ReferenceKind, StaticReference, StorageRelation,
@@ -125,27 +123,18 @@ pub enum Reference {
 }
 
 /// Structural failure to form sound SH-2 static facts.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum SemanticError {
     /// The instruction location is not halfword aligned.
+    #[error("SH-2 instruction location {location:#010x} is not halfword aligned")]
     UnalignedLocation {
         /// Rejected code location.
         location: CodeLocation,
     },
+    /// The instruction's fields have no encoding in the SH-2 profile.
+    #[error(transparent)]
+    Encoding(#[from] crate::EncodeError),
 }
-
-impl fmt::Display for SemanticError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::UnalignedLocation { location } => write!(
-                formatter,
-                "SH-2 instruction location {location:#010x} is not halfword aligned"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for SemanticError {}
 
 /// Shared control-flow result specialized with SH-2 vocabulary.
 pub type ControlFlow = typed_isa_core::ControlFlow<CodeLocation, IndirectTarget, Boundary>;
@@ -166,6 +155,7 @@ pub(crate) fn semantics(
     if at & 1 != 0 {
         return Err(SemanticError::UnalignedLocation { location: at });
     }
+    crate::encode_word(instruction)?;
     let mut location_accesses = Vec::new();
     let mut static_references = Vec::new();
     add_instruction_accesses(

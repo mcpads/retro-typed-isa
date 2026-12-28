@@ -122,6 +122,14 @@ pub fn format_instruction(instruction: &Instruction) -> String {
     }
 }
 
+fn check_code_mode(instruction: &Instruction, expected: CodeMode) -> Result<(), EncodeError> {
+    let actual = instruction.code_mode();
+    if actual != expected {
+        return Err(EncodeError::CodeModeMismatch { expected, actual });
+    }
+    Ok(())
+}
+
 macro_rules! implement_profile {
     ($profile:ty, $id:expr, $mode:expr) => {
         impl typed_isa_core::TypedIsa for $profile {
@@ -134,6 +142,7 @@ macro_rules! implement_profile {
             type EncodeError = EncodeError;
 
             fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError> {
+                check_code_mode(instruction, $mode)?;
                 Ok(instruction.form())
             }
 
@@ -161,12 +170,7 @@ macro_rules! implement_profile {
                 instruction: &Self::Instruction,
                 at: &Self::CodeLocation,
             ) -> Result<typed_isa_core::InstructionBytes, Self::EncodeError> {
-                if instruction.code_mode() != $mode {
-                    return Err(EncodeError::CodeModeMismatch {
-                        expected: $mode,
-                        actual: instruction.code_mode(),
-                    });
-                }
+                check_code_mode(instruction, $mode)?;
                 let bytes = encode_bytes(instruction)?;
                 if !at.contains_extent($mode, bytes.len()) {
                     return Err(EncodeError::LocationOverflow {

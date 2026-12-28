@@ -134,3 +134,5 @@ mod nec_map;
 fn nec_opcode_map() {
     nec_map::verify(false);
 }
+
+mod forms;

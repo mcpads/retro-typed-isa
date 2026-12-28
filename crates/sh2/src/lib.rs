@@ -42,6 +42,7 @@ impl typed_isa_core::TypedIsa for Sh2 {
     type EncodeError = EncodeError;
 
     fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError> {
+        encode_word(instruction)?;
         Ok(instruction.form())
     }
 
