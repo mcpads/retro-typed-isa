@@ -67,7 +67,11 @@ fn push_and_pop_transfer_bytes_for_a_and_f_but_words_for_sr() {
         (
             0x14,
             0x15,
-            Location::Implicit(ImplicitState::Accumulator),
+            Location::Register(RegisterLocation::Current {
+                bank: CurrentBank::Known(2),
+                register: CurrentRegister::new(1).unwrap(), // A
+                size: OperandSize::Byte,
+            }),
             1,
         ),
         (0x18, 0x19, Location::Flags, 1),

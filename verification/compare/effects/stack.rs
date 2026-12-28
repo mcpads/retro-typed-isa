@@ -15,7 +15,15 @@ fn tlcs(bytes: &[u8], bank: u8) -> Vec<u32> {
     for a in &sem.location_accesses {
         let (role, width) = match a.location {
             L::Implicit(ImplicitState::StackPointer) => (0, 0),
-            L::Implicit(ImplicitState::Accumulator) => (2, 0),
+            L::Register(RegisterLocation::Current {
+                bank: CurrentBank::Known(b),
+                register,
+                size: OperandSize::Byte,
+            }) => {
+                assert_eq!(bank, b);
+                assert_eq!(register.index(), 1); // A
+                (2, 0)
+            }
             L::Flags => (3, 0),
             L::Status => (4, 0),
             L::Register(RegisterLocation::Current {

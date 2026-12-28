@@ -74,7 +74,11 @@ independent of the bank. The [compact selectors](https://toshiba.semicon-storage
 and [extended map](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=6)
 identify byte ranges in the same registers. For example, A is the low
 byte of WA and XWA. SP is the low word of XSP. Implicit stack and
-accumulator accesses use those same registers. An unbound current or
+accumulator accesses use those same registers. Given RFP, the semantic
+locations resolve `D0..DF` to the previous bank and `E0..EF` to the
+current bank. Implicit A uses the bound byte register at compact index
+1. This includes pointer, index and auto-update accesses. Instruction
+operands retain the original codes. An unbound current or
 previous bank can alias an absolute bank. Where the result depends on
 the bank number, the storage relation is `Unknown`.
 

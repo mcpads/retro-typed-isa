@@ -140,11 +140,17 @@ fn multiply_reads_the_low_half_and_divide_reads_the_whole_result_pair() {
             for imm in 8..=11 {
                 let b = [prefix, code, imm, 5, 0];
                 let f = facts(&b[..3 + source.byte_len()]);
-                assert_eq!(destinations(&f), [extended(code, result)]);
+                // CPU900H-45. AT has RFP=2, so the previous bank is 1.
+                let physical = match code {
+                    0xd8 => 0x18,
+                    0xec => 0x2c,
+                    _ => code,
+                };
+                assert_eq!(destinations(&f), [extended(physical, result)]);
                 assert!(has(
                     &f,
                     Read,
-                    extended(code, if imm < 10 { source } else { result })
+                    extended(physical, if imm < 10 { source } else { result })
                 ));
             }
         }

@@ -524,20 +524,12 @@ fn main_accesses(
             write(accesses, Location::CarryFlag, AccessOccurrence::Always);
         }
         PushAccumulator => {
-            read(
-                accesses,
-                Location::Implicit(ImplicitState::Accumulator),
-                AccessOccurrence::Always,
-            );
+            read(accesses, accumulator(at), AccessOccurrence::Always);
             stack_write(accesses, 1);
         }
         PopAccumulator => {
             stack_read(accesses, 1);
-            write(
-                accesses,
-                Location::Implicit(ImplicitState::Accumulator),
-                AccessOccurrence::Always,
-            );
+            write(accesses, accumulator(at), AccessOccurrence::Always);
         }
         ExchangeFlags => read_write(accesses, Location::Flags),
         PushFlags => {
@@ -662,11 +654,7 @@ fn register_accesses(
         }
         BitSearchForward | BitSearchBackward => {
             read(accesses, target, AccessOccurrence::Always);
-            write(
-                accesses,
-                Location::Implicit(ImplicitState::Accumulator),
-                AccessOccurrence::Always,
-            );
+            write(accesses, accumulator(at), AccessOccurrence::Always);
             write(accesses, Location::Flags, AccessOccurrence::Always);
         }
         MultiplyAccumulate => {
@@ -712,11 +700,7 @@ fn register_accesses(
             bit_operation(accesses, target, operation, AccessOccurrence::Always)
         }
         CarryAccumulator(bit_op) => {
-            read(
-                accesses,
-                Location::Implicit(ImplicitState::Accumulator),
-                AccessOccurrence::Always,
-            );
+            read(accesses, accumulator(at), AccessOccurrence::Always);
             let store = if operation.size == OperandSize::Byte {
                 AccessOccurrence::Conditional
             } else {
@@ -809,11 +793,7 @@ fn register_accesses(
         }
         | ShiftAccumulator(shift) => {
             if matches!(operation.instruction, ShiftAccumulator(_)) {
-                read(
-                    accesses,
-                    Location::Implicit(ImplicitState::Accumulator),
-                    AccessOccurrence::Always,
-                );
+                read(accesses, accumulator(at), AccessOccurrence::Always);
             }
             shift_inputs(accesses, shift);
             read_write(accesses, target);
@@ -878,7 +858,7 @@ fn source_memory_accesses(
         }
         RotateLeftDigit | RotateRightDigit => {
             read_write(accesses, memory);
-            read_write_implicit(accesses, ImplicitState::Accumulator);
+            read_write(accesses, accumulator(at));
             write(accesses, Location::Flags, AccessOccurrence::Always);
         }
         LoadIncrement
@@ -914,7 +894,7 @@ fn source_memory_accesses(
                     | CompareDecrementRepeat
             ) {
                 let accumulator = if operation.size == OperandSize::Byte {
-                    Location::Implicit(ImplicitState::Accumulator)
+                    accumulator(at)
                 } else {
                     current_location(at, CurrentRegister::from_index(0), OperandSize::Word)
                 };
@@ -1091,11 +1071,7 @@ fn destination_memory_accesses(
         CarryAccumulator(bit) | BitImmediate { operation: bit, .. } => {
             let variable = matches!(operation.instruction, CarryAccumulator(_));
             if variable {
-                read(
-                    accesses,
-                    Location::Implicit(ImplicitState::Accumulator),
-                    AccessOccurrence::Always,
-                );
+                read(accesses, accumulator(at), AccessOccurrence::Always);
             }
             bit_operation(
                 accesses,
@@ -1133,8 +1109,26 @@ fn register_location(at: AnalysisPoint, register: RegisterEncoding, size: Operan
             register,
             size,
         },
-        RegisterEncoding::Extended(register) => RegisterLocation::Extended { register, size },
+        RegisterEncoding::Extended(register) => {
+            let register = match at.current_bank {
+                CurrentBank::Unknown => register,
+                CurrentBank::Known(bank) => {
+                    GeneralRegister::new(absolute_code(register.code(), bank & 3))
+                        .expect("resolving a bank preserves mapped storage")
+                }
+            };
+            RegisterLocation::Extended { register, size }
+        }
     })
+}
+
+fn accumulator(at: AnalysisPoint) -> Location {
+    match at.current_bank {
+        CurrentBank::Known(_) => {
+            current_location(at, CurrentRegister::from_index(1), OperandSize::Byte)
+        }
+        CurrentBank::Unknown => Location::Implicit(ImplicitState::Accumulator),
+    }
 }
 
 fn current_location(at: AnalysisPoint, register: CurrentRegister, size: OperandSize) -> Location {
@@ -1168,7 +1162,7 @@ fn address_inputs(
     occurrence: AccessOccurrence,
 ) {
     let extended =
-        |register, size| Location::Register(RegisterLocation::Extended { register, size });
+        |register, size| register_location(at, RegisterEncoding::Extended(register), size);
     match address {
         OperandAddress::CurrentIndirect(register)
         | OperandAddress::CurrentDisplacement { base: register, .. } => {
@@ -1504,21 +1498,23 @@ fn register_span(location: Location) -> Option<(u8, u8)> {
     Some((code, size.byte_len() as u8))
 }
 
-fn register_relation((left, left_len): (u8, u8), (right, right_len): (u8, u8)) -> StorageRelation {
-    // CPU900H-10. D0..DF selects the preceding bank. An unresolved
-    // relative view may or may not coincide with an absolute register.
-    fn resolve(code: u8, bank: u8) -> u32 {
-        u32::from(match code {
-            0xd0..=0xdf => (bank.wrapping_sub(1) & 3) * 16 + (code & 15),
-            0xe0..=0xef => bank * 16 + (code & 15),
-            _ => code,
-        })
+// CPU900H-10, -45. Relative codes denote the previous or current
+// bank. Resolve them when projecting a placed access. For an unknown
+// bank the same mapping is used across all four alternatives.
+fn absolute_code(code: u8, bank: u8) -> u8 {
+    match code {
+        0xd0..=0xdf => (bank.wrapping_sub(1) & 3) * 16 + (code & 15),
+        0xe0..=0xef => bank * 16 + (code & 15),
+        _ => code,
     }
+}
+
+fn register_relation((left, left_len): (u8, u8), (right, right_len): (u8, u8)) -> StorageRelation {
     let at_bank = |bank| {
         range_relation(
-            resolve(left, bank),
+            u32::from(absolute_code(left, bank)),
             left_len,
-            resolve(right, bank),
+            u32::from(absolute_code(right, bank)),
             right_len,
         )
     };
