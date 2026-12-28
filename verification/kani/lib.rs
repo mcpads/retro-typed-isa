@@ -16,6 +16,8 @@ mod intel;
 mod risc;
 #[cfg(feature = "variable")]
 mod variable;
+#[cfg(feature = "codecs")]
+mod vmmul;
 
 use program_analysis::{
     ByteSpan,

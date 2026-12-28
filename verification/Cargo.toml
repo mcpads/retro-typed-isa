@@ -52,6 +52,11 @@ name = "effects"
 path = "compare/effects/main.rs"
 required-features = ["analysis"]
 
+[[bin]]
+name = "fields"
+path = "compare/fields.rs"
+required-features = ["profiles"]
+
 [[test]]
 name = "identity"
 path = "identity/main.rs"

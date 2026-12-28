@@ -27,6 +27,11 @@ compare_rust() {
         cargo run --quiet --locked --features profiles --bin compare
 }
 
+compare_fields() {
+    (cd lean && lake env lean -DwarningAsError=true --run CodecCases.lean) |
+        cargo run --quiet --locked --features profiles --bin fields
+}
+
 compare_addresses() {
     (cd lean && lake env lean -DwarningAsError=true --run AddressCases.lean) |
         cargo run --quiet --locked --features profiles --bin addresses
@@ -150,6 +155,7 @@ compare_all() {
     check_identity
     check_lean
     compare_rust
+    compare_fields
     compare_addresses
     compare_conditions
     compare_assembly
@@ -160,7 +166,7 @@ compare_all() {
 }
 
 usage() {
-    echo "Usage: $0 [identity|lean|addresses|conditions|assembly|analysis|effects|contracts|hooks|compare|setup-kani|kani [core|risc|variable|intel|assembly|analysis|effects|tables|contracts|hooks|all]|all]" >&2
+    echo "Usage: $0 [identity|lean|fields|addresses|conditions|assembly|analysis|effects|contracts|hooks|compare|setup-kani|kani [core|risc|variable|intel|assembly|analysis|effects|tables|contracts|hooks|all]|all]" >&2
     exit 2
 }
 
@@ -170,6 +176,7 @@ fi
 case "${1:-all}" in
     identity) check_identity ;;
     lean) check_lean ;;
+    fields) check_lean; compare_fields ;;
     addresses) check_lean; compare_addresses ;;
     conditions) check_lean; compare_conditions ;;
     assembly) check_lean; compare_assembly ;;

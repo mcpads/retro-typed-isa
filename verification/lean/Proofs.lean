@@ -7,6 +7,7 @@ import Proofs.Bank
 import Proofs.Calls
 import Proofs.Checked
 import Proofs.Choices
+import Proofs.CodecFields
 import Proofs.Comparison
 import Proofs.Compression
 import Proofs.Counted
