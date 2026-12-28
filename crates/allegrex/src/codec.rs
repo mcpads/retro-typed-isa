@@ -8,8 +8,8 @@ use crate::vfpu::{
     DestinationPrefixLane, DestinationSaturation, Immediate5, Immediate8, Immediate16,
     MatrixRegister, OperandLayout, SourcePrefixConstant, SourcePrefixLane, SourcePrefixValue,
     VFPU_DESCRIPTORS, VectorComponent, VectorRegister, VectorSize, VfpuCompareCondition,
-    VfpuConstant, VfpuConstructionError, VfpuControlRegister, VfpuForm, VfpuInstruction,
-    VfpuMemoryOffset, VfpuOperands, VfpuOperation,
+    VfpuConstant, VfpuConstructionError, VfpuControlRegister, VfpuDescriptor, VfpuForm,
+    VfpuInstruction, VfpuMemoryOffset, VfpuOperands, VfpuOperation,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -1056,44 +1056,69 @@ fn decode_memory(word: u32) -> Result<Instruction, DecodeError> {
     })
 }
 
-// A full mask match implies a match on bits 31..26. Project every
-// descriptor at compile time, including any variable bits in that field.
-// This changes neither the priority of matches nor reserved-word handling.
-const VFPU_PRIMARY: [bool; 64] = {
-    let mut primary = [false; 64];
+// Partition the manual entries by the fixed six-bit primary. Preserve
+// decreasing mask specificity and declaration order within each range.
+struct VfpuIndex {
+    offsets: [u16; 65],
+    order: [u16; VFPU_DESCRIPTORS.len()],
+}
+
+static VFPU_INDEX: VfpuIndex = {
+    assert!(VFPU_DESCRIPTORS.len() <= u16::MAX as usize);
+    let mut offsets = [0; 65];
+    let mut order = [0; VFPU_DESCRIPTORS.len()];
     let mut i = 0;
     while i < VFPU_DESCRIPTORS.len() {
         let d = &VFPU_DESCRIPTORS[i];
-        let mut op = 0;
-        while op < primary.len() {
-            if op as u8 & opcode(d.mask) == opcode(d.value) {
-                primary[op] = true;
-            }
-            op += 1;
-        }
+        assert!(opcode(d.mask) == 63 && d.value & !d.mask == 0);
+        offsets[opcode(d.value) as usize + 1] += 1;
         i += 1;
     }
-    primary
+    i = 1;
+    while i < offsets.len() {
+        offsets[i] += offsets[i - 1];
+        i += 1;
+    }
+    let mut positions = offsets;
+    let mut specificity = 32;
+    while specificity >= 6 {
+        i = 0;
+        while i < VFPU_DESCRIPTORS.len() {
+            let d = &VFPU_DESCRIPTORS[i];
+            if d.mask.count_ones() == specificity {
+                let op = opcode(d.value) as usize;
+                order[positions[op] as usize] = i as u16;
+                positions[op] += 1;
+            }
+            i += 1;
+        }
+        specificity -= 1;
+    }
+    VfpuIndex { offsets, order }
 };
 
+fn vfpu_candidates(op: u8) -> impl Iterator<Item = &'static VfpuDescriptor> {
+    let i = usize::from(op);
+    let start = usize::from(VFPU_INDEX.offsets[i]);
+    let end = usize::from(VFPU_INDEX.offsets[i + 1]);
+    VFPU_INDEX.order[start..end]
+        .iter()
+        .map(|&index| &VFPU_DESCRIPTORS[usize::from(index)])
+}
+
 fn decode_vfpu(word: u32, address: u32) -> Result<Option<VfpuInstruction>, DecodeError> {
-    if !VFPU_PRIMARY[usize::from(opcode(word))] {
-        return Ok(None);
-    }
     let mut saw_candidate = false;
-    for specificity in (0..=32).rev() {
-        for descriptor in VFPU_DESCRIPTORS.iter().filter(|descriptor| {
-            descriptor.mask.count_ones() == specificity
-                && word & descriptor.mask == descriptor.value
-        }) {
-            saw_candidate = true;
-            if let Some(operands) =
-                decode_vfpu_operands(descriptor.form, descriptor.layout, word, address)
-            {
-                return VfpuInstruction::new(descriptor.form, operands)
-                    .map(Some)
-                    .map_err(|_| DecodeError::ReservedWord { word });
-            }
+    for descriptor in vfpu_candidates(opcode(word)) {
+        if word & descriptor.mask != descriptor.value {
+            continue;
+        }
+        saw_candidate = true;
+        if let Some(operands) =
+            decode_vfpu_operands(descriptor.form, descriptor.layout, word, address)
+        {
+            return VfpuInstruction::new(descriptor.form, operands)
+                .map(Some)
+                .map_err(|_| DecodeError::ReservedWord { word });
         }
     }
     if saw_candidate {
@@ -1752,18 +1777,36 @@ const fn fd(word: u32) -> FloatingRegister {
 
 #[cfg(test)]
 mod tests {
-    use super::{VFPU_DESCRIPTORS, VFPU_PRIMARY};
+    use super::{VFPU_DESCRIPTORS, vfpu_candidates};
 
     #[test]
     fn each_vfpu_primary_opcode_has_a_matching_full_word() {
         // A suffix taken from the required bits is a witness for any
         // possible match. This checks the index, not manual completeness.
-        for (op, candidate) in VFPU_PRIMARY.into_iter().enumerate() {
+        for op in 0..64u8 {
+            let candidate = vfpu_candidates(op).next().is_some();
             let witness = VFPU_DESCRIPTORS.iter().any(|d| {
-                let word = (op as u32) << 26 | (d.value & 0x03ff_ffff);
+                let word = u32::from(op) << 26 | (d.value & 0x03ff_ffff);
                 word & d.mask == d.value
             });
             assert_eq!(candidate, witness, "primary opcode {op:#04x}");
+        }
+    }
+
+    #[test]
+    fn indexed_candidates_keep_all_ties_in_declaration_order() {
+        for op in 0..64u8 {
+            let mut expected: Vec<_> = VFPU_DESCRIPTORS
+                .iter()
+                .filter(|d| ((u32::from(op) << 26) & d.mask) == (d.value & 0xfc00_0000))
+                .collect();
+            expected.sort_by_key(|d| std::cmp::Reverse(d.mask.count_ones()));
+            assert!(
+                vfpu_candidates(op)
+                    .map(|d| d.form)
+                    .eq(expected.iter().map(|d| d.form)),
+                "primary opcode {op:#04x}"
+            );
         }
     }
 }
