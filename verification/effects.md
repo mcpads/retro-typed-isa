@@ -20,8 +20,8 @@ directions and lanes from all 65,536 public decoder inputs in each PR/SZ
 profile. This also detects unexpected aliases outside the two families.
 The [384 cases](compare/effects/superh.rs) vary both opcodes, all 16 selectors,
 all four PR/SZ profiles and three floating-bank contexts. Require PR=1,
-SZ=0 and an even selector. Check both lanes, FPUL, exception cause and
-flag writes. The [manual-word tests](../crates/sh4/tests/source_conversions.rs)
+SZ=0 and an even selector. Check both lanes, FPUL, the exception Cause
+write and conditional read-modify-write of sticky Flag bits. The [manual-word tests](../crates/sh4/tests/source_conversions.rs)
 also start directly from the two typed forms, so a symmetric reversal
 cannot pass by round trip.
 

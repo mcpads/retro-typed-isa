@@ -1081,7 +1081,12 @@ fn add_instruction_accesses(
             AddressKind::PreDecrement,
             accesses,
         ),
-        FabsDouble { drn } | FnegDouble { drn } => read_write_double(accesses, at, drn),
+        FabsDouble { drn } | FnegDouble { drn } => {
+            // §§9.25, 9.40. The sign is in the even-numbered FR.
+            // Neither operation touches the other half of DRn.
+            read_float_lane(accesses, at, drn.index(), false);
+            write_float_lane(accesses, at, drn.index(), false);
+        }
         FaddDouble { drm, drn }
         | FdivDouble { drm, drn }
         | FmulDouble { drm, drn }
@@ -1101,7 +1106,14 @@ fn add_instruction_accesses(
             write(accesses, Location::Fpul);
             write_fpu_status(accesses);
         }
-        Fcnvsd { drn } | FloatDouble { drn } => {
+        FloatDouble { drn } => {
+            // §9.35. Integer-to-double is exact. Clear Cause without
+            // raising Inexact or changing the sticky flags.
+            read(accesses, Location::Fpul);
+            write_double(accesses, at, drn);
+            write(accesses, Location::FpscrField(FpscrField::Cause));
+        }
+        Fcnvsd { drn } => {
             read(accesses, Location::Fpul);
             write_double(accesses, at, drn);
             write_fpu_status(accesses);
@@ -1704,7 +1716,16 @@ fn write_vector(
 }
 fn write_fpu_status(accesses: &mut Vec<LocationAccess<Location>>) {
     write(accesses, Location::FpscrField(FpscrField::Cause));
-    write(accesses, Location::FpscrField(FpscrField::Flag));
+    // SH-4 §§6.5 and 9. Exception sources OR their sticky bits into
+    // the existing Flag field. Without a source the field is unchanged.
+    for kind in [AccessKind::Read, AccessKind::Write] {
+        access_with_occurrence(
+            accesses,
+            Location::FpscrField(FpscrField::Flag),
+            kind,
+            AccessOccurrence::Conditional,
+        );
+    }
 }
 
 fn read(accesses: &mut Vec<LocationAccess<Location>>, location: Location) {

@@ -67,6 +67,17 @@ or conservatively unioned when the context is unknown. Flow uses the same SuperH
 transfer and delay-slot concepts as SH-2 while retaining SH-4-specific trap,
 exception-return, wait, and state locations.
 
+The [F-group and bank comparisons](../../verification/modes/sh4_banks.rs)
+check each PR/SZ profile with both known banks and the unknown bank for
+each register file. [FABS](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=275)
+and [FNEG](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=315)
+change the sign in the even FR of a double. The adjacent FR is untouched.
+Arithmetic clears Cause. Where exception sources can set [sticky Flag bits](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=149),
+the read and write of that field are conditional. Integer-to-double
+[FLOAT](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=298)
+is exact and leaves Flag alone. These normal-path storage facts do not
+decide the actual exception sources or their handling.
+
 [TRAPA, §9.100](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=424)
 saves the unbanked R15 in SGR, saves SR and the return PC in SSR and SPC,
 and writes TRA and EXPEVT. The immediate in `IndirectTarget::TrapVector`

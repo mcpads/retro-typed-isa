@@ -23,7 +23,7 @@ def conversions : IO Unit := do
           let accepted := state == 2 && n%2 == 0
           let lane := 16*bank+n
           let operands := [fact lane 4 sd, fact (lane+1) 4 sd,
-                           fact 48 4 (!sd), fact 49 0 true, fact 50 0 true]
+                           fact 48 4 (!sd), fact 49 0 true] ++ rw 50 0 true
           row "fpul" [state,bank,word]
             (if accepted then [1,flag sd,n] ++ operands.mergeSort else [0])
 
