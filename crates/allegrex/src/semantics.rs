@@ -260,6 +260,12 @@ pub enum Reference {
 /// Failure to form sound Allegrex static facts.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SemanticError {
+    /// No transfer direction is specified for this COP0 status selector.
+    #[error("unavailable or unspecified Allegrex CP0 status register {register:?}")]
+    UnspecifiedSystemControl {
+        /// Five-bit rd field of MFC0 or MTC0.
+        register: SystemControlRegister,
+    },
     /// A link would overwrite the register supplying the jump or branch input.
     #[error("link and source registers coincide at {register:?}")]
     AliasedLink {
@@ -318,7 +324,7 @@ pub(crate) fn semantics(
     let after_slot = AnalysisPoint::new(at.location.wrapping_add(8), VfpuPrefixState::unknown());
     let mut accesses = Vec::new();
     let mut references = Vec::new();
-    instruction_accesses(instruction, at, &mut accesses, &mut references);
+    instruction_accesses(instruction, at, &mut accesses, &mut references)?;
     Ok(InstructionSemantics {
         control_flow: control_flow(instruction, next, after_slot),
         location_accesses: accesses,
@@ -641,7 +647,7 @@ fn instruction_accesses(
     at: AnalysisPoint,
     accesses: &mut Vec<LocationAccess<Location>>,
     references: &mut Vec<StaticReference<Reference>>,
-) {
+) -> Result<(), SemanticError> {
     use Instruction::*;
     match instruction {
         Nop => {}
@@ -850,13 +856,22 @@ fn instruction_accesses(
             general,
             control,
         } => {
+            // YAPSPD §4.3.1. The TLB registers are absent. A '?' in
+            // this map cannot justify a physical register access either.
+            let writable = match control.index() {
+                8 | 15 | 21 | 22 => false,
+                9 | 11..=14 | 16 | 25 | 28..=30 => true,
+                _ => return Err(SemanticError::UnspecifiedSystemControl { register: *control }),
+            };
             if *to_control {
                 read_gpr(accesses, *general);
-                write(
-                    accesses,
-                    Location::SystemControl(*control),
-                    AccessOccurrence::Always,
-                );
+                if writable {
+                    write(
+                        accesses,
+                        Location::SystemControl(*control),
+                        AccessOccurrence::Always,
+                    );
+                }
             } else {
                 read(
                     accesses,
@@ -1018,6 +1033,7 @@ fn instruction_accesses(
         }
         Vfpu(vfpu) => vfpu_accesses(vfpu, at.prefixes, accesses, references),
     }
+    Ok(())
 }
 
 fn cpu_memory(

@@ -215,6 +215,16 @@ VFPU manuals. A direct code location is an aligned 32-bit address. The current V
 source, target, and destination prefixes are semantic context because they select
 source components and destination masks without changing instruction identity.
 
+**PSP COP0 status transfers.** The codecs preserve all five selector
+bits of `MFC0` and `MTC0`. [YAPSPD §4.3.1](https://uofw.github.io/upspd/docs/hardware/psp_doc.pdf#page=38)
+lists BadVAddr, PRId, SCCode and CPUId as read-only. Static analysis
+reports no write to those registers. For absent TLB registers and
+selectors of unspecified access, `Allegrex::semantics` returns
+`SemanticError::UnspecifiedSystemControl`. This is a limit on storage
+facts, with no inference about an exception. The assembler's direct
+control-flow check does not establish register availability.
+See the [direction tests](../../crates/allegrex/tests/system_control.rs).
+
 **Locations and flow.** Locations cover GPRs, HI, LO, admitted special and control
 registers, FPRs and FCRs, VFPU scalar/vector/matrix and control locations, prefix
 state, condition fields, accumulators, and symbolic memory. Register zero never
