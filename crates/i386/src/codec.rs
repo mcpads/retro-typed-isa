@@ -122,6 +122,31 @@ struct Encoding {
     tail: TailEncoding,
 }
 
+impl Encoding {
+    fn byte_len(&self, operand_size: OperandSize) -> usize {
+        let opcode = match self.opcode {
+            OpcodeEncoding::Primary(_) => 1,
+            OpcodeEncoding::Secondary(_) => 2,
+        };
+        let addressing = self.modrm.as_ref().map_or(0, |m| {
+            1 + usize::from(m.sib.is_some()) + m.displacement.byte_len()
+        });
+        let tail = match self.tail {
+            TailEncoding::None => 0,
+            TailEncoding::Value { width, .. } | TailEncoding::MemoryOffset { width, .. } => {
+                width.byte_len()
+            }
+            TailEncoding::Values {
+                first_width,
+                second_width,
+                ..
+            } => first_width.byte_len() + second_width.byte_len(),
+            TailEncoding::FarPointer { .. } => operand_size.byte_len() + 2,
+        };
+        opcode + addressing + tail
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ModRmEncoding {
     byte: u8,
@@ -334,7 +359,9 @@ fn construct_instruction(
         }
     };
 
-    if !prefixes_are_valid(&prefixes, operation, &operands) {
+    if prefixes.as_slice().len() + encoding.byte_len(operand_size) > 15
+        || !prefixes_are_valid(&prefixes, operation, &operands)
+    {
         return Err(InstructionConstructionError::InvalidForm);
     }
 
@@ -416,6 +443,8 @@ fn construct_memory_modrm(
     let invalid = || InstructionConstructionError::InvalidForm;
     match address {
         EffectiveAddress::Bits16 { base, displacement } => {
+            // Public enum literals need the same checks as the smart constructors.
+            EffectiveAddress::bits16(base, displacement).map_err(|_| invalid())?;
             let rm = match base {
                 Address16Base::BxSi => 0,
                 Address16Base::BxDi => 1,
@@ -446,6 +475,7 @@ fn construct_memory_modrm(
             displacement,
             uses_sib,
         } => {
+            EffectiveAddress::bits32(base, index, displacement, uses_sib).map_err(|_| invalid())?;
             let mode = match (base, displacement) {
                 (None, Displacement::AbsoluteDoubleword(_)) => 0,
                 (None, _) => return Err(invalid()),
@@ -517,7 +547,11 @@ fn construct_binary(
         if size != OperandSize::Byte && size != operand_size {
             return Err(invalid());
         }
+        let width = immediate_width(*immediate);
         let (opcode, selector) = if operation == BinaryOperation::Test {
+            if width != value_width(size) || matches!(immediate, Immediate::SignExtendedByte(_)) {
+                return Err(invalid());
+            }
             (
                 if size == OperandSize::Byte {
                     0xf6
@@ -541,12 +575,6 @@ fn construct_binary(
                 binary_selector(operation).ok_or_else(invalid)?,
             )
         };
-        let width = immediate_width(*immediate);
-        if (opcode == 0xf6 && width != ValueWidth::Byte)
-            || (opcode == 0xf7 && width != value_width(size))
-        {
-            return Err(invalid());
-        }
         let modrm = construct_modrm(
             left,
             selector,
@@ -1935,13 +1963,11 @@ fn prefixes_are_valid(
 
 /// Encodes one validated instruction, preserving its selected exact form.
 pub fn encode_bytes(instruction: &Instruction) -> Result<Vec<u8>, EncodeError> {
-    let mut bytes = instruction
-        .prefixes
-        .as_slice()
-        .iter()
-        .copied()
-        .map(prefix_byte)
-        .collect::<Vec<_>>();
+    let prefixes = &instruction.prefixes;
+    let size = prefixes.effective_operand_size(instruction.code_mode);
+    let len = prefixes.as_slice().len() + instruction.encoding.byte_len(size);
+    let mut bytes = Vec::with_capacity(len);
+    bytes.extend(prefixes.as_slice().iter().copied().map(prefix_byte));
     match instruction.encoding.opcode {
         OpcodeEncoding::Primary(opcode) => bytes.push(opcode),
         OpcodeEncoding::Secondary(opcode) => bytes.extend([0x0f, opcode]),
@@ -1954,6 +1980,7 @@ pub fn encode_bytes(instruction: &Instruction) -> Result<Vec<u8>, EncodeError> {
         &instruction.operands,
         &mut bytes,
     )?;
+    debug_assert_eq!(bytes.len(), len);
     if bytes.len() > 15 {
         return Err(EncodeError::InstructionLengthExceeded);
     }

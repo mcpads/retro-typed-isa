@@ -28,5 +28,6 @@ fn unencodable<P: TypedIsa>(pc: P::CodeLocation, instruction: P::Instruction) {
 }
 mod byte;
 mod cop1;
+mod intel;
 mod mos;
 mod vr;
