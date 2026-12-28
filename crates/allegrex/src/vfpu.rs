@@ -1123,11 +1123,56 @@ pub(crate) struct VfpuDescriptor {
     pub layout: OperandLayout,
 }
 
-/// Performs the descriptor for form operation.
+// A form is an operation and one of five size choices. Keep missing
+// pairs distinct from the first descriptor. Zero is the last operation.
+const OPERATIONS: usize = VfpuOperation::Zero as usize + 1;
+const MISSING: u16 = u16::MAX;
+const fn size_slot(size: Option<VectorSize>) -> usize {
+    match size {
+        None => 0,
+        Some(VectorSize::Single) => 1,
+        Some(VectorSize::Pair) => 2,
+        Some(VectorSize::Triple) => 3,
+        Some(VectorSize::Quad) => 4,
+    }
+}
+
+static BY_FORM: [[u16; 5]; OPERATIONS] = {
+    assert!(VFPU_DESCRIPTORS.len() <= MISSING as usize);
+    let mut index = [[MISSING; 5]; OPERATIONS];
+    let mut i = 0;
+    while i < VFPU_DESCRIPTORS.len() {
+        let form = VFPU_DESCRIPTORS[i].form;
+        let slot = &mut index[form.operation as usize][size_slot(form.size)];
+        assert!(*slot == MISSING, "duplicate VFPU form");
+        *slot = i as u16;
+        i += 1;
+    }
+    index
+};
+
 pub(crate) fn descriptor_for_form(form: VfpuForm) -> Option<&'static VfpuDescriptor> {
-    VFPU_DESCRIPTORS
-        .iter()
-        .find(|descriptor| descriptor.form == form)
+    let sizes = BY_FORM.get(form.operation as usize)?;
+    VFPU_DESCRIPTORS.get(usize::from(sizes[size_slot(form.size)]))
+}
+
+#[test]
+fn index_agrees_with_a_scan_including_missing_sizes() {
+    use VectorSize::*;
+    let mut visited = [false; OPERATIONS];
+    for descriptor in VFPU_DESCRIPTORS {
+        let operation = descriptor.form.operation;
+        if std::mem::replace(&mut visited[operation as usize], true) {
+            continue;
+        }
+        for size in [None, Some(Single), Some(Pair), Some(Triple), Some(Quad)] {
+            let form = VfpuForm { operation, size };
+            let expected = VFPU_DESCRIPTORS.iter().find(|d| d.form == form);
+            let actual = descriptor_for_form(form);
+            assert_eq!(actual.map(|d| d.form), expected.map(|d| d.form));
+        }
+    }
+    assert!(visited.into_iter().all(|seen| seen));
 }
 
 macro_rules! descriptor {

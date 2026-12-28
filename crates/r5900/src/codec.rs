@@ -1168,11 +1168,18 @@ fn decode_operands(descriptor: &Descriptor, word: u32, address: u32) -> Option<O
     })
 }
 
+// The descriptor array and the enum are expanded from the same list.
+// Fail at build time if a discriminant ever stops matching its position.
+const _: () = {
+    let mut i = 0;
+    while i < DESCRIPTORS.len() {
+        assert!(DESCRIPTORS[i].form as usize == i);
+        i += 1;
+    }
+};
+
 fn descriptor_for_form(form: InstructionForm) -> &'static Descriptor {
-    DESCRIPTORS
-        .iter()
-        .find(|descriptor| descriptor.form == form)
-        .expect("every public R5900 form has a descriptor")
+    &DESCRIPTORS[form as usize]
 }
 
 fn three_general(
