@@ -180,10 +180,57 @@ fn fpu_format_matrix_matches_tables_17_1_and_17_3() {
         decode_word(0x4601_0020, ADDRESS).is_err(),
         "CVT.S ft must be zero"
     );
-    assert!(
-        decode_word(0x4600_0830, ADDRESS).is_err(),
-        "compare fd must be zero"
-    );
+}
+
+// NEC VR4300 U10504EJ7V0UM00, p. 565, C.cond.fmt fs,ft.
+// https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=565
+#[test]
+fn compare_keeps_fs_and_reserves_bits_10_through_6() {
+    for (word, format, predicate, fs, ft) in [
+        (
+            0x4600_0830,
+            FloatingFormat::Single,
+            FloatingComparePredicate::False,
+            1,
+            0,
+        ),
+        (
+            0x463c_a03c,
+            FloatingFormat::Double,
+            FloatingComparePredicate::LessThan,
+            20,
+            28,
+        ),
+        (
+            0x461f_1032,
+            FloatingFormat::Single,
+            FloatingComparePredicate::Equal,
+            2,
+            31,
+        ),
+    ] {
+        let instruction = Instruction::FloatingCompare {
+            format,
+            predicate,
+            left: FloatingRegister::new(fs).unwrap(),
+            right: FloatingRegister::new(ft).unwrap(),
+        };
+        assert_eq!(encode_word(&instruction, ADDRESS), Ok(word));
+        assert_eq!(decode_word(word, ADDRESS), Ok(instruction));
+        assert_eq!(
+            vr4300::decode_word(word, ADDRESS, StatusFr::Zero).is_ok(),
+            fs % 2 == 0 && ft % 2 == 0
+        );
+    }
+    for field in 1..32 {
+        for fr in [StatusFr::Zero, StatusFr::One] {
+            let word = 0x4600_0030 | field << 6;
+            assert_eq!(
+                vr4300::decode_word(word, ADDRESS, fr),
+                Err(vr4300::DecodeError::ReservedWord { word })
+            );
+        }
+    }
 }
 
 #[test]

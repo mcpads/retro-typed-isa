@@ -1154,7 +1154,8 @@ fn decode_fpu_computation(word: u32) -> Result<Instruction, DecodeError> {
         }
         0x30..=0x3f => {
             let format = floating_only(word, source_format)?;
-            require(word, rd_index(word) == 0)?;
+            // C.cond.fmt reserves the fd slot (10..6), leaving fs (15..11) free.
+            require(word, shift_amount(word) == 0)?;
             Ok(Instruction::FloatingCompare {
                 predicate: FloatingComparePredicate::from_field(function - 0x30),
                 format,

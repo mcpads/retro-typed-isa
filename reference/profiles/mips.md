@@ -162,6 +162,10 @@ aligned 64-bit virtual address. A general Status write makes the successor profi
 unavailable unless FR is independently established; ERET preserves the selected FR
 profile while restoring its architectural control state.
 
+[`C.cond.fmt` (NEC p. 565)](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=565)
+compares `fs` (bits 15–11) with `ft` (20–16). Bits 10–6 must be zero.
+FR=0 requires both inputs to be even. FR=1 also allows odd inputs.
+
 **Locations and flow.** Locations cover GPRs, HI, LO, LLbit, CP0 registers and
 fields, the physical FGR storage and FR-selected FPR views, FPU control, typed CP2
 transfer registers, and symbolic memory. Register zero never reports a write. Loads,
