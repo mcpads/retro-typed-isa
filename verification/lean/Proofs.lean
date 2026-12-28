@@ -1,6 +1,7 @@
 import Proofs.Arm
 import Proofs.ArmBanks
 import Proofs.ArmCondition
+import Proofs.ArmWords
 import Proofs.Arrival
 import Proofs.Assignments
 import Proofs.Bank

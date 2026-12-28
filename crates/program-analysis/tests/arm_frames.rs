@@ -374,3 +374,63 @@ fn declarations_are_exact_and_backedges_cannot_hide_loss_of_the_link() {
     ops[2].1 = a(&[0xe3a0_1000])[0].1;
     verify_arm7(&ops, AT, &leaf(Arm)).unwrap();
 }
+
+#[test]
+fn block_saves_and_restores_agree_with_individual_words() {
+    use program_analysis::frames::{
+        Error::Path,
+        Violation::{Preserve, Return},
+    };
+    use typed_isa_core::PathError::Rejected;
+
+    // Use scalar accesses on one side so two reversed lists cannot cancel.
+    // STMDB sp!,{r4,r8,lr} / MOV r4,#0 / MOV r8,#0 / LDR r4,[sp] /
+    // LDR r8,[sp,#4] / LDR lr,[sp,#8] / ADD sp,sp,#12 / BX lr.
+    let regs = [R::new(4).unwrap(), R::new(8).unwrap()];
+    let c = Contract {
+        preserves: &regs,
+        ..leaf(Arm)
+    };
+    let save = [
+        0xe92d_4110,
+        0xe3a0_4000,
+        0xe3a0_8000,
+        0xe59d_4000,
+        0xe59d_8004,
+        0xe59d_e008,
+        0xe28d_d00c,
+        BX,
+    ];
+    verify_arm7(&a(&save), AT, &c).unwrap();
+    // SUB sp,sp,#12 / STR r4,[sp] / STR r8,[sp,#4] / STR lr,[sp,#8] /
+    // LDMIA sp!,{r4,r8,pc}.
+    let mut restore = [
+        0xe24d_d00c,
+        0xe58d_4000,
+        0xe58d_8004,
+        0xe58d_e008,
+        0xe8bd_8110,
+    ];
+    verify_arm7(&a(&restore), AT, &c).unwrap();
+    restore[1] = 0xe58d_8000; // Save r8 twice, losing r4.
+    assert!(matches!(
+        verify_arm7(&a(&restore), AT, &c),
+        Err(Path(Rejected(4, Preserve(0))))
+    ));
+    // The original stack depth and register count alone cannot certify LR.
+    assert!(matches!(
+        verify_arm7(&a(&[0xe92d_0030, POP]), AT, &c),
+        Err(Path(Rejected(1, Return)))
+    ));
+
+    // PUSH {r4,r7,lr} / STR r2,[sp,#4] / POP {r4,r7,pc}.
+    let saved = [R::new(4).unwrap(), R::new(7).unwrap()];
+    let thumb = Contract {
+        preserves: &saved,
+        ..leaf(Thumb)
+    };
+    assert!(matches!(
+        verify_thumb7(&t(&[0xb590, 0x9201, 0xbd90]), TH, &thumb),
+        Err(Path(Rejected(2, Preserve(1))))
+    ));
+}
