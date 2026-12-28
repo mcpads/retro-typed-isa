@@ -1,5 +1,6 @@
 //! Complete static meaning for the Motorola MC68000 profile.
 
+mod operands;
 #[cfg(kani)]
 mod proofs;
 
@@ -116,6 +117,18 @@ pub enum AddressRegisterLocation {
     ActiveStackPointerUnknown,
 }
 
+impl AddressRegisterLocation {
+    /// Address adjustment for one operand, in bytes (M68000PRM §§2.2.3–4).
+    /// Even an unbanked A7 selector steps by two for a byte transfer.
+    pub const fn operand_step(self, bytes: u8) -> u8 {
+        match self {
+            Self::Register(r) if !matches!(r, AddressRegister::A7) => bytes,
+            _ if bytes == 1 => 2,
+            _ => bytes,
+        }
+    }
+}
+
 /// Symbolic address of an MC68000 memory access.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MemoryAddress {
@@ -141,6 +154,21 @@ pub enum MemoryAddress {
         /// Signed byte displacement.
         displacement: i8,
     },
+    /// A second operand that depends on an earlier update. Add `change`
+    /// modulo 2^32 to the incoming `updated` register before evaluating both
+    /// the base and the index, including any word-index sign extension.
+    AfterUpdate {
+        /// Register incremented or decremented by the first access.
+        updated: AddressRegisterLocation,
+        /// Signed change in bytes, including the A7 byte rule.
+        change: i8,
+        /// Base register of the second operand.
+        base: AddressRegisterLocation,
+        /// Brief index (if present) of the second operand.
+        index: Option<IndexRegister>,
+        /// Byte displacement, including any second predecrement.
+        displacement: i16,
+    },
     /// Statically resolved absolute address.
     Absolute(u32),
     /// Statically resolved PC-relative address.
@@ -154,7 +182,7 @@ pub enum MemoryAddress {
         /// Signed byte displacement.
         displacement: i8,
     },
-    /// Exception or return frame at the selected stack pointer.
+    /// Ordinary exception frame below the incoming supervisor stack pointer.
     StackFrame(AddressRegisterLocation),
 }
 
@@ -747,16 +775,15 @@ fn instruction_accesses(
             source,
             destination,
         } => {
-            for register in [source, destination] {
-                read_ea(
-                    EffectiveAddress::AddressPostincrement(register),
-                    size,
-                    at,
-                    pc_base,
-                    accesses,
-                    references,
-                );
-            }
+            operands::pair(
+                EffectiveAddress::AddressPostincrement(source),
+                EffectiveAddress::AddressPostincrement(destination),
+                size,
+                at,
+                pc_base,
+                operands::Destination::Read,
+                (accesses, references),
+            );
             write_arithmetic_flags(accesses, false);
         }
         DecrementBranch {
@@ -832,8 +859,15 @@ fn instruction_accesses(
             source,
             destination,
         } => {
-            read_ea(source, size, at, pc_base, accesses, references);
-            write_ea(destination, size, at, pc_base, accesses, references);
+            operands::pair(
+                source,
+                destination,
+                size,
+                at,
+                pc_base,
+                operands::Destination::Write,
+                (accesses, references),
+            );
             write_logic_flags(accesses);
         }
         MoveAddress {
@@ -1001,7 +1035,13 @@ fn instruction_accesses(
         Unlink { register } => {
             read_address(accesses, at, register, AccessOccurrence::Always);
             write_address(accesses, at, AddressRegister::A7, AccessOccurrence::Always);
-            pop_stack(at, 4, AccessOccurrence::Always, accesses);
+            read(
+                accesses,
+                Location::Memory(MemoryLocation::contiguous(
+                    MemoryAddress::AddressRegister(at.address_register(register)),
+                    4,
+                )),
+            );
             write_address(accesses, at, register, AccessOccurrence::Always);
         }
     }
@@ -1273,21 +1313,14 @@ fn register_pair_read_write(
             source,
             destination,
         } => {
-            read_ea(
+            operands::pair(
                 EffectiveAddress::AddressPredecrement(source),
-                width_size(byte_len),
-                at,
-                at.location.logical_address().wrapping_add(2),
-                accesses,
-                references,
-            );
-            read_write_ea(
                 EffectiveAddress::AddressPredecrement(destination),
                 width_size(byte_len),
                 at,
                 at.location.logical_address().wrapping_add(2),
-                accesses,
-                references,
+                operands::Destination::ReadWrite,
+                (accesses, references),
             );
         }
     }
@@ -1698,7 +1731,7 @@ fn pop_stack(
     access(
         accesses,
         Location::Memory(MemoryLocation::contiguous(
-            MemoryAddress::StackFrame(stack),
+            MemoryAddress::Postincrement(stack),
             byte_len,
         )),
         AccessKind::Read,
@@ -1894,10 +1927,22 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
 }
 
 fn memory_relation(left: MemoryLocation, right: MemoryLocation) -> StorageRelation {
-    let left_address = resolved_address(left.address);
-    let right_address = resolved_address(right.address);
-    let (Some(left_address), Some(right_address)) = (left_address, right_address) else {
-        return StorageRelation::Unknown;
+    let (left_address, right_address) = match (
+        resolved_address(left.address),
+        resolved_address(right.address),
+    ) {
+        (Some(a), Some(b)) => (a, b),
+        _ => {
+            let (Some((x, a)), Some((y, b))) =
+                (operands::relative(left), operands::relative(right))
+            else {
+                return StorageRelation::Unknown;
+            };
+            if x != y {
+                return StorageRelation::Unknown;
+            }
+            (a, b)
+        }
     };
     let left_bytes = memory_bytes(left_address, left);
     let right_bytes = memory_bytes(right_address, right);

@@ -50,3 +50,98 @@ fn condition_codes() {
     check(GreaterThan, !Z & !(N ^ V));
     check(LessOrEqual, Z | (N ^ V));
 }
+
+// MC68000PRM §§2.2.3–6. Compare the second address to the result
+// of executing each update in order, for arbitrary incoming bits.
+#[kani::proof]
+fn updated_operands() {
+    use EffectiveAddress::*;
+    let r = crate::AddressRegister::ALL[kani::any::<usize>() & 7];
+    let at = AnalysisPoint::new(
+        CodeLocation::new(0),
+        match kani::any::<u8>() & 3 {
+            0 => PrivilegeMode::Supervisor,
+            1 => PrivilegeMode::User,
+            _ => PrivilegeMode::Unknown,
+        },
+    );
+    let n = [1u8, 2, 4, 1][kani::any::<usize>() & 3];
+    let before: u32 = kani::any();
+    let step = if r == crate::AddressRegister::A7 && n == 1 {
+        2
+    } else {
+        u32::from(n)
+    };
+    let post: bool = kani::any();
+    let src = if post {
+        AddressPostincrement(r)
+    } else {
+        AddressPredecrement(r)
+    };
+    let updated = if post {
+        before.wrapping_add(step)
+    } else {
+        before.wrapping_sub(step)
+    };
+    let displacement: i16 = kani::any();
+    let index = IndexRegister {
+        register: Register::Address(r),
+        size: if kani::any() {
+            crate::IndexSize::Word
+        } else {
+            crate::IndexSize::Long
+        },
+    };
+    let idx = if index.size == crate::IndexSize::Word {
+        updated as i16 as i32 as u32
+    } else {
+        updated
+    };
+    let (dst, expected) = match kani::any::<u8>() & 3 {
+        0 => (AddressPostincrement(r), updated),
+        1 => (AddressPredecrement(r), updated.wrapping_sub(step)),
+        2 => (
+            AddressDisplacement {
+                register: r,
+                displacement,
+            },
+            updated.wrapping_add(displacement as u32),
+        ),
+        _ => (
+            AddressIndex {
+                register: r,
+                index,
+                displacement: displacement as i8,
+            },
+            updated
+                .wrapping_add(idx)
+                .wrapping_add(displacement as i8 as u32),
+        ),
+    };
+    let Some(MemoryAddress::AfterUpdate {
+        updated: changed,
+        base,
+        change,
+        index: ix,
+        displacement: d,
+    }) = operands::after_update(at, src, dst, n)
+    else {
+        panic!("repeated address must observe the first update");
+    };
+    assert_eq!(changed, at.address_register(r));
+    assert_eq!(base, changed);
+    let b = before.wrapping_add(change as u32);
+    let offset = if let Some(i) = ix {
+        assert_eq!(i, index);
+        match i.size {
+            crate::IndexSize::Word => (b << 16) as i32 >> 16,
+            crate::IndexSize::Long => b as i32,
+        }
+    } else {
+        0
+    };
+    assert_eq!(
+        b.wrapping_add(offset as u32).wrapping_add(d as u32),
+        expected
+    );
+}

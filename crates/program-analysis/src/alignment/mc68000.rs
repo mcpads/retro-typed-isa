@@ -91,7 +91,7 @@ pub fn verify_m68000(
 }
 
 // All MC68000 memory forms share the scalar base/index arithmetic.
-// The graph adapter supplies any preceding update within the instruction.
+// Apply an earlier operand's update before reading a base or narrowing a word index.
 pub(crate) fn layout(
     at: AnalysisPoint,
     m: MemoryLocation,
@@ -103,10 +103,22 @@ pub(crate) fn layout(
     }
     let get = |l: &L| match l {
         L::AddressRegister(Bank::ActiveStackPointerUnknown) => None,
+        L::AddressRegister(r) => {
+            let v = read(*l)?;
+            if let M::AfterUpdate {
+                updated, change, ..
+            } = m.address
+                && *r == updated
+            {
+                Some(v.wrapping_add_signed(i32::from(change)))
+            } else {
+                Some(v)
+            }
+        }
         _ => read(*l),
     };
     let base = |r| get(&L::AddressRegister(r)).ok_or(Error::Unresolved);
-    let indexed = |b: u32, i, d: i8| {
+    let indexed = |b: u32, i, d: i16| {
         let n = index_offset(at, i, get).ok_or(Error::Unresolved)?;
         u32::try_from(i64::from(b) + i64::from(n) + i64::from(d)).map_err(|_| Error::Overflow)
     };
@@ -125,12 +137,23 @@ pub(crate) fn layout(
             base: r,
             index,
             displacement,
-        } => indexed(base(r)?, index, displacement)?,
+        } => indexed(base(r)?, index, displacement.into())?,
+        M::AfterUpdate {
+            base: r,
+            index,
+            displacement,
+            ..
+        } => match index {
+            Some(i) => indexed(base(r)?, i, displacement)?,
+            None => base(r)?
+                .checked_add_signed(displacement.into())
+                .ok_or(Error::Overflow)?,
+        },
         M::ProgramCounterIndexed {
             base,
             index,
             displacement,
-        } => indexed(base, index, displacement)?,
+        } => indexed(base, index, displacement.into())?,
         M::Absolute(x) | M::ProgramCounterRelative(x) => x,
         M::StackFrame(_) => return Err(Error::Unsupported),
     };

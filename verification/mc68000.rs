@@ -22,7 +22,7 @@ const A: [AddressRegister; 8] = [A0, A1, A2, A3, A4, A5, A6, A7];
 mod extensions;
 pub(crate) use extensions::verify;
 
-fn pairs(mut pair: impl FnMut(u16, &[u16], I)) {
+pub(super) fn pairs(mut pair: impl FnMut(u16, &[u16], I)) {
     move_reverses_only_the_destination_fields(&mut pair);
     peripheral_register_direction(&mut pair);
     register_shifts_and_decimal_arithmetic(&mut pair);

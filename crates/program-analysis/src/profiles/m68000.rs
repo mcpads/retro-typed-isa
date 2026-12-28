@@ -53,11 +53,7 @@ pub(crate) fn index_offset(
 }
 
 pub(crate) fn step(r: Bank, bytes: u8) -> i32 {
-    if bytes == 1 && !matches!(r, Bank::Register(_)) {
-        2
-    } else {
-        bytes.into()
-    }
+    i32::from(r.operand_step(bytes))
 }
 
 fn source(ea: Ea, size: Size, at: Point, read: impl Fn(&L) -> Option<u32>) -> Option<u32> {
@@ -219,7 +215,7 @@ fn result(op: I, at: Point, read: impl Fn(&L) -> Option<u32>) -> Option<ResultBi
 
 // These instructions evaluate two distinct effective addresses in order.
 // A single read-modify-write destination updates its register only once.
-pub(crate) fn paired(op: I) -> Option<(Ea, Ea, Size)> {
+fn paired(op: I) -> Option<(Ea, Ea, Size)> {
     use I::*;
     let (pair, size) = match op {
         Move {
@@ -256,7 +252,7 @@ pub(crate) fn paired(op: I) -> Option<(Ea, Ea, Size)> {
     ))
 }
 
-pub(crate) fn auto_update(at: Point, ea: Ea, size: Size) -> Option<(Bank, i32)> {
+fn auto_update(at: Point, ea: Ea, size: Size) -> Option<(Bank, i32)> {
     let (register, sign) = match ea {
         Ea::AddressPostincrement(r) => (r, 1),
         Ea::AddressPredecrement(r) => (r, -1),

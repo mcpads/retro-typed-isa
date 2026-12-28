@@ -70,3 +70,45 @@ fn movem_mask_direction() {
         }
     }
 }
+
+// MC68000UM §§6.1.2, 6.3.7, original part. The 68010's extra
+// privilege requirement on MOVE from SR does not apply.
+#[test]
+fn first_word_selects_privilege_before_operand_evaluation() {
+    use m68000::{AnalysisPoint, Boundary, PrivilegeMode::*, SemanticError};
+    use typed_isa_core::{ControlAction, ControlBoundary, StaticSemantics};
+    let mut seen = [0usize; 3];
+    map::pairs(|word, _, expected| {
+        let privileged = matches!(
+            word,
+            0x007c | 0x027c | 0x0a7c | 0x46c0..=0x46ff | 0x4e60..=0x4e70 | 0x4e72 | 0x4e73
+        );
+        for mode in [User, Supervisor, Unknown] {
+            let at = AnalysisPoint::new(CodeLocation::new(0x1000), mode);
+            let result = Mc68000::semantics(&expected, &at);
+            if privileged && mode == Unknown {
+                assert!(
+                    matches!(result, Err(SemanticError::UnknownPrivilege)),
+                    "{word:04x}"
+                );
+                seen[0] += 1;
+            } else if let Err(SemanticError::UnalignedTarget { target }) = result {
+                assert_eq!(word & 0xf001, 0x6001, "{word:04x}");
+                assert_eq!(target, 0x1002u32.wrapping_add_signed(word as i8 as i32));
+                seen[1] += 1;
+            } else {
+                let violation = matches!(
+                    result.unwrap().control_flow.action,
+                    ControlAction::Boundary(ControlBoundary::Trap {
+                        kind: Boundary::PrivilegeViolation, resume: Some(point), ..
+                    }) if point == at
+                );
+                assert_eq!(violation, privileged && mode == User, "{word:04x} {mode:?}");
+                seen[2] += 1;
+            }
+        }
+    });
+    assert_eq!(seen[0], 3 + 53 + 16 + 3);
+    assert_eq!(seen[1], 16 * 128 * 3);
+    assert_eq!(seen.iter().sum::<usize>(), 45_816 * 3);
+}

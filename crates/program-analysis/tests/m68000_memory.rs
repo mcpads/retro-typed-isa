@@ -213,6 +213,10 @@ fn paired_operands_apply_each_update_in_order_including_repeated_registers() {
                     } else {
                         dst_base - step(dst, width)
                     };
+                    assert_ne!(
+                        actual[0].source.location, actual[1].source.location,
+                        "{word:04x}"
+                    );
                     assert_eq!(actual.len(), if cmp { 2 } else { 3 }, "{word:04x}");
                     assert_eq!(
                         (actual[0].source.kind, actual[0].bytes),
@@ -404,15 +408,11 @@ fn every_admitted_first_word_preserves_the_architectural_memory_inventory() {
             assert!(count > 0, "lost {source:?} at {word:04x}");
             let (current, remaining) = rest.split_at(count);
             rest = remaining;
-            if matches!(m.address, M::StackFrame(_)) && (source.kind == Write || word == 0x4e73) {
+            if matches!(m.address, M::StackFrame(_)) || word == 0x4e73 {
                 assert_eq!(count, 1);
                 assert_eq!(current[0].bytes, Err(Error::Unsupported));
                 continue;
             }
-            let repeated_read = source.kind == Read
-                && (word >> 9) & 7 == word & 7
-                && (matches!(word & 0xf138, 0xb108 | 0x9108 | 0xd108) && word & 0xc0 != 0xc0
-                    || matches!(word & 0xf1f8, 0xc108 | 0x8108));
             let actual: u32 = current
                 .iter()
                 .map(|o| {
@@ -423,11 +423,7 @@ fn every_admitted_first_word_preserves_the_architectural_memory_inventory() {
                 })
                 .sum();
             let expected = u32::from(m.element_count) * u32::from(m.element_byte_len);
-            assert_eq!(
-                actual,
-                expected * (1 + u32::from(repeated_read)),
-                "{word:04x}"
-            );
+            assert_eq!(actual, expected, "{word:04x}");
         }
         assert!(rest.is_empty(), "extra effect at {word:04x}");
         total += 1;
@@ -480,4 +476,141 @@ fn movep_lanes_stay_together_for_each_possible_address_register() {
         };
         assert_eq!(result, expected, "{byte:#x}");
     }
+}
+
+// Source (An)+ or -(An), destination (Am), (Am)+, -(Am), (d16,Am)
+// or (d8,Am,Xi). Force a transition across the word index sign bit.
+// A0.W and A0.L must see the same update as the base even if both are A0.
+#[test]
+fn move_uses_the_updated_base_and_index_in_all_memory_destinations() {
+    let mut tails = vec![
+        (2, None),
+        (3, None),
+        (4, None),
+        (5, Some(0x8000u16)),
+        (5, Some(0x7fff)),
+    ];
+    for xi in 0..16 {
+        for width in [0, 0x0800] {
+            for disp in [0x80, 0x7f] {
+                tails.push((6, Some(xi << 12 | width | disp)));
+            }
+        }
+    }
+    let mut count = 0;
+    for mode in [User, Supervisor] {
+        let addr = |r| {
+            if r == 7 && mode == User {
+                USP
+            } else {
+                physical(r)
+            }
+        };
+        for (size, bytes) in [(1, 1u32), (2, 4), (3, 2)] {
+            for src_mode in [3, 4] {
+                for src in 0..8 {
+                    let delta = step(src, bytes);
+                    let init = if src_mode == 3 {
+                        0x17fff & !(delta - 1)
+                    } else {
+                        0x18000
+                    };
+                    let first = if src_mode == 3 { init } else { init - delta };
+                    let new = if src_mode == 3 { init + delta } else { first };
+                    let before = |r| {
+                        if src == r {
+                            init
+                        } else {
+                            0x20000 + incoming(r)
+                        }
+                    };
+                    let after = |r| if src == r { new } else { before(r) };
+                    for dst in 0..8 {
+                        for &(dest_mode, ext) in &tails {
+                            let mut seeds = vec![(addr(src), init)];
+                            if src != dst {
+                                seeds.push((addr(dst), before(dst)));
+                            }
+                            let mut base = after(dst);
+                            let mut end = base;
+                            match (dest_mode, ext) {
+                                (2, None) => {}
+                                (3, None) => end += step(dst, bytes),
+                                (4, None) => {
+                                    base -= step(dst, bytes);
+                                    end = base;
+                                }
+                                (5, Some(d)) => {
+                                    base = base.wrapping_add_signed(i32::from(d as i16))
+                                }
+                                (6, Some(w)) => {
+                                    let i = (w >> 12) & 7;
+                                    let raw = if w & 0x8000 == 0 {
+                                        let value = 0x18010 + u32::from(i) * 8;
+                                        seeds.push((
+                                            L::DataRegister {
+                                                register: DataRegister::ALL[i as usize],
+                                                byte_len: 4,
+                                            },
+                                            value,
+                                        ));
+                                        value
+                                    } else {
+                                        if i != src && i != dst {
+                                            seeds.push((addr(i), before(i)));
+                                        }
+                                        after(i)
+                                    };
+                                    let index = if w & 0x0800 == 0 {
+                                        i32::from(raw as i16)
+                                    } else {
+                                        raw as i32
+                                    };
+                                    base = base.wrapping_add_signed(index + i32::from(w as i8));
+                                }
+                                _ => unreachable!(),
+                            }
+                            let word = size << 12 | dst << 9 | dest_mode << 6 | src_mode << 3 | src;
+                            let words = [word, ext.unwrap_or_default()];
+                            let a = facts(&words[..1 + usize::from(ext.is_some())], mode, &seeds);
+                            let ops = a.memory_operands(0).unwrap();
+                            let target = if bytes > 1 && base % 2 == 1 {
+                                Err(Error::Misaligned {
+                                    address: base,
+                                    alignment: 2,
+                                })
+                            } else {
+                                Ok(span(base, bytes))
+                            };
+                            assert_eq!(ops.len(), 2);
+                            assert_eq!(
+                                (ops[0].source.kind, ops[0].bytes),
+                                (Read, Ok(span(first, bytes)))
+                            );
+                            assert_eq!(
+                                (ops[1].source.kind, ops[1].bytes),
+                                (Write, target),
+                                "{words:04x?} {mode:?}"
+                            );
+                            assert_eq!(a.after(0, &addr(dst)).unwrap().constant, Some(end));
+                            if src != dst {
+                                assert_eq!(a.after(0, &addr(src)).unwrap().constant, Some(new));
+                            }
+                            count += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(count, 2 * 3 * 2 * 8 * 8 * (5 + 16 * 2 * 2));
+}
+
+#[test]
+fn repeated_predecrement_rejects_underflow_at_the_responsible_operand() {
+    // MOVE.L -(A0),-(A0). The first read is safe, only the write underflows.
+    let a = facts(&[0x2120], Supervisor, &[(physical(0), 4)]);
+    let ops = a.memory_operands(0).unwrap();
+    assert_eq!(ops[0].bytes, Ok(span(0, 4)));
+    assert_eq!(ops[1].bytes, Err(Error::Overflow));
 }

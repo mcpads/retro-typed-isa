@@ -142,4 +142,5 @@ fn nec_opcode_map() {
 }
 mod forms;
 mod interrupts;
+mod m68k_state;
 mod stack;
