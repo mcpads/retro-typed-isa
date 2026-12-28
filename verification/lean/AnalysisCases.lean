@@ -10,5 +10,6 @@ def main : IO Unit := do
   calls
   installation
   conditions
+  armGuard
   paths
   repeats
