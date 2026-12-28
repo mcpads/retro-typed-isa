@@ -1,4 +1,5 @@
 import Proofs.Arrival
+import Proofs.MipsControl
 import Proofs.LocalControl
 import AnalysisInputs.Common
 
@@ -32,15 +33,22 @@ private def sh : IO Unit := do
 private def vr : IO Unit := do
   for fr in [false,true] do
     for form in [:4] do
-      for k in [:10] do
-        -- No-op, two reads, two Compare writes, two Status writes,
-        -- missing slot, data and nested transfer.
-        let reg := match k with
-          | 3 | 4 => some 11
-          | 5 | 6 => some 12
-          | _ => none
-        let verdict := check true fr fr fr (frStep (k < 7) reg)
+      -- NOP, missing slot, data and a nested control transfer.
+      for k in [:4] do
+        let verdict := check true fr fr fr (frStep (k == 0) none)
         row "vr-arrival" [flag fr,form,k] [flag (verdict == .accepted)]
+      for write in [false,true] do
+        for wide in [false,true] do
+          let tag := 0x200 + 4 * flag write + flag wide
+          for rt in [:32] do
+            for rd in [:32] do
+              let word := MipsControl.transfer tag rt rd false
+              let result := match cp0Slot rd wide write fr with
+                | .accepted => [0]
+                | .unavailable => [1]
+                | .reserved => [2]
+                | .undefinedWidth r => [3,r]
+              row "vr-cp0-slot" [flag fr,form,flag write,flag wide,rt,rd] (word :: result)
 
 private def result : Option Target → List Nat
   | none => [0]

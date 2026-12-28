@@ -58,6 +58,38 @@ theorem preserve_fr (ok : Bool) (reg : Option Nat) (fr : Bool) :
   rw [taken]
   simp [frStep]
 
+-- NEC U10504E §§5.4 and 6.3, DMFC0/DMTC0 pp. 419–420.
+-- Zero denotes an unassigned register. A 32-bit register still has
+-- a doubleword wire spelling but no defined doubleword transfer.
+def cp0Bits (rd : Nat) : Nat :=
+  if rd = 2 ∨ rd = 3 ∨ rd = 4 ∨ rd = 8 ∨ rd = 10 ∨ rd = 14 ∨ rd = 20 ∨ rd = 30 then 64
+  else if rd ≤ 6 ∨ (8 ≤ rd ∧ rd ≤ 20) ∨ (26 ≤ rd ∧ rd ≤ 30) then 32
+  else 0
+
+inductive Cp0Arrival where
+  | accepted
+  | unavailable
+  | reserved
+  | undefinedWidth (rd : Nat)
+  deriving Repr, DecidableEq
+
+def cp0Slot (rd : Nat) (wide write fr : Bool) : Cp0Arrival :=
+  if cp0Bits rd = 0 then .reserved
+  else if cp0Bits rd < (if wide then 64 else 32) then .undefinedWidth rd
+  else if check true fr fr fr (frStep true (if write then some rd else none)) = .accepted
+       then .accepted else .unavailable
+
+theorem cp0_preserves (rd : Nat) (wide write fr : Bool) :
+    cp0Slot rd wide write fr = .accepted ↔
+      (if wide then 64 else 32) ≤ cp0Bits rd ∧ (write = false ∨ rd ≠ 12) := by
+  unfold cp0Slot
+  cases write <;> cases wide <;>
+    simp only [preserve_fr] <;> (repeat' split) <;> simp_all <;> omega
+
+theorem status_double (write fr : Bool) :
+    cp0Slot 12 true write fr = .undefinedWidth 12 := by
+  simp [cp0Slot, cp0Bits]
+
 -- ARM7TDMI BX. Architectural alignment is independent of the mode of
 -- the caller. Odd addresses specify a halfword, even addresses a word.
 inductive Target where

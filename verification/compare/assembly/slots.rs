@@ -96,60 +96,83 @@ fn sh(rows: &mut Rows) {
     }
 }
 
+const VR_PC: u64 = 0x8000_0000;
+
+fn vr_edge(form: u32) -> vr4300::Assembler {
+    use vr4300::{Assembler, EqualityCondition, GeneralRegister as Reg};
+    let mut asm = Assembler::new();
+    asm.label("target");
+    if form < 2 {
+        asm.equality_branch_to_label(
+            EqualityCondition::Equal,
+            form == 1,
+            Reg::T0,
+            Reg::T1,
+            "target",
+        );
+    } else {
+        asm.jump_to_label(form == 3, "target");
+    }
+    asm
+}
+
+// Check the diagnostic as well as the verdict. In particular an
+// undefined transfer cannot be accepted as a valid write with unknown FR.
+fn vr_result(asm: vr4300::Assembler, fr: vr4300::StatusFr) -> Vec<u32> {
+    use vr4300::{AssemblerError, SemanticError};
+    match asm.assemble(VR_PC, fr) {
+        Ok(_) => vec![0],
+        Err(AssemblerError::LocalControl(e)) => {
+            assert_eq!((e.site.source, e.site.target), (VR_PC, VR_PC));
+            assert_eq!(e.failure, Failure::UnavailableState);
+            vec![1]
+        }
+        Err(AssemblerError::Semantics(SemanticError::UndefinedCp0Doubleword { register })) => {
+            vec![3, u32::from(register.index())]
+        }
+        Err(other) => panic!("{fr:?} {other:?}"),
+    }
+}
+
 fn vr(rows: &mut Rows) {
-    use vr4300::{
-        Assembler, AssemblerError, EqualityCondition, GeneralRegister as Reg, StatusFr, decode_word,
-    };
-    const PC: u64 = 0x8000_0000;
+    use vr4300::{DecodeError, StatusFr, decode_word};
     for (bit, fr) in [StatusFr::Zero, StatusFr::One].into_iter().enumerate() {
         for form in 0..4 {
-            for k in 0..10 {
-                let mut asm = Assembler::new();
-                asm.label("target");
-                if form < 2 {
-                    asm.equality_branch_to_label(
-                        EqualityCondition::Equal,
-                        form == 1,
-                        Reg::T0,
-                        Reg::T1,
-                        "target",
-                    );
-                } else {
-                    asm.jump_to_label(form == 3, "target");
-                }
+            for k in 0..4 {
+                let mut asm = vr_edge(form);
                 match k {
-                    7 => {}
-                    8 => {
+                    0 => {
+                        asm.emit(decode_word(0, VR_PC + 4, fr).unwrap());
+                    }
+                    1 => {}
+                    2 => {
                         asm.data([0; 4]);
                     }
                     _ => {
-                        // MFC0 / DMFC0 Status, MTC0 / DMTC0 Compare or Status, JR ra.
-                        let word = match k {
-                            0 => 0,
-                            1 => 0x4008_6000,
-                            2 => 0x4028_6000,
-                            3 => 0x4088_5800,
-                            4 => 0x40a8_5800,
-                            5 => 0x4088_6000,
-                            6 => 0x40a8_6000,
-                            _ => 0x03e0_0008,
-                        };
-                        asm.emit(decode_word(word, PC + 4, fr).unwrap());
+                        asm.emit(decode_word(0x03e0_0008, VR_PC + 4, fr).unwrap());
                     }
                 }
-                let result = asm.assemble(PC, fr);
-                if let Err(e) = &result {
-                    let AssemblerError::LocalControl(e) = e else {
-                        panic!("{fr:?} {form} {k} {e:?}")
-                    };
-                    assert_eq!((e.site.source, e.site.target), (PC, PC));
-                    assert_eq!(e.failure, Failure::UnavailableState);
+                let verdict = vr_result(asm, fr);
+                assert!(matches!(verdict.as_slice(), [0] | [1]));
+                rows.check("vr-arrival", &[bit as u32, form, k], [1 - verdict[0]]);
+            }
+            for (selector, write, wide) in [(0, 0, 0), (1, 0, 1), (4, 1, 0), (5, 1, 1)] {
+                for rt in 0..32 {
+                    for rd in 0..32 {
+                        let args = [bit as u32, form, write, wide, rt, rd];
+                        let word = 0x4000_0000 | selector << 21 | rt << 16 | rd << 11;
+                        let result = match decode_word(word, VR_PC + 4, fr) {
+                            Err(DecodeError::ReservedWord { word: bad }) if bad == word => vec![2],
+                            Err(other) => panic!("{args:?} {other:?}"),
+                            Ok(i) => {
+                                let mut asm = vr_edge(form);
+                                asm.emit(i);
+                                vr_result(asm, fr)
+                            }
+                        };
+                        rows.check("vr-cp0-slot", &args, std::iter::once(word).chain(result));
+                    }
                 }
-                rows.check(
-                    "vr-arrival",
-                    &[bit as u32, form, k],
-                    [result.is_ok().into()],
-                );
             }
         }
     }

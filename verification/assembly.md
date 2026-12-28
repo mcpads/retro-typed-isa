@@ -88,7 +88,12 @@ the slot and the slot must supply the required successor. The
   FSCHG, FRCHG and LDS.
 - For both VR4300 FR profiles the same driver checks BEQ, BEQL, J and
   JAL with ordinary, absent, data and control slots. A taken likely
-  branch executes the slot. The [VR4300 harness](../crates/vr4300/src/semantics/arrival.rs)
+  branch executes the slot. For each branch and FR setting, cross
+  direction, width, rt and rd in 32,768 additional rows. [The slot
+  model](lean/Proofs/Arrival.lean) distinguishes a reserved selector,
+  an undefined doubleword transfer, a valid write that loses FR and a
+  preserved profile. In particular DMTC0 Status is undefined and MTC0
+  Status loses the profile. The [VR4300 harness](../crates/vr4300/src/semantics/arrival.rs)
   checks CP0 register classification, reads and writes across all five-bit
   register fields, both transfer widths and both FR profiles. See the
   [VR4300 manual](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf),
