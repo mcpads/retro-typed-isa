@@ -1247,7 +1247,8 @@ fn decode_vfpu_operands(
         OperandLayout::SourceVector => VfpuOperands::SourceVector { source: vs() },
         OperandLayout::ThreeMatrices => VfpuOperands::ThreeMatrices {
             destination: MatrixRegister::from_field((word & 0x7f) as u8),
-            left: MatrixRegister::from_field(((word >> 8) & 0x7f) as u8).vmmul_vs(),
+            left: MatrixRegister::from_field(((word >> 8) & 0x7f) as u8)
+                .vmmul_transpose(form.size()?)?,
             right: MatrixRegister::from_field(((word >> 16) & 0x7f) as u8),
         },
         OperandLayout::TwoMatrices => VfpuOperands::TwoMatrices {
@@ -1391,7 +1392,14 @@ fn encode_vfpu(instruction: &VfpuInstruction, address: u32) -> Result<u32, Encod
             left,
             right,
         } => {
-            word |= three_vfpu_fields(destination.index(), left.vmmul_vs().index(), right.index());
+            let vs = instruction
+                .form()
+                .size()
+                .and_then(|size| left.vmmul_transpose(size))
+                .ok_or(EncodeError::InvalidInstructionForm {
+                    reason: "VMMUL requires a matrix size",
+                })?;
+            word |= three_vfpu_fields(destination.index(), vs.index(), right.index());
         }
         VfpuOperands::TwoMatrices {
             destination,

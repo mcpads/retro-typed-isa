@@ -1,8 +1,9 @@
 //! Static Sony Allegrex instruction-set profile for PSP executable code.
 //!
-//! The normative sources are Sony Computer Entertainment's *ALLEGREX
-//! Instruction Manual*, [*FPU Instruction Manual*][fpu-manual], and *VFPU Instruction
-//! Manual*, all from PSP Hardware Manual Release 1.0.0. This crate covers the
+//! The normative sources are Sony Computer Entertainment's [*ALLEGREX
+//! Instruction Manual*][cpu-manual], [*FPU Instruction Manual*][fpu-manual], and
+//! [*VFPU Instruction Manual*][vfpu-manual] from PSP Hardware Manual Release
+//! 1.0.0. This crate covers the
 //! instruction encodings documented by those three manuals. It does not use an
 //! external disassembler as a completeness oracle.
 //!
@@ -10,6 +11,8 @@
 //! (ROUND, TRUNC, CEIL, FLOOR; pages 45, 52, 59, 63-64). Selectors 0x08-0x0B
 //! are unassigned in this profile.
 //!
+//! [cpu-manual]: https://github.com/Decompollaborate/rabbitizer/files/11356332/ALLEGREX-Instruction_Manual-English.pdf
+//! [vfpu-manual]: https://github.com/Decompollaborate/rabbitizer/files/11356335/VFPU-Instruction_Manual-English.pdf
 //! [fpu-manual]: https://github.com/Decompollaborate/rabbitizer/files/14950191/FPU-Instruction_Manual-English.pdf
 //!
 //! Instructions are fixed-width and serialize in the little-endian byte order

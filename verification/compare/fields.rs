@@ -39,8 +39,14 @@ fn matrices(rows: &mut Rows) {
                             .unwrap(),
                         );
                         let input = [size, bank, line, start, transposed];
-                        // YAPSPD p. 48 note 1, with size bits in the literal opcodes above.
-                        let vs = (start << 6) | ((1 - transposed) << 5) | (bank << 2) | line;
+                        // Sony VFPU pp. 211, 213, 215. Assign the original
+                        // IDX and FSL directly to their destination word bits.
+                        let position = if size == 3 {
+                            (line & 1) << 6 | line & 2 | start
+                        } else {
+                            (line >> 1) << 6 | (start << 1) | line & 1
+                        };
+                        let vs = position | ((1 - transposed) << 5) | (bank << 2);
                         let word = opcode | (vt << 16) | (vs << 8) | vd;
                         rows.check("vmmul", &input, [word]);
                         assert_eq!(allegrex::decode_word(word, 0).unwrap(), typed, "{input:?}");

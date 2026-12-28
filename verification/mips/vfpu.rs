@@ -35,9 +35,18 @@ fn matrix(word: u32, size: Size, d: u32, s: u32, t: u32) -> Option<Row> {
     let unsized_op = (word >> 16) as u16;
     let row = match (op, size) {
         (0, Pair | Triple | Quad) => {
-            // YAPSPD p. 48, note 1. Exchange M and E without
-            // interchanging the line and start fields.
-            let name = if s & 32 == 0 { s + 32 } else { s - 32 };
+            // Sony VFPU pp. 211, 213, 215. Read the operand name
+            // directly from the word using FSL and the IDX bits of VS.
+            let idx = s % 4;
+            let fsl = word >> 14 & 1;
+            let bank = s / 4 % 8;
+            let rxc = 1 - (s / 32 % 2);
+            let position = if size == Triple {
+                (idx % 2) * 64 + idx / 2 * 2 + fsl
+            } else {
+                (idx / 2) * 64 + 2 * fsl + idx % 2
+            };
+            let name = position + 32 * rxc + 4 * bank;
             (
                 MatrixMultiply,
                 Some(size),

@@ -3,38 +3,60 @@ come from the documented layouts. Each theorem relates an arbitrary
 word to *named* operands, so exchanging both directions is detectable. -/
 namespace CodecFields
 
-/- YAPSPD pp. 42, 43, 48 note 1. A matrix has a bank, a line, a start
-bit and a transpose bit. VMMUL changes only the transpose bit of VS. -/
+/- Sony VFPU Instruction Manual pp. 211, 213, 215. VMMUL encodes
+the transpose of the left matrix. RXC changes, and FSL exchanges
+places with one of the two IDX bits selected by the dimension. -/
+inductive Shape where
+  | pair | triple | quad
+
 def matrix (bank line : Nat) (start transposed : Bool) : Nat :=
   4*bank + line + (if start then 64 else 0) + (if transposed then 32 else 0)
 
-def leftField (name : Nat) : Nat :=
-  if name / 32 % 2 == 0 then name + 32 else name - 32
+def leftField (shape : Shape) (name : Nat) : Nat :=
+  let bank := name / 4 % 8
+  let fsl := name / 64 % 2
+  let rxc := name / 32 % 2 == 0
+  match shape with
+  | .triple => matrix bank (name / 2 % 2 * 2 + fsl) (name % 2 == 1) rxc
+  | .pair | .quad => matrix bank (2*fsl + name % 2) (name / 2 % 2 == 1) rxc
 
-theorem leftCoordinates (bank line : Nat) (start transposed : Bool)
-    (hb : bank < 8) (hl : line < 4) :
-    leftField (matrix bank line start transposed) = matrix bank line start (!transposed) := by
-  cases start <;> cases transposed <;> simp [matrix,leftField] <;> omega
+-- For a canonical matrix the start along either axis is a multiple
+-- of the stride (2, 1, 0). Their exchange preserves the physical block.
+def axis (shape : Shape) (offset : Bool) : Nat :=
+  if offset then match shape with | .pair => 2 | .triple => 1 | .quad => 0 else 0
 
-theorem leftInverse (name : Nat) (h : name < 128) :
-    leftField name < 128 ∧ leftField (leftField name) = name ∧
-    leftField name / 64 = name / 64 ∧ leftField name % 32 = name % 32 := by
-  unfold leftField
-  split <;> split <;> simp_all <;> omega
+theorem leftCoordinates (shape : Shape) (bank : Nat) (line start transposed : Bool)
+    (hb : bank < 8) (hq : shape = .quad → line = false ∧ start = false) :
+    leftField shape (matrix bank (axis shape line) start transposed) =
+      matrix bank (axis shape start) line (!transposed) := by
+  have all : ∀ b : Fin 8, leftField shape (matrix b.val (axis shape line) start transposed) =
+      matrix b.val (axis shape start) line (!transposed) := by
+    cases shape <;> cases line <;> cases start <;> cases transposed <;> simp_all <;> decide
+  exact all ⟨bank,hb⟩
 
-def multiply (d left t : Nat) (p q : Bool) :=
-  0xf0000000 + 65536*t + 256*leftField left + d +
+-- All seven-bit selectors, even the ones without a named matrix view.
+theorem leftInverse (shape : Shape) (name : Nat) (h : name < 128) :
+    leftField shape name < 128 ∧ leftField shape (leftField shape name) = name ∧
+    leftField shape name / 4 % 8 = name / 4 % 8 := by
+  have all : ∀ n : Fin 128, leftField shape n.val < 128 ∧
+      leftField shape (leftField shape n.val) = n.val ∧
+      leftField shape n.val / 4 % 8 = n.val / 4 % 8 := by
+    cases shape <;> decide
+  exact all ⟨name,h⟩
+
+def multiply (shape : Shape) (d left t : Nat) (p q : Bool) :=
+  0xf0000000 + 65536*t + 256*leftField shape left + d +
   (if p then 128 else 0) + (if q then 32768 else 0)
 
-theorem multiplyFields (d left t : Nat) (p q : Bool)
+theorem multiplyFields (shape : Shape) (d left t : Nat) (p q : Bool)
     (hd : d < 128) (hl : left < 128) (ht : t < 128) :
-    let w := multiply d left t p q
+    let w := multiply shape d left t p q
     w / 8388608 = 0x1e0 ∧ w / 65536 % 128 = t ∧
     w / 32768 % 2 = (if q then 1 else 0) ∧
-    leftField (w / 256 % 128) = left ∧
+    leftField shape (w / 256 % 128) = left ∧
     w / 128 % 2 = (if p then 1 else 0) ∧ w % 128 = d := by
-  obtain ⟨bound,inv,_⟩ := leftInverse left hl
-  have vs : multiply d left t p q / 256 % 128 = leftField left := by
+  obtain ⟨bound,inv,_⟩ := leftInverse shape left hl
+  have vs : multiply shape d left t p q / 256 % 128 = leftField shape left := by
     cases p <;> cases q <;> simp [multiply] <;> omega
   dsimp only
   rw [vs,inv]
@@ -42,18 +64,15 @@ theorem multiplyFields (d left t : Nat) (p q : Bool)
 
 -- Bind dimensions to their documented bits. The all-zero combination
 -- has no VMMUL spelling. No assumption about the physical lanes is needed.
-inductive Shape where
-  | pair | triple | quad
-
 def product (shape : Shape) (d left t : Nat) :=
   match shape with
-  | .pair => multiply d left t true false
-  | .triple => multiply d left t false true
-  | .quad => multiply d left t true true
+  | .pair => multiply shape d left t true false
+  | .triple => multiply shape d left t false true
+  | .quad => multiply shape d left t true true
 
 def productFields (w : Nat) (shape : Shape) (d left t : Nat) : Prop :=
   w / 8388608 = 0x1e0 ∧ w / 65536 % 128 = t ∧
-  leftField (w / 256 % 128) = left ∧ w % 128 = d ∧
+  leftField shape (w / 256 % 128) = left ∧ w % 128 = d ∧
   (w / 32768 % 2 * 2 + w / 128 % 2 =
     match shape with | .pair => 1 | .triple => 2 | .quad => 3)
 
@@ -62,17 +81,17 @@ theorem productIdentity (w : Nat) (shape : Shape) (d left t : Nat) :
       w = product shape d left t := by
   constructor
   · intro h
-    obtain ⟨bound,inv,_,_⟩ := leftInverse (w / 256 % 128) (by omega)
+    obtain ⟨bound,inv,_⟩ := leftInverse shape (w / 256 % 128) (by omega)
     obtain ⟨_,_,eq,_,_⟩ := h
     rw [eq] at inv bound
     cases shape <;> simp [product,multiply] at * <;> omega
   · rintro ⟨hd,hl,ht,rfl⟩
     cases shape
-    · have h := multiplyFields d left t true false hd hl ht
+    · have h := multiplyFields .pair d left t true false hd hl ht
       simp [product,productFields] at *; omega
-    · have h := multiplyFields d left t false true hd hl ht
+    · have h := multiplyFields .triple d left t false true hd hl ht
       simp [product,productFields] at *; omega
-    · have h := multiplyFields d left t true true hd hl ht
+    · have h := multiplyFields .quad d left t true true hd hl ht
       simp [product,productFields] at *; omega
 
 /- NEC VR4300 p. 565. C.cond.fmt compares fs and ft. Bits 10..6

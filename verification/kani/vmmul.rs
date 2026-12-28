@@ -1,6 +1,6 @@
-//! YAPSPD pp. 42–43 and p. 48 note 1. Derive byte positions from the
-//! printed matrix selector, including bit 6 (submatrix start). These
-//! properties concern the encoded fields, independent of lane overlap.
+//! Sony VFPU Instruction Manual pp. 211, 213, 215. Derive the
+//! operand and the second byte separately from the bank, orientation
+//! and the three position bits. The other two registers are arbitrary.
 use allegrex::{
     Instruction, MatrixRegister, VectorSize, VfpuForm, VfpuInstruction, VfpuOperands, VfpuOperation,
 };
@@ -9,12 +9,20 @@ fn check(size: VectorSize, d_flag: u8, s_flag: u8) {
     let vd = kani::any::<u8>() & 127;
     let vt = kani::any::<u8>() & 127;
     let bank = kani::any::<u8>() & 7;
-    let line = kani::any::<u8>() & 3;
+    let lo = u8::from(kani::any::<bool>());
+    let hi = u8::from(kani::any::<bool>());
+    let line = 2 * hi + lo;
     let start: bool = kani::any();
     let transposed: bool = kani::any();
     let slot = 64 * u8::from(start) + 4 * bank + line;
     let left = slot + if transposed { 32 } else { 0 };
-    let vs = slot + if transposed { 0 } else { 32 };
+    let fsl = u8::from(start);
+    let wire = if size == VectorSize::Triple {
+        lo * 64 + 2 * hi + fsl
+    } else {
+        hi * 64 + 2 * fsl + lo
+    };
+    let vs = wire + 4 * bank + if transposed { 0 } else { 32 };
     let form = VfpuForm::new(VfpuOperation::MatrixMultiply, Some(size)).unwrap();
     let op = VfpuInstruction::new(
         form,

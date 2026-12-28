@@ -248,28 +248,28 @@ fn vector_and_matrix_operand_classes() {
     }
 }
 
-// YAPSPD pp. 42–43, 48. Each entry pairs a named matrix register in
+// Sony VFPU pp. 211, 213, 215. Each entry pairs a matrix register in
 // bank zero with the VS field for VMMUL. Use all eight banks.
 #[test]
 fn vmmul_submatrix_positions() {
     let pair_sources = &[
         (0, 0x20),
-        (2, 0x22),
-        (0x40, 0x60),
+        (2, 0x60),
+        (0x40, 0x22),
         (0x42, 0x62),
         (0x20, 0),
-        (0x60, 0x40),
-        (0x22, 2),
+        (0x60, 2),
+        (0x22, 0x40),
         (0x62, 0x42),
     ];
     let triple_sources = &[
         (0, 0x20),
-        (1, 0x21),
-        (0x40, 0x60),
+        (1, 0x60),
+        (0x40, 0x21),
         (0x41, 0x61),
         (0x20, 0),
-        (0x60, 0x40),
-        (0x21, 1),
+        (0x60, 1),
+        (0x21, 0x40),
         (0x61, 0x41),
     ];
     for (base, size, sources) in [

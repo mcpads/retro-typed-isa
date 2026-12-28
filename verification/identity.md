@@ -64,7 +64,7 @@ absence of extra rows. Each family also has a symbolic encoding check.
 
 | Family | Stream and additional checks |
 | --- | --- |
-| [VMMUL](../crates/allegrex/tests/vmmul.rs) | 384 rows. All 128 left selectors for each of P, T and Q, with the other two banks distinct. Only VS bit 5 is inverted. [Kani core](kani/vmmul.rs) varies all three seven-bit selectors. This covers wire fields, including combinations outside canonical assembly spellings. |
+| [VMMUL](../crates/allegrex/tests/vmmul.rs) | 384 rows. All 128 left selectors for each of P, T and Q, with the other two banks distinct. VS transposes the block using the [Sony size rules](../reference/profiles/mips.md#allegrex). [Kani core](kani/vmmul.rs) varies all three seven-bit selectors. This covers wire fields, including combinations outside canonical assembly spellings. |
 | [PEXT5, PPAC5, PLZCW](../crates/r5900/tests/mmi_register_fields.rs) | 3,072 rows. For every register pair, check the selected source and reject all 31 nonzero values of the other source field. [Kani risc](kani/risc/identity.rs) checks all encoded register pairs. |
 | [VR4300 C.cond.fmt](../crates/vr4300/tests/profile_census.rs) | 32,768 rows. Two formats, 16 predicates, 32 × 32 register pairs. Check both FR modes and all 32 values of bits 10–6. [Kani risc](kani/risc/identity.rs) checks encoding, decoding and rejection over the same fields. |
 | [TLCS-900/H LDC](lean/Proofs/ControlRegisters.lean) | 12,288 rows. Three widths × eight compact registers × 256 control codes × two directions. [Kani variable](kani/variable/control.rs) fixes compact register 7 and checks each width separately. |

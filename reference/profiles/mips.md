@@ -251,15 +251,25 @@ cell. A transpose can denote the same cells in a different order. Keep distinct
 unsupported views unresolved. See [YAPSPD §4.5.1](https://uofw.github.io/upspd/docs/hardware/psp_doc.pdf#page=42)
 and the [alias cases](../../crates/allegrex/tests/vfpu_storage.rs).
 
-For VMMUL, `VfpuOperands::ThreeMatrices::left` names the assembly
-operand. VS in the word inverts bit 5 of that name and leaves the two
-start fields in place. `Location::VfpuMatrix` reports the encoded view
-read by the instruction. For example, `vmmul.p M100, M020, M200` is
-`0xF0082284`. The left operand has index `0x02` and VS selects `0x22`
-(E002). Changing M020 to M002 produces `0xF0086084`. See
-[YAPSPD p. 48, note 1](https://uofw.github.io/upspd/docs/hardware/psp_doc.pdf#page=48),
-[PSP binutils](https://github.com/pspdev/binutils-gdb/blob/1bf9b3f9be9d82cc89374ca916cd4e8e6115dcf8/gas/config/tc-mips.c#L6978-L6982)
-and the [word and storage cases](../../crates/allegrex/tests/vmmul.rs).
+**VMMUL.** `VfpuOperands::ThreeMatrices::left` is the left matrix in
+[Sony notation](https://github.com/Decompollaborate/rabbitizer/files/11356335/VFPU-Instruction_Manual-English.pdf#page=211)
+(pp. 211, 213, 215). The VS field and `Location::VfpuMatrix` refer to the
+transpose. `MatrixRegister::vmmul_transpose(size)` flips RXC and swaps
+FSL with the high IDX bit for P and Q or the low IDX bit for T. This
+keeps the same cells in the [register file](https://github.com/Decompollaborate/rabbitizer/files/11356333/VFPU-Users_Manual-English.pdf#page=13).
+The operation is its own inverse. There is no scalar form.
+
+| Instruction in Sony notation | VS view | Word |
+| --- | --- | --- |
+| `vmmul.p M100, M020, M200` | E020 | `0xF0086084` |
+| `vmmul.p M100, M002, M200` | E002 | `0xF0082284` |
+
+[PSPDEV GNU as](https://github.com/pspdev/binutils-gdb/blob/1bf9b3f9be9d82cc89374ca916cd4e8e6115dcf8/gas/config/tc-mips.c#L6978-L6982)
+only flips RXC. To reproduce its bytes from a GNU left operand of index
+`n`, use `MatrixRegister::new(n ^ 0x20)?.vmmul_transpose(size)?` as
+`left`. For example, its M020 in the first row produces the second word.
+[Tests](../../crates/allegrex/tests/vmmul.rs) check both the typed
+operands and the physical cells read by each word.
 
 The documented store forms include SVL.Q and SVR.Q. The profile does
 not decode LVL.Q or LVR.Q. [PSPDEV](https://pspdev.github.io/vfpu-docs/#lvlq)

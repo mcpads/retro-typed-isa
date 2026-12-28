@@ -52,11 +52,24 @@ impl MatrixRegister {
         self.0
     }
 
-    /// Performs the from field operation.
-    // YAPSPD p. 48, note 1. The conversion between VMMUL's assembly
-    // operand and VS is its own inverse. Keep both start fields intact.
-    pub(crate) const fn vmmul_vs(self) -> Self {
-        Self(self.0 ^ 0x20)
+    /// Converts between a VMMUL left operand and its transposed VS field.
+    ///
+    /// The same conversion works in either direction. It preserves all seven
+    /// bits of information, including for selectors without a named matrix
+    /// view. A single element has no VMMUL form.
+    pub const fn vmmul_transpose(self, size: VectorSize) -> Option<Self> {
+        // Sony VFPU pp. 211, 213, 215. Exchange FSL and the size-specific
+        // IDX bit so that flipping RXC keeps the same physical submatrix.
+        let idx = match size {
+            VectorSize::Pair | VectorSize::Quad => 0x02,
+            VectorSize::Triple => 0x01,
+            VectorSize::Single => return None,
+        };
+        let mut field = self.0 ^ 0x20;
+        if (field & 0x40 != 0) != (field & idx != 0) {
+            field ^= 0x40 | idx;
+        }
+        Some(Self(field))
     }
 
     pub(crate) const fn from_field(index: u8) -> Self {
@@ -943,8 +956,8 @@ pub enum VfpuOperands {
     ThreeMatrices {
         /// The destination operand.
         destination: MatrixRegister,
-        /// The left matrix as written in assembly. VMMUL inverts bit 5
-        /// in the VS field, which selects the matrix view actually read.
+        /// The left matrix in Sony assembly notation. Its transpose is
+        /// the VS field. See [`MatrixRegister::vmmul_transpose`].
         left: MatrixRegister,
         /// The right source register.
         right: MatrixRegister,

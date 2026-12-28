@@ -1590,13 +1590,9 @@ fn vfpu_accesses(
             left,
             right,
         } => {
-            // The read uses the encoded VS view. The assembly name alone
-            // can select a different set of cells for an off-axis matrix.
-            read(
-                accesses,
-                vfpu_matrix(left.vmmul_vs(), size),
-                AccessOccurrence::Always,
-            );
+            // Report the encoded orientation of the same physical submatrix.
+            let vs = left.vmmul_transpose(size).expect("VMMUL has a matrix size");
+            read(accesses, vfpu_matrix(vs, size), AccessOccurrence::Always);
             read(
                 accesses,
                 vfpu_matrix(*right, size),
