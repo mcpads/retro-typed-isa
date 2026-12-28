@@ -1212,17 +1212,11 @@ fn decode_vfpu_operands(
             }
         }
         OperandLayout::SourceVector => VfpuOperands::SourceVector { source: vs() },
-        OperandLayout::ThreeMatrices => {
-            let size = form.size()?;
-            VfpuOperands::ThreeMatrices {
-                destination: MatrixRegister::from_field((word & 0x7f) as u8),
-                left: MatrixRegister::from_field(decode_transposed_matrix(
-                    ((word >> 8) & 0x7f) as u8,
-                    size,
-                )),
-                right: MatrixRegister::from_field(((word >> 16) & 0x7f) as u8),
-            }
-        }
+        OperandLayout::ThreeMatrices => VfpuOperands::ThreeMatrices {
+            destination: MatrixRegister::from_field((word & 0x7f) as u8),
+            left: MatrixRegister::from_field(((word >> 8) & 0x7f) as u8).vmmul_vs(),
+            right: MatrixRegister::from_field(((word >> 16) & 0x7f) as u8),
+        },
         OperandLayout::TwoMatrices => VfpuOperands::TwoMatrices {
             destination: MatrixRegister::from_field((word & 0x7f) as u8),
             source: MatrixRegister::from_field(((word >> 8) & 0x7f) as u8),
@@ -1364,17 +1358,7 @@ fn encode_vfpu(instruction: &VfpuInstruction, address: u32) -> Result<u32, Encod
             left,
             right,
         } => {
-            let size = instruction
-                .form()
-                .size()
-                .ok_or(EncodeError::InvalidInstructionForm {
-                    reason: "matrix multiply has no matrix size",
-                })?;
-            word |= three_vfpu_fields(
-                destination.index(),
-                encode_transposed_matrix(left.index(), size),
-                right.index(),
-            );
+            word |= three_vfpu_fields(destination.index(), left.vmmul_vs().index(), right.index());
         }
         VfpuOperands::TwoMatrices {
             destination,
@@ -1670,23 +1654,6 @@ fn fpu_word(format: u8, ft: u8, fs: u8, fd: u8, function: u8) -> u32 {
 
 fn three_vfpu_fields(destination: u8, left: u8, right: u8) -> u32 {
     u32::from(right) << 16 | u32::from(left) << 8 | u32::from(destination)
-}
-
-fn encode_transposed_matrix(index: u8, size: VectorSize) -> u8 {
-    transpose_matrix_bits(index, size)
-}
-
-fn decode_transposed_matrix(index: u8, size: VectorSize) -> u8 {
-    transpose_matrix_bits(index, size)
-}
-
-fn transpose_matrix_bits(mut index: u8, size: VectorSize) -> u8 {
-    index ^= 1 << 5;
-    let index_bit = if size == VectorSize::Triple { 0 } else { 1 };
-    let field_select = (index >> 6) & 1;
-    let index_select = (index >> index_bit) & 1;
-    index = (index & !(1 << 6) & !(1 << index_bit)) | index_select << 6 | field_select << index_bit;
-    index
 }
 
 fn checked_decode_location(location: crate::CodeLocation) -> Result<u32, DecodeError> {

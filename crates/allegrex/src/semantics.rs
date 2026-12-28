@@ -1536,7 +1536,13 @@ fn vfpu_accesses(
             left,
             right,
         } => {
-            read(accesses, vfpu_matrix(*left, size), AccessOccurrence::Always);
+            // The read uses the encoded VS view. The assembly name alone
+            // can select a different set of cells for an off-axis matrix.
+            read(
+                accesses,
+                vfpu_matrix(left.vmmul_vs(), size),
+                AccessOccurrence::Always,
+            );
             read(
                 accesses,
                 vfpu_matrix(*right, size),

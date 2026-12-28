@@ -53,6 +53,12 @@ impl MatrixRegister {
     }
 
     /// Performs the from field operation.
+    // YAPSPD p. 48, note 1. The conversion between VMMUL's assembly
+    // operand and VS is its own inverse. Keep both start fields intact.
+    pub(crate) const fn vmmul_vs(self) -> Self {
+        Self(self.0 ^ 0x20)
+    }
+
     pub(crate) const fn from_field(index: u8) -> Self {
         debug_assert!(index < 128);
         Self(index)
@@ -937,7 +943,8 @@ pub enum VfpuOperands {
     ThreeMatrices {
         /// The destination operand.
         destination: MatrixRegister,
-        /// The left source register.
+        /// The left matrix as written in assembly. VMMUL inverts bit 5
+        /// in the VS field, which selects the matrix view actually read.
         left: MatrixRegister,
         /// The right source register.
         right: MatrixRegister,
