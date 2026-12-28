@@ -996,8 +996,8 @@ fn decode_float_special(opcode: u16, n: u8, m: u8, fpscr: FpscrState) -> Decoded
         0x6 => decode_double_unary(opcode, n, |drn| Instruction::FsqrtDouble { drn }),
         0x8 if single => known(Instruction::Fldi0 { frn: fr }),
         0x9 if single => known(Instruction::Fldi1 { frn: fr }),
-        0xA if !single => decode_double_unary(opcode, n, |drm| Instruction::Fcnvds { drm }),
-        0xB if !single => decode_double_unary(opcode, n, |drn| Instruction::Fcnvsd { drn }),
+        0xA if !single => decode_double_unary(opcode, n, |drn| Instruction::Fcnvsd { drn }),
+        0xB if !single => decode_double_unary(opcode, n, |drm| Instruction::Fcnvds { drm }),
         0xE if single => known(Instruction::Fipr {
             fvm: VectorRegister::from_field(n & 0x3),
             fvn: VectorRegister::from_field(n >> 2),
