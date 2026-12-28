@@ -1010,14 +1010,51 @@ macro_rules! define_forms {
                 }
             }
 
+            // Each primary opcode occupies one contiguous range of ALL.
+            // Check this invariant even in builds that never run the tests.
+            const OFFSETS: [usize; 65] = {
+                let mut offsets = [0; 65];
+                let mut i = 0;
+                while i < Self::ALL.len() {
+                    let d = Self::ALL[i].definition();
+                    assert!(d.mask >> 26 == 63 && d.bits & !d.mask == 0);
+                    if i > 0 {
+                        assert!(Self::ALL[i - 1].definition().bits >> 26 <= d.bits >> 26);
+                    }
+                    offsets[(d.bits >> 26) as usize + 1] += 1;
+                    i += 1;
+                }
+                let mut op = 1;
+                while op <= 64 {
+                    offsets[op] += offsets[op - 1];
+                    op += 1;
+                }
+                offsets
+            };
+
+            fn candidates(op: usize) -> &'static [Self] {
+                &Self::ALL[Self::OFFSETS[op]..Self::OFFSETS[op + 1]]
+            }
+
             pub(crate) fn detect(word: u32) -> Option<Self> {
-                Self::ALL.into_iter().find(|form| {
+                Self::candidates((word >> 26) as usize).iter().copied().find(|form| {
                     let definition = form.definition();
                     word & definition.mask == definition.bits
                 })
             }
         }
     };
+}
+
+#[test]
+fn primary_ranges_preserve_decode_priority() {
+    for opcode in 0..64 {
+        let expected: Vec<_> = InstructionForm::ALL
+            .into_iter()
+            .filter(|form| (form.definition().bits >> 26) as usize == opcode)
+            .collect();
+        assert_eq!(InstructionForm::candidates(opcode), expected);
+    }
 }
 
 define_forms! {
