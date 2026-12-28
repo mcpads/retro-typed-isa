@@ -1,6 +1,7 @@
 import AnalysisInputs.Common
 import Proofs.CodecFields
 import Proofs.ControlRegisters
+import Proofs.MipsControl
 
 open AnalysisInputs CodecFields
 
@@ -33,3 +34,14 @@ def main : IO Unit := do
         for toControl in [true,false] do
           row "tlcs-ldc" [width,r,cr,flag toControl]
             [primary+r, if toControl then 0x2e else 0x2f, cr, flag (ControlRegisters.admits width cr)]
+  for rt in [:32] do
+    for rd in [:32] do
+      for write in [false, true] do
+        let ps1 := MipsControl.transfer (if write then 0x204 else 0x200) rt rd false
+        row "ps1-cop0" [rt, rd, flag write]
+          [ps1, flag (MipsControl.ps1Traps rd), flag (MipsControl.ps1Present rd),
+           flag (MipsControl.ps1Writable rd)]
+        for interlock in [false, true] do
+          let ee := MipsControl.transfer (if write then 0x246 else 0x242) rt rd interlock
+          row "ee-vu0" [rt, rd, flag write, flag interlock]
+            [ee, flag (MipsControl.possible write rd)]

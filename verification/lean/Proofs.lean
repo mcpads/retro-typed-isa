@@ -29,6 +29,7 @@ import Proofs.Lanes
 import Proofs.Literal
 import Proofs.LocalControl
 import Proofs.Machine
+import Proofs.MipsControl
 import Proofs.MipsJump
 import Proofs.MipsSlot
 import Proofs.Multiple

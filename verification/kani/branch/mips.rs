@@ -118,3 +118,32 @@ fn lowering() {
     assert_eq!(psx_r3000a::encode_word(&a, pc).is_ok(), reachable);
     assert_eq!(allegrex::encode_word(&b, pc).is_ok(), reachable);
 }
+
+// PSX-SPX COP0 exception handling. The low 11 bits are fixed. An
+// inert high selector is encodable even though MFC0 cannot change rt.
+#[kani::proof]
+#[kani::unwind(5)]
+fn ps1_cop0_selectors() {
+    let n = kani::any::<u8>() & 31;
+    let rt = P::new(n).unwrap();
+    let rd = kani::any::<u8>() & 31;
+    let write: bool = kani::any();
+    let typed = if write {
+        Ps1::Mtc0 { rt, rd }
+    } else {
+        Ps1::Mfc0 { rt, rd }
+    };
+    let bytes = [0, rd * 8, n + if write { 128 } else { 0 }, 0x40];
+    let word = u32::from_le_bytes(bytes);
+    let encoded = psx_r3000a::encode_word(&typed, 0);
+    let decoded = psx_r3000a::decode_word(word, 0);
+    if matches!(rd,3|5..=9|11..=31) {
+        assert_eq!(encoded.unwrap(), word);
+        assert_eq!(decoded.unwrap(), typed);
+    } else {
+        assert!(encoded.is_err());
+        assert!(decoded.is_err());
+    }
+    let unused = (kani::any::<u32>() & 2047).max(1);
+    assert!(psx_r3000a::decode_word(word + unused, 0).is_err());
+}

@@ -1,4 +1,6 @@
 //! Each stream input names the instruction independently of its machine word.
+#[path = "fields/mips_control.rs"]
+mod mips_control;
 mod rows;
 #[path = "../predicates/tlcs.rs"]
 mod tlcs;
@@ -182,5 +184,6 @@ fn main() {
     compares(&mut rows);
     registers(&mut rows);
     control_registers(&mut rows);
+    mips_control::transfers(&mut rows);
     rows.finish("codec field");
 }
