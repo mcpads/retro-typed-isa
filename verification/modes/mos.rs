@@ -175,3 +175,5 @@ fn wdc_immediate_extent_and_bank_fields() {
 }
 mod fields;
 mod hudson_state;
+
+mod wdc_state;

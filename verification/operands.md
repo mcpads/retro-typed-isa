@@ -15,7 +15,7 @@ can miss a change to the other.
 | [SM83 and Z80](modes/byte.rs) | Vary literals and relative fields under the documented primary and prefix tables. Include signed IX/IY offsets, indexed CB selectors and displaced immediates. [Z80 ports and BIT](../crates/z80/tests/port_and_bit_fields.rs) have separate effect checks. |
 | [RP2A03](modes/mos.rs) | Each physical opcode with every literal of its width. For undocumented selectors retained by opcode, compare the public mnemonic and mode with the independent table as well. |
 | [HuC6280](modes/mos.rs) | Each non-block encoding with all literal bytes. Five block transfers use [symbolic source, destination and length](kani/variable/classic.rs) in `kani variable`. [T-state tests](modes/mos/hudson_state.rs) include the incoming clear, set and unknown cases. |
-| [W65C816](sweep/wdc.rs) | All immediate, address and bank byte combinations in each of the four M/X profiles. [Length tests](modes/mos.rs) also present extra bytes to narrow modes. |
+| [W65C816](sweep/wdc.rs) | All immediate, address and bank byte combinations in each of the four M/X profiles. [Length tests](modes/mos.rs) also present extra bytes to narrow modes. [Status changes](modes/mos/wdc_state.rs) cross both REP and SEP, all 256 masks, five entry modes and every variable-width immediate with a NOP suffix. |
 
 The [typed products](modes/mos/fields.rs) cross mnemonic, addressing mode
 and operand variant from the manual tables. These include illegal tuples
