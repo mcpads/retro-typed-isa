@@ -5,6 +5,7 @@ mod multiple;
 mod rows;
 mod stack;
 mod superh;
+mod vfpu;
 
 use rows::Rows;
 use typed_isa_core::{AccessKind, AccessOccurrence, LocationAccess};
@@ -26,5 +27,6 @@ fn main() {
     superh::compare(&mut rows);
     multiple::compare(&mut rows);
     interrupts::compare(&mut rows);
+    vfpu::compare(&mut rows);
     rows.finish("effects");
 }

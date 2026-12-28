@@ -1,4 +1,4 @@
-// PSPDEV VFPU register file diagrams and YAPSPD §4.5.1.
+// Sony VFPU User's Manual §§8.1 and 8.3.
 // The names below use matrix, column, row order.
 use allegrex::{
     Allegrex, Location as L, MatrixRegister,
@@ -64,7 +64,23 @@ fn matrix_transposition_preserves_storage_and_submatrices_can_overlap() {
 #[test]
 fn unsupported_views_do_not_prove_disjointness() {
     check(matrix(1, Pair), vector(0, Single), Unknown);
-    check(vector(0x40, Quad), vector(0, Single), Unknown);
+    check(matrix(0x40, Quad), vector(0, Single), Unknown);
     check(lane(0, Pair, W), vector(0, Single), Unknown);
     check(matrix(0, Single), vector(0, Single), Unknown);
+}
+
+#[test]
+fn high_quad_selectors_rotate_the_same_four_cells() {
+    // Sony VFPU User's Manual §§8.1, 8.3.2. C002, R020, C732, R723.
+    for (id, expected) in [
+        (64, [64, 96, 0, 32]),
+        (96, [2, 3, 0, 1]),
+        (95, [95, 127, 31, 63]),
+        (127, [126, 127, 124, 125]),
+    ] {
+        check(vector(id, Quad), vector(id - 64, Quad), Same);
+        for (component, scalar) in [X, Y, Z, W].into_iter().zip(expected) {
+            check(lane(id, Quad, component), vector(scalar, Single), Same);
+        }
+    }
 }

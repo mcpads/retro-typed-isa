@@ -245,44 +245,9 @@ delay-slot execution or annulment. A point after an unanalyzed delay slot carrie
 unknown prefix context until sequence analysis composes the slot. A conventional
 jump through the link register is not a dedicated return instruction.
 
-**VFPU storage.** Compare canonical scalar, lane, vector and matrix views by the
-cells they name in the eight 4×4 blocks. A row and column can intersect in one
-cell. A transpose can denote the same cells in a different order. Keep distinct
-unsupported views unresolved. See [YAPSPD §4.5.1](https://uofw.github.io/upspd/docs/hardware/psp_doc.pdf#page=42)
-and the [alias cases](../../crates/allegrex/tests/vfpu_storage.rs).
-
-**VMMUL.** `VfpuOperands::ThreeMatrices::left` is the left matrix in
-[Sony notation](https://github.com/Decompollaborate/rabbitizer/files/11356335/VFPU-Instruction_Manual-English.pdf#page=211)
-(pp. 211, 213, 215). The VS field and `Location::VfpuMatrix` refer to the
-transpose. `MatrixRegister::vmmul_transpose(size)` flips RXC and swaps
-FSL with the high IDX bit for P and Q or the low IDX bit for T. This
-keeps the same cells in the [register file](https://github.com/Decompollaborate/rabbitizer/files/11356333/VFPU-Users_Manual-English.pdf#page=13).
-The operation is its own inverse. There is no scalar form.
-
-| Instruction in Sony notation | VS view | Word |
-| --- | --- | --- |
-| `vmmul.p M100, M020, M200` | E020 | `0xF0086084` |
-| `vmmul.p M100, M002, M200` | E002 | `0xF0082284` |
-
-[PSPDEV GNU as](https://github.com/pspdev/binutils-gdb/blob/1bf9b3f9be9d82cc89374ca916cd4e8e6115dcf8/gas/config/tc-mips.c#L6978-L6982)
-only flips RXC. To reproduce its bytes from a GNU left operand of index
-`n`, use `MatrixRegister::new(n ^ 0x20)?.vmmul_transpose(size)?` as
-`left`. For example, its M020 in the first row produces the second word.
-[Tests](../../crates/allegrex/tests/vmmul.rs) check both the typed
-operands and the physical cells read by each word.
-
-The documented store forms include SVL.Q and SVR.Q. The profile does
-not decode LVL.Q or LVR.Q. [PSPDEV](https://pspdev.github.io/vfpu-docs/#lvlq)
-also reports model-dependent FPU side effects for these loads. No
-ordinary load or uniform register effect is assumed for those encodings.
-
-Each [operand](../../crates/allegrex/tests/vfpu_views.rs) has its own shape.
-Apply the destination mask to the scalar result of VDOT or the expanded
-result of VH2F. VHDP and VHTFM supply the last coordinate implicitly.
-VCMP writes active result bits and bits 4 and 5. VCMOV selector 6 tests
-each lane's bit. Selector 7 retains its encoding and yields
-`SemanticError::UnspecifiedMoveCondition`. See the [PSPDEV operation descriptions](https://pspdev.github.io/vfpu-docs/)
-and [predicate tests](../../crates/allegrex/tests/vfpu_predicates.rs).
+See [VFPU register views and restrictions](allegrex-vfpu.md) for
+rotated quads, repeat instruction overlaps, VHTFM destinations,
+the VMMUL operand convention and prefix-sensitive component reads.
 
 **References and classification.** Direct branches and jumps form code targets;
 memory operations remain symbolic ISA accesses unless a separate value-analysis

@@ -395,7 +395,7 @@ fn manual_prohibited_prefix_combinations_fail_closed() {
         source: SourcePrefixState::Known([constant; 4]),
         ..VfpuPrefixState::inactive()
     };
-    let matrix_multiply = decode_word(0xf000_0080, ADDRESS).unwrap(); // vmmul.p
+    let matrix_multiply = decode_word(0xf008_2480, ADDRESS).unwrap(); // vmmul.p
     assert!(matches!(
         Allegrex::semantics(&matrix_multiply, &AnalysisPoint::new(ADDRESS, prefixes)),
         Err(SemanticError::ProhibitedPrefix {

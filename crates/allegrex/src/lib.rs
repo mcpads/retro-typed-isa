@@ -5,12 +5,14 @@
 //! [*VFPU Instruction Manual*][vfpu-manual] from PSP Hardware Manual Release
 //! 1.0.0. This crate covers the
 //! instruction encodings documented by those three manuals. It does not use an
-//! external disassembler as a completeness oracle.
+//! external disassembler as a completeness oracle. Operand restrictions
+//! and register views also use the [*VFPU User's Manual*][views-manual].
 //!
 //! The FPU manual's fixed word conversions use function selectors 0x0C-0x0F
 //! (ROUND, TRUNC, CEIL, FLOOR; pages 45, 52, 59, 63-64). Selectors 0x08-0x0B
 //! are unassigned in this profile.
 //!
+//! [views-manual]: https://github.com/Decompollaborate/rabbitizer/files/11356333/VFPU-Users_Manual-English.pdf
 //! [cpu-manual]: https://github.com/Decompollaborate/rabbitizer/files/11356332/ALLEGREX-Instruction_Manual-English.pdf
 //! [vfpu-manual]: https://github.com/Decompollaborate/rabbitizer/files/11356335/VFPU-Instruction_Manual-English.pdf
 //! [fpu-manual]: https://github.com/Decompollaborate/rabbitizer/files/14950191/FPU-Instruction_Manual-English.pdf

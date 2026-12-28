@@ -50,7 +50,7 @@ Rejection alone says nothing about a chip's response.
 | [Gekko and 750CL](powerpc.rs) | [Primary fields](powerpc/primary.rs), [extended forms](powerpc/extended.rs), floating forms and quantized offsets. Branches use a nonzero CIA near wrap. [Special registers](powerpc/spr.rs) distinguish the two profiles. |
 | [PSX R3000A](mips/psx.rs) | All 64 primary opcodes. [GTE](mips/gte.rs) retains ignored bits. [Port tests](../crates/psx-r3000a/tests/source_semantics.rs) vary command modifiers separately. |
 | [VR4300 FR=0 and FR=1](mips/vr4300.rs) | 63 primary opcodes plus [COP1](modes/vr.rs). Pairing depends on operand width and operation. Odd singles remain reachable in FR=0. |
-| [Allegrex](mips/allegrex.rs) | CPU, [VFPU](mips/vfpu.rs) and [COP1](modes/cop1.rs) partitions. The wire checks include fields outside canonical assembly syntax. |
+| [Allegrex](mips/allegrex.rs) | CPU, [VFPU](mips/vfpu.rs) and [COP1](modes/cop1.rs) partitions plus [repeat operands](effects.md#allegrex-vfpu). The wire checks include fields outside canonical assembly syntax. |
 | [R5900](mips/ee.rs) | 62 primary opcodes plus [COP1](modes/cop1.rs) and [VU0 macros](modes/vu.rs). Control-register direction and interlock are separate inputs. |
 
 The [MIPS driver](mips.rs) puts jumps at a region boundary. Its PC,

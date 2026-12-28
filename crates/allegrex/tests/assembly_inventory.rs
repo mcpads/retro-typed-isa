@@ -79,10 +79,10 @@ fn control_checks_do_not_require_unrelated_vfpu_storage_context() {
     // Sony VFPU vmmul.p and vabs.p have restrictions on consumed prefixes.
     // Assembly does not assert prefix state or certify those storage effects.
     let mut asm = Assembler::new();
-    asm.emit(decode_word(0xf000_0080, 0x1000).unwrap())
+    asm.emit(decode_word(0xf008_2480, 0x1000).unwrap())
         .emit(decode_word(0xd001_0080, 0x1004).unwrap());
     assert_eq!(
         asm.assemble(0x1000).unwrap().bytes(),
-        [0x80, 0, 0, 0xf0, 0x80, 0, 1, 0xd0]
+        [0x80, 0x24, 0x08, 0xf0, 0x80, 0, 1, 0xd0]
     );
 }

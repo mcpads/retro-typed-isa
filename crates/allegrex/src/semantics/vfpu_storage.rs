@@ -1,5 +1,5 @@
-//! Physical VFPU aliases. See the PSPDEV VFPU register file diagrams
-//! and YAPSPD §4.5.1. A bit denotes one 32-bit cell of the eight 4x4
+//! Physical VFPU aliases per Sony VFPU User's Manual §§8.1 and 8.3.
+//! A bit denotes one 32-bit cell of the eight 4x4
 //! matrices, numbered by matrix, row and column. No lane wraps into
 //! another matrix. Noncanonical views have no assumed hardware mapping.
 
@@ -43,8 +43,9 @@ fn cells(location: &Location) -> Option<u128> {
         Single => id >> 5,
         Pair => (id >> 6) * 2,
         Triple => id >> 6,
-        Quad if id < 64 => 0,
-        Quad => return None,
+        Quad if matrix && id >= 64 => return None,
+        // Quad vectors can begin at cell two and wrap in the same line.
+        Quad => (id >> 6) * 2,
     };
     let lines = if matrix {
         match (size, fixed) {
@@ -59,9 +60,132 @@ fn cells(location: &Location) -> Option<u128> {
     let mut bits = 0;
     for line in fixed..fixed + lines {
         for pos in first..first + count {
+            let pos = pos % 4;
             let (row, col) = if transposed { (line, pos) } else { (pos, line) };
             bits |= 1u128 << (block * 16 + row * 4 + col);
         }
     }
     Some(bits)
+}
+
+// Sony VFPU User's Manual §§5.5.1–2 and the repeat instructions in
+// the latency table. Check the named views, irrespective of prefixes.
+// Equal physical sets alone cannot establish the same access direction.
+pub(super) fn validate_repeat(
+    instruction: &super::VfpuInstruction,
+) -> Result<(), super::SemanticError> {
+    use super::{SemanticError, VfpuOperands as O, VfpuOperation::*, vfpu_matrix, vfpu_vector};
+
+    let form = instruction.form();
+    let operation = form.operation();
+    let Some(size @ (VectorSize::Pair | VectorSize::Triple | VectorSize::Quad)) = form.size()
+    else {
+        return Ok(());
+    };
+    let mask =
+        |view| cells(&view).ok_or(SemanticError::UnresolvedVfpuRepeatView { operation, view });
+    let check = |destination: Location, input: Location| {
+        // These eleven forms prohibit even an identical source/destination.
+        let strict = matches!(
+            operation,
+            MatrixMultiply
+                | Transform2
+                | Transform3
+                | Transform4
+                | HomogeneousTransform2
+                | HomogeneousTransform3
+                | HomogeneousTransform4
+                | CrossProductQuaternion
+                | QuaternionMultiply
+        );
+        if mask(destination)? & mask(input)? != 0 && (strict || input != destination) {
+            return Err(SemanticError::VfpuRepeatOverlap {
+                operation,
+                destination,
+                input,
+            });
+        }
+        Ok(())
+    };
+    let vector = |r| vfpu_vector(r, size);
+    let matrix = |r| vfpu_matrix(r, size);
+    let scalar = |r| vfpu_vector(r, VectorSize::Single);
+    match *instruction.operands() {
+        O::MatrixVectorTransform {
+            destination,
+            matrix: source,
+            vector: target,
+        } => {
+            // Sony VFPU Instruction Manual pp. 153, 155, 157. The
+            // destination restriction is independent of overlap.
+            if matches!(
+                operation,
+                HomogeneousTransform2 | HomogeneousTransform3 | HomogeneousTransform4
+            ) && destination.index() >= 64
+            {
+                return Err(SemanticError::InvalidVhtfmDestination {
+                    operation,
+                    destination,
+                });
+            }
+            check(vector(destination), matrix(source))?;
+            // The last homogeneous coordinate contributes no data, but
+            // the register constraint covers the entire named vector.
+            check(vector(destination), vector(target))
+        }
+        O::ThreeMatrices {
+            destination,
+            left,
+            right,
+        } => {
+            check(matrix(destination), matrix(left))?;
+            check(matrix(destination), matrix(right))
+        }
+        O::ThreeVectors {
+            destination,
+            left,
+            right,
+        } if matches!(operation, CrossProductQuaternion | QuaternionMultiply) => {
+            check(vector(destination), vector(left))?;
+            check(vector(destination), vector(right))
+        }
+        O::MatrixScale {
+            destination,
+            source,
+            scale,
+        } => {
+            check(matrix(destination), matrix(source))?;
+            check(matrix(destination), scalar(scale))
+        }
+        O::TwoMatrices {
+            destination,
+            source,
+        } => check(matrix(destination), matrix(source)),
+        O::ImmediateAndTwoVectors {
+            destination,
+            source,
+            ..
+        } if operation == Rotate => check(vector(destination), scalar(source)),
+        O::TwoVectors {
+            destination,
+            source,
+        } if matches!(
+            operation,
+            ArcSine
+                | Cosine
+                | Exponential2
+                | Logarithm2
+                | NegativeReciprocal
+                | NegativeSine
+                | Reciprocal
+                | ReciprocalExponential2
+                | ReciprocalSquareRoot
+                | Sine
+                | SquareRoot
+        ) =>
+        {
+            check(vector(destination), vector(source))
+        }
+        _ => Ok(()),
+    }
 }

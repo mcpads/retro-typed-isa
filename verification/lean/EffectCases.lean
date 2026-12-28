@@ -10,3 +10,4 @@ def main : IO Unit := do
   superhEffects
   multiple
   interrupts
+  vfpu

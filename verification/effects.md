@@ -122,3 +122,31 @@ including empty, all singletons, alternating masks and the full list.
   distinguishes addresses relative to a common incoming SP from those
   of a POP after a PUSH. [Kani](../crates/arm7tdmi/src/semantics/effects.rs)
   compares block overlaps for all pairs of P/U modes and word counts.
+
+## Allegrex VFPU
+
+[Profile](../reference/profiles/allegrex-vfpu.md) · [Sony VFPU User’s Manual](https://github.com/Decompollaborate/rabbitizer/files/11356333/VFPU-Users_Manual-English.pdf#page=33)
+
+[Register views](modes/vfpu_storage.rs) label cells by scalar register
+number and check every ordered pair of the 3,072 potential vector, lane
+and matrix views. Of these, 1,936 have a physical mapping. Use the
+coordinate rules of §§2.3, 8.1 and 8.3 together. The printed tables
+contain discrepancies. For instance, R512.T begins at S512 and covers
+85, 86, 87. Encoding 33 names E001.T in bank zero, and 111 names R323
+for P and Q. The reverse entries E710 and R333 on pp. 105–106 would
+select another bank or an unavailable starting coordinate.
+
+[Repeat checks](modes/vfpu_repeat.rs) cover 31,522,816 words with
+inactive prefixes. Vary all three seven-bit fields for 14 forms, both
+fields for VMMOV and 33 unary forms, and both fields with all 32
+immediates for VROT.P/T/Q. Compare the destination against each
+named input per §§5.5, 8.2. An unavailable matrix view does not establish
+disjointness. [Directed cases](../crates/allegrex/tests/vfpu_repeat.rs)
+also check raw encodability and checked assembly.
+
+[Lean](lean/Proofs/VfpuViews.lean) relates the quad intersection predicate
+to a shared physical point. [Rust](compare/effects/vfpu.rs) checks 128
+lane orders and 16,384 register pairs using VSIN.Q, VQMUL.Q and VHTFM4.Q.
+[Kani](../crates/allegrex/src/semantics/effects.rs) varies the lane,
+both quad indices and the VHTFM4.Q matrix bank and orientation.
+No comparison uses floating-point results.

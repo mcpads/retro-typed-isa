@@ -280,6 +280,32 @@ pub enum SemanticError {
     /// VCMOVT/F selector 7 has an encoding but no specified move rule.
     #[error("unspecified VFPU conditional move selector 7")]
     UnspecifiedMoveCondition,
+    /// VHTFM2.P, VHTFM3.T and VHTFM4.Q cannot target registers 64 through 127.
+    #[error("prohibited destination {destination:?} for {operation:?}")]
+    InvalidVhtfmDestination {
+        /// Homogeneous transform with a restricted destination.
+        operation: VfpuOperation,
+        /// Seven-bit destination register.
+        destination: VectorRegister,
+    },
+    /// A repeat instruction writes elements that it also uses as input.
+    #[error("{operation:?} forbids the overlap of {destination:?} with {input:?}")]
+    VfpuRepeatOverlap {
+        /// Repeat operation whose operand constraint failed.
+        operation: VfpuOperation,
+        /// Named output view before any write masking.
+        destination: Location,
+        /// Conflicting named source or target view.
+        input: Location,
+    },
+    /// No physical register mapping is available for the required overlap check.
+    #[error("cannot resolve {view:?} for the {operation:?} repeat operand check")]
+    UnresolvedVfpuRepeatView {
+        /// Repeat operation that needs the view.
+        operation: VfpuOperation,
+        /// Unsupported register selector and shape.
+        view: Location,
+    },
     /// A pending VFPU prefix cannot be proven valid for this operation and size.
     #[error("{control:?} prefix state is not valid for {operation:?} with vector size {size:?}")]
     ProhibitedPrefix {
@@ -309,7 +335,7 @@ pub(crate) fn semantics(
     at: AnalysisPoint,
 ) -> Result<InstructionSemantics, SemanticError> {
     crate::encode_word(instruction, at.location)?;
-    validate_link(instruction)?;
+    validate_static_operands(instruction)?;
 
     if let Instruction::Vfpu(instruction) = instruction {
         if matches!(instruction.operands(),
@@ -334,8 +360,9 @@ pub(crate) fn semantics(
     })
 }
 
-fn validate_link(instruction: &Instruction) -> Result<(), SemanticError> {
+fn validate_static_operands(instruction: &Instruction) -> Result<(), SemanticError> {
     match instruction {
+        Instruction::Vfpu(instruction) => vfpu_storage::validate_repeat(instruction),
         Instruction::JumpRegister {
             source,
             link: Some(rd),
@@ -357,7 +384,7 @@ pub(crate) fn assembly_control_action(
     instruction: &Instruction,
     location: crate::CodeLocation,
 ) -> Result<ControlAction<AnalysisPoint, IndirectTarget, Boundary>, SemanticError> {
-    validate_link(instruction)?;
+    validate_static_operands(instruction)?;
     let next = AnalysisPoint::new(location.wrapping_add(4), VfpuPrefixState::unknown());
     let after_slot = AnalysisPoint::new(location.wrapping_add(8), VfpuPrefixState::unknown());
     Ok(control_flow(instruction, next, after_slot).action)

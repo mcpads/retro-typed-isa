@@ -53,6 +53,7 @@ import Proofs.ThumbLink
 import Proofs.Transfers
 import Proofs.V810
 import Proofs.Values
+import Proofs.VfpuViews
 import Proofs.WidthRuns
 import Proofs.Worklist
 import Proofs.WriteTrace

@@ -1,4 +1,4 @@
-//! YAPSPD §4.5.1 and the PSPDEV VFPU register diagrams. Start at
+//! Sony VFPU User's Manual §§8.1 and 8.3.2. Start at
 //! physical (matrix, column, row) coordinates and label all legal
 //! views. No inverse field extraction or storage masks from the CPU.
 use allegrex::{
@@ -12,7 +12,7 @@ use allegrex::{
 use std::collections::HashMap;
 use typed_isa_core::{StaticSemantics, StorageRelation::*};
 
-fn vector(id: u8, size: VectorSize) -> L {
+pub(super) fn vector(id: u8, size: VectorSize) -> L {
     L::VfpuVector {
         register: VectorRegister::new(id).unwrap(),
         size,
@@ -27,14 +27,14 @@ fn lane(id: u8, size: VectorSize, component: VectorComponent) -> L {
     }
 }
 
-fn matrix(id: u8, size: VectorSize) -> L {
+pub(super) fn matrix(id: u8, size: VectorSize) -> L {
     L::VfpuMatrix {
         register: MatrixRegister::new(id).unwrap(),
         size,
     }
 }
 
-fn labels() -> HashMap<L, Vec<u8>> {
+pub(super) fn labels() -> HashMap<L, Vec<u8>> {
     let mut cells = HashMap::new();
     let mut label = |view, mut ids: Vec<u8>| {
         ids.sort_unstable();
@@ -47,6 +47,25 @@ fn labels() -> HashMap<L, Vec<u8>> {
                 let id = scalar(col, row);
                 label(vector(id, Single), vec![id]);
                 label(lane(id, Single, X), vec![id]);
+            }
+        }
+        // Table 8.1 lists C?x2 and R?2y as rotated quads as well
+        // as ordinary pairs. The matrices have no rotated quad form.
+        for fixed in 0..4 {
+            for (id, cells) in [
+                (
+                    block + 64 + fixed,
+                    [2, 3, 0, 1].map(|row| scalar(fixed, row)),
+                ),
+                (
+                    block + 96 + fixed,
+                    [2, 3, 0, 1].map(|col| scalar(col, fixed)),
+                ),
+            ] {
+                for (component, cell) in [X, Y, Z, W].into_iter().zip(cells) {
+                    label(lane(id, Quad, component), vec![cell]);
+                }
+                label(vector(id, Quad), cells.to_vec());
             }
         }
         for (size, n, starts) in [
@@ -86,7 +105,9 @@ fn labels() -> HashMap<L, Vec<u8>> {
 #[test]
 fn all_ordered_vector_lane_and_matrix_pairs() {
     let mut names = labels();
-    assert_eq!(names.len(), 256 + 448 + 576 + 336);
+    // Four widths, 128 vector numbers, plus 1+2+3+4 lane views per
+    // number. Sony §8.3 adds 64 pair, 64 triple and 16 quad matrices.
+    assert_eq!(names.len(), 128 * (4 + 1 + 2 + 3 + 4) + 64 + 64 + 16);
     let mut views = vec![];
     for id in 0..128 {
         for size in [Single, Pair, Triple, Quad] {

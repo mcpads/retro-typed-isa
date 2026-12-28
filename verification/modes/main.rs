@@ -31,6 +31,7 @@ mod nec;
 mod psp_prefix;
 mod sh4_banks;
 mod tlcs;
+mod vfpu_repeat;
 mod vfpu_storage;
 mod vr;
 
