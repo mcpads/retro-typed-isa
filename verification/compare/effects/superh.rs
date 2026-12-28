@@ -1,6 +1,5 @@
 //! SH-2 and SH-4 MOV.B/W/L, MAC.W/L and the two SH-4 conversions.
-//! A symbolic storage set and a multiset of resolved spans have different
-//! multiplicities for MAC with equal registers.
+//! Keep both MAC operands in the symbolic storage set and check resolved spans.
 use super::{Rows, fact};
 use program_analysis::{RegisterAnalysis, memory::Operand};
 use sh4::{
@@ -124,6 +123,10 @@ fn sh2(word: u16, m: u8, n: u8) -> Vec<u32> {
                 match mem.addressing {
                     PreDecrement(r) => 64 + u32::from(r.index()),
                     PostIncrement(r) => 32 + u32::from(r.index()),
+                    Displacement {
+                        base: r,
+                        displacement,
+                    } if displacement == u16::from(mem.byte_len) => 128 + u32::from(r.index()),
                     _ => panic!("{mem:?}"),
                 },
                 mem.byte_len,
@@ -191,6 +194,10 @@ fn sh4(word: u16, bank: u32, m: u8, n: u8) -> Vec<u32> {
                 match mem.addressing {
                     PreDecrement(r) => 64 + physical(r),
                     PostIncrement(r) => 32 + physical(r),
+                    Displacement {
+                        base: r,
+                        displacement,
+                    } if displacement == u16::from(mem.byte_len) => 128 + physical(r),
                     _ => panic!("{mem:?}"),
                 },
                 mem.byte_len,

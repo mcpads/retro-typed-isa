@@ -31,11 +31,26 @@ theorem lanePair (d : Nat) (h : d < 8) :
   omega
 
 -- SH-1/SH-2 and SH-4 MAC pseudocode reads Rn first, advances it,
--- then reads Rm. A set of symbolic operands can collapse the alias.
+-- then reads Rm. Express both addresses relative to entry registers.
 def advance (f : Nat → Nat) (r width : Nat) (q : Nat) :=
   if r = q then f q + width else f q
 
 def reads (f : Nat → Nat) (m n w : Nat) := [f n, advance f n w m]
+
+def secondOffset (m n w : Nat) := if m = n then w else 0
+
+theorem entryAddresses (f : Nat → Nat) (m n w : Nat) :
+    reads f m n w = [f n, f m + secondOffset m n w] := by
+  by_cases h : m = n
+  · simp [reads, advance, secondOffset, h]
+  · simp [reads, advance, secondOffset, h, Ne.symm h]
+
+theorem twoOperands (m n w : Nat) (hw : 0 < w) :
+    (n, 0) ≠ (m, secondOffset m n w) := by
+  intro h
+  have eq : n = m := congrArg Prod.fst h
+  subst n
+  simp [secondOffset, Nat.ne_of_lt hw] at h
 
 def afterMac (f : Nat → Nat) (m n w : Nat) := advance (advance f n w) m w
 

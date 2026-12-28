@@ -81,8 +81,8 @@ pub(crate) fn sh4(
     address!(m, General, General(r0), Gbr)
 }
 
-// The core records storage identities once. A same-register MAC still
-// performs two consecutive reads, each with its own address obligation.
+// For writeback only. The two memory reads already have distinct
+// entry-relative addresses in the CPU's symbolic facts.
 macro_rules! shared_mac {
     ($op:expr) => {
         matches!($op, I::MacW { rm, rn } | I::MacL { rm, rn } if rm == rn)
@@ -110,60 +110,43 @@ fn address_and_width<L>(
 
 fn operands<L>(
     accesses: &[LocationAccess<L>],
-    repeated: bool,
     resolve: impl Fn(&L) -> Option<Result<(u32, u32), Error>>,
-) -> Vec<Operand<'_, L>> {
-    let mut result = Vec::new();
-    for source in accesses {
-        let Some(access) = resolve(&source.location) else {
-            continue;
-        };
-        result.push(Operand {
+) -> impl Iterator<Item = Operand<'_, L>> {
+    accesses.iter().filter_map(move |source| {
+        let access = resolve(&source.location)?;
+        Some(Operand {
             source,
             bytes: access.and_then(|(addr, width)| check(addr, width, width)),
-        });
-        if repeated {
-            let next = access.and_then(|(addr, width)| {
-                let start = addr.checked_add(width).ok_or(Error::Overflow)?;
-                check(start, width, width)
-            });
-            result.push(Operand {
-                source,
-                bytes: next,
-            });
-        }
-    }
-    result
+        })
+    })
 }
 
 #[cfg(feature = "sh2")]
-pub(crate) fn sh2_operands<'a>(
-    op: &sh2::Instruction,
+pub(crate) fn sh2_operands(
     pc: u32,
-    accesses: &'a [LocationAccess<sh2::Location>],
+    accesses: &[LocationAccess<sh2::Location>],
     read: impl Fn(sh2::Location) -> Option<u32>,
-) -> Vec<Operand<'a, sh2::Location>> {
-    use sh2::{Instruction as I, Location as L};
-    operands(accesses, shared_mac!(op), |l| match *l {
+) -> impl Iterator<Item = Operand<'_, sh2::Location>> {
+    use sh2::Location as L;
+    operands(accesses, move |l| match *l {
         L::Memory(m) => Some(address_and_width(pc, sh2(m), m.byte_len, &read)),
         _ => None,
     })
 }
 
 #[cfg(feature = "sh4")]
-pub(crate) fn sh4_operands<'a>(
-    op: &sh4::Instruction,
+pub(crate) fn sh4_operands(
     at: sh4::AnalysisPoint,
-    accesses: &'a [LocationAccess<sh4::Location>],
+    accesses: &[LocationAccess<sh4::Location>],
     read: impl Fn(sh4::Location) -> Option<u32>,
-) -> Vec<Operand<'a, sh4::Location>> {
-    use sh4::{GeneralRegisterLocation as G, Instruction as I, Location as L};
-    let known = |l| match l {
+) -> impl Iterator<Item = Operand<'_, sh4::Location>> {
+    use sh4::{GeneralRegisterLocation as G, Location as L};
+    let known = move |l| match l {
         L::General(G::CurrentUnknown(_) | G::OppositeUnknown(_)) => None,
         _ => read(l),
     };
     let r0 = at.general_register(sh4::Register::R0);
-    operands(accesses, shared_mac!(op), |l| match *l {
+    operands(accesses, move |l| match *l {
         L::CacheLine(_) => Some(Err(Error::Unsupported)),
         L::Memory(m) => Some(address_and_width(
             at.location,
@@ -184,12 +167,9 @@ macro_rules! profile {
                 read: impl Fn(&Self::Location) -> Option<u32> + Copy,
             ) -> Option<Vec<Operand<'a, Self::Location>>> {
                 let item = a.graph().facts().instructions().get(index)?;
-                Some($resolve(
-                    a.retained_instruction(index)?,
-                    item.point,
-                    &item.semantics.location_accesses,
-                    |r| read(&r),
-                ))
+                Some(
+                    $resolve(item.point, &item.semantics.location_accesses, |r| read(&r)).collect(),
+                )
             }
         }
     };

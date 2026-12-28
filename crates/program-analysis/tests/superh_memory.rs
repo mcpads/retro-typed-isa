@@ -69,8 +69,18 @@ fn updating_moves_and_mac_select_the_right_registers_and_count_each_increment() 
                         );
                         assert!(ops.iter().any(|o| o.bytes == bytes(first)), "{bits:04x}");
                         if mac {
-                            let second = if m == n { first + size } else { base(n) };
-                            assert!(ops.iter().any(|o| o.bytes == bytes(second)), "{bits:04x}");
+                            // Rn advances before the Rm read. Even for m==n each
+                            // resolved operand must point back to its own symbolic address.
+                            assert_ne!(
+                                ops[0].source.location, ops[1].source.location,
+                                "{bits:04x}"
+                            );
+                            assert_eq!(ops[0].bytes, bytes(base(n)), "{bits:04x}");
+                            assert_eq!(
+                                ops[1].bytes,
+                                bytes(base(m) + if m == n { size } else { 0 }),
+                                "{bits:04x}"
+                            );
                         }
                         assert_eq!(
                             a.after(0, &r(pointer)).unwrap().constant,

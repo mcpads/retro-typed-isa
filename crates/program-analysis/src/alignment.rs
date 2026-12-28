@@ -163,7 +163,7 @@ pub fn verify_sh2(
     use sh2::Sh2;
     Sh2::encode_one(op, &pc).map_err(|_| Error::Instruction)?;
     let facts = Sh2::semantics(op, &pc).map_err(|_| Error::Instruction)?;
-    checked(superh::sh2_operands(op, pc, &facts.location_accesses, read))
+    checked(superh::sh2_operands(pc, &facts.location_accesses, read))
 }
 
 /// Check ordinary SH-4 data accesses at an explicit PR/SZ and bank context.
@@ -182,21 +182,24 @@ where
 {
     P::encode_one(op, &at.location).map_err(|_| Error::Instruction)?;
     let facts = P::semantics(op, &at).map_err(|_| Error::Instruction)?;
-    checked(superh::sh4_operands(op, at, &facts.location_accesses, read))
+    checked(superh::sh4_operands(at, &facts.location_accesses, read))
 }
 
 #[cfg(any(feature = "sh2", feature = "sh4"))]
-fn checked<L>(operands: Vec<crate::memory::Operand<'_, L>>) -> Result<Vec<Access>, Error> {
-    if operands.is_empty() {
-        return Err(Error::NoMemory);
-    }
-    operands
-        .into_iter()
+fn checked<'a, L: 'a>(
+    operands: impl Iterator<Item = crate::memory::Operand<'a, L>>,
+) -> Result<Vec<Access>, Error> {
+    let accesses = operands
         .map(|op| {
             Ok(Access {
                 kind: op.source.kind,
                 bytes: op.bytes?,
             })
         })
-        .collect()
+        .collect::<Result<Vec<_>, Error>>()?;
+    if accesses.is_empty() {
+        Err(Error::NoMemory)
+    } else {
+        Ok(accesses)
+    }
 }

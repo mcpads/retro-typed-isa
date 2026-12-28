@@ -5,8 +5,8 @@
 fn sh4_predecrement() {
     use crate::{alignment::Error, superh::sh4_operands};
     use sh4::{
-        Addressing, AnalysisPoint, FloatBank, GeneralRegisterBank, Instruction, Location,
-        MemoryLocation, Register, Sh4Pr0Sz0,
+        Addressing, AnalysisPoint, FloatBank, GeneralRegisterBank, Location, MemoryLocation,
+        Register, Sh4Pr0Sz0,
     };
     use typed_isa_core::{AccessKind, AccessOccurrence, LocationAccess};
     // SH-4 MOV.L R3,@-R15. Store the four bytes immediately before SP.
@@ -16,10 +16,6 @@ fn sh4_predecrement() {
         GeneralRegisterBank::Primary,
         FloatBank::Primary,
     );
-    let op = Instruction::MovLStorePreDec {
-        rm: Register::R3,
-        rn: Register::R15,
-    };
     let r = at.general_register(Register::R15);
     let accesses = [LocationAccess {
         location: Location::Memory(MemoryLocation {
@@ -29,11 +25,9 @@ fn sh4_predecrement() {
         kind: AccessKind::Write,
         occurrence: AccessOccurrence::Always,
     }];
-    let writes = sh4_operands(&op, at, &accesses, |l| {
-        (l == Location::General(r)).then_some(sp)
-    });
-    assert_eq!(writes.len(), 1);
-    let result = writes[0].bytes;
+    let mut writes = sh4_operands(at, &accesses, |l| (l == Location::General(r)).then_some(sp));
+    let result = writes.next().unwrap().bytes;
+    assert!(writes.next().is_none());
     if sp < 4 {
         assert_eq!(result, Err(Error::Overflow));
     } else if sp % 4 != 0 {
@@ -56,27 +50,31 @@ fn sh4_predecrement() {
 #[kani::unwind(3)]
 fn sh2_mac() {
     use crate::superh::sh2_operands;
-    use sh2::{Addressing, Instruction, Location, MemoryLocation, Register};
+    use sh2::{Addressing, Location, MemoryLocation, Register};
     use typed_isa_core::{AccessKind, AccessOccurrence, LocationAccess};
     let base: u32 = kani::any();
     let r = Register::new(kani::any::<u8>() & 15).unwrap();
-    let (op, byte_len) = if kani::any() {
-        (Instruction::MacL { rm: r, rn: r }, 4)
-    } else {
-        (Instruction::MacW { rm: r, rn: r }, 2)
-    };
-    let accesses = [LocationAccess {
+    let byte_len = if kani::any() { 4 } else { 2 };
+    let entry = r;
+    let operand = |addressing| LocationAccess {
         location: Location::Memory(MemoryLocation {
-            addressing: Addressing::PostIncrement(r),
+            addressing,
             byte_len,
         }),
         kind: AccessKind::Read,
         occurrence: AccessOccurrence::Always,
-    }];
-    let reads = sh2_operands(&op, 0x1000, &accesses, |l| {
+    };
+    let accesses = [
+        operand(Addressing::PostIncrement(entry)),
+        operand(Addressing::Displacement {
+            base: entry,
+            displacement: u16::from(byte_len),
+        }),
+    ];
+    let reads = sh2_operands(0x1000, &accesses, |l| {
         (l == Location::Register(r)).then_some(base)
     });
-    mac_reads(&reads, Some(base), byte_len);
+    mac_reads(reads, Some(base), byte_len);
 }
 
 #[cfg(feature = "sh4")]
@@ -85,7 +83,7 @@ fn sh2_mac() {
 fn sh4_mac() {
     use crate::superh::sh4_operands;
     use sh4::{
-        Addressing, AnalysisPoint, FloatBank, GeneralRegisterBank as Bank, Instruction, Location,
+        Addressing, AnalysisPoint, FloatBank, GeneralRegisterBank as Bank, Location,
         MemoryLocation, Register, Sh4Pr0Sz0,
     };
     use typed_isa_core::{AccessKind, AccessOccurrence, LocationAccess};
@@ -99,40 +97,48 @@ fn sh4_mac() {
     let at = AnalysisPoint::for_profile::<Sh4Pr0Sz0>(0x1000, bank, FloatBank::Unknown);
     let r = Register::new(kani::any::<u8>() & 15).unwrap();
     let base: u32 = kani::any();
-    let (op, byte_len) = if kani::any() {
-        (Instruction::MacL { rm: r, rn: r }, 4)
-    } else {
-        (Instruction::MacW { rm: r, rn: r }, 2)
-    };
-    let inputs = [LocationAccess {
+    let byte_len = if kani::any() { 4 } else { 2 };
+    let entry = at.general_register(r);
+    let operand = |addressing| LocationAccess {
         location: Location::Memory(MemoryLocation {
-            addressing: Addressing::PostIncrement(at.general_register(r)),
+            addressing,
             byte_len,
         }),
         kind: AccessKind::Read,
         occurrence: AccessOccurrence::Always,
-    }];
+    };
+    let inputs = [
+        operand(Addressing::PostIncrement(entry)),
+        operand(Addressing::Displacement {
+            base: entry,
+            displacement: u16::from(byte_len),
+        }),
+    ];
     // Even a callback supplying a value for an unknown bank cannot
     // resolve R0..R7 without a physical register identity.
-    let reads = sh4_operands(&op, at, &inputs, |_| Some(base));
+    let reads = sh4_operands(at, &inputs, |_| Some(base));
     mac_reads(
-        &reads,
+        reads,
         (r.index() >= 8 || bank != Bank::Unknown).then_some(base),
         byte_len,
     );
 }
 
 #[cfg(any(feature = "sh2", feature = "sh4"))]
-fn mac_reads<L>(reads: &[crate::memory::Operand<'_, L>], base: Option<u32>, byte_len: u8) {
+fn mac_reads<'a, L: 'a>(
+    mut reads: impl Iterator<Item = crate::memory::Operand<'a, L>>,
+    base: Option<u32>,
+    byte_len: u8,
+) {
     use crate::alignment::Error;
     let width = u64::from(byte_len);
-    assert_eq!(reads.len(), 2);
-    for (i, read) in reads.iter().enumerate() {
+    for i in 0..2u64 {
+        let read = reads.next().unwrap();
         let Some(addr) = base else {
             assert_eq!(read.bytes, Err(Error::Unresolved));
             continue;
         };
-        let start = u64::from(addr) + width * i as u64;
+        let start = u64::from(addr) + width * i;
         let last = start + width - 1;
         if last > u64::from(u32::MAX) {
             assert_eq!(read.bytes, Err(Error::Overflow));
@@ -150,4 +156,5 @@ fn mac_reads<L>(reads: &[crate::memory::Operand<'_, L>], base: Option<u32>, byte
             assert_eq!(u64::from(bytes.last()), last);
         }
     }
+    assert!(reads.next().is_none());
 }

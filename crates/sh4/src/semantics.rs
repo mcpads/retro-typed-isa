@@ -1404,25 +1404,44 @@ fn gbr_transfer(
 
 fn mac(
     at: AnalysisPoint,
-    left: Register,
-    right: Register,
+    rm: Register,
+    rn: Register,
     byte_len: u8,
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
-    for register in [left, right] {
+    // MAC.L and MAC.W read @Rn+ first. In the alias case the second
+    // operand is one access width beyond the entry value of the base.
+    for (register, advanced) in [(rn, false), (rm, rm == rn)] {
         read_write_general(accesses, at, register);
+        let base = general_location(at.general_bank, register);
+        let addressing = if advanced {
+            Addressing::Displacement {
+                base,
+                displacement: u16::from(byte_len),
+            }
+        } else {
+            Addressing::PostIncrement(base)
+        };
         read(
             accesses,
             Location::Memory(MemoryLocation {
-                addressing: Addressing::PostIncrement(general_location(at.general_bank, register)),
+                addressing,
                 byte_len,
             }),
         );
     }
-    read(accesses, Location::Mach);
+
+    // When SR.S selects saturation, MAC.W accumulates in MACL alone.
+    // MAC.L still uses 48 bits and thus includes MACH in either mode.
+    let high = if byte_len == 2 {
+        AccessOccurrence::Conditional
+    } else {
+        AccessOccurrence::Always
+    };
+    access_with_occurrence(accesses, Location::Mach, AccessKind::Read, high);
     read(accesses, Location::Macl);
     read_sr(accesses, SrField::S);
-    write(accesses, Location::Mach);
+    access_with_occurrence(accesses, Location::Mach, AccessKind::Write, high);
     write(accesses, Location::Macl);
 }
 

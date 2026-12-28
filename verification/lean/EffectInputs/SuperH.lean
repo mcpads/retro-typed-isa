@@ -39,10 +39,13 @@ def integer (bank m n code : Nat) : List Nat :=
   let w := [1,2,4,1,2,4,2,4][code]!
   let src := p m
   let dst := p n
-  let reg := if mac then rw src 4 ++ rw dst 4 ++ rw 96 4 ++ rw 97 4 ++ [fact 98 0 false]
+  -- With SR.S set, MAC.W uses only MACL. MAC.L uses both halves.
+  let reg := if mac then rw src 4 ++ rw dst 4 ++ rw 96 4 (w == 2) ++ rw 97 4 ++ [fact 98 0 false]
     else if store then fact src 4 false :: rw dst 4
     else fact dst 4 true :: rw src 4
-  let mem := if mac then [fact (32+dst) w false, fact (32+src) w false]
+  -- Roles 128–151 identify a register plus one access width.
+  let second := if secondOffset m n w == w then 128+src else 32+src
+  let mem := if mac then [fact (32+dst) w false, fact second w false]
     else if store then [fact (64+dst) w true] else [fact (32+src) w false]
   let after := fun r =>
     if mac then afterMac f m n w r

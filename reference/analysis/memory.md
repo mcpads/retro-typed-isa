@@ -138,8 +138,10 @@ leaves quadword transfer in double precision undefined. The reserved
 PR=SZ=1 profile rejects F-group instructions. See the
 [FMOV selector tests](../../crates/program-analysis/tests/sh4_memory.rs).
 A MOV that loads its own address register loses the old pointer.
-A same-register MAC reads two consecutive operands and advances twice.
-Each read has its own address check even when the symbolic source is shared.
+MAC reads through Rn before Rm. With a shared register, both operands
+have distinct symbolic sources. The first uses `PostIncrement` and the
+second uses `Displacement` from the entry register by two or four bytes.
+The register advances twice. Each read has its own address check.
 See the [register combinations](../../crates/program-analysis/tests/superh_memory.rs).
 
 An entry may bind GBR explicitly. On SH-2 it may also bind VBR. LDC and

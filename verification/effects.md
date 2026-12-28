@@ -28,7 +28,11 @@ cannot pass by round trip.
 [SH-2 MAC](https://www.renesas.com/en/document/mas/sh-1sh-2sh-dsp-software-manual#page=205)
 and [SH-4 MAC](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=345)
 read through Rn, advance it, then read through Rm. Lean proves the
-same-register case advances twice and reads consecutive operands.
+same-register case advances twice and reads consecutive operands. The two
+entry-relative address expressions are distinct for every positive width.
+`MAC.W` accesses MACH only when SR.S is clear. The extra saturated
+overflow indicator in the [SH-1 pseudocode](https://www.renesas.com/en/document/mas/sh-1sh-2sh-dsp-software-manual#page=211)
+does not apply on SH-2. See [SH-4 MAC.W](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=350).
 The 6,144 [integer cases](lean/EffectInputs/SuperH.lean) cover every
 Rm/Rn pair on SH-2 and two known SH-4 banks, MOV.B/W/L with predecrement
 or postincrement and MAC.W/L. Compare symbolic storage sets, a **multiset**
@@ -38,7 +42,7 @@ other initialized GPRs. The storage protocol does not order distinct reads.
 Kani checks the [F-group decoder and encoder](../crates/sh4/src/codec/effects.rs)
 against the two manual fields and [DR lane selection](../crates/sh4/src/semantics/effects.rs)
 for each bank. [Operand proofs](../crates/program-analysis/src/proofs/operands.rs)
-start with a typed postincrement fact and check both MAC reads including
+start with the two typed addresses and check both MAC reads including
 overflow, misalignment and unresolved low-register SH-4 banks.
 
 ## Stack and frame operations
