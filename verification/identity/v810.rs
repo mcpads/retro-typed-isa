@@ -3,22 +3,50 @@
 use super::check;
 use v810::{Instruction as I, Register, V810};
 
-fn pair(first: u16, second: u16, expected: I) {
-    let [a, b] = first.to_le_bytes();
-    let [c, d] = second.to_le_bytes();
-    check::<V810>(0x1000, &[a, b, c, d], expected);
-}
+#[path = "../v810_words.rs"]
+mod long;
 
-fn short(first: u16, expected: I) {
-    check::<V810>(0x1000, &first.to_le_bytes(), expected);
+#[test]
+fn first_halfword_partition() {
+    let mut assigned = [false; 65536];
+    let mut short = |first: u16, i: I| {
+        assert!(!assigned[first as usize], "duplicate {first:04x}");
+        assigned[first as usize] = true;
+        check::<V810>(0x1000, &first.to_le_bytes(), i);
+    };
+    arithmetic(&mut short);
+    bit_strings_and_system_registers(&mut short);
+    immediates_and_control(&mut short);
+    assert_eq!(assigned.iter().filter(|&&yes| yes).count(), 27246);
+    for (first, admitted) in (0u16..).zip(assigned) {
+        if !admitted {
+            use typed_isa_core::TypedIsa;
+            // The complement includes prefixes requiring another halfword.
+            assert!(
+                V810::decode_one(&first.to_le_bytes(), &0x1000).is_err(),
+                "{first:04x}"
+            );
+        }
+    }
 }
 
 #[test]
-fn arithmetic_and_transfers() {
-    use v810::{
-        FloatingOperation as F, LogicalImmediateOperation as L, MemoryOperation as M,
-        RegisterOperation as R,
-    };
+fn long_operand_fields() {
+    for first in 0xa000..=u16::MAX {
+        // First halfword contains all GPR pairs or all high disp26 fields.
+        for second in [0, 1, 2, 0x9346, 0x93ca, 0xfffe, 0xffff] {
+            long::verify(first, second);
+        }
+    }
+    for first in 0xf800..=0xfbff {
+        for sub in 0..64 {
+            long::verify(first, sub << 10);
+        }
+    }
+}
+
+fn arithmetic(mut short: impl FnMut(u16, I)) {
+    use v810::RegisterOperation as R;
     for x in 0..32u16 {
         for y in 0..32u16 {
             let source = Register::new(x as u8).unwrap();
@@ -50,94 +78,11 @@ fn arithmetic_and_transfers() {
                     },
                 );
             }
-            for (sub, operation) in [
-                (0, F::Compare),
-                (2, F::ConvertWordToFloat),
-                (3, F::ConvertFloatToWord),
-                (4, F::Add),
-                (5, F::Subtract),
-                (6, F::Multiply),
-                (7, F::Divide),
-                (11, F::TruncateFloatToWord),
-            ] {
-                pair(
-                    0xf800 | fields,
-                    sub << 10,
-                    I::Floating {
-                        operation,
-                        source,
-                        destination,
-                    },
-                );
-            }
-            let immediate = 0x9346u16;
-            for (op, operation) in [
-                (0x2c, L::Or),
-                (0x2d, L::And),
-                (0x2e, L::Xor),
-                (0x2f, L::MoveHigh),
-            ] {
-                pair(
-                    op << 10 | fields,
-                    immediate,
-                    I::LogicalImmediate {
-                        operation,
-                        source,
-                        destination,
-                        immediate,
-                    },
-                );
-            }
-            pair(
-                0xa000 | fields,
-                immediate,
-                I::MoveAddress {
-                    source,
-                    destination,
-                    immediate: immediate as i16,
-                },
-            );
-            pair(
-                0xa400 | fields,
-                immediate,
-                I::AddImmediate {
-                    source,
-                    destination,
-                    immediate: immediate as i16,
-                },
-            );
-            for (op, operation) in [
-                (0x30, M::LoadByte),
-                (0x31, M::LoadHalfword),
-                (0x33, M::LoadWord),
-                (0x34, M::StoreByte),
-                (0x35, M::StoreHalfword),
-                (0x37, M::StoreWord),
-                (0x38, M::InputByte),
-                (0x39, M::InputHalfword),
-                (0x3a, M::CompareExchange),
-                (0x3b, M::InputWord),
-                (0x3c, M::OutputByte),
-                (0x3d, M::OutputHalfword),
-                (0x3f, M::OutputWord),
-            ] {
-                pair(
-                    op << 10 | fields,
-                    immediate,
-                    I::Memory {
-                        operation,
-                        base: source,
-                        register: destination,
-                        displacement: immediate as i16,
-                    },
-                );
-            }
         }
     }
 }
 
-#[test]
-fn bit_strings_and_system_registers() {
+fn bit_strings_and_system_registers(mut short: impl FnMut(u16, I)) {
     use v810::{BitStringOperation as B, SystemRegister as S};
     for (sub, op) in [
         (0, B::SearchZeroUp),
@@ -190,8 +135,7 @@ fn bit_strings_and_system_registers() {
     }
 }
 
-#[test]
-fn immediates_and_control() {
+fn immediates_and_control(mut short: impl FnMut(u16, I)) {
     use v810::{Condition as C, ImmediateOperation as A, ShiftOperation as S};
     let cc = [
         C::Overflow,
@@ -272,14 +216,6 @@ fn immediates_and_control() {
                 0x8000 | (index as u16) << 9 | (displacement as u16 & 511),
                 expected,
             );
-        }
-    }
-    for page in -512i32..512 {
-        for low in [0, 2, 0x93ca, 0xfffe] {
-            let disp = page * 65536 + i32::from(low);
-            let field = page as u16 & 1023;
-            pair(0xa800 | field, low, I::JumpRelative(disp));
-            pair(0xac00 | field, low, I::JumpAndLink(disp));
         }
     }
 }
