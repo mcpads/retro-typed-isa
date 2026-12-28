@@ -26,9 +26,23 @@ fn coprocessor_slot() {
         destination: r,
         doubleword,
     };
-    let mut writes = Vec::with_capacity(2);
+    let permitted = !doubleword || matches!(field, 2 | 3 | 4 | 8 | 10 | 14 | 20 | 30);
+    assert_eq!(validate_cp0_width(&to).is_ok(), permitted);
+    assert_eq!(validate_cp0_width(&from).is_ok(), permitted);
+    if !permitted {
+        return;
+    }
+    let mut writes = Vec::with_capacity(3);
     instruction_accesses(&to, fr, &mut writes, &mut Vec::new());
     assert_eq!(writes_status(&writes), field == 12);
+    let changed = |register| {
+        writes
+            .iter()
+            .any(|a| a.kind == AccessKind::Write && a.location == Location::Cp0(register))
+    };
+    assert_eq!(changed(cp), !matches!(field, 1 | 8 | 15 | 27));
+    assert_eq!(changed(Cp0Register::Random), field == 6);
+    assert_eq!(changed(Cp0Register::Cause), field == 11 || field == 13);
     let mut reads = Vec::with_capacity(2);
     instruction_accesses(&from, fr, &mut reads, &mut Vec::new());
     assert!(!writes_status(&reads));

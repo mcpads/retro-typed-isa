@@ -166,6 +166,19 @@ profile while restoring its architectural control state.
 compares `fs` (bits 15–11) with `ft` (20–16). Bits 10–6 must be zero.
 FR=0 requires both inputs to be even. FR=1 also allows odd inputs.
 
+Both codecs preserve `DMFC0` and `DMTC0`. Static semantics and checked
+assembly return `SemanticError::UndefinedCp0Doubleword` for a 32-bit
+CP0 target. EntryLo0/1, Context, BadVAddr, EntryHi, EPC, XContext and
+ErrorEPC have 64-bit layouts. This checks the register format only.
+Privilege and CPU operating mode remain caller obligations. See
+[NEC pp. 419–420](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=419)
+and [the transfer matrix](../../crates/vr4300/tests/cp0_transfers.rs).
+
+CP0 moves have no software write to Random, BadVAddr, PRId or CacheErr.
+Writing Wired resets Random. Writing Compare acknowledges the timer
+interrupt in Cause. The access is reported at register granularity.
+See NEC §§5.4 and 6.3.
+
 **Locations and flow.** Locations cover GPRs, HI, LO, LLbit, CP0 registers and
 fields, the physical FGR storage and FR-selected FPR views, FPU control, typed CP2
 transfer registers, and symbolic memory. Register zero never reports a write. Loads,

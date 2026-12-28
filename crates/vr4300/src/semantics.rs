@@ -193,6 +193,12 @@ pub enum Reference {
 /// Failure to form sound VR4300 static facts.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SemanticError {
+    /// DMFC0 and DMTC0 have no defined transfer for a 32-bit CP0 register.
+    #[error("undefined VR4300 doubleword transfer to or from 32-bit CP0 register {register:?}")]
+    UndefinedCp0Doubleword {
+        /// Register selected by the rd field.
+        register: Cp0Register,
+    },
     /// A link would overwrite the register supplying the jump or branch input.
     #[error("link and source registers coincide at {register:?}")]
     AliasedLink {
@@ -224,12 +230,44 @@ pub(crate) fn writes_status(accesses: &[LocationAccess<Location>]) -> bool {
     })
 }
 
+// NEC U10504EJ7V0UM00 pp. 419–420. A 64-bit layout in Figures 5-10,
+// 6-1, 6-2, 6-8, 6-10 or 6-13 is independent of both Status.FR and
+// the number of useful bits. Keep undefined combinations decodable.
+fn validate_cp0_width(instruction: &Instruction) -> Result<(), SemanticError> {
+    use Cp0Register::*;
+    let register = match *instruction {
+        Instruction::MoveFromCp0 {
+            doubleword: true,
+            source,
+            ..
+        } => source,
+        Instruction::MoveToCp0 {
+            doubleword: true,
+            destination,
+            ..
+        } => destination,
+        _ => return Ok(()),
+    };
+    match register {
+        EntryLo0
+        | EntryLo1
+        | Context
+        | BadVirtualAddress
+        | EntryHi
+        | ExceptionProgramCounter
+        | ExtendedContext
+        | ErrorExceptionProgramCounter => Ok(()),
+        _ => Err(SemanticError::UndefinedCp0Doubleword { register }),
+    }
+}
+
 pub(crate) fn semantics(
     instruction: &Instruction,
     at: AnalysisPoint,
     status_fr: StatusFr,
 ) -> Result<InstructionSemantics, SemanticError> {
     crate::encode_word(instruction, at.location, status_fr)?;
+    validate_cp0_width(instruction)?;
     if let Instruction::JumpRegister {
         link: Some(rd),
         target,
@@ -527,11 +565,27 @@ fn instruction_accesses(
             ..
         } => {
             read_gpr(accesses, source);
-            write(
-                accesses,
-                Location::Cp0(destination),
-                AccessOccurrence::Always,
-            );
+            // §§5.4 and 6.3. A read-only register has no software
+            // destination. Count and Random ticking are outside this model.
+            use Cp0Register::*;
+            if !matches!(
+                destination,
+                Random | BadVirtualAddress | ProcessorRevision | CacheError
+            ) {
+                write(
+                    accesses,
+                    Location::Cp0(destination),
+                    AccessOccurrence::Always,
+                );
+            }
+            let implicit = match destination {
+                Wired => Some(Random),  // reset to the upper bound
+                Compare => Some(Cause), // acknowledge the timer interrupt
+                _ => None,
+            };
+            if let Some(register) = implicit {
+                write(accesses, Location::Cp0(register), AccessOccurrence::Always);
+            }
         }
         MoveFromFpu {
             doubleword,

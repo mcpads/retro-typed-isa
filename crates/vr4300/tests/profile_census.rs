@@ -107,7 +107,14 @@ fn coprocessor_subtables_and_register_maps_fail_closed() {
             (0x11u8, cp1_expected, "CP1"),
             (0x12u8, cp2_expected, "CP2"),
         ] {
-            let word = u32::from(primary) << 26 | u32::from(sub) << 21;
+            // Exercise the doubleword selectors on a register with a
+            // 64-bit view (EPC). cp0_transfers covers the undefined cases.
+            let rd = if primary == 0x10 && matches!(sub, 1 | 5) {
+                14
+            } else {
+                0
+            };
+            let word = u32::from(primary) << 26 | u32::from(sub) << 21 | rd << 11;
             assert_eq!(
                 decode_word(word, ADDRESS).is_ok(),
                 expected,
@@ -536,15 +543,20 @@ fn source_form_vectors() -> Vec<Instruction> {
     }
 
     for doubleword in [false, true] {
+        let control = if doubleword {
+            Cp0Register::ExceptionProgramCounter
+        } else {
+            Cp0Register::Status
+        };
         vectors.push(Instruction::MoveFromCp0 {
             doubleword,
             destination: r1,
-            source: Cp0Register::Status,
+            source: control,
         });
         vectors.push(Instruction::MoveToCp0 {
             doubleword,
             source: r1,
-            destination: Cp0Register::Status,
+            destination: control,
         });
         vectors.push(Instruction::MoveFromFpu {
             doubleword,
