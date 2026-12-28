@@ -273,6 +273,12 @@ current state of either VU. See the [VU User's Manual 6.0, §5.1.3,
 p. 201](https://raw.githubusercontent.com/DarrenRainey/PS2-Programming-Docs/master/VU_Users_Manual.pdf#page=201)
 and [the direction matrix](../../crates/r5900/tests/vector_control.rs).
 
+`PSRAH` and `PSRLH` preserve all five encoded shift bits. Counts 16–31
+return `SemanticError::UndefinedHalfwordShift` and fail assembly. The
+[EE Core manual, pp. 264 and 267](https://raw.githubusercontent.com/DarrenRainey/PS2-Programming-Docs/master/EE_Core_Instruction_Set_Manual.pdf#page=264)
+explicitly leaves those results undefined. `PSLLH` uses the low four
+bits on p. 261 without that restriction. Word shifts use all five bits.
+
 **Locations and flow.** Locations cover 128-bit GPR storage and its operand views,
 HI/LO banks, SA, CP0 and performance state, FPRs and floating control, VU0 vector
 floating and integer registers, ACC, scalar control values, vector status fields,

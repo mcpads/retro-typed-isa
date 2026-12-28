@@ -299,6 +299,14 @@ pub enum SemanticError {
         /// Register selected for both operands.
         register: GeneralRegister,
     },
+    /// A packed halfword right shift uses an undefined count.
+    #[error("{form:?} shift count {amount} exceeds 15")]
+    UndefinedHalfwordShift {
+        /// PSRAH or PSRLH.
+        form: InstructionForm,
+        /// The encoded five-bit count.
+        amount: u8,
+    },
     /// The typed instruction is not encodable by the exact profile.
     #[error(transparent)]
     Encode(#[from] EncodeError),
@@ -322,6 +330,20 @@ pub(crate) fn semantics(
 ) -> Result<InstructionSemantics, SemanticError> {
     crate::encode_word(instruction, at.location)?;
     match instruction.operands() {
+        // EE Core v6.0 pp. 264, 267: sa is five encoded bits, but the
+        // right shifts explicitly leave the result undefined above 15.
+        // PSLLH (p. 261) uses sa[3:0] with no corresponding restriction.
+        Operands::ShiftImmediate { amount, .. }
+            if matches!(
+                instruction.form(),
+                InstructionForm::Psrah | InstructionForm::Psrlh
+            ) && amount.value() > 15 =>
+        {
+            return Err(SemanticError::UndefinedHalfwordShift {
+                form: instruction.form(),
+                amount: amount.value(),
+            });
+        }
         Operands::JumpRegister {
             source,
             link: Some(rd),
