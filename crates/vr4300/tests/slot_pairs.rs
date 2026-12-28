@@ -16,10 +16,7 @@ fn branch_identity_survives_predicate_folding_in_both_fr_profiles() {
             let a = decode_word(0x1022_0008, pc, fr).unwrap();
             let b = decode_word(next, pc + 4, fr).unwrap();
             assert_eq!(encode_word(&b, pc + 4, fr).unwrap(), next);
-            let program = Assembler::new()
-                .emit(a)
-                .emit(b)
-                .assemble(pc, fr);
+            let program = Assembler::new().emit(a).emit(b).assemble(pc, fr);
             let code = [(pc + 4, b), (pc, a)];
             let at = AnalysisPoint::new(pc);
             let graph_ok = match fr {
