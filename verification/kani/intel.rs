@@ -112,3 +112,31 @@ fn condition(cc: u8) -> i386::Condition {
         Greater,
     ][usize::from(cc)]
 }
+
+#[kani::proof]
+fn intel_stack_regions() {
+    use i386::{
+        AddressSize::*, I386Code32, Location, MemoryExtent, MemoryLocation, OffsetAddress,
+        SegmentRegister, SegmentSelection,
+    };
+    use typed_isa_core::StaticSemantics;
+    let wide: bool = kani::any();
+    let size = if wide { Bits32 } else { Bits16 };
+    let region = |(d, n)| {
+        Location::Memory(MemoryLocation {
+            segment: SegmentSelection::Register(SegmentRegister::Ss),
+            offset: if d == 0 {
+                OffsetAddress::Stack(size)
+            } else {
+                OffsetAddress::StackRelative {
+                    size,
+                    displacement: d,
+                }
+            },
+            extent: MemoryExtent::KnownBytes(n),
+        })
+    };
+    crate::stack_regions(wide, |a, b| {
+        I386Code32::storage_relation(&region(a), &region(b))
+    });
+}

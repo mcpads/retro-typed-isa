@@ -104,7 +104,7 @@ fn break_for_emulation_saves_the_native_frame_and_fetches_the_vector() {
             assert_eq!(access(&f, Read, l), Some(Always));
         }
         assert_eq!(
-            access(&f, Write, mem(Register(S::SS), O::Stack, 6)),
+            access(&f, Write, mem(Register(S::SS), O::StackRelative(-6), 6)),
             Some(Always)
         );
         assert_eq!(access(&f, Write, L::Register16(W::SP)), Some(Always));
@@ -317,7 +317,6 @@ fn stack_bytes(f: &InstructionSemantics, kind: AccessKind) -> Vec<i16> {
             assert_eq!(m.segment, Register(S::SS));
             let len = i16::from(m.byte_len);
             let start = match m.offset {
-                O::Stack if kind == Write => -len,
                 O::Stack => 0,
                 O::StackRelative(d) => d,
                 _ => panic!("expected an incoming SP-relative location, got {m:?}"),

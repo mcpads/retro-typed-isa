@@ -170,9 +170,16 @@ pub enum OffsetAddress {
         /// Signed word or doubleword bit offset.
         index: GeneralRegister,
     },
-    /// Stack region selected by SS. A read starts at the incoming stack
-    /// pointer. A push ends immediately below the incoming stack pointer.
+    /// The incoming SP or ESP selected by SS, as used by a pop.
     Stack(AddressSize),
+    /// First byte relative to the incoming stack pointer. A push starts
+    /// below that pointer by the number of bytes transferred.
+    StackRelative {
+        /// Width of the stack pointer selected by the SS descriptor.
+        size: AddressSize,
+        /// Signed byte offset from the incoming pointer.
+        displacement: i16,
+    },
     /// Source index selected by the instruction address size.
     StringSource(AddressSize),
     /// Destination index selected by the instruction address size.
@@ -201,6 +208,17 @@ pub enum MemoryExtent {
     Operand(MemoryWidth),
     /// Contiguous byte count established by an implicit access rule.
     KnownBytes(u8),
+}
+
+impl MemoryExtent {
+    fn stack_bytes(self) -> Option<u8> {
+        match self {
+            Self::KnownBytes(n) if n != 0 => Some(n),
+            Self::Operand(MemoryWidth::Word) => Some(2),
+            Self::Operand(MemoryWidth::Doubleword) => Some(4),
+            _ => None,
+        }
+    }
 }
 
 /// Stable implicit 80386 state not named by an ordinary instruction operand.
@@ -1474,9 +1492,16 @@ fn stack_access(
         Location::SegmentRegister(SegmentRegister::Ss),
         occurrence,
     );
+    let offset = match kind {
+        AccessKind::Read => OffsetAddress::Stack(at.stack_address_size),
+        AccessKind::Write => OffsetAddress::StackRelative {
+            size: at.stack_address_size,
+            displacement: -i16::from(extent.stack_bytes().expect("fixed stack transfer")),
+        },
+    };
     let region = MemoryLocation {
         segment: SegmentSelection::Register(SegmentRegister::Ss),
-        offset: OffsetAddress::Stack(at.stack_address_size),
+        offset,
         extent,
     };
     access(accesses, Location::Memory(region), kind, occurrence);
@@ -2447,13 +2472,49 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
         }
         (Location::Port { .. }, Location::Port { .. }) => Unknown,
         (Location::Memory(left), Location::Memory(right)) => {
-            if left.segment == right.segment && left.offset == right.offset {
+            if left.segment != right.segment {
+                Unknown
+            } else if let (Some(a), Some(b)) = (stack_region(left), stack_region(right)) {
+                stack_relation(a, b)
+            } else if left.offset == right.offset {
                 Overlapping
             } else {
                 Unknown
             }
         }
         _ => Disjoint,
+    }
+}
+
+fn stack_region(m: &MemoryLocation) -> Option<(AddressSize, i16, u8)> {
+    let (size, d) = match m.offset {
+        OffsetAddress::Stack(size) => (size, 0),
+        OffsetAddress::StackRelative { size, displacement } => (size, displacement),
+        _ => return None,
+    };
+    Some((size, d, m.extent.stack_bytes()?))
+}
+
+fn stack_relation(
+    (sa, a, n): (AddressSize, i16, u8),
+    (sb, b, m): (AddressSize, i16, u8),
+) -> StorageRelation {
+    use StorageRelation::*;
+    if sa != sb {
+        return Unknown;
+    }
+    // Both ranges have the same unknown base. Subtract it modulo
+    // the SS-selected pointer width, then test both possible starts.
+    let distance = |x: i16, y: i16| match sa {
+        AddressSize::Bits16 => u32::from(x.wrapping_sub(y) as u16),
+        AddressSize::Bits32 => (i32::from(x) - i32::from(y)) as u32,
+    };
+    if a == b && n == m {
+        Same
+    } else if distance(a, b) < u32::from(m) || distance(b, a) < u32::from(n) {
+        Overlapping
+    } else {
+        Disjoint
     }
 }
 

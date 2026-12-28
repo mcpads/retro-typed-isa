@@ -168,3 +168,32 @@ fn strided_policy() {
     });
     assert_eq!(policy.check_strided(Write, spans).err(), expected);
 }
+
+// Compare widened, half-open intervals. A signed 16-bit start and a
+// nonempty u8 extent need at most one translated copy on either side.
+#[cfg(any(feature = "intel", feature = "variable"))]
+fn stack_regions(
+    wide: bool,
+    relation: impl Fn((i16, u8), (i16, u8)) -> typed_isa_core::StorageRelation,
+) {
+    use typed_isa_core::StorageRelation::*;
+    let a: i16 = kani::any();
+    let b: i16 = kani::any();
+    let n: u8 = kani::any();
+    let m: u8 = kani::any();
+    kani::assume(n > 0 && m > 0);
+    let period = if wide { 1i64 << 32 } else { 1i64 << 16 };
+    let intersects = |delta: i64| {
+        let x = i64::from(a);
+        let y = i64::from(b) + delta;
+        x < y + i64::from(m) && y < x + i64::from(n)
+    };
+    let want = if a == b && n == m {
+        Same
+    } else if intersects(-period) || intersects(0) || intersects(period) {
+        Overlapping
+    } else {
+        Disjoint
+    };
+    assert_eq!(relation((a, n), (b, m)), want);
+}

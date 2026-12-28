@@ -28,3 +28,20 @@ fn v30_call() {
         Some(point(end)),
     );
 }
+
+#[kani::proof]
+fn nec_stack_regions() {
+    use v30::{Location, MemoryLocation, OffsetAddress, SegmentRegister, SegmentSelection};
+    let region = |(d, n)| {
+        Location::Memory(MemoryLocation {
+            segment: SegmentSelection::Register(SegmentRegister::SS),
+            offset: if d == 0 {
+                OffsetAddress::Stack
+            } else {
+                OffsetAddress::StackRelative(d)
+            },
+            byte_len: n,
+        })
+    };
+    crate::stack_regions(false, |a, b| V30::storage_relation(&region(a), &region(b)));
+}

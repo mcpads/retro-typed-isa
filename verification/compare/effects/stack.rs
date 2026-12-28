@@ -98,7 +98,6 @@ fn prepare(mz: bool, raw: u8, locals: u16) -> Vec<u32> {
                             displacement,
                         },
                     ) => (&mut reads, i32::from(displacement)),
-                    (Write, O::Stack) => (&mut writes, -len),
                     (Write, O::StackRelative(d)) => (&mut writes, i32::from(d)),
                     _ => panic!("{m:?}"),
                 };

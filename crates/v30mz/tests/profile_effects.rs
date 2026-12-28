@@ -216,7 +216,8 @@ fn prepare_writes_the_saved_bp_and_one_word_per_effective_level() {
             {
                 assert_eq!(a.occurrence, Always);
                 assert_eq!(m.segment, SegmentSelection::Register(SegmentRegister::SS));
-                assert_eq!(m.offset, OffsetAddress::Stack);
+                let words = 1 + i16::from(raw % 32);
+                assert_eq!(m.offset, OffsetAddress::StackRelative(-2 * words));
                 sizes.push(m.byte_len);
             }
         }

@@ -202,11 +202,10 @@ pub enum OffsetAddress {
     Register(Register16),
     /// XLAT offset formed from BX and unsigned AL.
     Xlat,
-    /// A pop starts at the incoming SP. A push occupies the bytes
-    /// immediately below the incoming SP.
+    /// The incoming SP, as used by a pop.
     Stack,
     /// First byte at the incoming SP plus a signed byte displacement.
-    /// Used for noncontiguous or multi-region stack transfers.
+    /// A push has a negative displacement equal to the negated byte count.
     StackRelative(i16),
 }
 
@@ -1492,7 +1491,7 @@ fn push_stack(
     write_register16(accesses, Register16::SP, occurrence);
     write(
         accesses,
-        stack_memory(OffsetAddress::Stack, byte_len),
+        stack_memory(OffsetAddress::StackRelative(-i16::from(byte_len)), byte_len),
         occurrence,
     );
 }
@@ -2261,12 +2260,24 @@ fn memory_relation(left: MemoryLocation, right: MemoryLocation) -> StorageRelati
     if left.segment != right.segment {
         return StorageRelation::Unknown;
     }
-    let (OffsetAddress::Direct(left_offset), OffsetAddress::Direct(right_offset)) =
-        (left.offset, right.offset)
-    else {
-        return StorageRelation::Unknown;
+    let stack = |offset| match offset {
+        OffsetAddress::Stack => Some(0),
+        OffsetAddress::StackRelative(d) => Some(d as u16),
+        _ => None,
     };
-    range_relation(left_offset, left.byte_len, right_offset, right.byte_len)
+    let (a, b) = match (left.offset, right.offset) {
+        (OffsetAddress::Direct(a), OffsetAddress::Direct(b)) => (a, b),
+        (a, b) => {
+            let (Some(a), Some(b)) = (stack(a), stack(b)) else {
+                return StorageRelation::Unknown;
+            };
+            (a, b)
+        }
+    };
+    if a == b && left.byte_len == right.byte_len {
+        return StorageRelation::Same;
+    }
+    range_relation(a, left.byte_len, b, right.byte_len)
 }
 
 fn range_relation(left: u16, left_len: u8, right: u16, right_len: u8) -> StorageRelation {

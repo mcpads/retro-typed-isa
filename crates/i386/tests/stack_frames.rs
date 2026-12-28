@@ -63,6 +63,17 @@ fn sp(ss: AddressSize) -> GeneralRegister {
     }
 }
 
+fn stack_region(ss: AddressSize, kind: AccessKind, n: u8) -> (Offset, u8) {
+    let start = match kind {
+        Read => Offset::Stack(ss),
+        Write => Offset::StackRelative {
+            size: ss,
+            displacement: -i16::from(n),
+        },
+    };
+    (start, n)
+}
+
 fn memory(f: &InstructionSemantics, kind: AccessKind) -> Vec<(Offset, u8)> {
     f.location_accesses
         .iter()
@@ -139,7 +150,7 @@ fn enter_copies_enclosing_frames_below_the_incoming_frame_pointer() {
                 assert_eq!(frame_bytes(&f, width), expected, "{b:02X?}");
                 assert_eq!(
                     memory(&f, Write),
-                    [(Offset::Stack(ss), width * (level + 1))]
+                    [stack_region(ss, Write, width * (level + 1))]
                 );
                 for kind in [Read, Write] {
                     assert!(has(&f, kind, Location::GeneralRegister(bp(width))));
@@ -174,7 +185,7 @@ fn all_register_saves_and_restores_use_eight_slots() {
     cases(|mode, ss, prefix, width| {
         for (op, kind) in [(0x60, Write), (0x61, Read)] {
             let f = facts(mode, ss, &[prefix, &[op]].concat());
-            assert_eq!(memory(&f, kind), [(Offset::Stack(ss), 8 * width)]);
+            assert_eq!(memory(&f, kind), [stack_region(ss, kind, 8 * width)]);
         }
     });
 }
@@ -199,7 +210,7 @@ fn far_procedures_save_and_restore_cs_in_addition_to_the_offset() {
             let f = facts(mode, ss, &b);
             assert_eq!(
                 memory(&f, kind),
-                [(Offset::Stack(ss), slots * width)],
+                [stack_region(ss, kind, slots * width)],
                 "{b:02X?}"
             );
             let cs = Location::SegmentRegister(SegmentRegister::Cs);
