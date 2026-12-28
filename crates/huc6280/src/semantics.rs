@@ -232,8 +232,18 @@ pub enum Reference {
     HardwarePort(HardwarePort),
 }
 
-/// This exact profile has no structurally invalid analysis point.
-pub type SemanticError = core::convert::Infallible;
+/// A decoded operand has no specified input in the documented profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum SemanticError {
+    /// Hudson's TMAi table specifies one of MPR0 through MPR7.
+    /// A zero mask needs additional latch state. A multiple selection
+    /// has no documented mapping-register read rule.
+    #[error("TMA selector {mask:#04x} does not specify one mapping register")]
+    UnspecifiedMappingRead {
+        /// Original immediate byte.
+        mask: u8,
+    },
+}
 
 /// Shared control-flow result specialized with HuC6280 vocabulary.
 pub type ControlFlow = typed_isa_core::ControlFlow<AnalysisPoint, IndirectTarget, Boundary>;
@@ -247,24 +257,32 @@ pub type InstructionSemantics = typed_isa_core::InstructionSemantics<
     Reference,
 >;
 
-pub(crate) fn semantics(instruction: &Instruction, at: AnalysisPoint) -> InstructionSemantics {
-    let next_location = instruction.fallthrough_location(at.location);
+pub(crate) fn semantics(
+    instruction: &Instruction,
+    at: AnalysisPoint,
+) -> Result<InstructionSemantics, SemanticError> {
+    if let (Mnemonic::Tma, Operand::Byte(mask)) = (instruction.mnemonic(), instruction.operand())
+        && !mask.is_power_of_two()
+    {
+        return Err(SemanticError::UnspecifiedMappingRead { mask });
+    }
     let mut accesses = Vec::new();
     let mut references = Vec::new();
     add_instruction_accesses(instruction, at.t_state, &mut accesses, &mut references);
-    InstructionSemantics {
-        control_flow: control_flow(instruction, at, next_location),
+    Ok(InstructionSemantics {
+        control_flow: control_flow(instruction, at),
         location_accesses: accesses,
         static_references: references,
-    }
+    })
 }
 
 fn point(location: u16, t_state: TState) -> AnalysisPoint {
     AnalysisPoint { location, t_state }
 }
 
-fn control_flow(instruction: &Instruction, at: AnalysisPoint, next: u16) -> ControlFlow {
+pub(crate) fn control_flow(instruction: &Instruction, at: AnalysisPoint) -> ControlFlow {
     use Mnemonic::*;
+    let next = instruction.fallthrough_location(at.location);
     let clear_next = point(next, TState::Clear);
     match instruction.mnemonic() {
         Bpl | Bmi | Bvc | Bvs | Bcc | Bcs | Bne | Beq | Bbr { .. } | Bbs { .. } => ControlFlow {
@@ -917,7 +935,7 @@ fn add_mpr_accesses(instruction: &Instruction, accesses: &mut Vec<LocationAccess
     let Operand::Byte(mask) = instruction.operand() else {
         unreachable!("validated TAM/TMA has an immediate mask")
     };
-    if instruction.mnemonic() == Mnemonic::Tam {
+    if instruction.mnemonic() == Mnemonic::Tam && mask != 0 {
         read_register(accesses, RegisterLocation::Accumulator);
     }
     for index in 0..8 {

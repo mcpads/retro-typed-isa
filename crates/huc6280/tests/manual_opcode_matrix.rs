@@ -57,7 +57,19 @@ fn every_manual_selector_has_the_documented_form_and_exact_lowering() {
             "manual opcode ${opcode:02X} did not lower exactly"
         );
         for t_state in [TState::Clear, TState::Set, TState::Unknown] {
-            HuC6280::semantics(&decoded, &AnalysisPoint::new(0x8000, t_state))
+            let at = AnalysisPoint::new(0x8000, t_state);
+            if opcode == 0x43 {
+                // The common raw fixture uses 0x92. Check its preservation
+                // above and use MPR7 for the manual's single-read rule.
+                assert_eq!(
+                    HuC6280::semantics(&decoded, &at),
+                    Err(huc6280::SemanticError::UnspecifiedMappingRead { mask: 0x92 })
+                );
+                let tma = decode_bytes(&[0x43, 0x80]).unwrap();
+                HuC6280::semantics(&tma, &at).unwrap();
+                continue;
+            }
+            HuC6280::semantics(&decoded, &at)
                 .unwrap_or_else(|error| panic!("manual opcode ${opcode:02X}: {error}"));
         }
     }

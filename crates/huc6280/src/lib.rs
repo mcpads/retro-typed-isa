@@ -92,7 +92,7 @@ impl typed_isa_core::StaticSemantics for HuC6280 {
         >,
         Self::SemanticError,
     > {
-        Ok(semantics::semantics(instruction, *at))
+        semantics::semantics(instruction, *at)
     }
 
     fn storage_relation(

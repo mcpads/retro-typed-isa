@@ -174,3 +174,4 @@ fn wdc_immediate_extent_and_bank_fields() {
     widths::<w65c816::W65C816M16X16>(true, true);
 }
 mod fields;
+mod hudson_state;

@@ -1,7 +1,5 @@
 //! Two-pass HuC6280 assembly with typed code/data separation.
 
-use typed_isa_core::StaticSemantics;
-
 use std::collections::BTreeMap;
 
 use thiserror::Error;
@@ -241,9 +239,9 @@ impl Assembler {
         resolved_labels.sort_by(|left, right| left.name.cmp(&right.name));
         for span in &instructions {
             let point = crate::AnalysisPoint::new(span.location, crate::TState::Unknown);
-            let flow = crate::HuC6280::semantics(&span.instruction, &point)
-                .unwrap_or_else(|never| match never {})
-                .control_flow;
+            // Local transfer validation needs only flow. A preserved
+            // TMA field need not have a specified register read.
+            let flow = crate::semantics::control_flow(&span.instruction, point);
             let Some((&target, kind)) = flow.action.direct_transfer() else {
                 continue;
             };

@@ -221,3 +221,30 @@ fn both_branch_lengths_use_the_wrapping_next_pc() {
     assert_eq!(&program.bytes()[..2], &[0x80, 0xfb]);
     assert_eq!(&program.bytes()[0xfffd..], &[0x0f, 0x42, 0]);
 }
+
+#[test]
+fn tma_preserves_the_selector_when_the_read_rule_is_unavailable() {
+    use huc6280::SemanticError;
+    let mut code = Assembler::new();
+    let mut raw = Vec::new();
+    let at = AnalysisPoint::new(0, TState::Clear);
+    for mask in 0..=255u8 {
+        let op = instruction(
+            Mnemonic::Tma,
+            AddressingMode::Immediate,
+            Operand::Byte(mask),
+        );
+        code.emit(op);
+        raw.extend([0x43, mask]);
+        match mask {
+            1 | 2 | 4 | 8 | 16 | 32 | 64 | 128 => {
+                HuC6280::semantics(&op, &at).unwrap();
+            }
+            _ => assert_eq!(
+                HuC6280::semantics(&op, &at),
+                Err(SemanticError::UnspecifiedMappingRead { mask })
+            ),
+        }
+    }
+    assert_eq!(code.assemble(0).unwrap().bytes(), raw);
+}
