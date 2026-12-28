@@ -229,11 +229,16 @@ See the [direction tests](../../crates/allegrex/tests/system_control.rs).
 registers, FPRs and FCRs, VFPU scalar/vector/matrix and control locations, prefix
 state, condition fields, accumulators, and symbolic memory. Register zero never
 reports a write. VFPU prefix consumption and implicit condition or control effects
-are explicit; known valid prefixes select component reads and masked destination
-writes, while unknown valid prefix state produces conservative conditional lane
-effects rather than a guessed value. Manual-prohibited or restriction-violating
-prefix combinations fail closed instead of assigning the unbounded hardware result a
-normal access set. Instructions for which prefixes have no effect preserve the
+are explicit. A known prefix selects component reads and masked destination
+writes. Each live [swizzle](https://pspdev.github.io/vfpu-docs/) must select a
+component within its input width. Constant indices and unused positions do not
+address the input. VCMP.FL and VCMP.TR need neither input, and predicates 8–15
+need only VS. An unknown source on a consumed input narrower than four lanes
+cannot establish that bound. It yields `ProhibitedPrefix`, as do unproven
+swizzle-only or mask-only restrictions. Unrestricted unknown quad inputs and
+unrestricted unknown destination masks give conditional lane effects.
+[Prefix cases](../../verification/modes/psp_prefix.rs) check validity, effects
+and successor context. Instructions for which prefixes have no effect preserve the
 pending prefix stacks. Flow covers MIPS branches including likely forms, VFPU
 branches, jumps, link-producing transfers, BREAK/SYSCALL trap boundaries, and
 delay-slot execution or annulment. A point after an unanalyzed delay slot carries

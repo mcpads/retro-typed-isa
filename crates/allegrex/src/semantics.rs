@@ -1,5 +1,7 @@
 //! Complete static meaning for the Sony Allegrex profile.
 
+#[cfg(kani)]
+mod effects;
 mod vfpu_storage;
 
 use typed_isa_core::{
@@ -278,7 +280,7 @@ pub enum SemanticError {
     /// VCMOVT/F selector 7 has an encoding but no specified move rule.
     #[error("unspecified VFPU conditional move selector 7")]
     UnspecifiedMoveCondition,
-    /// A pending VFPU prefix violates the source manual's rule for this form.
+    /// A pending VFPU prefix cannot be proven valid for this operation and size.
     #[error("{control:?} prefix state is not valid for {operation:?} with vector size {size:?}")]
     ProhibitedPrefix {
         /// Instruction operation whose prefix use is undefined.
@@ -432,24 +434,50 @@ fn consumes_prefixes(instruction: &VfpuInstruction) -> bool {
     )
 }
 
+fn comparison_sources(condition: crate::VfpuCompareCondition) -> (bool, bool) {
+    use crate::VfpuCompareCondition::*;
+    match condition {
+        AlwaysFalse | AlwaysTrue => (false, false),
+        Equal | LessThan | LessThanOrEqual | NotEqual | GreaterThanOrEqual | GreaterThan => {
+            (true, true)
+        }
+        EqualZero
+        | EqualNan
+        | EqualInfinity
+        | EqualInfinityOrNan
+        | NotEqualZero
+        | NotEqualNan
+        | NotEqualInfinity
+        | NotEqualInfinityAndNotNan => (true, false),
+    }
+}
+
 fn validate_prefixes(
     instruction: &VfpuInstruction,
     prefixes: VfpuPrefixState,
 ) -> Result<(), SemanticError> {
     let form = instruction.form();
     let rules = form.prefix_rules();
-    validate_source_prefix(
-        form,
-        VfpuControlRegister::SourcePrefix,
-        prefixes.source,
-        rules.source,
-    )?;
-    validate_source_prefix(
-        form,
-        VfpuControlRegister::TargetPrefix,
-        prefixes.target,
-        rules.target,
-    )?;
+    let (source, target) = match instruction.operands() {
+        VfpuOperands::Compare { condition, .. } => comparison_sources(*condition),
+        _ => (true, true),
+    };
+    if source {
+        validate_source_prefix(
+            form,
+            VfpuControlRegister::SourcePrefix,
+            prefixes.source,
+            rules.source,
+        )?;
+    }
+    if target {
+        validate_source_prefix(
+            form,
+            VfpuControlRegister::TargetPrefix,
+            prefixes.target,
+            rules.target,
+        )?;
+    }
     validate_destination_prefix(form, prefixes.destination, rules.destination)
 }
 
@@ -459,20 +487,33 @@ fn validate_source_prefix(
     state: SourcePrefixState,
     rule: VfpuPrefixUse,
 ) -> Result<(), SemanticError> {
+    let size = form.size().unwrap_or(VectorSize::Single);
     let valid = match (state, rule) {
         (SourcePrefixState::Inactive, _) => true,
         (_, VfpuPrefixUse::Prohibited) => false,
         (SourcePrefixState::Unknown, VfpuPrefixUse::OnlySwizzle) => false,
-        (SourcePrefixState::Known(lanes), VfpuPrefixUse::OnlySwizzle) => lanes.iter().all(|lane| {
-            !lane.negate
-                && matches!(
-                    lane.value,
-                    SourcePrefixValue::Component {
-                        absolute: false,
-                        ..
-                    }
-                )
-        }),
+        (SourcePrefixState::Unknown, VfpuPrefixUse::Valid) => size == VectorSize::Quad,
+        (SourcePrefixState::Known(lanes), VfpuPrefixUse::Valid | VfpuPrefixUse::OnlySwizzle) => {
+            // PSPDEV VFPU input prefixes. A constant reuses the selector bits.
+            // Only live positions index the input, including for identity .xyzw.
+            let active = active_components(size);
+            let in_range = lanes[..active.len()].iter().all(|lane| match lane.value {
+                SourcePrefixValue::Component { component, .. } => active.contains(&component),
+                SourcePrefixValue::Constant(_) => true,
+            });
+            in_range
+                && (rule == VfpuPrefixUse::Valid
+                    || lanes.iter().all(|lane| {
+                        !lane.negate
+                            && matches!(
+                                lane.value,
+                                SourcePrefixValue::Component {
+                                    absolute: false,
+                                    ..
+                                }
+                            )
+                    }))
+        }
         _ => true,
     };
     if valid {
@@ -1449,8 +1490,8 @@ fn vfpu_accesses(
             left,
             right,
         } => {
-            use crate::VfpuCompareCondition::*;
-            if !matches!(condition, AlwaysFalse | AlwaysTrue) {
+            let (source, target) = comparison_sources(*condition);
+            if source {
                 read_prefixed_vector(
                     accesses,
                     *left,
@@ -1459,10 +1500,7 @@ fn vfpu_accesses(
                     AccessOccurrence::Always,
                 );
             }
-            if matches!(
-                condition,
-                Equal | LessThan | LessThanOrEqual | NotEqual | GreaterThanOrEqual | GreaterThan
-            ) {
+            if target {
                 read_prefixed_vector(
                     accesses,
                     *right,
@@ -1784,7 +1822,7 @@ fn read_prefixed_vector(
             }
         }
         SourcePrefixState::Unknown => {
-            for component in active_components(VectorSize::Quad) {
+            for component in active_components(size) {
                 read(
                     accesses,
                     vfpu_vector_lane(register, size, *component),

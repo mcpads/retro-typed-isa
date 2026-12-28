@@ -284,18 +284,41 @@ fn known_vfpu_prefixes_select_source_components_and_destination_masks() {
 }
 
 #[test]
-fn unknown_vfpu_prefixes_produce_conditional_lane_effects() {
-    let semantics = Allegrex::semantics(
-        &vadd_pair(),
-        &AnalysisPoint::new(ADDRESS, VfpuPrefixState::unknown()),
-    )
-    .unwrap();
+fn pair_swizzles_require_live_inputs_in_range_but_allow_constants() {
+    let add = decode_word(0x6008_0480, ADDRESS + 4).unwrap(); // VADD.P C000,C100,C200
+    let apply = |prefix| {
+        let next = semantics(prefix).control_flow.fallthrough.unwrap();
+        Allegrex::semantics(&add, &next)
+    };
+    assert!(matches!(
+        apply(0xdc00_00ec), // [x,w,z,w]
+        Err(SemanticError::ProhibitedPrefix {
+            control: VfpuControlRegister::SourcePrefix,
+            ..
+        })
+    ));
+    assert!(apply(0xdc00_00e4).is_ok()); // [x,y,z,w]
+    assert!(apply(0xdc00_20ec).is_ok()); // [x,1/2,z,w]
+}
+
+#[test]
+fn unknown_source_selectors_are_bounded_only_for_full_vectors() {
+    let at = AnalysisPoint::new(ADDRESS, VfpuPrefixState::unknown());
+    assert!(matches!(
+        Allegrex::semantics(&vadd_pair(), &at),
+        Err(SemanticError::ProhibitedPrefix {
+            control: VfpuControlRegister::SourcePrefix,
+            ..
+        })
+    ));
+    let quad = decode_word(0x6002_8180, ADDRESS).unwrap();
+    let semantics = Allegrex::semantics(&quad, &at).unwrap();
 
     assert!(semantics.location_accesses.iter().any(|access| {
         access.location
             == Location::VfpuVectorLane {
                 register: VectorRegister::new(1).unwrap(),
-                size: VectorSize::Pair,
+                size: VectorSize::Quad,
                 component: VectorComponent::W,
             }
             && access.kind == AccessKind::Read
@@ -305,7 +328,7 @@ fn unknown_vfpu_prefixes_produce_conditional_lane_effects() {
         access.location
             == Location::VfpuVectorLane {
                 register: VectorRegister::new(0).unwrap(),
-                size: VectorSize::Pair,
+                size: VectorSize::Quad,
                 component: VectorComponent::X,
             }
             && access.kind == AccessKind::Write

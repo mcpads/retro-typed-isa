@@ -1428,7 +1428,7 @@ fn encode_vfpu(instruction: &VfpuInstruction, address: u32) -> Result<u32, Encod
     Ok(word)
 }
 
-fn decode_source_prefix(word: u32) -> [SourcePrefixLane; 4] {
+pub(crate) fn decode_source_prefix(word: u32) -> [SourcePrefixLane; 4] {
     std::array::from_fn(|lane| {
         let selector = ((word >> (lane * 2)) & 3) as u8;
         let absolute_or_constant_high = (word >> (8 + lane)) & 1 != 0;

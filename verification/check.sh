@@ -124,7 +124,7 @@ check_kani() (
                 "${run[@]}" --manifest-path "$manifest" -p w65c816 -p sh4 -p vr4300 -p arm7tdmi --harness semantics::arrival::
                 ;;
             effects)
-                "${run[@]}" --manifest-path "$manifest" -p arm7tdmi -p m68000 -p sh4 \
+                "${run[@]}" --manifest-path "$manifest" -p allegrex -p arm7tdmi -p m68000 -p sh4 \
                     -p tlcs900h -p v30 -p v30mz -p w65c816 --harness ::effects::
                 ;;
             analysis)

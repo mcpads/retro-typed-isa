@@ -28,6 +28,7 @@ mod intel;
 mod m68k;
 mod mos;
 mod nec;
+mod psp_prefix;
 mod sh4_banks;
 mod tlcs;
 mod vfpu_storage;
