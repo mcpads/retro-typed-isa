@@ -156,6 +156,8 @@ pub enum EffectiveAddress {
     Operand(OperandAddress),
     /// System-stack storage addressed through the architectural stack pointer.
     Stack,
+    /// Four-byte vector entry at the product's vector base plus four times the number.
+    SoftwareInterruptVector(u8),
     /// Legacy block destination. Copies use the corresponding current indirect operand.
     StringDestination,
 }
@@ -478,6 +480,8 @@ fn main_accesses(
         ReturnFromInterrupt => {
             stack_read(accesses, 6);
             write(accesses, Location::Status, AccessOccurrence::Always);
+            // CPU900H-129. RETI also decrements INTNEST.
+            read_write(accesses, INTNEST);
         }
         LoadDirect8Byte { address, .. } => memory_write(
             accesses,
@@ -558,10 +562,20 @@ fn main_accesses(
             1,
             AccessOccurrence::Always,
         ),
-        SoftwareInterrupt(_) => {
+        SoftwareInterrupt(vector) => {
+            // CPU900H-148 and TMP95C061B §3.3.1, steps 2, 4 and 5.
+            // A software interrupt saves SR without changing IFF.
             read(accesses, Location::Status, AccessOccurrence::Always);
             stack_write(accesses, 6);
-            write(accesses, Location::Status, AccessOccurrence::Always);
+            read_write(accesses, INTNEST);
+            read(
+                accesses,
+                Location::Memory(MemoryLocation {
+                    address: EffectiveAddress::SoftwareInterruptVector(vector),
+                    byte_len: 4,
+                }),
+                AccessOccurrence::Always,
+            );
         }
     }
 }
@@ -1407,6 +1421,8 @@ fn add_access(
     }
 }
 
+const INTNEST: Location = Location::ControlRegisterWord(0x3c);
+
 fn control_location(code: u8, size: OperandSize) -> Location {
     match size {
         OperandSize::Byte => Location::ControlRegister(code),
@@ -1510,6 +1526,18 @@ fn register_relation((left, left_len): (u8, u8), (right, right_len): (u8, u8)) -
 fn memory_relation(left: MemoryLocation, right: MemoryLocation) -> StorageRelation {
     if left.address == right.address {
         return StorageRelation::Overlapping;
+    }
+    if let (
+        EffectiveAddress::SoftwareInterruptVector(a),
+        EffectiveAddress::SoftwareInterruptVector(b),
+    ) = (left.address, right.address)
+    {
+        return range_relation(
+            4 * u32::from(a),
+            left.byte_len,
+            4 * u32::from(b),
+            right.byte_len,
+        );
     }
     let (
         EffectiveAddress::Operand(left_address_mode),

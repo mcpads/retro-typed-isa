@@ -106,6 +106,16 @@ one element. The input value of BC determines a repeat's extent.
 
 ## Stack and register operands
 
+[SWI, p. 148](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00123.pdf?did=7763&prodName=TMP95C061BDFG#page=34)
+saves SR and the next PC in a six-byte frame. It reads the four-byte
+entry selected by the instruction. `EffectiveAddress::SoftwareInterruptVector`
+retains the index because the vector base depends on the product.
+[TMP95C061B §3.3.1](https://media.digikey.com/pdf/Data%20Sheets/Toshiba%20PDFs/TLCS-900%2CH%20Series.pdf#page=21)
+specifies that SWI skips the interrupt-controller and mask-update steps
+and increments INTNEST. [RETI, p. 129](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00123.pdf?did=7763&prodName=TMP95C061BDFG#page=15)
+restores the frame and decrements INTNEST. Both instructions access
+the word at control selector `3CH`.
+
 The page numbers below refer to Toshiba's TLCS-900/H CPU manual. Widths
 describe the transferred data, independent of the encoded instruction length.
 
