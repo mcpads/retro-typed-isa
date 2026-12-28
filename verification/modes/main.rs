@@ -127,3 +127,10 @@ fn tlcs_register_selectors() {
 fn tlcs_primary_fields() {
     tlcs_families::primary_fields(false);
 }
+
+#[path = "../nec_map.rs"]
+mod nec_map;
+#[test]
+fn nec_opcode_map() {
+    nec_map::verify(false);
+}

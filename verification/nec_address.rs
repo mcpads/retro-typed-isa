@@ -18,7 +18,7 @@ const PC: CodeLocation = CodeLocation {
 
 pub(crate) const SEGMENTS: [(u8, S); 4] =
     [(0x26, S::ES), (0x2e, S::CS), (0x36, S::SS), (0x3e, S::DS)];
-const BASES: [Base; 8] = [
+pub(crate) const BASES: [Base; 8] = [
     Base::BxSi,
     Base::BxDi,
     Base::BpSi,
@@ -29,11 +29,14 @@ const BASES: [Base; 8] = [
     Base::Bx,
 ];
 
-fn reg(code: u8, n: u8) -> Operand {
+pub(crate) const BYTE: [B; 8] = [B::AL, B::CL, B::DL, B::BL, B::AH, B::CH, B::DH, B::BH];
+pub(crate) const WORD: [W; 8] = [W::AX, W::CX, W::DX, W::BX, W::SP, W::BP, W::SI, W::DI];
+
+pub(crate) fn reg(code: u8, n: u8) -> Operand {
     if code & 1 == 0 {
-        Reg8([B::AL, B::CL, B::DL, B::BL, B::AH, B::CH, B::DH, B::BH][n as usize])
+        Reg8(BYTE[n as usize])
     } else {
-        Reg16([W::AX, W::CX, W::DX, W::BX, W::SP, W::BP, W::SI, W::DI][n as usize])
+        Reg16(WORD[n as usize])
     }
 }
 
