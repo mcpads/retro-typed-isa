@@ -5,6 +5,21 @@ namespace SuperHEffects
 def conversionWord (n : Nat) (fromFpul : Bool) :=
   0xf000 + 256*n + if fromFpul then 0xad else 0xbd
 
+-- Read the format independently from bits 15..12, 8, 7..4 and 3..0
+-- of an arbitrary input. Distinctness alone survives swapping the names.
+def fields (word : Nat) : Option (Bool × Nat) :=
+  let lane := (word / 256) % 16
+  if word / 4096 ≠ 0b1111 ∨ lane % 2 ≠ 0 ∨ word % 16 ≠ 0b1101 then none
+  else if word / 16 % 16 = 0b1010 then some (true,lane)
+  else if word / 16 % 16 = 0b1011 then some (false,lane)
+  else none
+
+theorem direction (word lane : Nat) (fromFpul : Bool) :
+    fields word = some (fromFpul,lane) ↔
+    lane < 16 ∧ lane % 2 = 0 ∧ word = conversionWord lane fromFpul := by
+  cases fromFpul <;> simp [fields, conversionWord] <;>
+    (repeat' split) <;> simp_all <;> omega
+
 theorem distinguish (i j : Nat) (x y : Bool) :
     conversionWord i x = conversionWord j y ↔ i = j ∧ x = y := by
   cases x <;> cases y <;> simp [conversionWord] <;> omega

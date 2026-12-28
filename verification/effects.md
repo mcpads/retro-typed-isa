@@ -12,9 +12,13 @@ No bus timing, memory contents or hardware exceptions are inferred.
 
 [Renesas SH-4 Table 7.10 and §§9.28–9.29](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=182)
 give FCNVSD from FPUL with low byte AD and FCNVDS to FPUL with BD.
-[SuperHEffects](lean/Proofs/SuperHEffects.lean) proves that the fields
-distinguish the two directions and that each pair fits. The
-[384 cases](compare/effects/superh.rs) vary both opcodes, all 16 selectors,
+[SuperHEffects](lean/Proofs/SuperHEffects.lean) proves both directions of the
+correspondence between the constructor and an independent reading of the
+fixed bit fields. Swapping AD and BD preserves uniqueness but breaks that
+theorem. Four `fpul-map` rows compare the complete lists of conversion words,
+directions and lanes from all 65,536 public decoder inputs in each PR/SZ
+profile. This also detects unexpected aliases outside the two families.
+The [384 cases](compare/effects/superh.rs) vary both opcodes, all 16 selectors,
 all four PR/SZ profiles and three floating-bank contexts. Require PR=1,
 SZ=0 and an even selector. Check both lanes, FPUL, exception cause and
 flag writes. The [manual-word tests](../crates/sh4/tests/source_conversions.rs)

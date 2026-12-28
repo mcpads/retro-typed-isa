@@ -9,14 +9,32 @@ use sh4::{
 };
 use typed_isa_core::{AccessKind, AccessOccurrence, StaticSemantics, TypedIsa};
 
-fn conversion(state: usize, bank: usize, word: u16) -> Vec<u32> {
-    use sh4::{FloatLaneBank as B, FpscrField as F, Instruction as I, Location as L};
-    let fpscr = [
+fn mode(state: usize) -> sh4::FpscrState {
+    [
         Sh4Pr0Sz0::FPSCR,
         Sh4Pr0Sz1::FPSCR,
         Sh4Pr1Sz0::FPSCR,
         Sh4Pr1Sz1::FPSCR,
-    ][state];
+    ][state]
+}
+
+fn conversion_map(state: usize) -> Vec<u32> {
+    use sh4::Instruction::{Fcnvds, Fcnvsd};
+    let mut hits = Vec::new();
+    for word in 0..=u16::MAX {
+        let (direction, reg) = match sh4::decode_word(word, mode(state)) {
+            Ok(Fcnvsd { drn }) => (1, drn),
+            Ok(Fcnvds { drm }) => (0, drm),
+            _ => continue,
+        };
+        hits.extend([u32::from(word), direction, u32::from(reg.index())]);
+    }
+    hits
+}
+
+fn conversion(state: usize, bank: usize, word: u16) -> Vec<u32> {
+    use sh4::{FloatLaneBank as B, FpscrField as F, Instruction as I, Location as L};
+    let fpscr = mode(state);
     let Ok(op) = sh4::decode_word(word, fpscr) else {
         return vec![0];
     };
@@ -211,6 +229,7 @@ fn sh4(word: u16, bank: u32, m: u8, n: u8) -> Vec<u32> {
 
 pub(super) fn compare(rows: &mut Rows) {
     for state in 0..4 {
+        rows.check("fpul-map", &[state as u32], conversion_map(state));
         for bank in 0..3 {
             for n in 0..16 {
                 for low in [0xad, 0xbd] {

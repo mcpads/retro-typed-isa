@@ -4,8 +4,18 @@ import Proofs.SuperHEffects
 namespace EffectInputs
 open AnalysisInputs SuperHEffects
 
+-- Compare the entire inverse image in word order. In particular, adding
+-- an alias outside the AD/BD inputs must change one of these four rows.
+private def conversionMap : List Nat := Id.run do
+  let mut hits := #[]
+  for word in [:65536] do
+    if let some (sd, lane) := fields word then
+      hits := hits.push word |>.push (flag sd) |>.push lane
+  return hits.toList
+
 def conversions : IO Unit := do
   for state in [:4] do
+    row "fpul-map" [state] (if state == 2 then conversionMap else [])
     for bank in [:3] do
       for n in [:16] do
         for sd in [true,false] do
