@@ -2,6 +2,7 @@
 mod alternatives;
 mod arm_guard;
 mod calls;
+mod compare_flags;
 mod conditions;
 mod flow;
 mod installation;
@@ -28,6 +29,7 @@ fn main() {
     installation::compare(&mut rows);
     conditions::compare(&mut rows);
     arm_guard::compare(&mut rows);
+    compare_flags::compare(&mut rows);
     paths::compare(&mut rows);
     repeats::compare(&mut rows);
     rows.finish("analysis");

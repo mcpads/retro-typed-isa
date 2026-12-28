@@ -11,5 +11,6 @@ def main : IO Unit := do
   installation
   conditions
   armGuard
+  compareFlags
   paths
   repeats

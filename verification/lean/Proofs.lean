@@ -11,6 +11,7 @@ import Proofs.Checked
 import Proofs.Choices
 import Proofs.CodecFields
 import Proofs.Comparison
+import Proofs.CompareFlags
 import Proofs.Compression
 import Proofs.ControlRegisters
 import Proofs.Counted
