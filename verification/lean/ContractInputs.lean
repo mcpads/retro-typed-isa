@@ -3,3 +3,5 @@ import ContractInputs.Outputs
 import ContractInputs.Interfaces
 import ContractInputs.Routes
 import ContractInputs.Image
+import ContractInputs.Cursor
+import ContractInputs.Counted

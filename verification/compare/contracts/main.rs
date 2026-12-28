@@ -1,4 +1,6 @@
 //! Compare analysis and image contracts with the executable specifications.
+mod counted;
+mod cursor;
 mod image;
 mod interfaces;
 mod outputs;
@@ -16,5 +18,7 @@ fn main() {
     interfaces::compare(&mut rows);
     routes::compare(&mut rows);
     image::compare(&mut rows);
+    cursor::compare(&mut rows);
+    counted::compare(&mut rows);
     rows.finish("contract");
 }

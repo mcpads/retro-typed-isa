@@ -9,6 +9,8 @@ import Proofs.Checked
 import Proofs.Choices
 import Proofs.Comparison
 import Proofs.Compression
+import Proofs.Counted
+import Proofs.Cursor
 import Proofs.EqualityBranch
 import Proofs.Exchange
 import Proofs.FlagTests

@@ -8,3 +8,6 @@ def main : IO Unit := do
   interfaces
   routes
   images
+  cursors
+  lostCursors
+  counted

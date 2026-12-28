@@ -1,12 +1,12 @@
 # Checking register, call and write contracts
 
 Run `verification/check.sh contracts` from the repository root. It checks
-[the proofs](lean/Proofs.lean), then pipes [25,266 cases](lean/ContractCases.lean)
+[the proofs](lean/Proofs.lean), then pipes [42,386 cases](lean/ContractCases.lean)
 to the [Rust comparison](compare/contracts/main.rs). Rust independently
 enumerates the inputs in order. The [receiver](compare/rows.rs) checks
 the tag, arguments, result and end of input. Each row counts once even
 when several profiles or input permutations are checked. See the
-[21 Kani harnesses](contracts-kani.md) for symbolic Rust checks.
+[26 Kani harnesses](contracts-kani.md) for symbolic Rust checks.
 
 | Contract | Lean inputs | Rust comparison | Rows |
 | --- | --- | --- | ---: |
@@ -15,6 +15,8 @@ when several profiles or input permutations are checked. See the
 | Call graph and interfaces | [Interfaces](lean/ContractInputs/Interfaces.lean) | [PS1 functions](compare/contracts/interfaces.rs) | 1,012 |
 | Dispatch | [Routes](lean/ContractInputs/Routes.lean) | [Code and tables](compare/contracts/routes.rs) | 6,525 |
 | Final image | [Image](lean/ContractInputs/Image.lean) | [Apply and audit](compare/contracts/image.rs) | 10,842 |
+| [PS1 cursors](loops.md#ps1) | [Cursor](lean/ContractInputs/Cursor.lean) | [Loops and buffers](compare/contracts/cursor.rs) | 780 |
+| [SM83 counted loops](loops.md#sm83) | [Counted](lean/ContractInputs/Counted.lean) | [Fills and copies](compare/contracts/counted.rs) | 16,340 |
 
 ## Register facts
 

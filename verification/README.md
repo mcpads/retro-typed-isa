@@ -73,7 +73,7 @@ operand ranges that complement the public byte comparisons.
 | `effects` | [Register lists, stack transfers and SH-4 conversions](effects.md) |
 | `analysis` | [Register choices, CPU memory operands, slots, frames and translation windows](analysis-kani.md#analysis) |
 | `tables` | [First common byte for equal and mixed strides](analysis-kani.md#tables) |
-| `contracts` | [Register facts, required writes, calls, dispatch and image ownership](contracts-kani.md) |
+| `contracts` | [Register facts, required writes, calls, dispatch and image ownership](contracts-kani.md), [loop bounds](loops.md) |
 | `hooks` | [Replacement, relocation and hook linkage](hooks.md) |
 
 ## Memory

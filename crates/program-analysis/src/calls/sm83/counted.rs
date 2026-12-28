@@ -1,5 +1,8 @@
 //! Induction over explicitly declared forward byte copies and fills.
 
+#[cfg(kani)]
+mod proofs;
+
 use super::{GuardError, Origin, Proof, guard::target};
 use crate::ByteSpan;
 use ::sm83::{
@@ -28,6 +31,45 @@ enum Byte {
     Loaded,
     Stored,
     Advanced,
+}
+
+// The increment following the last byte must be representable too.
+fn cursor_fits(bytes: ByteSpan) -> bool {
+    bytes.last() < u32::from(u16::MAX)
+}
+
+struct Iteration {
+    byte: Byte,
+    decrement: Option<u16>,
+}
+
+impl Iteration {
+    fn consume(&mut self, pc: u16, op: I) -> bool {
+        match op {
+            I::Nop => {}
+            I::LoadIndirectFromA(IndirectAddress::HlIncrement) if self.byte == Byte::Fill => {
+                self.byte = Byte::Advanced
+            }
+            I::LoadAFromIndirect(IndirectAddress::HlIncrement) if self.byte == Byte::Copy => {
+                self.byte = Byte::Loaded
+            }
+            I::LoadIndirectFromA(IndirectAddress::De) if self.byte == Byte::Loaded => {
+                self.byte = Byte::Stored
+            }
+            I::Increment16(Register16::De) if self.byte == Byte::Stored => {
+                self.byte = Byte::Advanced
+            }
+            I::Decrement8(B) if self.decrement.is_none() => self.decrement = Some(pc),
+            _ => return false,
+        }
+        true
+    }
+
+    fn complete(&self, flags: Option<Origin>) -> bool {
+        self.byte == Byte::Advanced
+            && self.decrement.is_some()
+            && flags == self.decrement.map(Origin::FlagWrite)
+    }
 }
 
 impl Proof {
@@ -118,7 +160,7 @@ impl Proof {
     ) -> Result<(), GuardError> {
         self.verify_single_entry(interval.clone())?;
         let mut next = interval.start;
-        if loops.is_empty() || source.last() >= u32::from(u16::MAX) {
+        if loops.is_empty() || !cursor_fits(source) {
             return Err(Invalid(next, "missing copy or wrapping source cursor"));
         }
         let mut cursor = source.first();
@@ -164,7 +206,7 @@ impl Proof {
         if head <= interval.start || head >= interval.end || !self.before.contains_key(&head) {
             return Err(Invalid(head, "expected a loop head after its setup"));
         }
-        if destination.last() >= u32::from(u16::MAX)
+        if !cursor_fits(destination)
             || self.before.iter().any(|(&pc, (_, op))| {
                 op.is_some_and(|op| {
                     ByteSpan::new(u32::from(pc), op.encoded_len() as u32)
@@ -217,7 +259,7 @@ impl Proof {
         &self,
         head: u16,
         body: Range<u16>,
-        mut byte: Byte,
+        byte: Byte,
     ) -> Result<u16, GuardError> {
         // DEC B is independent of the data path. Only the copy path
         // loads A, and no other operation can change the zero flag.
@@ -226,34 +268,21 @@ impl Proof {
         } else {
             "unsupported byte copy step"
         };
-        let mut decrement = None;
+        let mut iteration = Iteration {
+            byte,
+            decrement: None,
+        };
         for (&pc, (frame, op)) in self.before.range(body.clone()) {
             let op = op.ok_or(Invalid(pc, "missing loop instruction"))?;
-            match op {
-                I::Nop => {}
-                I::LoadIndirectFromA(IndirectAddress::HlIncrement) if byte == Byte::Fill => {
-                    byte = Byte::Advanced
+            if matches!(op, I::JumpRelativeIf(Nz, _) | I::JumpIf(Nz, _)) {
+                if !iteration.complete(frame.flags()) || target(pc, &op) != Some(head) {
+                    return Err(Invalid(pc, "invalid counted loop back edge"));
                 }
-                I::LoadAFromIndirect(IndirectAddress::HlIncrement) if byte == Byte::Copy => {
-                    byte = Byte::Loaded
-                }
-                I::LoadIndirectFromA(IndirectAddress::De) if byte == Byte::Loaded => {
-                    byte = Byte::Stored
-                }
-                I::Increment16(Register16::De) if byte == Byte::Stored => byte = Byte::Advanced,
-                I::Decrement8(B) if decrement.is_none() => decrement = Some(pc),
-                I::JumpRelativeIf(Nz, _) | I::JumpIf(Nz, _) => {
-                    if byte != Byte::Advanced
-                        || decrement.is_none()
-                        || frame.flags() != decrement.map(Origin::FlagWrite)
-                        || target(pc, &op) != Some(head)
-                    {
-                        return Err(Invalid(pc, "invalid counted loop back edge"));
-                    }
-                    // The frame has already excluded wrapping instruction spans.
-                    return Ok(pc + op.encoded_len() as u16);
-                }
-                _ => return Err(Invalid(pc, unsupported)),
+                // The frame has already excluded wrapping instruction spans.
+                return Ok(pc + op.encoded_len() as u16);
+            }
+            if !iteration.consume(pc, op) {
+                return Err(Invalid(pc, unsupported));
             }
         }
         Err(Invalid(body.end, "missing counted loop back edge"))

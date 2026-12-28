@@ -104,3 +104,6 @@ impl<L: Copy + Eq> Cursor<L> {
         }
     }
 }
+
+#[cfg(kani)]
+mod proofs;

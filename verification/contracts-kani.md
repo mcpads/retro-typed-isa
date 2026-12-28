@@ -1,7 +1,7 @@
 # Symbolic checks of register and write contracts
 
 Run `verification/check.sh kani contracts` after [setup](README.md#run-the-checks).
-The command runs 18 harnesses in `program-analysis` with default profiles,
+The command runs 23 harnesses in `program-analysis` with default profiles,
 then three in `expected-write`. These checks exercise Rust implementation
 functions. The [Lean comparisons](contracts.md) cover separate end-to-end
 examples. Each bound below is part of the corresponding claim.
@@ -39,6 +39,7 @@ examples. Each bound below is part of the corresponding claim.
   checks one child at a depth within the parent's local allocation.
   Local usage cannot exceed the checked peak. Vary both openness flags.
   Overflow must fail without changing the parent.
+- [Loop bounds](loops.md) covers three cursor checks and two SM83 checks.
 
 ## Dispatch and image ownership
 
