@@ -176,17 +176,16 @@ macro_rules! define_descriptors {
 
 r5900_forms!(define_descriptors);
 
+mod decode_index;
+
 /// Decodes one little-endian-independent R5900 instruction word at `location`.
 pub fn decode_word(word: u32, location: crate::CodeLocation) -> Result<Instruction, DecodeError> {
     let address = checked_decode_location(location)?;
-    for specificity in (0..=32).rev() {
-        for descriptor in DESCRIPTORS.iter().filter(|descriptor| {
-            descriptor.mask.count_ones() == specificity
-                && word & descriptor.mask == descriptor.value
-        }) {
-            if let Some(operands) = decode_operands(descriptor, word, address) {
-                return Ok(Instruction::from_decoded(descriptor.form, operands));
-            }
+    for descriptor in decode_index::candidates(word) {
+        if word & descriptor.mask == descriptor.value
+            && let Some(operands) = decode_operands(descriptor, word, address)
+        {
+            return Ok(Instruction::from_decoded(descriptor.form, operands));
         }
     }
     Err(DecodeError::ReservedWord { word })
