@@ -6,13 +6,40 @@ use expected_write::{
     WriteIntent, WritePlan, WritePlanError,
 };
 
+use std::ops::Range;
+
+#[cfg(kani)]
+mod proofs;
+
+fn file_range(
+    start: usize,
+    len: usize,
+    locate: impl Fn(usize) -> Option<usize>,
+) -> Result<Range<usize>, Error> {
+    let end = start.checked_add(len).ok_or(Error::Image)?;
+    for i in 0..len {
+        if locate(i) != Some(start + i) {
+            return Err(Error::Image);
+        }
+    }
+    Ok(start..end)
+}
+
+fn overlap(a: &Range<usize>, b: &Range<usize>) -> bool {
+    a.start < b.end && b.start < a.end
+}
+
+fn matches_predecessor(image: &[u8], range: &Range<usize>, expected: &[u8]) -> bool {
+    image.get(range.clone()) == Some(expected)
+}
+
 /// A checked site and body pinned to two caller-mapped image ranges.
 /// Supply a global [WritePlan] with independently authorized machine-code
 /// regions. This adapter resolves just these two machine-code sources.
 pub struct HookWrites<'a, S: CallProfile> {
     plan: Plan<'a, S>,
     writes: [ExpectedWrite; 2],
-    predecessor: Option<(std::ops::Range<usize>, Vec<u8>)>,
+    predecessor: Option<(Range<usize>, Vec<u8>)>,
 }
 
 impl<'a, S: CallProfile> Hook<'a, S>
@@ -39,14 +66,9 @@ where
         let plan = self.check_with(options, key, reference_bytes)?;
         let mapped = |origin: &S::AnalysisPoint, len: usize| {
             let offset = image_offset(&origin.code_location()).ok_or(Error::Image)?;
-            let end = offset.checked_add(len).ok_or(Error::Image)?;
-            for i in 0..len {
-                let loc = S::advance(origin, i).ok_or(Error::Image)?.code_location();
-                if image_offset(&loc) != Some(offset + i) {
-                    return Err(Error::Image);
-                }
-            }
-            Ok(offset..end)
+            file_range(offset, len, |i| {
+                image_offset(&S::advance(origin, i)?.code_location())
+            })
         };
         let predecessor = if let Some(bytes) = options.preceding {
             let (start, _) = S::check_preceding(&self.entry, bytes)?;
@@ -63,13 +85,13 @@ where
                 let range = mapped(origin, bytes.len())?;
                 if predecessor
                     .as_ref()
-                    .is_some_and(|(p, _)| p.start < range.end && range.start < p.end)
+                    .is_some_and(|(p, _)| overlap(p, &range))
                 {
                     return Err(Error::Overlap);
                 }
                 let offset = range.start;
                 let id = format!("{owner}.{role}");
-                Ok(ExpectedWrite {
+                let write = ExpectedWrite {
                     owner: owner.into(),
                     purpose: format!("install checked hook {role}"),
                     offset,
@@ -80,19 +102,17 @@ where
                         isa_profile_id: S::PROFILE_ID.into(),
                     }),
                     id,
-                })
+                };
+                Ok((range, write))
             };
-        let writes = [
-            window("site", &self.entry, plan.original, &plan.site)?,
-            window("body", &self.trampoline, plan.displaced_free, &plan.body)?,
-        ];
-        let [a, b] = &writes;
-        if a.offset < b.offset + b.replacement.len() && b.offset < a.offset + a.replacement.len() {
+        let (a, site) = window("site", &self.entry, plan.original, &plan.site)?;
+        let (b, body) = window("body", &self.trampoline, plan.displaced_free, &plan.body)?;
+        if overlap(&a, &b) {
             return Err(Error::Overlap);
         }
         Ok(HookWrites {
             plan,
-            writes,
+            writes: [site, body],
             predecessor,
         })
     }
@@ -116,7 +136,7 @@ impl<'a, S: CallProfile> HookWrites<'a, S> {
     /// image. This is automatic for [Self::apply] and [Self::audit].
     pub fn check_predecessor(&self, image: &[u8]) -> Result<(), WritePlanError> {
         if let Some((range, expected)) = &self.predecessor
-            && image.get(range.clone()) != Some(expected.as_slice())
+            && !matches_predecessor(image, range, expected)
         {
             return Err(WritePlanError::MachineCodeVerification {
                 write_id: self.writes[0].id.clone(),

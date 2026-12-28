@@ -83,3 +83,39 @@ for CALL, RET, MOV, CMP and stack operations, and
 for JSL, RTL, load, store, push and pull. For delayed transfers see
 the [SH-1/SH-2/SH-DSP manual](https://www.renesas.com/en/document/mas/sh-1sh-2sh-dsp-software-manual#page=120)
 and [IDT R30xx software manual, chapter 2](https://www.eit.lth.se/fileadmin/eit/courses/datablad/Processors/MIPS_Soft.pdf#page=24).
+
+## Installed images
+
+[HookImage](lean/Proofs/HookImage.lean) specializes the
+[whole-image theorem](lean/Proofs/Image.lean) to two pinned writes plus
+a declared set of other edits. Given admission of the combined claims
+and an initially valid predecessor, acceptance fixes both programs,
+preserves all unclaimed bytes and checks the predecessor again in the
+output. Even a separately authorized edit cannot change a guarded byte.
+The model assumes correct, stable mappings and independently checked
+originals, source identities and permissions.
+
+[The SH-2 receiver](compare/hooks/installation.rs) checks
+[1,748 file layouts and eight 40-byte images](lean/HookInputs/Installation.lean).
+The image is specified separately from the installed Rust plan.
+Test every baseline and output byte, each mapped byte dropped, shifted,
+overflowed or physically aliased, each omitted region, source pin changes
+and predecessor edits in either direction. Only the used body prefix is
+required. The two-write guarantee uses `HookWrites::apply` and `audit`.
+Callers constructing a new plan from `add_to` own inventory completeness
+and the final predecessor check.
+[Kani](../crates/checked-trampoline/src/writes/proofs.rs) checks arbitrary
+file starts with 0–4 mappings, two nonempty half-open windows, and two
+predecessor bytes at arbitrary bounds in a four-byte image.
+
+[WidthRuns](lean/Proofs/WidthRuns.lean) characterizes maximal intervals
+of constant incoming M/X width, the input prefix of a growing image and
+all-or-nothing ID registration. [The W65C816 receiver](compare/hooks/widths.rs)
+compares 32 [REP/SEP and immediate routines](lean/HookInputs/Widths.lean)
+at every available prefix length, 704 rows. Check every run's profile,
+source ID, write ID, offset, original bytes, output bytes and audit.
+A missing byte anywhere or collision at any run must leave the prior ID
+inventory and binding intact. The comparison retries after each failure.
+[Kani](../crates/w65c816/src/writes/proofs.rs) checks all three-instruction
+sequences of the five incoming modes and arbitrary run bounds against
+0–5 original bytes. These checks do not establish a runtime entry mode.

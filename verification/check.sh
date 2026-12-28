@@ -114,6 +114,7 @@ check_kani() (
                 ;;
             hooks)
                 "${run[@]}" --manifest-path "$manifest" -p checked-replacement -p checked-trampoline --harness proofs::
+                "${run[@]}" --manifest-path "$manifest" -p w65c816 --features expected-write --harness writes::proofs::
                 ;;
             contracts)
                 "${run[@]}" --manifest-path "$manifest" -p program-analysis \

@@ -16,6 +16,7 @@ import Proofs.Flow
 import Proofs.Frame
 import Proofs.Gaps
 import Proofs.Guard
+import Proofs.HookImage
 import Proofs.Image
 import Proofs.Immediate
 import Proofs.Installation
@@ -46,5 +47,6 @@ import Proofs.ThumbLink
 import Proofs.Transfers
 import Proofs.V810
 import Proofs.Values
+import Proofs.WidthRuns
 import Proofs.Worklist
 import Proofs.WriteTrace

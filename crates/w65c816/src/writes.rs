@@ -5,6 +5,17 @@ use crate::{
     WidthState,
 };
 
+#[cfg(kani)]
+mod proofs;
+
+fn width_runs(modes: &[crate::CpuMode]) -> impl Iterator<Item = &[crate::CpuMode]> {
+    modes.chunk_by(|a, b| a.widths() == b.widths())
+}
+
+fn original_run(original: &[u8], start: usize, end: usize) -> &[u8] {
+    &original[start.min(original.len())..end.min(original.len())]
+}
+
 /// Bind all the instructions in a code-only program to one machine-code region.
 ///
 /// Available with the `expected-write` feature. Each maximal run of equal
@@ -54,10 +65,7 @@ pub fn bind_program_writes(
     let mut writes = Vec::new();
     let mut spans = program.instruction_spans();
     let mut cursor = 0;
-    for run in program
-        .instruction_modes()
-        .chunk_by(|a, b| a.widths() == b.widths())
-    {
+    for run in width_runs(program.instruction_modes()) {
         let (group, rest) = spans.split_at_checked(run.len()).ok_or_else(gap)?;
         spans = rest;
         if group[0].offset != cursor {
@@ -70,7 +78,7 @@ pub fn bind_program_writes(
         let run_site = WriteSite {
             id: &id,
             offset: site.offset + cursor,
-            expected_original: &original[cursor.min(original.len())..end.min(original.len())],
+            expected_original: original_run(original, cursor, end),
             ..site
         };
         macro_rules! bind {

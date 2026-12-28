@@ -46,7 +46,7 @@ private def stackRoutes : IO Unit := do
         row "native-plan" [mode,k,flag saved] (plan 0x808000 peak [0xea]
           [[0x22,0,0x81,0x81]] [] work original [[0x6b]] false true)
 
-private def shBranch (link : Bool) (pc target : Nat) :=
+def shBranch (link : Bool) (pc target : Nat) :=
   let disp := ((target + 8192 - (pc+4)) / 2) % 4096
   be16 ((if link then 0xb000 else 0xa000) + disp)
 

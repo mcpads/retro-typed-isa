@@ -55,7 +55,7 @@ required-features = ["analysis"]
 [features]
 hooks = [
     "dep:checked-replacement", "dep:checked-trampoline", "dep:z80", "dep:v30",
-    "dep:w65c816", "dep:sh2", "dep:psx-r3000a",
+    "dep:w65c816", "w65c816/expected-write", "dep:expected-write", "dep:sh2", "dep:psx-r3000a",
 ]
 contracts = ["analysis", "program-analysis/v30", "dep:expected-write"]
 analysis = [

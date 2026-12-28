@@ -5,3 +5,5 @@ def main : IO Unit := do
   HookInputs.policy
   HookInputs.routes
   HookInputs.edges
+  HookInputs.installation
+  HookInputs.widths
