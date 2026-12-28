@@ -3,6 +3,16 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+check_identity() {
+    cargo test --quiet --locked --features profiles --test identity
+    cargo test --quiet --locked --manifest-path ../Cargo.toml \
+        -p sh4 -p allegrex -p r5900 -p rp2a03 -p huc6280 -p w65c816 \
+        --test source_conversions --test manual_cpu_fpu_coverage --test vmmul \
+        --test mmi_register_fields --test source_opcode_matrix \
+        --test manual_opcode_matrix --test wdc_opcode_matrix
+    cargo test --quiet --locked --manifest-path ../Cargo.toml -p vr4300 --test profile_census
+}
+
 check_lean() (
     cd lean
     lake build
@@ -134,8 +144,21 @@ check_kani() (
     done
 )
 
+compare_all() {
+    check_identity
+    check_lean
+    compare_rust
+    compare_addresses
+    compare_conditions
+    compare_assembly
+    compare_analysis
+    compare_effects
+    compare_contracts
+    compare_hooks
+}
+
 usage() {
-    echo "Usage: $0 [lean|addresses|conditions|assembly|analysis|effects|contracts|hooks|compare|setup-kani|kani [core|risc|variable|intel|assembly|analysis|effects|tables|contracts|hooks|all]|all]" >&2
+    echo "Usage: $0 [identity|lean|addresses|conditions|assembly|analysis|effects|contracts|hooks|compare|setup-kani|kani [core|risc|variable|intel|assembly|analysis|effects|tables|contracts|hooks|all]|all]" >&2
     exit 2
 }
 
@@ -143,6 +166,7 @@ if (( $# > 2 )) || { (( $# == 2 )) && [[ $1 != kani ]]; }; then
     usage
 fi
 case "${1:-all}" in
+    identity) check_identity ;;
     lean) check_lean ;;
     addresses) check_lean; compare_addresses ;;
     conditions) check_lean; compare_conditions ;;
@@ -151,9 +175,9 @@ case "${1:-all}" in
     effects) check_lean; compare_effects ;;
     contracts) check_lean; compare_contracts ;;
     hooks) check_lean; compare_hooks ;;
-    compare) check_lean; compare_rust; compare_addresses; compare_conditions; compare_assembly; compare_analysis; compare_effects; compare_contracts; compare_hooks ;;
+    compare) compare_all ;;
     setup-kani) setup_kani ;;
     kani) check_kani "${2:-all}" ;;
-    all) check_lean; compare_rust; compare_addresses; compare_conditions; compare_assembly; compare_analysis; compare_effects; compare_contracts; compare_hooks; check_kani ;;
+    all) compare_all; check_kani ;;
     *) usage ;;
 esac

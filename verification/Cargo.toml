@@ -52,6 +52,11 @@ name = "effects"
 path = "compare/effects/main.rs"
 required-features = ["analysis"]
 
+[[test]]
+name = "identity"
+path = "identity/main.rs"
+required-features = ["profiles"]
+
 [features]
 hooks = [
     "dep:checked-replacement", "dep:checked-trampoline", "dep:z80", "dep:v30",
