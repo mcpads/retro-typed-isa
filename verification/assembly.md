@@ -87,15 +87,23 @@ the slot and the slot must supply the required successor. The
   [SH-4 Software Manual](https://www.renesas.com/en/document/mas/sh-4-software-manual),
   FSCHG, FRCHG and LDS.
 - For both VR4300 FR profiles the same driver checks BEQ, BEQL, J and
-  JAL with ordinary, absent, data and control slots. A taken likely
-  branch executes the slot. For each branch and FR setting, cross
+  JAL with eight slot choices. A taken likely branch executes the slot.
+  [Jump, branch](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=369)
+  and [ERET](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=434)
+  must give a placement error even for a nested BNEL with identical
+  operands. NOP and SYNC supply the required FR state. A missing slot,
+  embedded data and BREAK cannot supply that state for a local target.
+  For each branch and FR setting, cross
   direction, width, rt and rd in 32,768 additional rows. [The slot
   model](lean/Proofs/Arrival.lean) distinguishes a reserved selector,
   an undefined doubleword transfer, a valid write that loses FR and a
   preserved profile. In particular DMTC0 Status is undefined and MTC0
   Status loses the profile. The [VR4300 harness](../crates/vr4300/src/semantics/arrival.rs)
   checks CP0 register classification, reads and writes across all five-bit
-  register fields, both transfer widths and both FR profiles. See the
+  register fields, both transfer widths and both FR profiles. A second
+  harness crosses equality and inequality with the likely bit, every
+  operand pair and every displacement. It checks annulment, placement
+  under J and JAL, and the distinct SYNC and ERET slot rules. See the
   [VR4300 manual](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf),
   chapters 6 and 7. This checks loss of a static profile on a Status
   write. It does not determine the value actually written.

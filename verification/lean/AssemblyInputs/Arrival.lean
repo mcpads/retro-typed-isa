@@ -33,10 +33,16 @@ private def sh : IO Unit := do
 private def vr : IO Unit := do
   for fr in [false,true] do
     for form in [:4] do
-      -- NOP, missing slot, data and a nested control transfer.
-      for k in [:4] do
-        let verdict := check true fr fr fr (frStep (k == 0) none)
-        row "vr-arrival" [flag fr,form,k] [flag (verdict == .accepted)]
+      -- NOP, missing word, data, JR, BNEL r1,r1, ERET, SYNC, BREAK.
+      let slots : List (Nat × SlotKind) := [
+        (0,.ordinary), (0,.unavailable), (0,.unavailable),
+        (0x03e00008,.jump), (0x54210008,.branch), (0x42000018,.eret),
+        (0x0f,.ordinary), (0x0d,.unavailable)]
+      for ((word,kind),k) in slots.zipIdx do
+        row "vr-arrival" [flag fr,form,k,word] <| match frSlot kind none fr with
+          | .accepted => [0]
+          | .unavailable => [1]
+          | .illegal => [4,0x80000004]
       for write in [false,true] do
         for wide in [false,true] do
           let tag := 0x200 + 4 * flag write + flag wide

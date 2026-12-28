@@ -127,6 +127,9 @@ fn vr_result(asm: vr4300::Assembler, fr: vr4300::StatusFr) -> Vec<u32> {
             assert_eq!(e.failure, Failure::UnavailableState);
             vec![1]
         }
+        Err(AssemblerError::Semantics(SemanticError::IllegalDelaySlot { location, .. })) => {
+            vec![4, u32::try_from(location).unwrap()]
+        }
         Err(AssemblerError::Semantics(SemanticError::UndefinedCp0Doubleword { register })) => {
             vec![3, u32::from(register.index())]
         }
@@ -138,23 +141,27 @@ fn vr(rows: &mut Rows) {
     use vr4300::{DecodeError, StatusFr, decode_word};
     for (bit, fr) in [StatusFr::Zero, StatusFr::One].into_iter().enumerate() {
         for form in 0..4 {
-            for k in 0..4 {
+            // JR, a statically false BNEL and ERET violate placement.
+            // BREAK and unavailable bytes instead prevent a normal FR arrival.
+            for (k, word) in [0, 0, 0, 0x03e0_0008, 0x5421_0008, 0x4200_0018, 0x0f, 0x0d]
+                .into_iter()
+                .enumerate()
+            {
                 let mut asm = vr_edge(form);
                 match k {
-                    0 => {
-                        asm.emit(decode_word(0, VR_PC + 4, fr).unwrap());
-                    }
                     1 => {}
                     2 => {
                         asm.data([0; 4]);
                     }
                     _ => {
-                        asm.emit(decode_word(0x03e0_0008, VR_PC + 4, fr).unwrap());
+                        asm.emit(decode_word(word, VR_PC + 4, fr).unwrap());
                     }
                 }
-                let verdict = vr_result(asm, fr);
-                assert!(matches!(verdict.as_slice(), [0] | [1]));
-                rows.check("vr-arrival", &[bit as u32, form, k], [1 - verdict[0]]);
+                rows.check(
+                    "vr-arrival",
+                    &[bit as u32, form, k as u32, word],
+                    vr_result(asm, fr),
+                );
             }
             for (selector, write, wide) in [(0, 0, 0), (1, 0, 1), (4, 1, 0), (5, 1, 1)] {
                 for rt in 0..32 {

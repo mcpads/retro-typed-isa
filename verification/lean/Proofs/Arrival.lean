@@ -58,6 +58,33 @@ theorem preserve_fr (ok : Bool) (reg : Option Nat) (fr : Bool) :
   rw [taken]
   simp [frStep]
 
+-- NEC U10504E pp. 369 and 434. A jump, branch or ERET may never
+-- occupy this position. Its own predicate and the state it would
+-- propagate are irrelevant. A missing word or a trap presents a
+-- different problem: there is no ordinary successor carrying FR.
+inductive SlotKind where
+  | ordinary | unavailable | jump | branch | eret
+  deriving DecidableEq, Repr
+
+inductive SlotVerdict where
+  | accepted | unavailable | illegal
+  deriving DecidableEq, Repr
+
+def frSlot (k : SlotKind) (writeCp0 : Option Nat) (fr : Bool) : SlotVerdict :=
+  match k with
+  | .jump | .branch | .eret => .illegal
+  | .ordinary | .unavailable =>
+    if check true fr fr fr (frStep (k == .ordinary) writeCp0) = .accepted
+    then .accepted else .unavailable
+
+theorem illegal_slot (k : SlotKind) (reg : Option Nat) (fr : Bool) :
+    frSlot k reg fr = .illegal ↔ k = .jump ∨ k = .branch ∨ k = .eret := by
+  cases k <;> simp [frSlot] <;> split <;> simp
+
+theorem fr_slot_accepted (k : SlotKind) (reg : Option Nat) (fr : Bool) :
+    frSlot k reg fr = .accepted ↔ k = .ordinary ∧ reg ≠ some 12 := by
+  cases k <;> simp [frSlot, preserve_fr]
+
 -- NEC U10504E §§5.4 and 6.3, DMFC0/DMTC0 pp. 419–420.
 -- Zero denotes an unassigned register. A 32-bit register still has
 -- a doubleword wire spelling but no defined doubleword transfer.

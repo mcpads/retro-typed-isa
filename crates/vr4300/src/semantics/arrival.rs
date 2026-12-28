@@ -47,3 +47,56 @@ fn coprocessor_slot() {
     instruction_accesses(&from, fr, &mut reads, &mut Vec::new());
     assert!(!writes_status(&reads));
 }
+
+// NEC U10504E pp. 369, 434. Predicates govern execution, but cannot
+// make the encoded jump or branch valid in another branch's slot.
+#[kani::proof]
+fn equality_branch_placement_and_annulment() {
+    let location = 0x8000_0004;
+    let next = AnalysisPoint::new(location + 4);
+    let after = AnalysisPoint::new(location + 8);
+    let target = (location as i64 + 4 + 4 * i64::from(kani::any::<i16>())) as u64;
+    let left = kani::any::<u8>() & 31;
+    let right = kani::any::<u8>() & 31;
+    let equal: bool = kani::any();
+    let likely: bool = kani::any();
+    let branch = Instruction::EqualityBranch {
+        condition: if equal {
+            crate::EqualityCondition::Equal
+        } else {
+            crate::EqualityCondition::NotEqual
+        },
+        likely,
+        target,
+        left: GeneralRegister::new(left).unwrap(),
+        right: GeneralRegister::new(right).unwrap(),
+    };
+    let flow = control_flow(&branch, next, after);
+    let execution = if !likely || (left == right && equal) {
+        Some(DelaySlotExecution::Always)
+    } else if left != right {
+        Some(DelaySlotExecution::WhenTransferOccurs)
+    } else {
+        None
+    };
+    assert_eq!(
+        flow.delay_slot.map(|s| (s.point, s.execution)),
+        execution.map(|e| (next, e))
+    );
+    assert_eq!(flow.fallthrough, (left != right || !equal).then_some(after));
+    let owner = Instruction::Jump {
+        link: kani::any(),
+        target: 0x8000_1000,
+    };
+    assert_eq!(
+        validate_slot(&owner, &branch, location),
+        Err(SemanticError::IllegalDelaySlot {
+            location,
+            transfer: owner.form(),
+            slot: branch.form()
+        })
+    );
+    let eret = Instruction::Cp0(Cp0Operation::ReturnFromException);
+    assert!(validate_slot(&branch, &eret, next.location).is_err());
+    assert!(validate_slot(&branch, &Instruction::Synchronize, next.location).is_ok());
+}
