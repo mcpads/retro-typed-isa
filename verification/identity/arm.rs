@@ -14,23 +14,10 @@ use arm946e_s::{
 };
 
 const PC: u32 = 0x0400_0000;
-const CONDITIONS: [C; 15] = [
-    C::Equal,
-    C::NotEqual,
-    C::CarrySet,
-    C::CarryClear,
-    C::Negative,
-    C::PositiveOrZero,
-    C::Overflow,
-    C::NoOverflow,
-    C::UnsignedHigher,
-    C::UnsignedLowerOrSame,
-    C::SignedGreaterOrEqual,
-    C::SignedLessThan,
-    C::SignedGreaterThan,
-    C::SignedLessOrEqual,
-    C::Always,
-];
+#[path = "../arm_conditions.rs"]
+mod conditions;
+use conditions::CONDITIONS;
+
 fn low(n: u16) -> LowRegister {
     LowRegister::new(n as u8).unwrap()
 }
