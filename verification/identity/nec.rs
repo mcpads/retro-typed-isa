@@ -267,3 +267,165 @@ fn native_nibble_bit_and_bitfield_operations() {
         }
     }
 }
+
+// V Series native-mode instruction formats and V30MZ A13761EJ1V0UM00,
+// Appendix A. Use the Intel spellings of the public V30 API. For far
+// transfers, the offset comes before the segment in the byte stream.
+#[test]
+fn shared_flags_strings_io_and_control() {
+    use v30::{CallTarget, JmpTarget, LoopCondition, PortAddress::*};
+
+    let pair = |bytes: &[u8], op: I| {
+        check::<V30>(PC, bytes, op.clone());
+        check::<V30Mz>(PC, bytes, v30mz::Instruction::new(op).unwrap());
+    };
+    for (byte, op) in [
+        (0x27, I::Daa),
+        (0x2f, I::Das),
+        (0x37, I::Aaa),
+        (0x3f, I::Aas),
+        (0x60, I::Pusha),
+        (0x61, I::Popa),
+        (0x6c, I::Insb),
+        (0x6d, I::Insw),
+        (0x6e, I::Outsb),
+        (0x6f, I::Outsw),
+        (0x90, I::Nop),
+        (0x98, I::Cbw),
+        (0x99, I::Cwd),
+        (0x9b, I::Wait),
+        (0x9c, I::Pushf),
+        (0x9d, I::Popf),
+        (0x9e, I::Sahf),
+        (0x9f, I::Lahf),
+        (0xa4, I::Movsb),
+        (0xa5, I::Movsw),
+        (0xa6, I::Cmpsb),
+        (0xa7, I::Cmpsw),
+        (0xaa, I::Stosb),
+        (0xab, I::Stosw),
+        (0xac, I::Lodsb),
+        (0xad, I::Lodsw),
+        (0xae, I::Scasb),
+        (0xaf, I::Scasw),
+        (0xc3, I::Ret { pop: 0 }),
+        (0xc9, I::Leave),
+        (0xcb, I::Retf { pop: 0 }),
+        (0xcc, I::Int { vector: 3 }),
+        (0xce, I::Into),
+        (0xcf, I::Iret),
+        (0xd7, I::Xlat),
+        (0xec, I::InAl { port: Dx }),
+        (0xed, I::InAx { port: Dx }),
+        (0xee, I::OutAl { port: Dx }),
+        (0xef, I::OutAx { port: Dx }),
+        (0xf4, I::Hlt),
+        (0xf5, I::Cmc),
+        (0xf8, I::Clc),
+        (0xf9, I::Stc),
+        (0xfa, I::Cli),
+        (0xfb, I::Sti),
+        (0xfc, I::Cld),
+        (0xfd, I::Std),
+    ] {
+        pair(&[byte], op);
+    }
+    for byte in 0..=u8::MAX {
+        let port = Imm8(byte);
+        let target = byte as i8;
+        for (code, op) in [
+            (
+                0xe0,
+                I::Loop {
+                    condition: LoopCondition::NotEqual,
+                    target,
+                },
+            ),
+            (
+                0xe1,
+                I::Loop {
+                    condition: LoopCondition::Equal,
+                    target,
+                },
+            ),
+            (
+                0xe2,
+                I::Loop {
+                    condition: LoopCondition::Always,
+                    target,
+                },
+            ),
+            (
+                0xe3,
+                I::Jcc {
+                    cond: Condition::Cxz,
+                    target,
+                },
+            ),
+            (0xe4, I::InAl { port }),
+            (0xe5, I::InAx { port }),
+            (0xe6, I::OutAl { port }),
+            (0xe7, I::OutAx { port }),
+            (
+                0xeb,
+                I::Jmp {
+                    target: JmpTarget::Rel8(target),
+                },
+            ),
+        ] {
+            pair(&[code, byte], op);
+        }
+        if byte != 3 {
+            pair(&[0xcd, byte], I::Int { vector: byte });
+        }
+        pair(
+            &[0xc8, 0xca, 0x91, byte],
+            I::Enter {
+                frame_size: 0x91ca,
+                nesting_level: byte,
+            },
+        );
+    }
+    for (op, insn) in [
+        (
+            0x9a,
+            I::Call {
+                target: CallTarget::Far {
+                    seg: 0x86ae,
+                    off: 0x250c,
+                },
+            },
+        ),
+        (
+            0xea,
+            I::Jmp {
+                target: JmpTarget::Far {
+                    seg: 0x86ae,
+                    off: 0x250c,
+                },
+            },
+        ),
+    ] {
+        pair(&[op, 0x0c, 0x25, 0xae, 0x86], insn);
+    }
+    for (op, insn) in [
+        (
+            0xe8,
+            I::Call {
+                target: CallTarget::Rel16(-0x347),
+            },
+        ),
+        (
+            0xe9,
+            I::Jmp {
+                target: JmpTarget::Rel16(-0x347),
+            },
+        ),
+        (0xc2, I::Ret { pop: 0xfcb9 }),
+        (0xca, I::Retf { pop: 0xfcb9 }),
+    ] {
+        pair(&[op, 0xb9, 0xfc], insn);
+    }
+    pair(&[0xd4, 10], I::Aam { base: 10 });
+    pair(&[0xd5, 10], I::Aad { base: 10 });
+}
