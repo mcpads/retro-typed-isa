@@ -511,8 +511,14 @@ fn instruction_accesses(
             destination,
             source,
         } => {
-            read_gpr(accesses, *source, 16);
-            write_gpr(accesses, *destination, 16, AccessOccurrence::Always);
+            // PLZCW counts two 32-bit words in the low doubleword.
+            let width = if form == InstructionForm::Plzcw {
+                8
+            } else {
+                16
+            };
+            read_gpr(accesses, *source, width);
+            write_gpr(accesses, *destination, width, AccessOccurrence::Always);
         }
         Operands::GeneralPair { left, right } => {
             let packed = matches!(

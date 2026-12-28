@@ -532,7 +532,8 @@ pub enum Operands {
         /// Right input register.
         right: GeneralRegister,
     },
-    /// One general-register destination and one source.
+    /// One general-register destination and one source. PLZCW uses
+    /// `rd, rs`. Packed unary operations including PEXT5 and PPAC5 use `rd, rt`.
     TwoGeneral {
         /// Destination register.
         destination: GeneralRegister,

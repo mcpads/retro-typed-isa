@@ -252,6 +252,13 @@ Crate source for [`r5900`](../../crates/r5900/src/lib.rs)
 extensions, COP0, COP1, and VU0 macro-mode COP2 forms in the declared manuals. A
 direct code location is an aligned 32-bit EE address.
 
+Use `Operands::TwoGeneral { destination, source }` for PEXT5 and PPAC5.
+Both use `rd, rt`, require `rs = 0`, and access 128-bit registers.
+PLZCW uses the same Rust operand type with `rd, rs`, requires `rt = 0`,
+and accesses only the low 64 bits. See the EE Core Instruction Set
+Manual 6.0, pp. 202, 215 and 254, and the
+[register-field tests](../../crates/r5900/tests/mmi_register_fields.rs).
+
 **Locations and flow.** Locations cover 128-bit GPR storage and its operand views,
 HI/LO banks, SA, CP0 and performance state, FPRs and floating control, VU0 vector
 floating and integer registers, ACC, scalar control values, vector status fields,

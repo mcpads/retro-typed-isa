@@ -84,7 +84,8 @@ pub enum EncodeError {
 pub(crate) enum OperandLayout {
     None,
     ThreeGeneral,
-    TwoGeneral,
+    TwoGeneralRs,
+    TwoGeneralRt,
     GeneralPair,
     GeneralDestination,
     GeneralSource,
@@ -211,7 +212,14 @@ pub fn encode_word(
         Operands::TwoGeneral {
             destination,
             source,
-        } => word |= u32::from(source.index()) << 16 | u32::from(destination.index()) << 11,
+        } => {
+            let shift = if descriptor.layout == OperandLayout::TwoGeneralRs {
+                21
+            } else {
+                16
+            };
+            word |= u32::from(source.index()) << shift | u32::from(destination.index()) << 11;
+        }
         Operands::GeneralPair { left, right } => {
             word |= u32::from(left.index()) << 21 | u32::from(right.index()) << 16;
         }
@@ -642,7 +650,10 @@ pub(crate) fn validate_operands(
         (descriptor.layout, operands),
         (OperandLayout::None, Operands::None)
             | (OperandLayout::ThreeGeneral, Operands::ThreeGeneral { .. })
-            | (OperandLayout::TwoGeneral, Operands::TwoGeneral { .. })
+            | (
+                OperandLayout::TwoGeneralRs | OperandLayout::TwoGeneralRt,
+                Operands::TwoGeneral { .. }
+            )
             | (OperandLayout::GeneralPair, Operands::GeneralPair { .. })
             | (
                 OperandLayout::GeneralDestination,
@@ -867,7 +878,11 @@ fn decode_operands(descriptor: &Descriptor, word: u32, address: u32) -> Option<O
             left: rs(),
             right: rt(),
         },
-        OperandLayout::TwoGeneral => Operands::TwoGeneral {
+        OperandLayout::TwoGeneralRs => Operands::TwoGeneral {
+            destination: rd(),
+            source: rs(),
+        },
+        OperandLayout::TwoGeneralRt => Operands::TwoGeneral {
             destination: rd(),
             source: rt(),
         },
