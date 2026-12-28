@@ -44,6 +44,14 @@ def toshiba : IO Unit := do
             (some (RelativePc.ldar pc f).toNat)
     if base = 0xfffffd then
       for i in [:65536] do calr pc (BitVec.ofNat 16 i)
+    let absolute := fun i => do
+      let f := BitVec.ofNat 16 i
+      for op in [0x1a#8, 0x1c#8] do
+        row "abs900" base i (RelativePc.little op f).toNat 0 (some (RelativePc.absolute16 f).toNat)
+    if base = 0xffffff then
+      for i in [:65536] do absolute i
+    else
+      for i in bitCases 16 do absolute i
 
 private def bccWord (pc : BitVec 32) (cc : BitVec 4) (f : BitVec 16) : IO Unit :=
   row "m68k_w" pc.toNat f.toNat (6#4 ++ cc ++ 0#8 ++ f).toNat f.toInt

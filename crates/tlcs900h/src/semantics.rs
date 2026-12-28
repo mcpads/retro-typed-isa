@@ -54,7 +54,7 @@ pub enum CurrentBank {
 /// Runtime-derived TLCS-900/H control destination.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum IndirectTarget {
-    /// Sixteen-bit target interpreted in the current program bank.
+    /// Legacy representation. JP and CALL with a 16-bit address produce direct targets.
     ProgramBankOffset(u16),
     /// Target formed from an effective-address operand.
     EffectiveAddress(OperandAddress),
@@ -274,8 +274,12 @@ fn control_flow(instruction: &Instruction, at: AnalysisPoint, next: AnalysisPoin
             fallthrough: None,
             delay_slot: None,
         },
+        // CPU900H-21 and -166. PC receives the absolute value of #16.
         Instruction::Main(M::JumpDirect16(target)) => transfer(
-            ControlTarget::Indirect(IndirectTarget::ProgramBankOffset(target)),
+            ControlTarget::Direct(AnalysisPoint {
+                location: u32::from(target),
+                ..at
+            }),
             None,
         ),
         Instruction::Main(M::JumpDirect24(target)) => transfer(
@@ -286,7 +290,10 @@ fn control_flow(instruction: &Instruction, at: AnalysisPoint, next: AnalysisPoin
             None,
         ),
         Instruction::Main(M::CallDirect16(target)) => linked_transfer(
-            ControlTarget::Indirect(IndirectTarget::ProgramBankOffset(target)),
+            ControlTarget::Direct(AnalysisPoint {
+                location: u32::from(target),
+                ..at
+            }),
             next,
             None,
         ),

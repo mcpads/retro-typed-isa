@@ -23,6 +23,6 @@ fn branch<P: Eq, I, B>(flow: ControlFlow<P, I, B>, target: P, next: Option<P>, l
             assert!(Some(return_site) == link);
             assert!(t == target);
         }
-        _ => panic!("expected a direct relative transfer"),
+        _ => panic!("expected a direct transfer"),
     }
 }

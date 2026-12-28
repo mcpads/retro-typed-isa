@@ -1,4 +1,4 @@
-//! Toshiba CPU900H JR/JRL, CALR and the dedicated LDAR form.
+//! Toshiba CPU900H JR/JRL, CALR, absolute JP and CALL, and LDAR.
 use super::{Case, Rows, bit_cases, placed, reference, sequential, transfer};
 use tlcs900h::{
     AnalysisPoint as At, Condition as C, CurrentRegister, DestinationMemoryInstruction as Load,
@@ -122,6 +122,31 @@ pub(super) fn compare(rows: &mut Rows) {
             for raw in 0..=0xffff {
                 calr(rows.read("calr", pc, raw));
             }
+        }
+        let absolute = |raw| {
+            let dst = u16::try_from(raw).unwrap();
+            for (op, instruction) in [(0x1a, M::JumpDirect16(dst)), (0x1c, M::CallDirect16(dst))] {
+                let c = rows.read("abs900", pc, raw);
+                assert_eq!(c.word, (raw << 8) | op);
+                assert_eq!(c.offset, 0);
+                let f = placed::<Tlcs900H>(
+                    &point(pc),
+                    &c.word.to_le_bytes()[..3],
+                    Instruction::Main(instruction),
+                );
+                transfer(
+                    f.control_flow,
+                    point(c.target.unwrap()),
+                    None,
+                    (op == 0x1c).then_some(point((pc + 3) & 0xff_ffff)),
+                    None,
+                );
+            }
+        };
+        if pc == 0xffffff {
+            (0..=0xffff).for_each(absolute);
+        } else {
+            bit_cases(16).for_each(absolute);
         }
     }
 }

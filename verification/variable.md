@@ -41,6 +41,13 @@ storage relation of arbitrary control views to half-open intervals.
 The [75 by 75 matrix](../crates/tlcs900h/tests/control_storage.rs)
 compares actual access facts with physical byte sets.
 
+[JP and CALL with a short absolute address](../reference/profiles/tlcs900h.md#address-operands)
+use the unsigned 16-bit field as the whole target. Lean proves both
+the little-endian layout and zero high byte. The address stream checks
+all fields at PC `FFFFFFH` and bit cases at four other PCs, including
+the return site of each CALL. [Kani](kani/variable/classic.rs) checks
+the typed transfers with arbitrary 24-bit PCs, targets and bank context.
+
 [Toshiba JR and JRL](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00121.pdf?did=7761&prodName=TMP95C061BDFG#page=5)
 use PC + 2 and PC + 3. [CALR](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=19)
 uses PC + 3 for both the relative base and the return site.

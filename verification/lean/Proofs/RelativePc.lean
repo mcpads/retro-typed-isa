@@ -41,6 +41,22 @@ theorem byte_relative (pc : BitVec 16) (f : BitVec 8) :
   rw [adjacent pc 2]
   exact ⟨rfl, fun h => absurd ((BitVec.add_right_eq_self).mp h) (by decide)⟩
 
+-- Toshiba CPU900H-21, -57, -85, -166. Neither the high PC byte
+-- nor the sign bit of the field is replicated in an absolute target.
+def absolute16 (f : BitVec 16) : BitVec 24 := 0#8 ++ f
+
+theorem absolute16_value (f : BitVec 16) : (absolute16 f).toNat = f.toNat := by
+  change ((0#8 ++ f) : BitVec (8+16)).toNat = f.toNat
+  rw [BitVec.toNat_append]
+  simp
+
+theorem absolute16_iff (tag : BitVec 8) (f : BitVec 16) (word dst : BitVec 24) :
+    (little tag f = word ∧ absolute16 f = dst) ↔
+      word.extractLsb' 0 8 = tag ∧ word.extractLsb' 8 16 = f ∧
+      dst.extractLsb' 0 16 = f ∧ dst.extractLsb' 16 8 = 0#8 := by
+  rw [little, absolute16, Branch.pieces, Branch.pieces]
+  grind only
+
 -- Toshiba CPU900H. LDAR ends one byte after the base of its relative
 -- address. The selector following d16 never contributes to that address.
 def ldar (pc : BitVec 24) (f : BitVec 16) := target pc 4 f

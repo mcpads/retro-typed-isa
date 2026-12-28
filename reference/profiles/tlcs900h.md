@@ -144,6 +144,12 @@ An [LDA](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010
 uses a control target, and a direct memory transfer reports its actual
 read or write range. A read-modify-write reports both directions.
 
+[JP and CALL with a 16-bit immediate](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00124.pdf?did=7765&prodName=TMP95C061BDFG#page=11)
+assign that absolute value to PC. The [two-byte address range](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00115.pdf?did=7755&prodName=TMP95C061BDFG#page=21)
+is `000000H..00FFFFH` even at a higher origin. Both forms supply a
+direct control target, so checked assembly rejects an in-program target
+in data or in the middle of an instruction. CALL saves the next PC.
+
 For an indexed address the base register is 32 bits. The `03` extension
 adds a signed byte register and `07` adds a signed word register.
 The index width is independent of the destination width.

@@ -201,3 +201,36 @@ fn huc_block_fields() {
         assert!(*decoded.instruction() == expected);
     }
 }
+
+// Toshiba CPU900H-21, -57, -85, -166. The two address bytes
+// supply all of the destination. Only CALL saves PC+3.
+#[kani::proof]
+#[kani::unwind(8)]
+fn absolute_tlcs() {
+    use tlcs900h::{AnalysisPoint, CurrentBank, Instruction, MainInstruction, Tlcs900H};
+    let pc = kani::any::<u32>() & 0xff_ffff;
+    let current_bank = if kani::any() {
+        CurrentBank::Known(kani::any::<u8>() & 3)
+    } else {
+        CurrentBank::Unknown
+    };
+    let at = |location| AnalysisPoint {
+        location,
+        current_bank,
+    };
+    let target: u16 = kani::any();
+    let call: bool = kani::any();
+    let i = Instruction::Main(if call {
+        MainInstruction::CallDirect16(target)
+    } else {
+        MainInstruction::JumpDirect16(target)
+    });
+    let f = Tlcs900H::semantics(&i, &at(pc)).unwrap();
+    assert!(f.static_references.is_empty());
+    branch(
+        f.control_flow,
+        at(u32::from(target)),
+        None,
+        call.then_some(at((pc + 3) % (1 << 24))),
+    );
+}
