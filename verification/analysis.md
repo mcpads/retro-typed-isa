@@ -7,7 +7,7 @@ the inputs independently, checks the tag and all input and result fields,
 then requires end of input. Each line has the form
 `tag input ... | result ...`. Both the basic and analysis streams use
 the [documented limit of 256](../reference/analysis/registers.md#finite-alternatives)
-directly in [Lean](lean/Proofs/Choices.lean). The fixtures currently give 74,435 comparisons.
+directly in [Lean](lean/Proofs/Choices.lean). The fixtures currently give 75,843 comparisons.
 See [Kani domains](analysis-kani.md) for checks on symbolic Rust inputs.
 [Contract comparisons](contracts.md) extend this work to register joins,
 write obligations, function interfaces, dispatch and image resizing.
@@ -73,6 +73,8 @@ the caller's layout policy.
 
 ## Paths, calls and installation
 
+- [Joined and exact paths](paths.md) add 1,152 Allegrex state comparisons
+  and 256 PS1 exit and reachability checks.
 - [Liveness](lean/Proofs/Liveness.lean) is a finite path to a local use or
   live boundary without an intervening definite write. Every iteration
   from the empty set is sound. On a finite graph the iteration reaches

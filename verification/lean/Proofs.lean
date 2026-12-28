@@ -28,6 +28,7 @@ import Proofs.MipsJump
 import Proofs.MipsSlot
 import Proofs.Outputs
 import Proofs.PartialFlags
+import Proofs.Paths
 import Proofs.Policy
 import Proofs.PowerBranch
 import Proofs.Primary
@@ -42,4 +43,5 @@ import Proofs.ThumbLink
 import Proofs.Transfers
 import Proofs.V810
 import Proofs.Values
+import Proofs.Worklist
 import Proofs.WriteTrace

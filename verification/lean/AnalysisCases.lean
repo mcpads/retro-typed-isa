@@ -10,3 +10,4 @@ def main : IO Unit := do
   calls
   installation
   conditions
+  paths

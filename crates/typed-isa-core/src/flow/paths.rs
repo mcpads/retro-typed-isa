@@ -4,9 +4,10 @@ use super::{Calls, FlowError, FlowGraph, Input};
 use crate::{
     ControlAction, ControlBoundary, ControlTarget, LocatedPoint, ProfileSemantics, StaticSemantics,
 };
-use std::{collections::VecDeque, fmt, hash::Hash};
+use std::{fmt, hash::Hash};
 
 mod profile;
+mod work;
 pub use profile::PathProfile;
 use profile::Selector;
 
@@ -495,15 +496,11 @@ where
         let approved = handler
             .map(|exits| graph.handler_exits(exits))
             .transpose()?;
-        let mut incoming = vec![None; code.len()];
-        incoming[0] = Some(initial);
-        let mut work = VecDeque::from([0]);
-        let mut queued = vec![false; code.len()];
+        let mut work = work::Work::new(code.len(), initial);
         let mut reaches_exit = vec![false; code.len()];
         let mut exits = Vec::new();
         let mut next = Vec::new();
-        while let Some(node) = work.pop_front() {
-            queued[node] = false;
+        while let Some((node, mut state)) = work.pop() {
             let facts = &graph.facts.instructions()[node];
             let i = graph.input[node];
             let instruction = &code[i].1;
@@ -539,7 +536,6 @@ where
                 slot_owner: graph.slot_owner(node).map(|owner| graph.input[owner]),
                 successors: &next,
             };
-            let mut state = incoming[node].clone().expect("reachable input");
             let action = visit(step, &mut state).map_err(|error| PathError::Rejected(i, error))?;
             if action != expected {
                 return Err(PathError::Action(i, expected));
@@ -553,41 +549,19 @@ where
                 if let Some(refine) = policy.refine {
                     refine(i, graph.input[dst], &mut edge);
                 }
-                let merged = match &incoming[dst] {
-                    None => edge,
-                    Some(old) if *old == edge => continue,
-                    Some(_)
-                        if policy.refine.is_some()
-                            && dst != 0
-                            && graph.predecessors[dst].len() == 1 =>
-                    {
-                        edge
-                    }
-                    Some(old) => {
-                        let merged =
-                            join(old, &edge).ok_or(PathError::Conflict(graph.input[dst]))?;
-                        if merged == *old {
-                            continue;
-                        }
-                        merged
-                    }
-                };
-                incoming[dst] = Some(merged);
-                if !queued[dst] {
-                    queued[dst] = true;
-                    work.push_back(dst);
-                }
+                work.offer(
+                    dst,
+                    edge,
+                    policy.refine.is_some(),
+                    graph.predecessors[dst].len(),
+                    &join,
+                )
+                .map_err(|()| PathError::Conflict(graph.input[dst]))?;
             }
         }
 
         // A valid return on one arm cannot vouch for a closed loop on another.
-        while let Some(node) = exits.pop() {
-            for &pred in &graph.predecessors[node] {
-                if !std::mem::replace(&mut reaches_exit[pred], true) {
-                    exits.push(pred);
-                }
-            }
-        }
+        work::mark_returns(&graph.predecessors, &mut reaches_exit, exits);
         if let Some(node) = reaches_exit.iter().position(|v| !*v) {
             return Err(PathError::NoExit(graph.input[node]));
         }
