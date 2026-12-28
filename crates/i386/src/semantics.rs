@@ -26,10 +26,37 @@ pub enum InterruptState {
     Disabled,
     /// `sti` has set IF, but recognition starts after the following instruction.
     EnableAfterNextInstruction,
-    /// Loading SS inhibits recognition through the following instruction.
+    /// Loading SS inhibits recognition while IF remains set.
     InhibitedAfterStackSegmentLoad,
+    /// Loading SS inhibits recognition while IF remains clear.
+    InhibitedWithFlagClear,
+    /// Loading SS inhibits recognition with an unknown IF.
+    InhibitedWithUnknownFlag,
     /// A FLAGS restore made the state unavailable to static analysis.
     Unknown,
+}
+
+impl InterruptState {
+    /// The architectural IF bit, independent of any recognition delay.
+    pub const fn enable_flag(self) -> Option<bool> {
+        match self {
+            Self::Disabled | Self::InhibitedWithFlagClear => Some(false),
+            Self::Unknown | Self::InhibitedWithUnknownFlag => None,
+            Self::Enabled
+            | Self::EnableAfterNextInstruction
+            | Self::InhibitedAfterStackSegmentLoad => Some(true),
+        }
+    }
+
+    /// Whether IF and the instruction delay permit INTR at this boundary.
+    /// An actual request and its delivery are outside the model.
+    pub const fn accepts_maskable(self) -> Option<bool> {
+        match self {
+            Self::Enabled => Some(true),
+            Self::Unknown => None,
+            _ => Some(false),
+        }
+    }
 }
 
 /// Placed 80386 instruction and descriptor-derived context needed by static analysis.
@@ -295,12 +322,10 @@ pub(crate) fn semantics<Profile: I386Profile<EncodeError = EncodeError>>(
 }
 
 fn successor(instruction: &Instruction, mut at: AnalysisPoint, byte_len: usize) -> AnalysisPoint {
-    let mut state = match at.interrupt_state {
-        InterruptState::EnableAfterNextInstruction
-        | InterruptState::InhibitedAfterStackSegmentLoad => InterruptState::Enabled,
-        state => state,
-    };
-    state = match instruction.operation() {
+    // PRM §§9.2.2 and 9.2.4. An SS load masks recognition for
+    // one boundary without changing IF. LSS itself has no delay (§3.10).
+    let enable = at.interrupt_state.enable_flag();
+    let state = match instruction.operation() {
         Operation::ClearInterrupt => InterruptState::Disabled,
         Operation::SetInterrupt => InterruptState::EnableAfterNextInstruction,
         Operation::PopFlags | Operation::InterruptReturn => InterruptState::Unknown,
@@ -310,9 +335,17 @@ fn successor(instruction: &Instruction, mut at: AnalysisPoint, byte_len: usize) 
                 Some(Operand::SegmentRegister(SegmentRegister::Ss))
             ) =>
         {
-            InterruptState::InhibitedAfterStackSegmentLoad
+            match enable {
+                Some(false) => InterruptState::InhibitedWithFlagClear,
+                None => InterruptState::InhibitedWithUnknownFlag,
+                Some(true) => InterruptState::InhibitedAfterStackSegmentLoad,
+            }
         }
-        _ => state,
+        _ => match enable {
+            Some(true) => InterruptState::Enabled,
+            Some(false) => InterruptState::Disabled,
+            None => InterruptState::Unknown,
+        },
     };
     // Retain the full end offset until the edge selects IP or EIP.
     at.location = CodeLocation::new(

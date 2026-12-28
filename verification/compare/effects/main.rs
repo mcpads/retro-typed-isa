@@ -1,4 +1,5 @@
 //! Compare architectural effects against independent instruction descriptions.
+mod interrupts;
 mod multiple;
 #[path = "../rows.rs"]
 mod rows;
@@ -24,5 +25,6 @@ fn main() {
     stack::compare(&mut rows);
     superh::compare(&mut rows);
     multiple::compare(&mut rows);
+    interrupts::compare(&mut rows);
     rows.finish("effects");
 }

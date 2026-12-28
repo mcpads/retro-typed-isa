@@ -25,6 +25,7 @@ import Proofs.Image
 import Proofs.Immediate
 import Proofs.Installation
 import Proofs.Interfaces
+import Proofs.Interrupts
 import Proofs.Lanes
 import Proofs.Literal
 import Proofs.LocalControl

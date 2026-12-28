@@ -7,8 +7,8 @@ mod effects;
 mod proofs;
 
 use crate::{
-    AnalysisPoint, Flag, InstructionSemantics, Location, SemanticError, ShiftCount,
-    VSeriesInstruction,
+    AnalysisPoint, Flag, InstructionSemantics, InterruptState, Location, Operand, SegmentRegister,
+    SemanticError, ShiftCount, VSeriesInstruction,
 };
 use typed_isa_core::{
     AccessKind::{Read, Write},
@@ -54,6 +54,57 @@ pub(super) fn apply(
         other => other,
     };
     match op {
+        // A13761EJ1V0UM00 §5.3(1). Only MOV into SS and POP SS
+        // retain the V30 segment-transfer inhibition.
+        Mov {
+            dest: Operand::Sreg(SegmentRegister::SS),
+            ..
+        }
+        | Pop {
+            dest: Operand::Sreg(SegmentRegister::SS),
+        } => {}
+        Mov {
+            dest: Operand::Sreg(_),
+            ..
+        }
+        | Mov {
+            src: Operand::Sreg(_),
+            ..
+        }
+        | Pop {
+            dest: Operand::Sreg(_),
+        } => {
+            let next = facts
+                .control_flow
+                .fallthrough
+                .as_mut()
+                .expect("MOV or POP continues");
+            next.interrupt_state = at.interrupt_state.after_ordinary_instruction();
+        }
+        // §5.3(5) and its final qualification. If IE was already set
+        // the MZ can acknowledge INT immediately after EI.
+        Sti => {
+            let next = facts
+                .control_flow
+                .fallthrough
+                .as_mut()
+                .expect("EI continues");
+            next.interrupt_state = match at.interrupt_state.enable_flag() {
+                Some(false) => InterruptState::EnableAfterNextInstruction,
+                None => InterruptState::EnableTimingUnknown,
+                Some(true) => InterruptState::Enabled,
+            };
+        }
+        // If the restored IE is zero INT remains disabled. If it rises
+        // from zero to one the same one-instruction delay applies as for EI.
+        Popf if at.interrupt_state.enable_flag() == Some(false) => {
+            let next = facts
+                .control_flow
+                .fallthrough
+                .as_mut()
+                .expect("POP PSW continues");
+            next.interrupt_state = InterruptState::InhibitedAfterFlagsRestore;
+        }
         // The MZ uses the second byte as a radix (NEC hardware
         // manual, p. 15). WSCpuTest corroborates vector zero for
         // CVTBD with a zero divisor. Preserve the actual next IP.

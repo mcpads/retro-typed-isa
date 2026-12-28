@@ -8,6 +8,20 @@ Each [Lean input](lean/EffectInputs.lean) is enumerated again by the
 and the end of the stream. A matched row checks only the named projection.
 No bus timing, memory contents or hardware exceptions are inferred.
 
+## Interrupt recognition
+
+[V30, V30MZ and 80386](../reference/profiles/x86.md) separate the
+interrupt-enable bit from the delay at an instruction boundary.
+[Lean](lean/Proofs/Interrupts.lean) proves that a list of ordinary
+instructions and segment transfers preserves the bit and that another
+ordinary instruction restores recognition to that value. The model
+admits both possible flag values for POP(F). Its
+[2,190 traces](lean/EffectInputs/Interrupts.lean) use three initial states,
+two ordered instructions and a final NOP. For each step,
+[Rust](compare/effects/interrupts.rs) compares the sets of possible flag
+and recognition values separately. These checks assume normal completion.
+They do not predict delivery, protected-mode faults, NMI or debug events.
+
 ## SH-2 and SH-4
 
 [Renesas SH-4 Table 7.10 and §§9.28–9.29](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=182)

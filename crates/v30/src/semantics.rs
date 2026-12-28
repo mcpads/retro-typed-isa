@@ -17,7 +17,7 @@ use crate::{
     PortAddress, Register8, Register16, SegmentRegister, ShiftCount,
 };
 
-/// Interrupt-acceptance state relevant to the successor of STI and SS loads.
+/// Interrupt acceptance after EI and segment-register transfers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum InterruptState {
     /// Maskable interrupts are accepted at ordinary instruction boundaries.
@@ -26,10 +26,66 @@ pub enum InterruptState {
     Disabled,
     /// STI has set IF, but recognition begins after the following instruction.
     EnableAfterNextInstruction,
-    /// Loading SS inhibits recognition through the following instruction.
+    /// IE is set and an SS load delays recognition for one instruction.
     InhibitedAfterStackSegmentLoad,
+    /// IE is set and another V30 segment transfer delays recognition.
+    InhibitedAfterSegmentTransfer,
+    /// A segment transfer delays recognition while IE remains clear.
+    InhibitedWithFlagClear,
+    /// A segment transfer delays recognition with an unknown IE.
+    InhibitedWithUnknownFlag,
+    /// V30MZ EI set IE, but the previous IE and thus the delay are unknown.
+    EnableTimingUnknown,
+    /// V30MZ POP PSW with IE initially clear. INT remains masked at this
+    /// boundary for either value of the restored IE.
+    InhibitedAfterFlagsRestore,
     /// A FLAGS restore made the state unavailable.
     Unknown,
+}
+
+impl InterruptState {
+    /// The architectural IE bit, independent of any recognition delay.
+    pub const fn enable_flag(self) -> Option<bool> {
+        match self {
+            Self::Disabled | Self::InhibitedWithFlagClear => Some(false),
+            Self::Unknown | Self::InhibitedWithUnknownFlag | Self::InhibitedAfterFlagsRestore => {
+                None
+            }
+            Self::Enabled
+            | Self::EnableAfterNextInstruction
+            | Self::InhibitedAfterStackSegmentLoad
+            | Self::InhibitedAfterSegmentTransfer
+            | Self::EnableTimingUnknown => Some(true),
+        }
+    }
+
+    /// Whether IE and the instruction delay permit INT at this boundary.
+    /// An actual request and its delivery are outside the model.
+    pub const fn accepts_maskable(self) -> Option<bool> {
+        match self {
+            Self::Enabled => Some(true),
+            Self::Unknown | Self::EnableTimingUnknown => None,
+            _ => Some(false),
+        }
+    }
+
+    /// State after an instruction that neither changes IE nor inhibits recognition.
+    pub const fn after_ordinary_instruction(self) -> Self {
+        match self.enable_flag() {
+            Some(false) => Self::Disabled,
+            None => Self::Unknown,
+            Some(true) => Self::Enabled,
+        }
+    }
+
+    fn after_segment_transfer(self, loads_ss: bool) -> Self {
+        match self.enable_flag() {
+            Some(false) => Self::InhibitedWithFlagClear,
+            None => Self::InhibitedWithUnknownFlag,
+            _ if loads_ss => Self::InhibitedAfterStackSegmentLoad,
+            _ => Self::InhibitedAfterSegmentTransfer,
+        }
+    }
 }
 
 /// Placed native V-series instruction and minimal successor state.
@@ -306,27 +362,28 @@ fn successor(
     mut at: AnalysisPoint,
     location: CodeLocation,
 ) -> AnalysisPoint {
-    let mut state = match at.interrupt_state {
-        InterruptState::EnableAfterNextInstruction
-        | InterruptState::InhibitedAfterStackSegmentLoad => InterruptState::Enabled,
-        state => state,
-    };
+    let state = at.interrupt_state;
     let instruction = unwrap_prefixes(instruction);
-    state = match instruction {
+    at.interrupt_state = match instruction {
         Instruction::Cli => InterruptState::Disabled,
         Instruction::Sti => InterruptState::EnableAfterNextInstruction,
+        // V Series MOV format (1), p. 98 and POP p. 118. Either
+        // direction of MOV with a segment register delays recognition.
         Instruction::Pop {
-            dest: Operand::Sreg(SegmentRegister::SS),
+            dest: Operand::Sreg(segment),
         }
         | Instruction::Mov {
-            dest: Operand::Sreg(SegmentRegister::SS),
+            dest: Operand::Sreg(segment),
             ..
-        } => InterruptState::InhibitedAfterStackSegmentLoad,
+        } => state.after_segment_transfer(*segment == SegmentRegister::SS),
+        Instruction::Mov {
+            src: Operand::Sreg(_),
+            ..
+        } => state.after_segment_transfer(false),
         Instruction::Popf | Instruction::Iret => InterruptState::Unknown,
-        _ => state,
+        _ => state.after_ordinary_instruction(),
     };
     at.location = location;
-    at.interrupt_state = state;
     at
 }
 

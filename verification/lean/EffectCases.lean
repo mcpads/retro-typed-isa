@@ -9,3 +9,4 @@ def main : IO Unit := do
   conversions
   superhEffects
   multiple
+  interrupts
