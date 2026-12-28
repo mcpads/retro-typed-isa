@@ -48,6 +48,23 @@ def reverse (n : Nat) (edges : Edges) (j : Nat) :=
 theorem reverse_edge (n : Nat) (edges : Edges) (i j : Nat) :
     i ∈ reverse n edges j ↔ i < n ∧ j ∈ edges i := by simp [reverse]
 
+-- The oracle for the two-vertex Rust check follows from unrestricted
+-- finite paths. Either start at an exit or step to the other vertex.
+theorem two_vertices (edges : Edges) (exit : Nat → Bool) (i j : Nat)
+    (hi : i < 2) (hj : j < 2) (ne : i ≠ j) :
+    Reaches 2 edges exit i ↔ exit i ∨ (exit j ∧ i ∈ reverse 2 edges j) := by
+  rw [← exact_reach]
+  simp [reach, graph, Flow.Graph.iterate, Flow.Graph.step, hi, reverse_edge]
+  constructor
+  · rintro (yes | ⟨k,edge,hk,yes⟩)
+    · exact .inl yes
+    · rcases (show k = i ∨ k = j by omega) with rfl | rfl
+      · exact .inl yes
+      · exact .inr ⟨yes,edge⟩
+  · rintro (yes | ⟨yes,edge⟩)
+    · exact .inl yes
+    · exact .inr ⟨j,edge,hj,yes⟩
+
 -- Two conditional blocks followed by a return. Each block has a
 -- concrete Boolean state. Execute the slot on the taken arm and on
 -- ordinary fallthrough. The optional edge operation flips a bit on

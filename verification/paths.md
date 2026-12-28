@@ -50,7 +50,14 @@ Run `verification/check.sh kani assembly` for the
 [worklist harnesses](../crates/typed-isa-core/src/flow/paths/work/proofs.rs).
 The Rust queue receives arbitrary byte sets, equal or conflicting facts,
 two offers before a pop, a changed arrival after a pop, and refined vs
-unrefined edges with arbitrary predecessor counts. Reverse propagation
-covers all directed two-node graphs and exit sets. These bounded checks
-exercise private production code. They do not prove that every Rust
-graph construction or policy implements the Lean hypotheses.
+unrefined edges with arbitrary predecessor counts.
+
+For reverse propagation Kani enumerates all 16 directed two-node graphs
+(including self-edges) and all four exit sets. In [Paths](lean/Proofs/Paths.lean),
+`two_vertices` derives the expected result from finite paths of arbitrary
+length. A vertex can reach an exit exactly when it is an exit itself or
+has an edge to the other vertex and that vertex is an exit. Enumerating
+the 64 inputs keeps the vector lengths concrete during verification.
+
+These bounded checks exercise private production code. They do not prove
+that every Rust graph construction or policy implements the Lean hypotheses.

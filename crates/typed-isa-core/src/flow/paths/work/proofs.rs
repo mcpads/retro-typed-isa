@@ -56,33 +56,34 @@ fn conflict_or_existing_upper_bound() {
 }
 
 #[kani::proof]
-#[kani::unwind(3)]
+#[kani::unwind(5)]
 fn reverse_reachability() {
-    // All directed two-node graphs, including self-edges and zero,
-    // one or two allowed exits. Any shortest path uses ≤1 edge.
-    let [[aa, ab], [ba, bb]]: [[bool; 2]; 2] = kani::any();
-    let [a, b]: [bool; 2] = kani::any();
-    let mut graph = [Vec::with_capacity(2), Vec::with_capacity(2)];
-    if aa {
-        graph[0].push(0);
+    // Enumerate all 4 × 4 × 4 predecessor and exit sets, including
+    // self-edges. Bit 0 selects vertex A and bit 1 selects B.
+    let members = |bits: u8| {
+        let mut nodes = Vec::with_capacity(2);
+        if bits & 1 != 0 {
+            nodes.push(0);
+        }
+        if bits & 2 != 0 {
+            nodes.push(1);
+        }
+        nodes
+    };
+    for into_a in 0..4 {
+        for into_b in 0..4 {
+            let graph = [members(into_a), members(into_b)];
+            let a_to_b = into_b & 1 != 0;
+            let b_to_a = into_a & 2 != 0;
+            for exits in 0..4 {
+                let a = exits & 1 != 0;
+                let b = exits & 2 != 0;
+                let mut result = [a, b];
+                mark_returns(&graph, &mut result, members(exits));
+                // Paths.two_vertices derives these cases from finite paths.
+                assert_eq!(result[0], a || b && a_to_b);
+                assert_eq!(result[1], b || a && b_to_a);
+            }
+        }
     }
-    if ab {
-        graph[1].push(0);
-    }
-    if ba {
-        graph[0].push(1);
-    }
-    if bb {
-        graph[1].push(1);
-    }
-    let mut ends = Vec::with_capacity(2);
-    if a {
-        ends.push(0);
-    }
-    if b {
-        ends.push(1);
-    }
-    let mut result = [a, b];
-    mark_returns(&graph, &mut result, ends);
-    assert_eq!(result, [a || ab && b, b || ba && a]);
 }
