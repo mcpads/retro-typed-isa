@@ -118,3 +118,10 @@ mod intel_map;
 fn i386_modrm_map() {
     intel_map::verify(true);
 }
+
+#[path = "../nec_prefix.rs"]
+mod nec_prefix;
+#[test]
+fn nec_string_prefixes() {
+    nec_prefix::strings(true);
+}
