@@ -52,18 +52,22 @@ fn values<P: TypedIsa<CodeLocation = CodeLocation, Instruction = Instruction>>(
 }
 
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn wdc_m8_x8() {
     values::<W65C816M8X8>(false, false);
 }
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn wdc_m8_x16() {
     values::<W65C816M8X16>(false, true);
 }
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn wdc_m16_x8() {
     values::<W65C816M16X8>(true, false);
 }
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn wdc_m16_x16() {
     values::<W65C816M16X16>(true, true);
 }

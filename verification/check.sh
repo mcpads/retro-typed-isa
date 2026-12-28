@@ -181,7 +181,10 @@ fi
 case "${1:-all}" in
     identity) check_identity ;;
     modes) check_modes ;;
-    sweep) cargo test --locked --release --features profiles --test sweep ;;
+    sweep)
+        RUST_TEST_THREADS=${RUST_TEST_THREADS:-2} \
+            cargo test --locked --release --features profiles --test sweep -- --include-ignored
+        ;;
     lean) check_lean ;;
     fields) check_lean; compare_fields ;;
     addresses) check_lean; compare_addresses ;;

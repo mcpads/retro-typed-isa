@@ -8,6 +8,7 @@ mod nec_address;
 mod wdc;
 
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn nec_all_modrm_words() {
     nec_address::addresses(true);
 }
@@ -16,6 +17,7 @@ fn nec_all_modrm_words() {
 mod v810_words;
 
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn v810_all_second_halfwords() {
     let mut admitted = 0u32;
     for first in 0xa000..=u16::MAX {
@@ -32,6 +34,7 @@ fn v810_all_second_halfwords() {
 mod tlcs_addresses;
 
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn tlcs_all_direct24_and_register_displacements() {
     tlcs_addresses::memory(true);
 }
@@ -40,21 +43,25 @@ fn tlcs_all_direct24_and_register_displacements() {
 mod powerpc;
 
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn powerpc_all_quantized_offsets() {
     powerpc::quantized_offsets(true);
 }
 
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn powerpc_floating_sweep() {
     powerpc::floating(true);
 }
 
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn powerpc_primary_sweep() {
     powerpc::primary(true);
 }
 
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn powerpc_extended_sweep() {
     powerpc::extended(true);
 }
@@ -62,26 +69,31 @@ fn powerpc_extended_sweep() {
 #[path = "../mips.rs"]
 mod mips;
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn psx_sweep() {
     mips::psx(true);
 }
 
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn vr4300_except_cop1_sweep() {
     mips::vr4300(true);
 }
 
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn ee_except_cop1_cop2_sweep() {
     mips::ee(true);
 }
 
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn allegrex_vfpu_sweep() {
     mips::vfpu(true);
 }
 
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn allegrex_except_cop1_vfpu_sweep() {
     mips::allegrex(true);
 }
@@ -90,6 +102,7 @@ fn allegrex_except_cop1_vfpu_sweep() {
 mod arm_words;
 
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn arm_arithmetic_and_transfer_sweep() {
     for group in 0..4 {
         arm_words::group(group, true);
@@ -97,6 +110,7 @@ fn arm_arithmetic_and_transfer_sweep() {
 }
 
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn arm_block_branch_and_coprocessor_sweep() {
     for group in 4..8 {
         arm_words::group(group, true);
@@ -107,6 +121,7 @@ fn arm_block_branch_and_coprocessor_sweep() {
 mod mc68000;
 
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn mc68000_all_extension_positions() {
     mc68000::verify(true);
 }
@@ -115,6 +130,7 @@ fn mc68000_all_extension_positions() {
 mod intel_map;
 
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn i386_modrm_map() {
     intel_map::verify(true);
 }
@@ -122,6 +138,7 @@ fn i386_modrm_map() {
 #[path = "../nec_prefix.rs"]
 mod nec_prefix;
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn nec_string_prefixes() {
     nec_prefix::strings(true);
 }
@@ -129,16 +146,19 @@ fn nec_string_prefixes() {
 #[path = "../tlcs_families.rs"]
 mod tlcs_families;
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn tlcs_memory_selectors() {
     tlcs_families::addresses(true);
 }
 
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn tlcs_register_selectors() {
     tlcs_families::registers(true);
 }
 
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn tlcs_primary_fields() {
     tlcs_families::primary_fields(true);
 }
@@ -146,6 +166,7 @@ fn tlcs_primary_fields() {
 #[path = "../nec_map.rs"]
 mod nec_map;
 #[test]
+#[ignore = "long operand sweep, run verification/check.sh sweep"]
 fn nec_opcode_map() {
     nec_map::verify(true);
 }
