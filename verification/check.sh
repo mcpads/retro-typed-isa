@@ -3,8 +3,28 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# libtest succeeds even when a filter selects zero tests. Confirm that
+# each built suite has its active control before relying on the exit code.
+codec_tests() {
+    local suite=$1 selection=$2 name=swaps::codec_controls listed ignored
+    shift 2
+    local -a run=(cargo test --quiet --locked --features controls --test "$suite" "$@")
+    local -a list=(--list --format terse --color never --exact "$name")
+    listed=$("${run[@]}" -- "${list[@]}")
+    ignored=$("${run[@]}" -- "${list[@]}" --ignored)
+    if [[ "$listed" != "$name: test" || -n "$ignored" ]]; then
+        echo "$suite must register $name as an active test" >&2
+        exit 1
+    fi
+    if [[ $selection == only ]]; then
+        "${run[@]}" -- --exact "$name"
+    else
+        "${run[@]}"
+    fi
+}
+
 check_identity() {
-    cargo test --quiet --locked --features controls --test identity
+    codec_tests identity all
     cargo test --quiet --locked --manifest-path ../Cargo.toml \
         -p sh4 -p allegrex -p r5900 -p m68000 -p rp2a03 -p huc6280 -p w65c816 \
         --test source_conversions --test manual_cpu_fpu_coverage --test vmmul \
@@ -16,11 +36,12 @@ check_identity() {
 }
 
 check_modes() {
-    cargo test --quiet --locked --release --features controls --test modes
+    codec_tests modes all --release
 }
 
 check_controls() {
-    cargo test --locked --release --features controls --test identity --test modes -- --exact swaps::codec_controls
+    codec_tests identity only --release
+    codec_tests modes only --release
 }
 
 check_lean() (

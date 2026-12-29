@@ -28,7 +28,10 @@ operand boundary.
 ## Encoder and decoder agreement
 
 Run `verification/check.sh controls`. The same checks run in `identity`
-and `modes`, including in CI. [Identity](identity/swaps.rs) names 21
+and `modes`, including in CI. The runner first queries each compiled
+test binary for the exact name `swaps::codec_controls`. A missing or
+ignored control fails even though a zero-test run normally exits with
+success. [Identity](identity/swaps.rs) names 21
 profiles and [modes](modes/swaps.rs) names ten. Each list pins the exact
 profile identifiers and rejects duplicates or omissions.
 
