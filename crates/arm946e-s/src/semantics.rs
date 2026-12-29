@@ -190,7 +190,7 @@ fn adapt_armv5t_loaded_pc(
         semantics.control_flow.action = ControlAction::Transfer {
             target: ControlTarget::Indirect(IndirectTarget::InterworkingLoadedProgramCounter),
         };
-        let occurrence = arm_occurrence(arm7_condition(instruction));
+        let occurrence = arm_occurrence(instruction.condition());
         write(
             &mut semantics.location_accesses,
             Location::ControlBit(ControlBit::ThumbState),
@@ -314,11 +314,9 @@ fn arm_extension_accesses(
     references: &mut Vec<StaticReference<Reference>>,
 ) {
     use ArmInstruction::*;
-    let condition = extension_condition(instruction);
-    let occurrence = condition.map_or(AccessOccurrence::Always, arm_occurrence);
-    if let Some(condition) = condition {
-        read_condition(accesses, condition);
-    }
+    let condition = instruction.condition();
+    let occurrence = arm_occurrence(condition);
+    read_condition(accesses, condition);
     match *instruction {
         Armv4T(_) | Breakpoint { .. } => {}
         BranchLinkExchangeImmediate { .. } => {
@@ -578,49 +576,6 @@ fn thumb_extension_accesses(
                 AccessOccurrence::Always,
             );
         }
-    }
-}
-
-fn extension_condition(instruction: &ArmInstruction) -> Option<Condition> {
-    match *instruction {
-        ArmInstruction::Armv4T(_)
-        | ArmInstruction::Breakpoint { .. }
-        | ArmInstruction::BranchLinkExchangeImmediate { .. }
-        | ArmInstruction::CoprocessorDataOperation2 { .. }
-        | ArmInstruction::CoprocessorRegisterTransfer2 { .. }
-        | ArmInstruction::CoprocessorDataTransfer2 { .. }
-        | ArmInstruction::PreloadData { .. } => None,
-        ArmInstruction::BranchLinkExchangeRegister { condition, .. }
-        | ArmInstruction::CountLeadingZeros { condition, .. }
-        | ArmInstruction::DoublewordTransfer { condition, .. }
-        | ArmInstruction::CoprocessorDoubleRegisterTransfer { condition, .. }
-        | ArmInstruction::SaturatingArithmetic { condition, .. }
-        | ArmInstruction::SignedHalfwordMultiplyAccumulate { condition, .. }
-        | ArmInstruction::SignedHalfwordMultiplyAccumulateLong { condition, .. }
-        | ArmInstruction::SignedWordHalfwordMultiplyAccumulate { condition, .. }
-        | ArmInstruction::SignedHalfwordMultiply { condition, .. }
-        | ArmInstruction::SignedWordHalfwordMultiply { condition, .. } => Some(condition),
-    }
-}
-
-fn arm7_condition(instruction: &arm7tdmi::ArmInstruction) -> Condition {
-    use arm7tdmi::ArmInstruction::*;
-    match *instruction {
-        DataProcessing { condition, .. }
-        | Multiply { condition, .. }
-        | MultiplyLong { condition, .. }
-        | BranchExchange { condition, .. }
-        | Branch { condition, .. }
-        | SingleTransfer { condition, .. }
-        | HalfwordTransfer { condition, .. }
-        | BlockTransfer { condition, .. }
-        | Swap { condition, .. }
-        | MoveStatusToRegister { condition, .. }
-        | MoveToStatusRegister { condition, .. }
-        | CoprocessorDataOperation { condition, .. }
-        | CoprocessorRegisterTransfer { condition, .. }
-        | CoprocessorDataTransfer { condition, .. }
-        | SoftwareInterrupt { condition, .. } => condition,
     }
 }
 

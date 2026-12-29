@@ -118,7 +118,7 @@ pub(crate) fn immediate_shift(
     }
 }
 
-fn shifted_operand(
+pub(crate) fn shifted_operand(
     second: Operand2,
     reg: impl Fn(Register) -> RegisterValue<Location>,
 ) -> RegisterValue<Location> {

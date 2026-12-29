@@ -584,7 +584,7 @@ pub(crate) fn arm_control_flow(
                 reason: "branch target outside the 32-bit address space",
             })
     };
-    let condition = arm_condition(instruction);
+    let condition = instruction.condition();
     let conditional_fallthrough = (condition != Condition::Always).then_some(next);
     let flow = match *instruction {
         ArmInstruction::BranchExchange { target, .. } => ControlFlow {
@@ -799,26 +799,6 @@ pub(crate) fn thumb_control_flow(
     Ok(flow)
 }
 
-fn arm_condition(instruction: &ArmInstruction) -> Condition {
-    match *instruction {
-        ArmInstruction::DataProcessing { condition, .. }
-        | ArmInstruction::Multiply { condition, .. }
-        | ArmInstruction::MultiplyLong { condition, .. }
-        | ArmInstruction::BranchExchange { condition, .. }
-        | ArmInstruction::Branch { condition, .. }
-        | ArmInstruction::SingleTransfer { condition, .. }
-        | ArmInstruction::HalfwordTransfer { condition, .. }
-        | ArmInstruction::BlockTransfer { condition, .. }
-        | ArmInstruction::Swap { condition, .. }
-        | ArmInstruction::MoveStatusToRegister { condition, .. }
-        | ArmInstruction::MoveToStatusRegister { condition, .. }
-        | ArmInstruction::CoprocessorDataOperation { condition, .. }
-        | ArmInstruction::CoprocessorRegisterTransfer { condition, .. }
-        | ArmInstruction::CoprocessorDataTransfer { condition, .. }
-        | ArmInstruction::SoftwareInterrupt { condition, .. } => condition,
-    }
-}
-
 fn arm_accesses(
     instruction: &ArmInstruction,
     at: AnalysisPoint,
@@ -826,7 +806,7 @@ fn arm_accesses(
     references: &mut Vec<StaticReference<Reference>>,
 ) {
     use ArmInstruction::*;
-    let condition = arm_condition(instruction);
+    let condition = instruction.condition();
     let occurrence = predicate_occurrence(condition);
     read_condition(accesses, condition);
     match *instruction {

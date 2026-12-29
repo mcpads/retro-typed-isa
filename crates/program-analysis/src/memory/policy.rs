@@ -155,41 +155,51 @@ where
         mut check_write: impl FnMut(usize, usize, ByteSpan) -> Result<(), E>,
     ) -> Result<(), E> {
         for index in 0..self.graph().facts().instructions().len() {
-            let input = self.graph().input_index(index).expect("graph instruction");
-            let cases = self
-                .memory_cases(index)
-                .ok_or(Violation::Missing { input })?;
-            if let Some(series) = cases.strided() {
-                let kind = cases.alternatives()[0][0].source.kind;
-                policy
-                    .check_strided(kind, series)
-                    .map_err(|e| Violation::Operand {
-                        input,
-                        operand: 0,
-                        kind,
-                        reason: e.reason,
-                    })?;
-                if kind == AccessKind::Write {
-                    for i in series.indices() {
-                        check_write(input, 0, series.element(i).expect("selected element"))?;
-                    }
+            self.verify_memory_at(index, policy, &mut check_write)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn verify_memory_at<E: From<Violation>>(
+        &self,
+        index: usize,
+        policy: &Policy<'_>,
+        mut check_write: impl FnMut(usize, usize, ByteSpan) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let input = self.graph().input_index(index).expect("graph instruction");
+        let cases = self
+            .memory_cases(index)
+            .ok_or(Violation::Missing { input })?;
+        if let Some(series) = cases.strided() {
+            let kind = cases.alternatives()[0][0].source.kind;
+            policy
+                .check_strided(kind, series)
+                .map_err(|e| Violation::Operand {
+                    input,
+                    operand: 0,
+                    kind,
+                    reason: e.reason,
+                })?;
+            if kind == AccessKind::Write {
+                for i in series.indices() {
+                    check_write(input, 0, series.element(i).expect("selected element"))?;
                 }
-                continue;
             }
-            for operands in cases.alternatives() {
-                for (operand, op) in operands.iter().enumerate() {
-                    let kind = op.source.kind;
-                    let violation = |reason| Violation::Operand {
-                        input,
-                        operand,
-                        kind,
-                        reason,
-                    };
-                    let bytes = op.bytes.map_err(|err| violation(Reason::Address(err)))?;
-                    policy.check(Access { kind, bytes }).map_err(violation)?;
-                    if kind == AccessKind::Write {
-                        check_write(input, operand, bytes)?;
-                    }
+            return Ok(());
+        }
+        for operands in cases.alternatives() {
+            for (operand, op) in operands.iter().enumerate() {
+                let kind = op.source.kind;
+                let violation = |reason| Violation::Operand {
+                    input,
+                    operand,
+                    kind,
+                    reason,
+                };
+                let bytes = op.bytes.map_err(|err| violation(Reason::Address(err)))?;
+                policy.check(Access { kind, bytes }).map_err(violation)?;
+                if kind == AccessKind::Write {
+                    check_write(input, operand, bytes)?;
                 }
             }
         }

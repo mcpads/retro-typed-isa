@@ -318,6 +318,30 @@ pub enum ArmInstructionForm {
 }
 
 impl ArmInstruction {
+    /// Effective ARM DDI 0100I A3.2 execution condition. The unconditional
+    /// extension space (field 1111) also returns [Condition::Always].
+    pub const fn condition(self) -> Condition {
+        match self {
+            Self::Armv4T(shared) => shared.condition(),
+            Self::Breakpoint { .. }
+            | Self::BranchLinkExchangeImmediate { .. }
+            | Self::CoprocessorDataOperation2 { .. }
+            | Self::CoprocessorRegisterTransfer2 { .. }
+            | Self::CoprocessorDataTransfer2 { .. }
+            | Self::PreloadData { .. } => Condition::Always,
+            Self::BranchLinkExchangeRegister { condition, .. }
+            | Self::CountLeadingZeros { condition, .. }
+            | Self::DoublewordTransfer { condition, .. }
+            | Self::CoprocessorDoubleRegisterTransfer { condition, .. }
+            | Self::SaturatingArithmetic { condition, .. }
+            | Self::SignedHalfwordMultiplyAccumulate { condition, .. }
+            | Self::SignedHalfwordMultiplyAccumulateLong { condition, .. }
+            | Self::SignedWordHalfwordMultiplyAccumulate { condition, .. }
+            | Self::SignedHalfwordMultiply { condition, .. }
+            | Self::SignedWordHalfwordMultiply { condition, .. } => condition,
+        }
+    }
+
     /// Return the stable form identity with operand values removed.
     pub const fn form(self) -> ArmInstructionForm {
         match self {

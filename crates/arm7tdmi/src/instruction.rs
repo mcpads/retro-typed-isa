@@ -889,6 +889,27 @@ pub enum ArmInstructionForm {
 }
 
 impl ArmInstruction {
+    /// ARM DDI 0100I A3.2 condition for executing this instruction.
+    pub const fn condition(self) -> Condition {
+        match self {
+            Self::DataProcessing { condition, .. }
+            | Self::Multiply { condition, .. }
+            | Self::MultiplyLong { condition, .. }
+            | Self::BranchExchange { condition, .. }
+            | Self::Branch { condition, .. }
+            | Self::SingleTransfer { condition, .. }
+            | Self::HalfwordTransfer { condition, .. }
+            | Self::BlockTransfer { condition, .. }
+            | Self::Swap { condition, .. }
+            | Self::MoveStatusToRegister { condition, .. }
+            | Self::MoveToStatusRegister { condition, .. }
+            | Self::CoprocessorDataOperation { condition, .. }
+            | Self::CoprocessorRegisterTransfer { condition, .. }
+            | Self::CoprocessorDataTransfer { condition, .. }
+            | Self::SoftwareInterrupt { condition, .. } => condition,
+        }
+    }
+
     /// Returns the operand-independent instruction form.
     pub const fn form(self) -> ArmInstructionForm {
         match self {
