@@ -192,7 +192,17 @@ same transfer fields. For IRQ entry, select
 
 The [IRQ example](../crates/program-analysis/examples/checked_arm7_memory.rs)
 uses the same address for STR and STRNE. Protecting the fourth byte
-rejects STRNE even though it only writes when its condition holds.
+rejects STRNE in the default check.
+
+On either ARM-state profile, track the sources of a flag producer and call
+`let guards = facts.arm_predicates()`. Use `guards.executes(i)` for the
+instruction at graph index `i` and `guards.condition_before(i, cc)` for
+a particular ARM condition. `guards.verify_memory(&policy)` skips an
+instruction only on `Some(false)`. For `CMP r0,#0` followed by
+`STRNE r0,[r1,#4]`, an established zero in r0 rules out the store. A one
+or an unknown value still fails on the protected byte. Check each
+independent entry, including any resume after an opaque call.
+
 The caller supplies the memory map and device rules. See the
 [scope and limits](../reference/analysis/memory.md#arm7tdmi-access-when-executed).
 

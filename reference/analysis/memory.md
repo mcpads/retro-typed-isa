@@ -195,3 +195,30 @@ control or device settings are inferred.
 
 See [ARM DDI 0100I](https://kib.kiev.ua/x86docs/ARM/ARMARMv5/DDI0100I.pdf),
 sections A2.8, A4.1.26, A4.1.102, A5 and A7.
+
+### Predicates on ARM-state memory instructions
+
+`RegisterAnalysis::arm_predicates` is available for `Arm7TdmiArm` and
+`Arm946EsArm`. Each graph starts with all 16 assignments to NZCV. At
+each instruction, assignments passing `ArmInstruction::condition()`
+contribute the possible new flags. Failing assignments keep their old
+flags. The analysis joins whole assignments, including backedges, so
+N and V can vary while N ≠ V holds on every arrival. The unconditional
+ARMv5 extension space passes for every assignment.
+
+The analysis uses constants for the incoming physical registers. It
+models CMP, CMN, TST, TEQ and the flag-setting forms of SUB, RSB, ADD,
+AND, EOR, ORR, MOV, BIC and MVN. Logical operations preserve V. With
+known operands they preserve C for unrotated immediates and plain Rm,
+derive C for rotated immediates and leave it unknown for other shifts.
+An unresolved operand, carry-dependent arithmetic, RRX or another
+unsupported producer discards the flags it may write. The profile
+determines aliases and writes, including CPSR versus SPSR.
+
+`ArmPredicates::verify_memory` retains the same access and alternative
+checks for every instruction whose condition can pass. The separate
+`RegisterAnalysis::verify_memory` and image checks keep every access.
+Both outgoing edges receive the same flag possibilities. A false guard
+does not refine registers, write-back, successors or later addresses.
+Analyze each opaque resume separately and establish its entry values.
+See the [ARM guard proofs and tests](../../verification/arm-guard.md).

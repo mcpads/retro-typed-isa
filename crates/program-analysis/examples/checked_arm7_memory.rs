@@ -75,4 +75,27 @@ fn main() {
         ops[0].source.occurrence
     );
     println!("{error}");
+
+    // The caller supplies only established register values. With no r0
+    // fact the comparison cannot rule out a write to the protected byte.
+    let cmp = decode_arm_bytes(&0xe350_0000_u32.to_le_bytes()).unwrap();
+    let r0 = Location::Register(at.register_location(Register::new(0).unwrap()));
+    let code = [(at.location, cmp), (at.location + 4, store_ne)];
+    for value in [Some(0), Some(1), None] {
+        let mut inputs = vec![(r1, base)];
+        if let Some(n) = value {
+            inputs.push((r0, n));
+        }
+        let f = RegisterAnalysis::<Arm7TdmiArm>::analyze_with_inputs(&code, at, &[r0, r1], &inputs)
+            .unwrap();
+        let guards = f.arm_predicates();
+        assert_eq!(guards.executes(1), value.map(|n| n != 0));
+        assert!(f.verify_memory(&deny).is_err());
+        let result = guards.verify_memory(&deny);
+        assert_eq!(result.is_ok(), value == Some(0));
+        println!(
+            "CMP r0,#0 with r0={value:?}, STRNE guard {:?}",
+            guards.executes(1)
+        );
+    }
 }
