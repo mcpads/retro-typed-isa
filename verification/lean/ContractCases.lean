@@ -11,3 +11,6 @@ def main : IO Unit := do
   cursors
   lostCursors
   counted
+  callLimits
+  wordWrites
+  callStorage

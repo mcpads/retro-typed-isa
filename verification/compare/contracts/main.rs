@@ -1,4 +1,6 @@
 //! Compare analysis and image contracts with the executable specifications.
+mod call_limits;
+mod call_storage;
 mod counted;
 mod cursor;
 mod image;
@@ -8,6 +10,7 @@ mod registers;
 mod routes;
 #[path = "../rows.rs"]
 mod rows;
+mod word_writes;
 use rows::Rows;
 
 fn main() {
@@ -20,5 +23,8 @@ fn main() {
     image::compare(&mut rows);
     cursor::compare(&mut rows);
     counted::compare(&mut rows);
+    call_limits::compare(&mut rows);
+    word_writes::compare(&mut rows);
+    call_storage::compare(&mut rows);
     rows.finish("contract");
 }

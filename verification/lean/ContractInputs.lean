@@ -5,3 +5,6 @@ import ContractInputs.Routes
 import ContractInputs.Image
 import ContractInputs.Cursor
 import ContractInputs.Counted
+import ContractInputs.CallLimits
+import ContractInputs.WordWrites
+import ContractInputs.CallStorage

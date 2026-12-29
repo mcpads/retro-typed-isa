@@ -28,3 +28,6 @@ import AnalysisInputs.ThumbEvidence
 import AnalysisInputs.AllegrexPaths
 import AnalysisInputs.PsxDelay
 import AnalysisInputs.GuardedRepeat
+import AnalysisInputs.Segmented
+import AnalysisInputs.PageMap
+import AnalysisInputs.PageImage

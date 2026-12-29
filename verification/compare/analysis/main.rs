@@ -20,10 +20,13 @@ mod installation;
 mod lanes;
 mod mapped_transfers;
 mod nested_frames;
+mod page_image;
+mod page_map;
 mod paths;
 mod psx_delay;
 mod repeat_graph;
 mod repeats;
+mod segmented;
 mod slot_paths;
 mod stack_storage;
 mod thumb_evidence;
@@ -68,6 +71,9 @@ fn main() {
     allegrex_paths::compare(&mut rows);
     psx_delay::compare(&mut rows);
     guarded_repeat::compare(&mut rows);
+    segmented::compare(&mut rows);
+    page_map::compare(&mut rows);
+    page_image::compare(&mut rows);
     rows.finish("analysis");
 }
 

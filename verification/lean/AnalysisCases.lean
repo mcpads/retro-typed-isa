@@ -34,3 +34,6 @@ def main : IO Unit := do
   AllegrexPaths.cases
   PsxDelay.cases
   GuardedRepeat.cases
+  Segmented.cases
+  PageMap.cases
+  PageImage.cases

@@ -11,6 +11,9 @@ import Proofs.Assignments
 import Proofs.Bank
 import Proofs.BranchLayout
 import Proofs.CallCertificates
+import Proofs.CallLimits
+import Proofs.CallPeak
+import Proofs.CallStorage
 import Proofs.Calls
 import Proofs.Checked
 import Proofs.Choices
@@ -53,6 +56,9 @@ import Proofs.MovemWords
 import Proofs.Multiple
 import Proofs.NestedFrames
 import Proofs.Outputs
+import Proofs.PageImage
+import Proofs.PageMap
+import Proofs.PagePaths
 import Proofs.PartialFlags
 import Proofs.Paths
 import Proofs.Policy
@@ -68,6 +74,7 @@ import Proofs.Replacement
 import Proofs.Replay
 import Proofs.Routes
 import Proofs.Scratch
+import Proofs.SegmentBytes
 import Proofs.Segmented
 import Proofs.Settlement
 import Proofs.SlotClosure
@@ -84,5 +91,6 @@ import Proofs.V810
 import Proofs.Values
 import Proofs.VfpuViews
 import Proofs.WidthRuns
+import Proofs.WordWrites
 import Proofs.Worklist
 import Proofs.WriteTrace

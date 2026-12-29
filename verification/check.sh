@@ -156,7 +156,7 @@ check_kani() (
                     -p tlcs900h -p v30 -p v30mz -p w65c816 --harness ::effects::
                 ;;
             analysis)
-                "${run[@]}" --manifest-path "$manifest" -p program-analysis --features huc6280 \
+                "${run[@]}" --manifest-path "$manifest" -p program-analysis --features huc6280,v30mz \
                     --harness choices::proofs:: --harness proofs::operands:: \
                     --harness proofs::lanes:: --harness proofs::flow:: --harness proofs::conditions:: \
                     --harness memory:: --harness frames:: --harness guarded::
