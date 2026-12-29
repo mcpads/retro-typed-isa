@@ -1,7 +1,10 @@
 //! MC68000 user and supervisor frames. M68000PRM §§2.2 and 4,
 //! especially LINK, MOVE, MOVEM, UNLK, BSR, JSR and RTS.
 use super::{Contract, Effect, Error, Machine, Proof, State, Violation};
-use crate::{ByteSpan, memory::ImageAddress};
+use crate::{
+    ByteSpan,
+    memory::{ImageAddress, m68000::slots},
+};
 use ::m68000::{
     AddressRegister::{self as A, A7},
     AddressSize, AnalysisPoint, BranchKind, CodeLocation, DataRegister, EffectiveAddress as Ea,
@@ -43,10 +46,9 @@ fn multiple(
     if !load {
         s.reserve(total)?;
     }
-    // The decoder has normalized the predecrement mask. After all
-    // decrements the lowest register is at the lowest address.
-    for (i, r) in ordered().filter(|r| mask.contains(*r)).enumerate() {
-        let offset = i as u32 * width;
+    // Use the same architectural slot as the per-register memory query.
+    for (r, i) in slots(mask, !load) {
+        let offset = i * width;
         if load {
             // MOVEM.W sign extends. On postincrement the final A7
             // supersedes any value loaded for the base register.

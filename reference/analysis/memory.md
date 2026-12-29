@@ -53,7 +53,7 @@ check that refining a location preserves the underlying effects.
   24-bit bus boundary. Bytes can be odd, words and longwords must be even.
   A7 steps by two on byte transfers. The second operand sees earlier
   address updates, even when two reads share a storage fact. A single
-  read-modify-write destination updates its register once. MOVEM uses
+  read-modify-write destination updates its register once. [MOVEM](movem.md) uses
   the selected register count, including for predecrement. Its PC base
   follows the mask. MOVEP exposes two or four separate byte lanes.
   Empty masks, exception frames and unknown stack banks cannot certify

@@ -17,6 +17,8 @@ use typed_isa_core::{
 
 #[path = "m68000_memory/movem.rs"]
 mod movem;
+#[path = "m68000_memory/movem_masks.rs"]
+mod movem_masks;
 
 fn point(mode: PrivilegeMode) -> AnalysisPoint {
     AnalysisPoint::new(CodeLocation::new(0x1000), mode)

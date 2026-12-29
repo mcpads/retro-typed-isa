@@ -31,7 +31,7 @@ fn immediate(i: Immediate) -> u32 {
     }
 }
 
-fn data(register: DataRegister, n: u8, read: impl Fn(&L) -> Option<u32>) -> Option<u32> {
+pub(crate) fn data(register: DataRegister, n: u8, read: impl Fn(&L) -> Option<u32>) -> Option<u32> {
     [1, 2, 4]
         .into_iter()
         .filter(|b| *b >= n)

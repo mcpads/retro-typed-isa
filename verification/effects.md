@@ -114,6 +114,16 @@ including empty, all singletons, alternating masks and the full list.
   retains a zero-count operand without certifying an access.
   [Kani](../crates/m68000/src/codec/effects.rs) checks every mask and
   register for both MOVEM.L A7 encodings.
+  The [individual transfer checks](compare/effects/movem_words.rs) add
+  2,112 cases covering 16 opcode/EA forms, two widths, three A7 states
+  and 22 masks. [Lean](lean/EffectInputs/MovemWords.lean) walks the
+  encoded bits and advances an operand cursor. Compare each register,
+  value treatment, extent and final base with both public queries.
+  The [stack cursor test](../crates/program-analysis/tests/m68000_memory/movem_masks.rs)
+  decodes all 65,536 mask words for each of four A7 opcodes in user mode.
+  [Stack correspondence](lean/Proofs/MovemWords.lean) relates mirrored
+  save and restore positions for every matching mask and width. It also
+  characterizes which 32-bit values survive a word save and reload.
 - [ARM DDI 0100I A4 LDM/STM and A5.4](https://kib.kiev.ua/x86docs/ARM/ARMARMv5/DDI0100I.pdf#page=482).
   The 3,200 ARM7TDMI cases vary IRQ/FIQ, AL/NE and every P/U/S/W/L
   combination at SP. Check admission under the profile's defined-value

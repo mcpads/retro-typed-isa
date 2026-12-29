@@ -23,7 +23,7 @@ mod cases;
 pub use cases::MemoryCases;
 mod image;
 #[cfg(feature = "m68000")]
-mod m68000;
+pub mod m68000;
 mod policy;
 #[cfg(feature = "rp2a03")]
 mod rp2a03;

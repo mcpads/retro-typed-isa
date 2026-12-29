@@ -1,5 +1,9 @@
 //! M68000PRM §§2.2 and 4. Work in the logical address space, rejecting
 //! individual transfers which would cross a 24-bit bus boundary.
+mod movem;
+pub(crate) use movem::slots;
+pub use movem::{Movem, Transfer, Update, Value, movem};
+
 use super::{Error, MemoryProfile, Operand};
 use crate::{RegisterAnalysis, alignment::mc68000::layout};
 use ::m68000::{Instruction as I, Location as L, Mc68000};

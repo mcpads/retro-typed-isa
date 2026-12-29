@@ -254,3 +254,36 @@ fn matching_the_stack_depth_and_mask_population_is_insufficient() {
         }
     }
 }
+
+#[test]
+fn writeback_wrap_is_independent_of_the_operand_extent() {
+    // MOVEM.L (A2)+,A2. All four bytes fit, the final base wraps to 0.
+    let exact = facts(&[0x4cda, 0x0400], User, &[(A2, 0xffff_fffc)]);
+    let m = exact.movem(0).unwrap();
+    assert_eq!(m.bytes, Ok(span(0xffff_fffc, 4)));
+    assert_eq!(m.transfers[0].value, Discard);
+    assert_eq!(m.update.unwrap().after, Some(0));
+    assert_eq!(exact.after(0, &A2).unwrap().constant, Some(0));
+
+    // A second longword would cross both the logical and bus boundaries.
+    let too_far = facts(&[0x4cda, 0x0401], User, &[(A2, 0xffff_fffc)]);
+    let m = too_far.movem(0).unwrap();
+    assert_eq!(m.bytes, Err(Error::Overflow));
+    assert!(m.transfers.iter().all(|t| t.bytes == Err(Error::Overflow)));
+    assert_eq!(m.update.unwrap().after, Some(4));
+}
+
+#[test]
+fn an_illegal_movem_cannot_create_slots_or_consume_inputs() {
+    use m68000::{EffectiveAddress, MoveMultipleDirection, RegisterMask};
+    let illegal = I::MoveMultiple {
+        size: AddressSize::Long,
+        direction: MoveMultipleDirection::MemoryToRegisters,
+        registers: RegisterMask::from_bits(1),
+        effective_address: EffectiveAddress::AddressPredecrement(A::A7),
+    };
+    assert_eq!(
+        movem(&illegal, point(User), |_| panic!()),
+        Err(Error::Instruction),
+    );
+}

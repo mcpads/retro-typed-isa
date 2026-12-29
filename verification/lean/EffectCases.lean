@@ -9,6 +9,7 @@ def main : IO Unit := do
   conversions
   superhEffects
   sh2Slots
+  Movem.cases
   multiple
   interrupts
   vfpu
