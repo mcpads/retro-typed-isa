@@ -66,7 +66,9 @@ pub mod dispatch;
 ))]
 pub mod frames;
 #[cfg(any(
+    feature = "allegrex",
     feature = "arm7tdmi",
+    feature = "psx-r3000a",
     feature = "sh2",
     feature = "sh4",
     feature = "rp2a03",
@@ -250,7 +252,9 @@ impl Overlap {
 // Transfer a possibly written location from one incoming assignment.
 // The caller keeps disjoint locations unchanged and owns conditional execution.
 #[cfg(any(
+    feature = "allegrex",
     feature = "arm7tdmi",
+    feature = "psx-r3000a",
     feature = "sh2",
     feature = "sh4",
     feature = "rp2a03",

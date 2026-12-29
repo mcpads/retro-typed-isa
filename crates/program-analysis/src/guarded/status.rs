@@ -96,10 +96,38 @@ superh!(
     sh4, General, sh4_taken, Sh4Pr0Sz0, Sh4Pr0Sz1, Sh4Pr1Sz0, Sh4Pr1Sz1
 );
 
+#[cfg(feature = "w65c816")]
+fn wdc_value(l: &w65c816::Location, n: u32) -> bool {
+    use w65c816::{AccumulatorView::*, Location::*, RegisterLocation::*, Width::*};
+    match l {
+        Status(_) => n <= 1,
+        Register(
+            Accumulator(Low | High) | X(Eight) | Y(Eight) | XHigh | YHigh | DataBank | ProgramBank,
+        ) => n <= 0xff,
+        Register(Accumulator(Full) | X(Sixteen) | Y(Sixteen) | DirectPage | StackPointer) => {
+            n <= 0xffff
+        }
+        Memory(_) => false,
+    }
+}
+
+#[cfg(feature = "rp2a03")]
+fn rp_value(l: &rp2a03::Location, n: u32) -> bool {
+    match l {
+        rp2a03::Location::Register(_) => n <= 0xff,
+        rp2a03::Location::Status(_) => n <= 1,
+        rp2a03::Location::Memory(_) => false,
+    }
+}
+
 #[cfg(any(feature = "rp2a03", feature = "w65c816"))]
 macro_rules! mos {
-    ($isa:ident, $test:ident, $mnemonic:expr, $($cpu:ident),+) => {$(
+    ($isa:ident, $test:ident, $fits:ident, $mnemonic:expr, $($cpu:ident),+) => {$(
         impl Guard for $isa::$cpu {
+            fn fits_value(l: &Self::Location, n: u32) -> bool {
+                $fits(l, n)
+            }
+
             fn scratch_location(location: &Self::Location) -> bool {
                 // In particular, M/X/E may change the next instruction's width.
                 matches!(location, $isa::Location::Register(_))
@@ -146,6 +174,7 @@ macro_rules! mos {
 mos!(
     rp2a03,
     rp_taken,
+    rp_value,
     |i: &rp2a03::Instruction| i.mnemonic(),
     Rp2A03
 );
@@ -153,6 +182,7 @@ mos!(
 mos!(
     w65c816,
     wdc_taken,
+    wdc_value,
     |i: &w65c816::Instruction| i.mnemonic,
     W65C816M8X8,
     W65C816M8X16,

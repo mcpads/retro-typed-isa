@@ -11,7 +11,9 @@ pub use certificates::{CertificateBatchError, ImageCertificate};
 mod completion;
 mod entries;
 #[cfg(any(
+    feature = "allegrex",
     feature = "arm7tdmi",
+    feature = "psx-r3000a",
     feature = "m68000",
     feature = "rp2a03",
     feature = "sh2",
@@ -22,9 +24,13 @@ mod entries;
 ))]
 mod guarded;
 mod output;
+#[cfg(any(feature = "z80", feature = "w65c816"))]
+mod repeats;
 mod storage;
 #[cfg(any(
+    feature = "allegrex",
     feature = "arm7tdmi",
+    feature = "psx-r3000a",
     feature = "m68000",
     feature = "rp2a03",
     feature = "sh2",
@@ -382,45 +388,5 @@ where
             }
         }
         Ok(())
-    }
-}
-
-#[cfg(any(feature = "z80", feature = "w65c816"))]
-use super::block::{RepeatAnalysis, RepeatProfile};
-
-#[cfg(any(feature = "z80", feature = "w65c816"))]
-impl<S: RepeatProfile> PreparedImage<'_, S>
-where
-    S::CodeLocation: Hash,
-    S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
-{
-    /// Check the entire inventory's write protections with whole repeat
-    /// operations. Ordinary [Self::verify] keeps its single-step contract.
-    pub fn verify_repeats(
-        &self,
-        entry: S::AnalysisPoint,
-        locations: &[S::Location],
-        inputs: &[(S::Location, u32)],
-        policy: &Policy<'_>,
-    ) -> Result<RepeatAnalysis<S>, ImageError<S::SemanticError>> {
-        self.verify_repeats_with(entry, locations, inputs, policy, |_, _, _| Ok(()))
-    }
-
-    fn verify_repeats_with<E>(
-        &self,
-        entry: S::AnalysisPoint,
-        locations: &[S::Location],
-        inputs: &[(S::Location, u32)],
-        policy: &Policy<'_>,
-        check: impl Fn(usize, usize, ByteSpan) -> Result<(), E>,
-    ) -> Result<RepeatAnalysis<S>, E>
-    where
-        E: From<ImageError<S::SemanticError>> + From<Violation>,
-    {
-        let facts = self
-            .analyze_entry(entry, locations, inputs)?
-            .with_repeats()?;
-        facts.verify_with(policy, self.protect_writes(check))?;
-        Ok(facts)
     }
 }

@@ -12,6 +12,10 @@ pub trait Model: MemoryProfile {
     ) -> Result<Option<Block>, (AccessKind, Error)>;
 
     fn project(exit: Exit, dest: &Self::Location) -> Option<u32>;
+
+    // Called only for an admitted repeat. None denotes all search lengths
+    // at once when their number exceeds the propagation limit.
+    fn exit_flags(ins: &Self::Instruction, flags: u8, exit: Option<Exit>) -> u16;
 }
 
 #[cfg(feature = "z80")]
@@ -51,6 +55,30 @@ impl Model for z80::Z80 {
             Reg(E) => u32::from(de? & 255),
             _ => return None,
         })
+    }
+
+    fn exit_flags(op: &z80::Instruction, flags: u8, exit: Option<Exit>) -> u16 {
+        use z80::Instruction::{Cpdr, Cpir, Lddr, Ldir};
+        // Zilog UM008011-0816 pp. 132–143. Assignment bits are S,Z,C,P/V.
+        match op {
+            // BC is exhausted. P/V clears and S, Z and C survive.
+            Ldir | Lddr => 1 << (flags & !1),
+            Cpir | Cpdr => {
+                let carry = flags & 2;
+                // A match before exhaustion implies a zero difference and
+                // nonzero BC. On the last byte a match is still possible,
+                // as are both signs of a nonzero difference.
+                let early = 1 << (carry | 4 | 1);
+                let last = (1 << carry) | (1 << (carry | 4)) | (1 << (carry | 8));
+                match exit {
+                    Some(Exit::Z80 { bc: 0, .. }) => last,
+                    Some(Exit::Z80 { .. }) => early,
+                    None => early | last,
+                    _ => unreachable!("Z80 search exit"),
+                }
+            }
+            _ => unreachable!("admitted Z80 repeat"),
+        }
     }
 }
 
@@ -129,6 +157,8 @@ mod wdc {
                     block(ins,at,read)
                 }
                 fn project(exit:Exit,dest:&Location)->Option<u32> { project(exit,dest) }
+                // W65C816S table 5-5. Neither MVN nor MVP changes status.
+                fn exit_flags(_: &Instruction, flags: u8, _: Option<Exit>) -> u16 { 1 << flags }
             }
         )+};
     }

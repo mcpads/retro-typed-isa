@@ -42,7 +42,7 @@ impl<S: RepeatProfile> RepeatAnalysis<S> {
     }
 }
 
-fn includes(row: &[Option<u32>], required: &[Option<u32>]) -> bool {
+pub(super) fn includes(row: &[Option<u32>], required: &[Option<u32>]) -> bool {
     row.len() == required.len()
         && row
             .iter()
@@ -90,10 +90,14 @@ impl RepeatCertificate {
             |i: usize, needed: &[_]| self.states[i].iter().any(|s| includes(&s.values, needed));
         let original = |i| graph.input_index(i).expect("structural point");
         for (i, rows) in self.states.iter().enumerate() {
-            if let Some(state) = rows
-                .iter()
-                .position(|row| row.values.len() != base.locations.len())
-            {
+            if let Some(state) = rows.iter().position(|row| {
+                row.values.len() != base.locations.len()
+                    || row
+                        .values
+                        .iter()
+                        .zip(&base.locations)
+                        .any(|(v, l)| v.is_some_and(|n| !S::fits_value(l, n)))
+            }) {
                 return Err(InvalidState {
                     input: original(i),
                     state,
@@ -174,7 +178,7 @@ impl RepeatCertificate {
 // The sealed graph profiles have one read and optionally one write per
 // iteration, with no temporary stack operations. Check directly from the
 // indexed payload instead of replaying a cached list of transfer events.
-fn check_steps<E: From<Violation>>(
+pub(super) fn check_steps<E: From<Violation>>(
     plan: Block,
     input: usize,
     policy: &Policy<'_>,

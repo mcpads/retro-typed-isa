@@ -5,7 +5,7 @@ use super::{
     MappedImage, Policy, PreparedImage, completion::Checked,
 };
 #[cfg(any(feature = "z80", feature = "w65c816"))]
-use super::{RepeatAnalysis, RepeatProfile};
+use crate::memory::block::{GuardedRepeatAnalysis, RepeatAnalysis, RepeatProfile};
 use crate::{RegisterAnalysis, guarded::GuardedProfile};
 use std::hash::Hash;
 use typed_isa_core::LocatedPoint;
@@ -100,4 +100,14 @@ variant!(
     verify_repeat_entries,
     verify_repeat_complete,
     "Check whole repeats and all their continuations. Results retain the block summaries."
+);
+
+#[cfg(any(feature = "z80", feature = "w65c816"))]
+variant!(
+    RepeatProfile,
+    GuardedRepeatAnalysis,
+    verify_guarded_repeats,
+    verify_guarded_repeat_entries,
+    verify_guarded_repeat_complete,
+    "Check whole repeats and continuations under each possible flag assignment."
 );

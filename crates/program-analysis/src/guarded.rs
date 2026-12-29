@@ -21,10 +21,14 @@ use typed_isa_core::{DirectControlKind, LocatedPoint};
 #[cfg(feature = "arm7tdmi")]
 mod arm;
 mod certificate;
+mod edge;
+use edge::Edge;
 mod scratch;
 pub use scratch::ScratchError;
 #[cfg(feature = "m68000")]
 mod m68000;
+#[cfg(any(feature = "allegrex", feature = "psx-r3000a"))]
+mod mips;
 #[cfg(feature = "sm83")]
 mod sm83;
 #[cfg(any(
@@ -65,6 +69,9 @@ struct Key {
 struct Arrival {
     key: Key,
     values: Vec<Tracked>,
+    // Registers whose delayed result can mature after this read. A new
+    // edge can change this set without changing the visible numbers.
+    settling: Vec<usize>,
     queued: bool,
 }
 
@@ -91,6 +98,7 @@ impl Point {
         index: usize,
         key: Key,
         values: &[Tracked],
+        delay: Option<usize>,
         work: &mut VecDeque<(usize, usize)>,
     ) {
         if let Some((j, row)) = self
@@ -99,7 +107,14 @@ impl Point {
             .enumerate()
             .find(|(_, r)| r.key == key)
         {
-            if join(&mut row.values, values) && !row.queued {
+            let mut changed = join(&mut row.values, values);
+            if let Some(j) = delay
+                && !row.settling.contains(&j)
+            {
+                row.settling.push(j);
+                changed = true;
+            }
+            if changed && !row.queued {
                 work.push_back((index, j));
                 row.queued = true;
             }
@@ -109,6 +124,7 @@ impl Point {
             self.before.push(Arrival {
                 key,
                 values: values.to_vec(),
+                settling: delay.into_iter().collect(),
                 queued: true,
             });
         }
@@ -119,43 +135,6 @@ impl Point {
             join(after, values);
         } else {
             self.after = Some(values.to_vec());
-        }
-    }
-}
-
-impl Key {
-    // The base graph already checked actual edges. A conditional with identical
-    // destinations has a single structural edge belonging to both alternatives.
-    fn successor<P: LocatedPoint>(
-        self,
-        flags: u8,
-        branch: Option<bool>,
-        to_slot: bool,
-        target: Option<&P>,
-        fallthrough: Option<&P>,
-        destination: &P,
-    ) -> Option<Key> {
-        if to_slot {
-            return Some(Key {
-                flags,
-                pending: branch,
-            });
-        }
-        // A slot can establish the outgoing processor context (e.g.
-        // SH-4 FPSCR). Match the role of an existing structural edge
-        // by unique code location, retaining the composed graph point.
-        let address = destination.code_location();
-        let direct = target.is_some_and(|p| p.code_location() == address);
-        let sequential = fallthrough.is_some_and(|p| p.code_location() == address);
-        match self.pending.or(branch) {
-            // Drop only a uniquely identified opposite arm. If the
-            // structural edge cannot be classified it stays possible.
-            Some(true) if sequential && !direct => None,
-            Some(false) if direct && !sequential => None,
-            _ => Some(Key {
-                flags,
-                pending: None,
-            }),
         }
     }
 }
@@ -183,6 +162,7 @@ where
                 pending: None,
             },
             &values,
+            None,
             &mut work,
         );
     }
@@ -197,8 +177,12 @@ where
         let flags = key.flags;
         let ins = &base.instructions[index];
         let conditional = owner.is_none()
-            && flow.fallthrough.is_some()
-            && matches!(target, Some((_, DirectControlKind::Transfer)));
+            && (S::register_branch(ins)
+                || (flow.fallthrough.is_some()
+                    && matches!(target, Some((_, DirectControlKind::Transfer)))));
+        let delayed = base
+            .delayed_write(index)
+            .and_then(|l| base.locations.iter().position(|x| x == l));
         let execute = S::executes(ins, flags);
         let outcomes = transfer::step(base, index, row, execute, conditional);
         if execute {
@@ -223,16 +207,33 @@ where
                 }
                 points[index].record_output(&output);
                 for &dest in graph.successors(index).expect("graph instruction") {
-                    let to_slot = graph.slot_owner(dest) == Some(index);
+                    let edge = Edge::new(
+                        flow.delay_slot.as_ref().map(|s| s.execution),
+                        owner.is_some(),
+                        graph.slot_owner(dest) == Some(index),
+                        matches!(target, Some((_, DirectControlKind::LinkedTransfer))),
+                    );
                     if let Some(successor) = key.successor(
                         next,
                         taken,
-                        to_slot,
+                        edge,
                         target.map(|(point, _)| point),
                         flow.fallthrough.as_ref(),
                         &items[dest].point,
                     ) {
-                        points[dest].arrive(dest, successor, &output, &mut work);
+                        // The only admitted consecutive delayed writes to
+                        // one GPR forward the first unknown merge result.
+                        let mut forwarded;
+                        let visible = if let Some(j) = delayed
+                            && base.delayed_write(dest) == Some(&base.locations[j])
+                        {
+                            forwarded = output.clone();
+                            forwarded[j] = tracked(None);
+                            &forwarded
+                        } else {
+                            &output
+                        };
+                        points[dest].arrive(dest, successor, visible, delayed, &mut work);
                     }
                 }
             }
@@ -245,7 +246,7 @@ where
     }
 }
 
-fn assignments(mut set: u16) -> impl Iterator<Item = u8> {
+pub(crate) fn assignments(mut set: u16) -> impl Iterator<Item = u8> {
     std::iter::from_fn(move || {
         if set == 0 {
             return None;
@@ -289,7 +290,8 @@ where
     /// Bitset of possible incoming assignments, including backedges.
     /// ARM, Thumb, MC68000 and MOS use bit `8*N + 4*Z + 2*C + V`. SuperH uses
     /// bit `T`. Z80 uses S and P/V in place of N and V. SM83 uses
-    /// only Z and C in the same positions.
+    /// only Z and C in the same positions. PSX and Allegrex use bit zero
+    /// for the single integer state, with no implied coprocessor flags.
     /// An unreachable instruction has zero bits. An invalid index has none.
     pub fn flags_before(&self, index: usize) -> Option<u16> {
         Some(self.points.get(index)?.flags)

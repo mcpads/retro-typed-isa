@@ -4,7 +4,7 @@
 #[cfg(feature = "sh2")]
 #[kani::proof]
 fn guarded_delayed_branch_paths() {
-    use super::{Guard, Key};
+    use super::{Edge, Guard, Key};
     use sh2::{Instruction, Sh2};
 
     let before: bool = kani::any();
@@ -22,7 +22,14 @@ fn guarded_delayed_branch_paths() {
         pending: None,
     };
     let slot = owner
-        .successor(owner.flags, taken, true, None, None, &0x1002u32)
+        .successor(
+            owner.flags,
+            taken,
+            Edge::Slot(typed_isa_core::DelaySlotExecution::Always),
+            None,
+            None,
+            &0x1002u32,
+        )
         .unwrap();
     assert_eq!(slot.flags, u8::from(before));
     // SH-2 §6.1.13. A zero displacement joins the two destinations.
@@ -41,7 +48,7 @@ fn guarded_delayed_branch_paths() {
     let actual = slot.successor(
         u8::from(after),
         None,
-        false,
+        Edge::Direct,
         Some(&target),
         Some(&sequential),
         &queried,
@@ -57,7 +64,7 @@ fn guarded_delayed_branch_paths() {
         let result = slot.successor(
             u8::from(after),
             None,
-            false,
+            Edge::Direct,
             Some(&raw(target)),
             Some(&raw(sequential)),
             &composed,
@@ -88,4 +95,95 @@ fn guarded_partial_status_membership() {
     };
     let set = super::status::matching(if sh { 3 } else { 65535 }, retained, retained & value);
     assert_eq!(set & (1 << candidate) != 0, expected);
+}
+
+// A concrete execution is either a transfer (with an opaque destination
+// for links) or the PC+8 continuation. Take the union of the two when
+// the register condition is unknown, even at equal PCs.
+#[kani::proof]
+fn conditional_slot_roles() {
+    use super::{Edge, Key};
+    use typed_isa_core::DelaySlotExecution::*;
+    let link: bool = kani::any();
+    let likely: bool = kani::any();
+    let outcome: Option<bool> = kani::any();
+    let miss = outcome != Some(true);
+    let take = outcome != Some(false);
+    let next = 8_u32;
+    let target = if kani::any() { next } else { 12 };
+    let at = if kani::any() { next } else { target };
+    let execution = Some(if likely { WhenTransferOccurs } else { Always });
+    let owner = Key {
+        flags: 0,
+        pending: None,
+    };
+    let from_owner = |slot| {
+        owner.successor(
+            0,
+            outcome,
+            Edge::new(execution, false, slot, link),
+            Some(&target),
+            Some(&next),
+            if slot { &4 } else { &next },
+        )
+    };
+    if likely {
+        assert_eq!(from_owner(false), miss.then_some(owner));
+    }
+    let slot = from_owner(true);
+    assert_eq!(slot.is_some(), take || !likely);
+    let through = slot.and_then(|key| {
+        if link && at != next {
+            return None;
+        }
+        key.successor(
+            0,
+            None,
+            Edge::new(execution, true, false, link),
+            Some(&target),
+            Some(&next),
+            &at,
+        )
+    });
+    let sequential = !likely && miss && at == next;
+    let transfer = !link && take && at == target;
+    assert_eq!(through, (sequential || transfer).then_some(owner));
+}
+
+// A finite certificate value must survive a round trip through its
+// specified byte or word storage without losing any bits.
+#[cfg(feature = "w65c816")]
+#[kani::proof]
+fn wdc_certificate_widths() {
+    use super::Guard;
+    use w65c816::{
+        AccumulatorView::{Full, High, Low},
+        Location::Register,
+        RegisterLocation::*,
+        W65C816M8X8 as Cpu,
+        Width::{Eight, Sixteen},
+    };
+    let n: u32 = kani::any();
+    let byte = match kani::any::<u8>() % 8 {
+        0 => Accumulator(High),
+        1 => Accumulator(Low),
+        2 => X(Eight),
+        3 => Y(Eight),
+        4 => DataBank,
+        5 => ProgramBank,
+        6 => XHigh,
+        _ => YHigh,
+    };
+    let word = match kani::any::<u8>() % 5 {
+        0 => Accumulator(Full),
+        1 => X(Sixteen),
+        2 => Y(Sixteen),
+        3 => DirectPage,
+        _ => StackPointer,
+    };
+    assert_eq!(Cpu::fits_value(&Register(byte), n), n == u32::from(n as u8));
+    assert_eq!(
+        Cpu::fits_value(&Register(word), n),
+        n == u32::from(n as u16)
+    );
 }

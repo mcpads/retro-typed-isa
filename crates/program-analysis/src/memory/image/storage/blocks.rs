@@ -125,31 +125,5 @@ impl<S: MemoryProfile> MappedImage<'_, S> {
     }
 }
 
-#[cfg(any(feature = "z80", feature = "w65c816"))]
-impl<S: crate::memory::block::RepeatProfile> MappedImage<'_, S>
-where
-    S::AnalysisPoint: typed_isa_core::LocatedPoint<CodeLocation = S::CodeLocation>,
-    S::CodeLocation: std::hash::Hash,
-{
-    /// Apply [Self::verify] with every whole transfer and its continuation.
-    /// Every write must be mapped and pass the alias checks. As in the
-    /// ordinary image policy, read permissions are logical. Require
-    /// [Self::first_dependency] separately to reason about read aliases.
-    pub fn verify_repeats(
-        &self,
-        entry: S::AnalysisPoint,
-        locations: &[S::Location],
-        inputs: &[(S::Location, u32)],
-    ) -> Result<crate::memory::block::RepeatAnalysis<S>, super::MappedError<S::SemanticError>> {
-        self.image.verify_repeats_with(
-            entry,
-            locations,
-            inputs,
-            &self.policy,
-            |input, operand, bytes| self.check_alias(input, operand, bytes),
-        )
-    }
-}
-
 #[cfg(kani)]
 mod proofs;

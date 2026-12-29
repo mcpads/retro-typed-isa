@@ -276,6 +276,7 @@ fn psx_divide(x: u32, y: u32, signed: bool) -> (u32, u32) {
 #[cfg(feature = "psx-r3000a")]
 pub fn pending_load(i: &p::Instruction) -> Option<p::Register> {
     use p::Instruction::*;
+    // PSX-SPX, COP0 r16-r31. MFC0 from an absent selector leaves rt untouched.
     let r = match *i {
         Lb { rt, .. }
         | Lbu { rt, .. }
@@ -284,7 +285,7 @@ pub fn pending_load(i: &p::Instruction) -> Option<p::Register> {
         | Lw { rt, .. }
         | Lwl { rt, .. }
         | Lwr { rt, .. }
-        | Mfc0 { rt, .. }
+        | Mfc0 { rt, rd: 0..=15 }
         | Mfc2 { rt, .. }
         | Cfc2 { rt, .. } => rt,
         _ => return None,
@@ -294,6 +295,8 @@ pub fn pending_load(i: &p::Instruction) -> Option<p::Register> {
 
 #[cfg(feature = "psx-r3000a")]
 impl RegisterProfile for p::PsxR3000A {
+    const RETAIN_INSTRUCTIONS: bool = true;
+
     fn tracks(l: &p::Location) -> bool {
         matches!(l, p::Location::Gpr(_) | p::Location::Hi | p::Location::Lo)
     }

@@ -26,46 +26,52 @@ mod sealed {
             S::CodeLocation: Hash;
     }
 
-    #[cfg(any(
-        feature = "arm7tdmi",
-        feature = "sh2",
-        feature = "sh4",
-        feature = "m68000",
-        feature = "sm83",
-        feature = "rp2a03",
-        feature = "w65c816",
-        feature = "z80"
-    ))]
-    impl<S: crate::guarded::GuardedProfile> Check<S> for crate::guarded::GuardedCertificate {
-        fn verify<E: From<Violation>>(
-            &self,
-            base: &RegisterAnalysis<S>,
-            policy: &Policy<'_>,
-            write: impl FnMut(usize, usize, ByteSpan) -> Result<(), E>,
-        ) -> Result<(), CertificateError<E>>
-        where
-            S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
-            S::CodeLocation: Hash,
-        {
-            self.check_with(base, policy, write)
-        }
+    macro_rules! checker {
+        (#[$enabled:meta] $profile:path, $cert:path) => {
+            #[$enabled]
+            impl<S: $profile> Check<S> for $cert {
+                fn verify<E: From<Violation>>(
+                    &self,
+                    base: &RegisterAnalysis<S>,
+                    policy: &Policy<'_>,
+                    write: impl FnMut(usize, usize, ByteSpan) -> Result<(), E>,
+                ) -> Result<(), CertificateError<E>>
+                where
+                    S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
+                    S::CodeLocation: Hash,
+                {
+                    self.check_with(base, policy, write)
+                }
+            }
+        };
     }
 
-    #[cfg(any(feature = "z80", feature = "w65c816"))]
-    impl<S: crate::memory::block::RepeatProfile> Check<S> for crate::memory::block::RepeatCertificate {
-        fn verify<E: From<Violation>>(
-            &self,
-            base: &RegisterAnalysis<S>,
-            policy: &Policy<'_>,
-            write: impl FnMut(usize, usize, ByteSpan) -> Result<(), E>,
-        ) -> Result<(), CertificateError<E>>
-        where
-            S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
-            S::CodeLocation: Hash,
-        {
-            self.check_with(base, policy, write)
-        }
-    }
+    checker!(
+        #[cfg(any(
+            feature = "allegrex",
+            feature = "arm7tdmi",
+            feature = "psx-r3000a",
+            feature = "sh2",
+            feature = "sh4",
+            feature = "m68000",
+            feature = "sm83",
+            feature = "rp2a03",
+            feature = "w65c816",
+            feature = "z80"
+        ))]
+        crate::guarded::GuardedProfile,
+        crate::guarded::GuardedCertificate
+    );
+    checker!(
+        #[cfg(any(feature = "z80", feature = "w65c816"))]
+        crate::memory::block::RepeatProfile,
+        crate::memory::block::RepeatCertificate
+    );
+    checker!(
+        #[cfg(any(feature = "z80", feature = "w65c816"))]
+        crate::memory::block::RepeatProfile,
+        crate::memory::block::GuardedRepeatCertificate
+    );
 }
 
 /// Failure of a certificate inventory or of a complete-image obligation.

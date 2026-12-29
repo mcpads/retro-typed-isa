@@ -3,6 +3,7 @@
 use super::{Block, Exit, Policy};
 use crate::{
     ByteSpan, MAX_ALTERNATIVES, RegisterAnalysis,
+    guarded::GuardedProfile,
     memory::{MemoryProfile, Reason, Violation},
 };
 use std::{
@@ -13,12 +14,14 @@ use typed_isa_core::{AccessKind, LocatedPoint};
 
 mod certificate;
 mod cpu;
+mod guarded;
 pub use certificate::{RepeatCertificate, RepeatState};
+pub use guarded::{GuardedRepeatAnalysis, GuardedRepeatCertificate, GuardedRepeatState};
 
 /// Profiles with whole-instruction exits and no pending delay results.
 /// The implementation is sealed to the supported Z80 and W65C816 profiles.
-pub trait RepeatProfile: MemoryProfile + cpu::Model {}
-impl<S: cpu::Model> RepeatProfile for S {}
+pub trait RepeatProfile: GuardedProfile + cpu::Model {}
+impl<S: GuardedProfile + cpu::Model> RepeatProfile for S {}
 
 type Row = Vec<Option<u32>>;
 
@@ -105,6 +108,54 @@ fn for_each_exit(plan: Option<Block>, mut emit: impl FnMut(Option<Exit>)) {
     emit(None);
 }
 
+// A single instruction can have multiple entry assignments and flags,
+// but identical plans impose the same chronological obligations.
+fn record_block<S: RepeatProfile>(
+    input: usize,
+    ins: &S::Instruction,
+    point: &S::AnalysisPoint,
+    read: impl Fn(&S::Location) -> Option<u32> + Copy,
+    blocks: &mut Vec<Block>,
+) -> Result<Option<Block>, Violation> {
+    let plan = S::block(ins, point, read).map_err(|(kind, error)| Violation::Operand {
+        input,
+        operand: usize::from(kind == AccessKind::Write),
+        kind,
+        reason: Reason::Address(error),
+    })?;
+    if let Some(block) = plan
+        && !blocks.contains(&block)
+    {
+        blocks.push(block);
+    }
+    Ok(plan)
+}
+
+fn verify_blocks<E: From<Violation>>(
+    input: usize,
+    blocks: &[Block],
+    policy: &Policy<'_>,
+    check_write: &mut impl FnMut(usize, usize, ByteSpan) -> Result<(), E>,
+) -> Result<(), E> {
+    for block in blocks {
+        for (operand, event) in block.events().enumerate() {
+            let kind = event.access.kind;
+            policy
+                .check(event.access)
+                .map_err(|reason| Violation::Operand {
+                    input,
+                    operand,
+                    kind,
+                    reason,
+                })?;
+            if kind == AccessKind::Write {
+                check_write(input, operand, event.access.bytes)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 impl<S: RepeatProfile> RegisterAnalysis<S>
 where
     S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
@@ -129,18 +180,7 @@ where
             let item = &items[i];
             let ins = &self.instructions[i];
             let read = |l: &S::Location| row[self.locations.iter().position(|r| r == l)?];
-            let plan =
-                S::block(ins, &item.point, read).map_err(|(kind, error)| Violation::Operand {
-                    input,
-                    operand: usize::from(kind == AccessKind::Write),
-                    kind,
-                    reason: Reason::Address(error),
-                })?;
-            if let Some(block) = plan
-                && !points[i].blocks.contains(&block)
-            {
-                points[i].blocks.push(block);
-            }
+            let plan = record_block::<S>(input, ins, &item.point, read, &mut points[i].blocks)?;
             for_each_exit(plan, |exit| {
                 let next = self
                     .locations
@@ -228,22 +268,7 @@ where
                     policy.check_operands(input, &operands, &mut check_write)?;
                 }
             }
-            for block in &point.blocks {
-                for (operand, event) in block.events().enumerate() {
-                    let kind = event.access.kind;
-                    policy
-                        .check(event.access)
-                        .map_err(|reason| Violation::Operand {
-                            input,
-                            operand,
-                            kind,
-                            reason,
-                        })?;
-                    if kind == AccessKind::Write {
-                        check_write(input, operand, event.access.bytes)?;
-                    }
-                }
-            }
+            verify_blocks(input, &point.blocks, policy, &mut check_write)?;
         }
         Ok(())
     }

@@ -39,10 +39,11 @@ fn includes(required: Option<&[u32]>, offer: &[u32]) -> bool {
 
 pub(super) fn registers<S: GuardedProfile>(
     base: &RegisterAnalysis<S>,
-    index: usize,
+    (index, next): (usize, usize),
     state: &GuardedState,
     execute: bool,
     bindings: &[(usize, u32)],
+    settling: &[usize],
     dest: &GuardedState,
 ) -> bool
 where
@@ -65,6 +66,7 @@ where
     };
     let facts = &base.graph().facts().instructions()[index];
     let ins = &base.instructions[index];
+    let delayed = S::delayed(ins);
     for (j, l) in base.locations.iter().enumerate() {
         let Some(offer) = &dest.values[j] else {
             continue;
@@ -73,7 +75,15 @@ where
         if S::flag_value(dest.flags, l).is_some() {
             continue;
         }
-        if !execute || !facts.semantics.may_write::<S>(l) {
+        // Unknown delayed data cannot be justified by a finite offer.
+        // A forwarded merge input sees that data one instruction earlier.
+        let producing = delayed.as_ref() == Some(l);
+        if settling.contains(&j)
+            || (producing && S::delayed(&base.instructions[next]).as_ref() == Some(l))
+        {
+            return false;
+        }
+        if producing || !execute || !facts.semantics.may_write::<S>(l) {
             if !includes(source(j), offer) {
                 return false;
             }

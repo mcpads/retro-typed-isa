@@ -13,7 +13,10 @@ mod cursor;
 #[cfg(any(feature = "z80", feature = "w65c816"))]
 mod graph;
 #[cfg(any(feature = "z80", feature = "w65c816"))]
-pub use graph::{RepeatAnalysis, RepeatCertificate, RepeatProfile, RepeatState};
+pub use graph::{
+    GuardedRepeatAnalysis, GuardedRepeatCertificate, GuardedRepeatState, RepeatAnalysis,
+    RepeatCertificate, RepeatProfile, RepeatState,
+};
 mod inputs;
 mod mapped;
 pub use mapped::{MappedViolation, StorageDependency};

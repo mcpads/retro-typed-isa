@@ -194,7 +194,16 @@ fn thumb_branch_edges() {
         flags,
         pending: None,
     };
-    let edge = |to| key.successor(flags, branch, false, Some(&jump), Some(&next), to);
+    let edge = |to| {
+        key.successor(
+            flags,
+            branch,
+            crate::guarded::Edge::Direct,
+            Some(&jump),
+            Some(&next),
+            to,
+        )
+    };
     assert_eq!(edge(&jump), (expected || offset == -1).then_some(key));
     assert_eq!(edge(&next), (!expected || offset == -1).then_some(key));
 }

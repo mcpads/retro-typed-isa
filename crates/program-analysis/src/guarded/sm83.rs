@@ -41,6 +41,15 @@ fn zero(ins: &I, point: &u16, read: impl Fn(&L) -> Option<u32> + Copy) -> Option
 }
 
 impl Guard for Sm83 {
+    fn fits_value(l: &L, n: u32) -> bool {
+        match l {
+            L::Register(_) => n <= 0xff,
+            L::StackPointer => n <= 0xffff,
+            L::Status(_) => n <= 1,
+            _ => false,
+        }
+    }
+
     // Only Z and C participate. Bit numbers are 0, 2, 4 and 6.
     const ENTRY: u16 = 0x55;
 

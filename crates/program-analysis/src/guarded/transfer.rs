@@ -105,6 +105,15 @@ where
     let item = &base.graph().facts().instructions()[index];
     let ins = &base.instructions[index];
     for (j, (location, dest)) in base.locations.iter().zip(&mut output).enumerate() {
+        // PSX memory and coprocessor data are unknown. Apply a previous
+        // result only after computing every source from the visible state.
+        if row.settling.contains(&j) {
+            *dest = tracked(None);
+            continue;
+        }
+        if base.delayed_write(index) == Some(location) {
+            continue;
+        }
         // Assignment bits are installed in the caller. Writes to any
         // overlapping wider view still invalidate or update it here.
         if S::flag_value(flags, location).is_some() || !item.semantics.may_write::<S>(location) {

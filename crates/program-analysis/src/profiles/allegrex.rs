@@ -23,6 +23,8 @@ fn shift(value: RegisterValue<L>, op: ShiftOperation, amount: u8) -> RegisterVal
 }
 
 impl RegisterProfile for Allegrex {
+    const RETAIN_INSTRUCTIONS: bool = true;
+
     fn tracks(l: &L) -> bool {
         matches!(l, G(_) | S(_))
     }

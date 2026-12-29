@@ -6,7 +6,7 @@ use crate::{
     memory::{CertificateError, MemoryProfile, Policy, Violation},
 };
 use std::hash::Hash;
-use typed_isa_core::{DirectControlKind, LocatedPoint};
+use typed_isa_core::{DelaySlotExecution, DirectControlKind, LocatedPoint};
 mod values;
 
 /// A product of register alternatives under one arrival key.
@@ -165,10 +165,27 @@ impl GuardedCertificate {
         let owner = graph.slot_owner(i);
         let flow = &items[owner.unwrap_or(i)].semantics.control_flow;
         let target = flow.action.direct_transfer();
-        let conditional = owner.is_none()
-            && flow.fallthrough.is_some()
-            && matches!(target, Some((_, DirectControlKind::Transfer)));
         let ins = &base.instructions[i];
+        let conditional = owner.is_none()
+            && (S::register_branch(ins)
+                || (flow.fallthrough.is_some()
+                    && matches!(target, Some((_, DirectControlKind::Transfer)))));
+        // PSX delayed producers are never branch owners. At a slot,
+        // only predecessor rows reaching this exact edge can contribute.
+        // An omitted predecessor must still pass its own incoming checks.
+        let settling: Vec<_> = graph
+            .predecessors(i)
+            .unwrap()
+            .iter()
+            .filter_map(|&p| {
+                let l = S::delayed(&base.instructions[p])?;
+                let j = base.locations.iter().position(|x| *x == l)?;
+                self.states[p]
+                    .iter()
+                    .any(|r| admitted(base, p, i, r.pending))
+                    .then_some(j)
+            })
+            .collect();
         let local = |read: &dyn Fn(&S::Location) -> Option<u32>| {
             if !execute {
                 return (1 << row.flags, conditional.then_some(false));
@@ -195,25 +212,31 @@ impl GuardedCertificate {
                 return Err(CertificateError::InvalidState { input, state });
             }
             for &dest in graph.successors(i).unwrap() {
-                let slot = graph.slot_owner(dest) == Some(i);
-                let pending = if slot { branch } else { None };
-                if !slot && let Some(take) = row.pending.or(branch) {
-                    let pc = items[dest].point.code_location();
-                    let direct = target.is_some_and(|(p, _)| p.code_location() == pc);
-                    let sequential = flow
-                        .fallthrough
-                        .as_ref()
-                        .is_some_and(|p| p.code_location() == pc);
-                    // A single address may play both roles after a slot.
-                    if direct != sequential && take != direct {
-                        continue;
-                    }
+                if !admitted(base, i, dest, row.pending.or(branch)) {
+                    continue;
                 }
+                let pending = if graph.slot_owner(dest) == Some(i) {
+                    match flow.delay_slot.as_ref().unwrap().execution {
+                        DelaySlotExecution::Always => branch,
+                        DelaySlotExecution::WhenTransferOccurs => Some(true),
+                        DelaySlotExecution::WhenFallthroughOccurs => Some(false),
+                    }
+                } else {
+                    None
+                };
                 for flags in assignments(domain) {
                     let accepted = self.states[dest].iter().any(|next| {
                         next.flags == flags
                             && next.pending == pending
-                            && values::registers(base, i, row, execute, &bindings, next)
+                            && values::registers(
+                                base,
+                                (i, dest),
+                                row,
+                                execute,
+                                &bindings,
+                                &settling,
+                                next,
+                            )
                     });
                     if !accepted {
                         return Err(CertificateError::MissingSuccessor {
@@ -226,6 +249,46 @@ impl GuardedCertificate {
         }
         Ok(())
     }
+}
+
+// Reconstruct the obligations from the structural graph. A conditional
+// slot restricts the role of each owner edge even at equal destinations.
+fn admitted<S: GuardedProfile>(
+    base: &RegisterAnalysis<S>,
+    i: usize,
+    dest: usize,
+    decision: Option<bool>,
+) -> bool
+where
+    S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
+    S::CodeLocation: Hash,
+{
+    let Some(take) = decision else { return true };
+    let graph = base.graph();
+    let items = graph.facts().instructions();
+    let owner = graph.slot_owner(i);
+    let flow = &items[owner.unwrap_or(i)].semantics.control_flow;
+    let target = flow.action.direct_transfer();
+    if owner.is_none()
+        && let Some(slot) = &flow.delay_slot
+    {
+        let executes = match slot.execution {
+            DelaySlotExecution::Always => true,
+            DelaySlotExecution::WhenTransferOccurs => take,
+            DelaySlotExecution::WhenFallthroughOccurs => !take,
+        };
+        return executes == (graph.slot_owner(dest) == Some(i));
+    }
+    if owner.is_some() && matches!(target, Some((_, DirectControlKind::LinkedTransfer))) {
+        return !take;
+    }
+    let pc = items[dest].point.code_location();
+    let direct = target.is_some_and(|(p, _)| p.code_location() == pc);
+    let sequential = flow
+        .fallthrough
+        .as_ref()
+        .is_some_and(|p| p.code_location() == pc);
+    direct == sequential || take == direct
 }
 
 impl GuardedState {
@@ -246,7 +309,10 @@ impl GuardedState {
                     return matches!(cell.as_deref(),Some([n]) if *n==bit);
                 }
                 cell.as_ref().is_none_or(|xs| {
-                    !xs.is_empty() && xs.len() <= MAX_ALTERNATIVES && xs.is_sorted_by(|a, b| a < b)
+                    !xs.is_empty()
+                        && xs.len() <= MAX_ALTERNATIVES
+                        && xs.is_sorted_by(|a, b| a < b)
+                        && xs.iter().all(|&n| S::fits_value(l, n))
                 })
             })
     }

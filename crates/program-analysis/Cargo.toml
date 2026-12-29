@@ -65,6 +65,10 @@ name = "checked_allegrex"
 required-features = ["allegrex"]
 
 [[example]]
+name = "checked_allegrex_slot"
+required-features = ["allegrex"]
+
+[[example]]
 name = "checked_arm7_memory"
 required-features = ["arm7tdmi"]
 
@@ -113,6 +117,10 @@ name = "checked_guarded"
 required-features = ["arm7tdmi"]
 
 [[example]]
+name = "checked_guarded_repeat"
+required-features = ["z80"]
+
+[[example]]
 name = "checked_memory"
 required-features = ["psx-r3000a"]
 
@@ -122,6 +130,10 @@ required-features = ["z80"]
 
 [[example]]
 name = "checked_paths"
+required-features = ["psx-r3000a"]
+
+[[example]]
+name = "checked_psx_insertion"
 required-features = ["psx-r3000a"]
 
 [[example]]
@@ -315,6 +327,10 @@ required-features = ["psx-r3000a", "sh2", "sh4"]
 [[test]]
 name = "function_calls"
 required-features = ["psx-r3000a"]
+
+[[test]]
+name = "guarded_repeat_certificates"
+required-features = ["z80"]
 
 [[test]]
 name = "guarded_callbacks"

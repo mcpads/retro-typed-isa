@@ -1,13 +1,20 @@
 use crate::memory::MemoryProfile;
 use typed_isa_core::ProfileSemantics;
 
-// Only for profiles with retained instructions, immediate register writes
-// and a complete operands_with implementation. Neither memory results nor
-// opaque resumptions are assumed. The ARM flag rule needs the *incoming* C.
+// Only for profiles with retained instructions and a complete operands_with
+// implementation. A delayed result becomes unknown after the next read.
+// Neither memory contents nor opaque resumptions are assumed.
 pub trait Guard: MemoryProfile {
     const ENTRY: u16 = u16::MAX;
 
     fn flag_value(flags: u8, location: &Self::Location) -> Option<u32>;
+
+    // Validate finite candidate cells before deriving any address. An
+    // intermediate storage view may be wider or narrower than a legal
+    // independent entry binding (e.g. the two accumulator bytes).
+    fn fits_value(_location: &Self::Location, _n: u32) -> bool {
+        true
+    }
 
     // The original graph describes a fixed decoding and register context.
     // Profiles that track context selectors must exclude them here.
@@ -19,7 +26,12 @@ pub trait Guard: MemoryProfile {
         true
     }
 
-    // Asked only for conditional direct, non-linking transfers.
+    // Register predicates can also guard a link or have been folded
+    // into a single structural arm (e.g. BNE zero,zero).
+    fn register_branch(_ins: &Self::Instruction) -> bool {
+        false
+    }
+
     fn taken(ins: &Self::Instruction, flags: u8) -> Option<bool> {
         Some(Self::executes(ins, flags))
     }

@@ -23,6 +23,16 @@ fn passes(cc: Condition, flags: u8) -> bool {
 }
 
 impl Guard for Mc68000 {
+    fn fits_value(l: &L, n: u32) -> bool {
+        match l {
+            L::DataRegister { byte_len: 1, .. } => n <= 0xff,
+            L::DataRegister { byte_len: 2, .. } => n <= 0xffff,
+            L::ConditionCode(_) => n <= 1,
+            L::DataRegister { byte_len: 4, .. } | L::AddressRegister(_) => true,
+            _ => false,
+        }
+    }
+
     fn flag_value(flags: u8, l: &L) -> Option<u32> {
         super::status::bit(&BITS, flags, l)
     }

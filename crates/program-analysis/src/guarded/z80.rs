@@ -18,6 +18,15 @@ fn passes(cc: Condition, flags: u8) -> bool {
 }
 
 impl Guard for Z80 {
+    fn fits_value(l: &L, n: u32) -> bool {
+        match l {
+            L::Flag(_) => n <= 1,
+            L::ByteRegister(_) => n <= 0xff,
+            L::StackPointer => n <= 0xffff,
+            _ => false,
+        }
+    }
+
     fn flag_value(flags: u8, l: &L) -> Option<u32> {
         super::status::bit(&BITS, flags, l)
     }
