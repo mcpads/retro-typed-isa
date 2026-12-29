@@ -46,7 +46,7 @@ Port I/O and other instructions fail admission.
   intervals may cover different bytes because each access is one byte.
   Permission and dependencies are separate questions.
 
-Individual steps, ranges and exits take constant work. Event and dependency
+Individual steps, ranges and exits take constant work. Logical event and dependency
 scans use constant auxiliary storage and visit at most 131,078 byte events.
 Permission checking additionally depends on the number of policy intervals.
 
@@ -81,12 +81,35 @@ collapse to the constants on which they agree. Lost precision can prevent
 a later access from resolving. No exit is discarded to fit the limit.
 See [repeat graph verification](../../verification/repeat-graphs.md).
 
+## Storage mirrors
+
+Supply [fixed storage windows](image.md#storage-aliases) when different
+logical byte addresses can name the same memory.
+
+- `block.first_mapped_dependency(&windows)?` returns the earliest affected
+  reader and first prior interfering writer in the same space at the
+  same offset. Both events retain logical addresses. A HuC6280 pull
+  expects its own save. Later saves to that byte can interfere as well
+  as payload writes. Every potential event must map, even after the
+  first conflict.
+- `block.verify_mapped_memory(&windows, &policy)?` requires logical
+  permissions, mapping of all events and protected regions, and no
+  writes through a protected mirror. It grants no guarantee about
+  dependencies. Include code and immutable data in `protected` as needed.
+- With a [mapped image](image.md#whole-repeat-instructions), use
+  `verify_repeats` to protect the inventory and `first_dependency` on
+  each returned block to check reads against prior writes.
+
+The dependency scan retains at most one payload writer per distinct
+storage byte and three temporary saves. Window lookups and the writer
+index use ordered searches. No storage is allocated for gaps.
+See [mapped transfer verification](../../verification/mapped-transfers.md).
+
 ## Scope
 
-These are logical CPU addresses. Establish stable instruction bytes,
-uninterrupted execution, address mapping, device effects and storage aliases
-separately. In particular two different HuC6280 addresses may map to the same
-physical byte. `huc6280` enables the block constructor only. It adds no
-`RegisterProfile` or automatic whole-graph approval.
+Establish stable instruction bytes, uninterrupted execution and the
+actual address mapping. Device effects and dynamic bank changes are
+outside the model. `huc6280` enables the block constructor and its
+storage queries. It adds no `RegisterProfile` or whole-graph approval.
 
 See the [specification and verification domains](../../verification/repeats.md).

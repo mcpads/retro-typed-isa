@@ -15,6 +15,9 @@ search tails and temporary stack bytes. To follow Z80 or W65C816
 registers into the next instruction, call `.with_repeats()?` on the
 register analysis, then `.verify_memory(&policy)?` on its result.
 See [the copy and its successor](../crates/program-analysis/examples/checked_repeat.rs).
+For [storage mirrors](../reference/analysis/repeats.md#storage-mirrors)
+check permissions and prior writes separately. A permitted copy can
+still read a byte produced by an earlier iteration.
 
 Use `program_analysis::alignment` to derive the accessed bytes and
 `program_analysis::bounds::Table::new(base, count, stride)` to describe

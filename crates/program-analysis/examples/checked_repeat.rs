@@ -34,6 +34,23 @@ fn main() {
     assert_eq!(block.step(2).unwrap().read, 0);
     assert!(block.first_dependency().is_none());
 
+    // The logical spans are disjoint. Map the destination one byte ahead
+    // in the same storage, including the source's wrap through zero.
+    let window = |logical, offset| program_analysis::memory::StorageWindow {
+        logical,
+        space: 1,
+        offset,
+    };
+    let map = [
+        window(readable[0], 0),
+        window(readable[1], 2),
+        window(writable[0], 1),
+    ];
+    block.verify_mapped_memory(&map, &policy).unwrap();
+    let dependency = block.first_mapped_dependency(&map).unwrap().unwrap();
+    assert_eq!(dependency.writer.access.bytes.first(), 0x8000);
+    assert_eq!(dependency.reader.access.bytes.first(), 0xffff);
+
     let protected = [ByteSpan::new(0x8003, 1).unwrap()];
     let denied = block
         .verify_memory(&Policy {

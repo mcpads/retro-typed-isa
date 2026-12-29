@@ -5,6 +5,8 @@ use super::{
 };
 use std::hash::Hash;
 
+#[cfg(any(feature = "z80", feature = "w65c816", feature = "huc6280"))]
+mod blocks;
 mod windows;
 use windows::{Piece, Windows};
 
@@ -29,8 +31,8 @@ pub enum StorageError {
     /// The last storage offset exceeds the 32-bit space.
     #[error("storage offset overflow in window {0}")]
     Overflow(usize),
-    /// Code, a literal, a protected range or an exception has a gap.
-    #[error("no storage window for protected byte {0:#010x}")]
+    /// A required inventory, protection, exception or transfer byte has a gap.
+    #[error("no storage window for required byte {0:#010x}")]
     Unmapped(u32),
     /// Two bytes of the fixed inventory would occupy the same storage.
     #[error("fixed bytes {first:#010x} and {second:#010x} alias")]
@@ -237,26 +239,33 @@ impl<S: MemoryProfile> MappedImage<'_, S> {
             locations,
             inputs,
             &self.policy,
-            |input, operand, bytes| {
-                let mut pieces =
-                    self.windows
-                        .project(bytes)
-                        .map_err(|address| MappedError::Unmapped {
-                            input,
-                            operand,
-                            address,
-                        })?;
-                if let Some((address, alias, target)) = pieces.find_map(|p| self.conflict(p)) {
-                    return Err(MappedError::Alias {
-                        input,
-                        operand,
-                        address,
-                        alias,
-                        target,
-                    });
-                }
-                Ok(())
-            },
+            |input, operand, bytes| self.check_alias(input, operand, bytes),
         )
+    }
+
+    fn check_alias(
+        &self,
+        input: usize,
+        operand: usize,
+        bytes: ByteSpan,
+    ) -> Result<(), MappedError<S::SemanticError>> {
+        let mut pieces = self
+            .windows
+            .project(bytes)
+            .map_err(|address| MappedError::Unmapped {
+                input,
+                operand,
+                address,
+            })?;
+        if let Some((address, alias, target)) = pieces.find_map(|p| self.conflict(p)) {
+            return Err(MappedError::Alias {
+                input,
+                operand,
+                address,
+                alias,
+                target,
+            });
+        }
+        Ok(())
     }
 }

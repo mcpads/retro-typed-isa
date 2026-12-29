@@ -9,6 +9,7 @@ mod flow;
 mod guarded_paths;
 mod installation;
 mod lanes;
+mod mapped_transfers;
 mod nested_frames;
 mod paths;
 mod repeat_graph;
@@ -42,6 +43,7 @@ fn main() {
     guarded_paths::compare(&mut rows);
     nested_frames::compare(&mut rows);
     repeat_graph::compare(&mut rows);
+    mapped_transfers::compare(&mut rows);
     rows.finish("analysis");
 }
 

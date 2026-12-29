@@ -25,6 +25,13 @@ including instructions unreachable from this entry. It returns the
 repeat-aware analysis. The ordinary `verify` method retains its
 single-step operand rules.
 
+After `map_storage`, use `MappedImage::verify_repeats(entry, locations,
+inputs)` with the policy already bound to the image. This checks writes
+through aliases. Data reads still use logical permissions. For each
+block in the returned analysis, `mapped.first_dependency(block)?` also
+requires storage identities for every read. See
+[storage mirrors](repeats.md#storage-mirrors).
+
 ## Installed bytes
 
 `PreparedImage::check_output` compares a nonempty code inventory and every

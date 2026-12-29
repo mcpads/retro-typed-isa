@@ -6,6 +6,8 @@
 //! addresses. The caller establishes stable instruction bytes, uninterrupted
 //! progress and any mapping to physical storage. No memory contents are assumed.
 //! A loop-header join is insufficient to establish the initial register values.
+//! [Block::verify_mapped_memory] checks a supplied storage map separately
+//! from the ordering query [Block::first_mapped_dependency].
 
 mod cursor;
 #[cfg(any(feature = "z80", feature = "w65c816"))]
@@ -13,6 +15,8 @@ mod graph;
 #[cfg(any(feature = "z80", feature = "w65c816"))]
 pub use graph::{RepeatAnalysis, RepeatProfile};
 mod inputs;
+mod mapped;
+pub use mapped::{MappedViolation, StorageDependency};
 mod trace;
 
 use super::{Policy, Reason};
