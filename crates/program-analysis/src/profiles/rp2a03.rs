@@ -32,6 +32,19 @@ impl RegisterProfile for Rp2A03 {
         };
         let value = match (ins.mnemonic(), *location) {
             (Lda, Register(Accumulator)) | (Ldx, Register(X)) | (Ldy, Register(Y)) => immediate()?,
+            (op @ (Cmp | Cpx | Cpy), Status(flag)) => {
+                let reg = match op {
+                    Cmp => Accumulator,
+                    Cpx => X,
+                    _ => Y,
+                };
+                return super::compare_flags::rp_cmp(
+                    flag,
+                    byte(reg)?.into(),
+                    immediate()?.into(),
+                    0x80,
+                );
+            }
             (Tax, Register(X)) | (Tay, Register(Y)) => byte(Accumulator)?,
             (Txa, Register(Accumulator)) | (Txs, Register(StackPointer)) => byte(X)?,
             (Tya, Register(Accumulator)) => byte(Y)?,

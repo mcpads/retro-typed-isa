@@ -134,9 +134,9 @@ fn superh(x: u32, y: u32, word: u16, op: u8, expected: &[u32]) {
     // BT/S executes CLRT, BF/S executes SETT.
     let slot = if op == 0x8d { 0x0008 } else { 0x0018 };
     macro_rules! observe {
-        ($cpu:ty, $at:expr, $decode:expr, $reg:expr) => {{
+        ($cpu:ty, $at:expr, $decode:expr, $r0:expr, $r1:expr) => {{
             let t = Location::SrField(SrField::T);
-            let input = [($reg(Register::R0), x), ($reg(Register::R1), y)];
+            let input = [($r0, x), ($r1, y)];
             let code = [(0, $decode(word)), (2, $decode(branch)), (4, $decode(slot))];
             let q = RegisterAnalysis::<$cpu>::analyze_with_inputs(
                 &code[..if delayed { 3 } else { 2 }],
@@ -162,29 +162,37 @@ fn superh(x: u32, y: u32, word: u16, op: u8, expected: &[u32]) {
     {
         use sh2::{Location, Register, Sh2, SrField};
         let decode = |raw: u16| sh2::decode_bytes(&raw.to_be_bytes()).unwrap();
-        observe!(Sh2, 0, decode, Location::Register);
+        observe!(
+            Sh2,
+            0,
+            decode,
+            Location::Register(Register::R0),
+            Location::Register(Register::R1)
+        );
     }
     {
         use sh4::{
-            AnalysisPoint, FloatBank, GeneralRegisterBank, Location, Register, Sh4Profile, SrField,
+            AnalysisPoint, BankedRegister, FloatBank, GeneralRegisterBank, GeneralRegisterLocation,
+            Location, Register, Sh4Profile, SrField,
         };
         macro_rules! sh4 {
-            ($cpu:ty, $bank:ident) => {{
+            ($cpu:ty, $bank:ident, $reg:ident) => {{
                 let at = AnalysisPoint::for_profile::<$cpu>(
                     0,
                     GeneralRegisterBank::$bank,
                     FloatBank::Primary,
                 );
-                let reg = |r| Location::General(at.general_register(r));
+                // Declare physical storage independently of the bank resolver.
+                let reg = |r| Location::General(GeneralRegisterLocation::$bank(r));
                 let decode =
                     |raw: u16| sh4::decode_bytes(&raw.to_le_bytes(), <$cpu>::FPSCR).unwrap();
-                observe!($cpu, at, decode, reg);
+                observe!($cpu, at, decode, reg($reg::R0), reg($reg::R1));
             }};
         }
-        sh4!(sh4::Sh4Pr0Sz0, Primary);
-        sh4!(sh4::Sh4Pr0Sz1, Banked);
-        sh4!(sh4::Sh4Pr1Sz0, Primary);
-        sh4!(sh4::Sh4Pr1Sz1, Banked);
+        sh4!(sh4::Sh4Pr0Sz0, Primary, Register);
+        sh4!(sh4::Sh4Pr0Sz1, Banked, BankedRegister);
+        sh4!(sh4::Sh4Pr1Sz0, Primary, Register);
+        sh4!(sh4::Sh4Pr1Sz1, Banked, BankedRegister);
     }
 }
 

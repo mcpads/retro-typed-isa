@@ -74,12 +74,12 @@ mod sh2_tests {
 fn sh4_reads_the_selected_bank_and_requires_known_operands() {
     use program_analysis::RegisterAnalysis;
     use sh4::{
-        AnalysisPoint, FloatBank, GeneralRegisterBank::*, Instruction::*, Location, Register,
-        Sh4Pr0Sz0, SrField,
+        AnalysisPoint, BankedRegister, FloatBank, GeneralRegisterBank::*, GeneralRegisterLocation,
+        Instruction::*, Location, Register, Sh4Pr0Sz0, SrField,
     };
     let point = |bank| AnalysisPoint::for_profile::<Sh4Pr0Sz0>(0, bank, FloatBank::Primary);
-    let primary = Location::General(point(Primary).general_register(Register::R0));
-    let other = Location::General(point(Banked).general_register(Register::R0));
+    let primary = Location::General(GeneralRegisterLocation::Primary(Register::R0));
+    let other = Location::General(GeneralRegisterLocation::Banked(BankedRegister::R0));
     let t = Location::SrField(SrField::T);
     for (bank, expected) in [
         (Primary, Some(true)),
@@ -204,5 +204,45 @@ fn wide_comparison_needs_the_high_byte_and_preserves_v() {
         .unwrap();
         assert_eq!(q.branch_taken(3), expected);
         assert_eq!(q.branch_taken(4), Some(true));
+    }
+}
+
+#[cfg(feature = "w65c816")]
+#[test]
+fn rep_and_sep_replace_only_selected_branch_inputs() {
+    use program_analysis::RegisterAnalysis;
+    use w65c816::{
+        AnalysisPoint, CodeLocation, CpuMode,
+        Location::Status,
+        StatusLocation::{Carry, Negative, Overflow, Zero},
+        W65C816M8X16, decode_bytes,
+    };
+
+    let mode = CpuMode::NATIVE_M8_X16;
+    let pc = |off| CodeLocation::new(2, off);
+    let op = |bytes: [u8; 2]| decode_bytes(&bytes, mode.widths()).unwrap().instruction;
+    let status = [Negative, Overflow, Zero, Carry].map(Status);
+    // The first instruction initializes all four tested bits. The
+    // second replaces any subset, leaving M, X, D and I unchanged.
+    for (first, second, initial) in [(0xe2, 0xc2, true), (0xc2, 0xe2, false)] {
+        for mask in 0..=u8::MAX {
+            if mask & !0xc3 != 0 {
+                continue;
+            }
+            for (branch, bit) in [(0x30, 0x80), (0x70, 0x40), (0xf0, 2), (0xb0, 1)] {
+                let code = [
+                    (pc(0), op([first, 0xc3])),
+                    (pc(2), op([second, mask])),
+                    (pc(4), op([branch, 6])),
+                ];
+                let q = RegisterAnalysis::<W65C816M8X16>::analyze(
+                    &code,
+                    AnalysisPoint::new(pc(0), mode),
+                    &status,
+                )
+                .unwrap();
+                assert_eq!(q.branch_taken(2), Some(initial ^ (mask & bit != 0)));
+            }
+        }
     }
 }

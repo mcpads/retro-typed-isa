@@ -81,6 +81,10 @@ name = "checked_calls"
 required-features = ["psx-r3000a"]
 
 [[example]]
+name = "checked_compare_flags"
+required-features = ["sh2", "rp2a03"]
+
+[[example]]
 name = "checked_comparison"
 required-features = ["sh4"]
 

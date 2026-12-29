@@ -6,6 +6,13 @@
 mod allegrex;
 #[cfg(feature = "arm7tdmi")]
 pub(crate) mod arm;
+#[cfg(any(
+    feature = "sh2",
+    feature = "sh4",
+    feature = "rp2a03",
+    feature = "w65c816"
+))]
+pub(crate) mod compare_flags;
 #[cfg(feature = "m68000")]
 pub(crate) mod m68000;
 #[cfg(feature = "rp2a03")]
@@ -504,6 +511,9 @@ impl RegisterProfile for h::Sh2 {
             And { rn, rm } => read(&Register(rn)).and(read(&Register(rm))),
             Shll { rn } | Shal { rn } if *dest == SrField(h::SrField::T) => {
                 read(&Register(rn)).right(31)
+            }
+            _ if *dest == SrField(h::SrField::T) => {
+                compare_flags::sh2_t(i, |r| read(&Register(r)).constant()).into()
             }
             Shll { rn } | Shal { rn } => read(&Register(rn)).left(1),
             Shll2 { rn } => read(&Register(rn)).left(2),

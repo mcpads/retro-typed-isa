@@ -8,7 +8,7 @@ TST zero extends it. [BT/S and BF/S](https://www.renesas.com/en/document/mas/sh-
 read T before the slot and execute it on either outcome.
 
 For [6502 CMP, CPX and CPY](https://www.masswerk.at/6502/6502_instruction_set.html#CMP)
-and [W65C816 table 5-7](https://www.westerndesigncenter.com/wdc/documentation/w65c816s.pdf#page=32)
+and [W65C816 table 5-5](https://www.westerndesigncenter.com/wdc/documentation/w65c816s.pdf#page=32)
 use register minus operand, with no carry input. C indicates no borrow,
 Z equality and N the high bit of the reduced difference. V survives the
 comparison. M gives the accumulator width and X the index width.

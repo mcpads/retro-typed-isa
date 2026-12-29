@@ -4,7 +4,7 @@ use ::w65c816 as w;
 // WDC §§2.7 and 7.20. In M8 the hidden B byte still supplies a wide
 // index or a transfer from C. In X8 the upper index bytes are zero.
 fn transfer(
-    op: w::Mnemonic,
+    i: &w::Instruction,
     mode: w::CpuMode,
     location: &w::Location,
     read: impl Fn(&w::Location) -> Option<u32>,
@@ -42,7 +42,37 @@ fn transfer(
             n & 0xffff
         }
     };
-    match (op, location) {
+    match (i.mnemonic, location) {
+        (Cmp | Cpx | Cpy, w::Location::Status(flag)) if i.mode == w::AddressingMode::Immediate => {
+            let (left, width) = match i.mnemonic {
+                Cmp => (acc(widths.accumulator)?, widths.accumulator),
+                Cpx => (index(X, widths.index)?, widths.index),
+                _ => (index(Y, widths.index)?, widths.index),
+            };
+            let (right, sign) = match (width, &i.operand) {
+                (Eight, w::Operand::Byte(n)) => (u32::from(*n), 0x80),
+                (Sixteen, w::Operand::Word(n)) => (u32::from(*n), 0x8000),
+                _ => return None,
+            };
+            super::compare_flags::wdc_cmp(*flag, left, right, sign)
+        }
+        (Clc, w::Location::Status(w::StatusLocation::Carry))
+        | (Clv, w::Location::Status(w::StatusLocation::Overflow)) => Some(0),
+        (Sec, w::Location::Status(w::StatusLocation::Carry)) => Some(1),
+        (Rep | Sep, w::Location::Status(flag)) => {
+            use w::StatusLocation::*;
+            let mask = match flag {
+                Negative => 0x80,
+                Overflow => 0x40,
+                Zero => 0x02,
+                Carry => 0x01,
+                _ => return None,
+            };
+            let w::Operand::Byte(bits) = i.operand else {
+                return None;
+            };
+            (bits & mask != 0).then(|| u32::from(i.mnemonic == Sep))
+        }
         (Xba, Register(Accumulator(Full))) => Some(u32::from((acc(Sixteen)? as u16).swap_bytes())),
         (Xba, Register(Accumulator(High))) => acc(Eight),
         (Xba, Register(Accumulator(Low))) => read(&Register(Accumulator(High)))
@@ -210,7 +240,7 @@ macro_rules! native {
                     (op, _, Register(StackPointer)) if !matches!(op, Tcs | Txs) => {
                         stack_after(i, at, read(l)?)
                     }
-                    _ => transfer(i.mnemonic, at.mode()?, l, read),
+                    _ => transfer(i, at.mode()?, l, read),
                 }
             }
             fn overlapping_constant(
@@ -232,7 +262,7 @@ macro_rules! native {
                 if i.mnemonic != w::Mnemonic::Xba {
                     return None;
                 }
-                transfer(i.mnemonic, at.mode()?, l, read)
+                transfer(i, at.mode()?, l, read)
             }
         }
     };

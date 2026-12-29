@@ -54,6 +54,9 @@ where
         Shll { rn } | Shal { rn } if *dest == Location::SrField(sh4::SrField::T) => {
             reg(rn).right(31)
         }
+        _ if *dest == Location::SrField(sh4::SrField::T) => {
+            super::compare_flags::sh4_t(i, |r| reg(r).constant()).into()
+        }
         _ if !matches!(dest, Location::General(_)) => Unknown,
         MovImm { imm, .. } => Constant(i32::from(imm) as u32),
         MovReg { rm, .. } => reg(rm),

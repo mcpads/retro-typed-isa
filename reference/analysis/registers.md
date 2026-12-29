@@ -64,6 +64,13 @@ source. An unsigned extension can also bound an unknown source. On SH-4
 the selected general register bank applies to both operands. SHLL and SHAL
 place the former high bit in T. SHLL2, SHLL8 and SHLL16 leave T alone.
 
+Track `Location::SrField(SrField::T)` and the operands to follow the nine
+integer CMP forms, immediate and register TST, SETT and CLRT. Use
+[`branch_taken(index)`](../../crates/program-analysis/examples/checked_compare_flags.rs)
+at a BT, BF, BT/S or BF/S graph node. The decision uses T before any slot.
+A missing fact or a non-branch yields `None`. Both graph edges remain.
+Inspect the slot's own output for T on departure.
+
 ### Allegrex
 
 On Allegrex, track general registers, HI and LO. The zero register stays
@@ -140,6 +147,18 @@ In X16 the low and high views follow a known word. SEP with bit 4 set
 clears both high index bytes. With X8 an index transfer to
 a wide accumulator zero-extends. Emulation forces the stack high byte to
 one on TXS and TCS. These rules apply within a fixed decode profile.
+
+### RP2A03 and W65C816 comparisons
+
+Track the source register and the tested status field, then call
+`branch_taken(index)` on the conditional branch. Immediate CMP, CPX and
+CPY establish N, Z and C and preserve V. CMP uses the accumulator width,
+CPX and CPY the index width. For example, `$00 - $ff` wraps to `$01`
+at byte width, so BCC is taken and BMI falls through. A memory operand or
+a missing source byte leaves the new N/Z/C unknown. A disagreement on
+the tested bit also yields `None`. On W65C816, REP and SEP change just
+the selected status bits within the fixed profile.
+See the [comparison checks](../../verification/compare-flags.md).
 
 ### RP2A03
 
