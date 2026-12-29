@@ -120,7 +120,7 @@ check_kani() (
                 "${run[@]}" --manifest-path "$manifest" -p m68000 -p v30 -p v30mz --harness semantics::proofs::
                 ;;
             assembly)
-                "${run[@]}" --manifest-path "$manifest" -p typed-isa-core --harness assembly::proofs:: --harness flow::paths::work::proofs::
+                "${run[@]}" --manifest-path "$manifest" -p typed-isa-core --harness assembly::proofs:: --harness flow::paths::work::proofs:: --harness flow::slots::proofs::
                 "${run[@]}" --manifest-path "$manifest" -p w65c816 -p sh4 -p vr4300 -p arm7tdmi --harness semantics::arrival::
                 ;;
             effects)

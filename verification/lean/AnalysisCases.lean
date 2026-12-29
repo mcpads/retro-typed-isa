@@ -14,3 +14,4 @@ def main : IO Unit := do
   compareFlags
   paths
   repeats
+  SlotPaths.cases

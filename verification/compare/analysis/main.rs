@@ -9,6 +9,7 @@ mod installation;
 mod lanes;
 mod paths;
 mod repeats;
+mod slot_paths;
 mod transfers;
 
 use program_analysis::MAX_ALTERNATIVES;
@@ -32,6 +33,7 @@ fn main() {
     compare_flags::compare(&mut rows);
     paths::compare(&mut rows);
     repeats::compare(&mut rows);
+    slot_paths::compare(&mut rows);
     rows.finish("analysis");
 }
 

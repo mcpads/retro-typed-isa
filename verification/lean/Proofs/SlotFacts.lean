@@ -213,4 +213,29 @@ theorem covers {q n} (run : Worklist.Run (system p entry seed) (initial p entry 
     simp only [send,code]
     exact sound _ (sound _ (slot ih) arg) result
 
+-- This conclusion is stated in terms of concrete disagreement. It does
+-- not assume a particular order of predecessor visits or joins.
+theorem disagreement {q n} (run : Worklist.Run (system p entry seed) (initial p entry seed) q n)
+    (done : ∀ i, ¬q.pending i) {i x y} (left : Arrival p entry seed i x)
+    (right : Arrival p entry seed i y) (ne : x ≠ y) :
+    q.value (head i) = .unknown := by
+  have hx := covers p entry seed run done left
+  have hy := covers p entry seed run done right
+  cases eq : q.value (head i) <;> simp_all [holds]
+
+theorem same_target_annul {q n} (run : Worklist.Run (system p entry seed) (initial p entry seed) q n)
+    (done : ∀ i, ¬q.pending i) {i j x y} (prior : Arrival p entry seed i x)
+    (code : (p i).control = .branch .takenOnly j j)
+    (slot : gives (p i).slot x y) (changes : x ≠ y) :
+    q.value (head j) = .unknown :=
+  disagreement p entry seed run done (.branch prior code false rfl)
+    (.branch prior code true slot) changes
+
+theorem opaque_return {q n} (run : Worklist.Run (system p entry seed) (initial p entry seed) q n)
+    (done : ∀ i, ¬q.pending i) {i j x y} (prior : Arrival p entry seed i x)
+    (code : (p i).control = .call j .clobber) (arg : gives (p i).slot x y)
+    {a b : A} (different : a ≠ b) : q.value (head j) = .unknown :=
+  disagreement p entry seed run done (.call prior code arg trivial)
+    (.call prior code arg trivial) different
+
 end SlotFacts

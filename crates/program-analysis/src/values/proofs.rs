@@ -49,3 +49,49 @@ fn join_retains_witnesses() {
         assert_eq!(value, Unknown);
     }
 }
+
+#[cfg(feature = "allegrex")]
+#[kani::proof]
+#[kani::unwind(4)]
+fn annul_or_resume() {
+    use crate::RegisterProfile;
+    use allegrex::{
+        Allegrex, AnalysisPoint, GeneralRegister as R, Instruction, Location::GeneralRegister as G,
+        LogicalImmediateOperation as Op, VfpuPrefixState,
+    };
+    use typed_isa_core::PathAction;
+    let (incoming, immediate, call): (u32, u16, bool) = kani::any();
+    let point = AnalysisPoint::new(0x1004, VfpuPrefixState::inactive());
+    let op = Instruction::LogicalImmediate {
+        operation: Op::ExclusiveOr,
+        source: R::V0,
+        destination: R::V0,
+        immediate,
+    };
+    let value = G(R::V0);
+    let zero = G(R::ZERO);
+    let original = RegisterValues(vec![(zero, Constant(0)), (value, Constant(incoming))]);
+    let slot = Allegrex::value(&op, &point, &value, |l| original.get(l));
+    // Toggle exactly the selected low bits. Upper bits cannot change.
+    let expected = incoming ^ u32::from(immediate);
+    assert!(slot == Constant(expected));
+    let mut state = RegisterValues(vec![(zero, Constant(0)), (value, slot)]);
+    state.finish_step::<Allegrex>(if call {
+        PathAction::ResumeCall
+    } else {
+        PathAction::Continue
+    });
+    assert!(state.get(&zero) == Constant(0));
+    assert!(state.get(&value) == if call { Unknown } else { Constant(expected) });
+    let both = original.join(&state);
+    // A bypass can agree with a slot only if it has no effect.
+    assert!(
+        both.get(&value)
+            == if call || immediate != 0 {
+                Unknown
+            } else {
+                Constant(incoming)
+            }
+    );
+    assert!(both.get(&zero) == Constant(0));
+}

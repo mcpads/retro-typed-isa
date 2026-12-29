@@ -58,3 +58,49 @@ fn parallel_returns() {
         }
     );
 }
+
+#[cfg(feature = "allegrex")]
+#[kani::proof]
+#[kani::unwind(5)]
+fn summarized_slot() {
+    use crate::RegisterProfile;
+    use allegrex::{
+        Allegrex, AnalysisPoint, GeneralRegister as R, Instruction, Location::GeneralRegister as G,
+        LogicalImmediateOperation as Op, VfpuPrefixState,
+    };
+    let (x, y, arg, result): (u32, u16, u32, u32) = kani::any();
+    let behavior = kani::any::<u8>() % 3;
+    let reg = G(R::V0);
+    let point = AnalysisPoint::new(0x1014, VfpuPrefixState::inactive());
+    let slot = Instruction::LogicalImmediate {
+        operation: Op::ExclusiveOr,
+        source: R::V0,
+        destination: R::V0,
+        immediate: y,
+    };
+    let value = Allegrex::value(&slot, &point, &reg, |l| {
+        if *l == reg { Constant(x) } else { Unknown }
+    });
+    let at_call = RegisterValues(vec![(reg, value)]);
+    let requirements = [(reg, arg..=arg)];
+    let saved = [reg];
+    let outputs = [(reg, Constant(result))];
+    let contract = Contract {
+        requires: if behavior == 0 { &requirements } else { &[] },
+        preserves: if behavior == 1 { &saved } else { &[] },
+        returns: if behavior == 2 { &outputs } else { &[] },
+        ..Contract::default()
+    };
+    let actual = contract.apply::<Allegrex>(0x2000, &at_call);
+    let argument = x ^ u32::from(y);
+    if behavior == 0 && arg != argument {
+        assert!(matches!(actual,Err(super::Violation::Argument(0x2000,r)) if r == reg));
+    } else {
+        let expected = match behavior {
+            0 => Unknown,
+            1 => Constant(argument),
+            _ => Constant(result),
+        };
+        assert!(actual.unwrap().get(&reg) == expected);
+    }
+}

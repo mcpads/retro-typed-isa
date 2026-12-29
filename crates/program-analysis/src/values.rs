@@ -168,6 +168,16 @@ impl<L: Clone + Eq> RegisterValues<L> {
         result
     }
 
+    // The callback sees the slot result. At the resume point only
+    // architectural constants survive an opaque call.
+    fn finish_step<S: RegisterProfile<Location = L>>(&mut self, action: PathAction) {
+        if action == PathAction::ResumeCall {
+            for (location, value) in &mut self.0 {
+                *value = S::initial(location).into();
+            }
+        }
+    }
+
     pub(crate) fn after<S: RegisterProfile<Location = L>>(&self, step: &PathStep<'_, S>) -> Self {
         self.transfer::<S>(step.instruction, step.point, step.semantics)
     }
@@ -366,11 +376,7 @@ where
         |step, (state, values)| {
             let mut after = values.after::<S>(&step);
             let action = visit(step, state, values, &after)?;
-            if action == PathAction::ResumeCall {
-                for (location, value) in &mut after.0 {
-                    *value = S::initial(location).into();
-                }
-            }
+            after.finish_step::<S>(action);
             *values = after;
             Ok(action)
         },

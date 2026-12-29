@@ -1,12 +1,13 @@
 //! Propagate explicit entry contexts and compute conservative register liveness.
 
 use crate::{
-    AccessKind, AccessOccurrence, ControlAction, ControlTarget, DelaySlotExecution, LocatedPoint,
-    ProfileSequence, SequenceError, StaticSemantics, StorageRelation, TypedIsa,
+    AccessKind, AccessOccurrence, ControlAction, ControlTarget, LocatedPoint, ProfileSequence,
+    SequenceError, StaticSemantics, StorageRelation, TypedIsa,
 };
 use std::collections::{HashMap, VecDeque};
 
 mod paths;
+mod slots;
 pub use paths::{
     HandlerExit, IndirectCall, PathAction, PathError, PathPolicy, PathProfile, PathRoutes, PathStep,
 };
@@ -259,29 +260,9 @@ where
                     if lost {
                         return Err(FlowError::UnsafeSlot(i));
                     }
-                    // Split by *outcome*, even when both addresses coincide.
-                    // Only the executed arm inherits slot effects and context.
-                    // A conditional link is opaque on the calling arm alone.
-                    let destinations = match slot.execution {
-                        DelaySlotExecution::Always => std::mem::take(&mut next),
-                        condition => {
-                            let (Some(fall), Some((taken, _))) =
-                                (&flow.fallthrough, flow.action.direct_transfer())
-                            else {
-                                return Err(FlowError::UnsafeSlot(i));
-                            };
-                            let (through, bypass) = match condition {
-                                DelaySlotExecution::WhenTransferOccurs => (taken, fall),
-                                DelaySlotExecution::WhenFallthroughOccurs if !blocked => {
-                                    (fall, taken)
-                                }
-                                _ => return Err(FlowError::UnsafeSlot(i)),
-                            };
-                            next.clear();
-                            next.push(bypass.clone());
-                            vec![through.clone()]
-                        }
-                    };
+                    let destinations =
+                        slots::destinations(flow, slot.execution, blocked, &mut next)
+                            .ok_or(FlowError::UnsafeSlot(i))?;
                     let target = *indices
                         .get(&slot.point.code_location())
                         .ok_or(FlowError::MissingSlot(i))?;

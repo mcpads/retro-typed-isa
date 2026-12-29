@@ -4,7 +4,8 @@ Run `verification/check.sh assembly` for the audited Lean models and
 [public comparisons](compare/assembly/main.rs). Run
 `verification/check.sh kani assembly` after [setup](README.md#run-the-checks)
 for the symbolic Rust checks. Both concern [checked assembly](../reference/assembly.md).
-A standalone codec has no source inventory.
+A standalone codec has no source inventory. The same Kani group covers
+[delay slot routing](paths.md#slot-effects-and-call-summaries).
 
 ## Local direct control
 

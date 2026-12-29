@@ -61,3 +61,40 @@ the 64 inputs keeps the vector lengths concrete during verification.
 
 These bounded checks exercise private production code. They do not prove
 that every Rust graph construction or policy implements the Lean hypotheses.
+
+## Slot effects and call summaries
+
+[SlotFacts](lean/Proofs/SlotFacts.lean) starts with a direct execution
+relation. Each branch chooses an arm and may annul the slot. A call first
+evaluates its slot, then relates the argument to the return value. The
+abstract graph instead splits the owner from the slot and joins one flat
+register fact at each vertex. For finite graphs the worklist terminates.
+Every completed run covers every finite direct arrival, even on cycles.
+Two different concrete arrivals force an unknown fact. This includes
+a taken-only slot that changes the value when both arms target the same
+PC, and an opaque return in a domain with two distinct possible results.
+
+[SlotClosure](lean/Proofs/SlotClosure.lean) proves that a closed enumeration
+of concrete (block, bit) pairs is exact. The [generator](lean/AnalysisInputs/SlotPaths.lean)
+requires both closure and at least one arrival at every block. It uses
+[ALLEGREX](https://github.com/Decompollaborate/rabbitizer/files/11356332/ALLEGREX-Instruction_Manual-English.pdf)
+pp. 19, 20, 44, 46 for BEQ, BEQL, JAL and JR. Both branch outcomes are
+structural possibilities, without a claim that both are feasible on a
+particular input.
+
+Each of 8,192 cases chooses two branches (two forms, four destinations
+and four slot operations each), one of four call slots and an initial bit.
+The [Rust receiver](compare/analysis/slot_paths.rs) rotates eleven actual
+words, with a saved return address, a call and a return. It checks edges,
+slot ownership, architectural zero and seven value observations. It also
+checks two argument claims and eight return claims per case. The callee
+can clobber, preserve, return 0 or return 1. A rejected claim must identify
+the expected caller, instruction and violation.
+
+- `verification/check.sh kani assembly` checks [routing](../crates/typed-isa-core/src/flow/slots.rs)
+  with symbolic addresses, including equal targets and a linked transfer.
+- `verification/check.sh kani contracts` checks an ALLEGREX XORI with any
+  value and immediate, [bypass and opaque resume](../crates/program-analysis/src/values/proofs.rs)
+  and [contract application](../crates/program-analysis/src/calls/contract/proofs.rs).
+  The symbolic checks isolate these operations. The finite comparisons
+  exercise the public worklist and the caller together.
