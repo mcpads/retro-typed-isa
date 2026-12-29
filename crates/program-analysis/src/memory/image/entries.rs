@@ -78,12 +78,15 @@ impl ExitSite {
 /// Independent graph results for a nonempty set of successful checks.
 /// Inspect [Self::opaque_exits] and [Self::external_exits] for work beyond
 /// these graphs. No entry or continuation is inferred.
-pub struct EntryReport<S: MemoryProfile> {
-    analyses: Vec<RegisterAnalysis<S>>,
+/// The optional second parameter retains a specialized result per entry.
+/// All structural queries refer to its ordinary control-flow graph.
+pub struct EntryReport<S: MemoryProfile, A = RegisterAnalysis<S>> {
+    analyses: Vec<A>,
+    profile: std::marker::PhantomData<fn() -> S>,
     unreached: Vec<usize>,
 }
 
-impl<S: MemoryProfile> fmt::Debug for EntryReport<S> {
+impl<S: MemoryProfile, A> fmt::Debug for EntryReport<S, A> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("EntryReport")
             .field("profile", &S::PROFILE_ID)
@@ -93,15 +96,21 @@ impl<S: MemoryProfile> fmt::Debug for EntryReport<S> {
     }
 }
 
-impl<S: MemoryProfile> EntryReport<S>
+impl<S: MemoryProfile> AsRef<RegisterAnalysis<S>> for RegisterAnalysis<S> {
+    fn as_ref(&self) -> &Self {
+        self
+    }
+}
+
+impl<S: MemoryProfile, A: AsRef<RegisterAnalysis<S>>> EntryReport<S, A>
 where
     S::CodeLocation: Hash,
     S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
 {
-    fn check<E>(
+    pub(super) fn check<E>(
         count: usize,
         entries: &[ImageEntry<'_, S>],
-        verify: impl Fn(&ImageEntry<'_, S>) -> Result<RegisterAnalysis<S>, E>,
+        verify: impl Fn(&ImageEntry<'_, S>) -> Result<A, E>,
     ) -> Result<Self, EntryErrors<E>> {
         if entries.is_empty() {
             return Err(EntryErrors::Empty);
@@ -112,7 +121,7 @@ where
         for (case, entry) in entries.iter().enumerate() {
             match verify(entry) {
                 Ok(analysis) if errors.is_empty() => {
-                    let graph = analysis.graph();
+                    let graph = analysis.as_ref().graph();
                     for i in 0..graph.facts().instructions().len() {
                         reached[graph.input_index(i).expect("graph instruction")] = true;
                     }
@@ -137,12 +146,13 @@ where
             .collect();
         Ok(Self {
             analyses,
+            profile: std::marker::PhantomData,
             unreached,
         })
     }
 
     /// One result per declared case, in declaration order.
-    pub fn analyses(&self) -> &[RegisterAnalysis<S>] {
+    pub fn analyses(&self) -> &[A] {
         &self.analyses
     }
 
@@ -159,10 +169,9 @@ where
         required: &'a [S::AnalysisPoint],
     ) -> impl Iterator<Item = usize> + 'a {
         required.iter().enumerate().filter_map(|(i, point)| {
-            let started = self
-                .analyses
-                .iter()
-                .any(|analysis| &analysis.graph().facts().instructions()[0].point == point);
+            let started = self.analyses.iter().any(|analysis| {
+                &analysis.as_ref().graph().facts().instructions()[0].point == point
+            });
             (!started).then_some(i)
         })
     }
@@ -173,7 +182,7 @@ where
             .iter()
             .enumerate()
             .flat_map(|(entry, analysis)| {
-                let graph = analysis.graph();
+                let graph = analysis.as_ref().graph();
                 graph
                     .opaque_exits()
                     .map(move |i| ExitSite::new(graph, entry, i))
@@ -186,7 +195,7 @@ where
             .iter()
             .enumerate()
             .flat_map(|(entry, analysis)| {
-                let graph = analysis.graph();
+                let graph = analysis.as_ref().graph();
                 (0..graph.facts().instructions().len()).flat_map(move |i| {
                     graph
                         .external_successors(i)

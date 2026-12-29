@@ -82,6 +82,12 @@ pub struct RepeatAnalysis<S: RepeatProfile> {
     points: Vec<Point>,
 }
 
+impl<S: RepeatProfile> AsRef<RegisterAnalysis<S>> for RepeatAnalysis<S> {
+    fn as_ref(&self) -> &RegisterAnalysis<S> {
+        &self.base
+    }
+}
+
 // Ordinary instructions run once. A long search still checks every
 // read, but all possibly written values widen on its continuation.
 fn for_each_exit(plan: Option<Block>, mut emit: impl FnMut(Option<Exit>)) {

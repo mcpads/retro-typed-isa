@@ -6,6 +6,7 @@ mod calls;
 mod compare_flags;
 mod conditions;
 mod counted_branches;
+mod entry_checks;
 mod flow;
 mod guarded_image;
 mod guarded_paths;
@@ -50,6 +51,7 @@ fn main() {
     guarded_image::compare(&mut rows);
     stack_storage::compare(&mut rows);
     counted_branches::compare(&mut rows);
+    entry_checks::compare(&mut rows);
     rows.finish("analysis");
 }
 

@@ -99,6 +99,28 @@ outside the inventory. Neither establishes safety beyond the checked
 graph. The report makes no claim about undeclared entry paths, opaque
 continuations or the behavior of external code.
 
+## Choose the per-entry analysis
+
+| Memory obligations | Independent starts | Require complete coverage |
+| --- | --- | --- |
+| Ordinary instructions | `verify_entries` | `verify_complete` |
+| [Executing alternatives](guarded.md) | `verify_guarded_entries` | `verify_guarded_complete` |
+| [Whole repeats](repeats.md) and their continuations | `verify_repeat_entries` | `verify_repeat_complete` |
+
+All six methods exist on both prepared and mapped images for the indicated
+profiles. Pass the list of entries first. Prepared images take a logical
+policy next. Complete checks take a final `ImageContract`. The guarded
+report retains ordinary analyses, so `report.analyses()[i].guarded()`
+reconstructs the refined facts. A repeat report retains each
+`RepeatAnalysis`, including `blocks`, `values_after` and `ordinary`.
+
+Select one memory analysis for the batch. Guarded entries cannot skip
+possible repeats that require a whole-instruction check. Repeat entries
+retain structural branches. Every completion check uses the original
+graph for coverage and boundaries, including a branch whose predicate
+always fails under the supplied bindings. See [the independent entry
+tests](../../crates/program-analysis/tests/image_variants.rs).
+
 ## Coverage and readiness
 
 The optional `verify_complete` first applies the ordinary independent

@@ -23,3 +23,4 @@ def main : IO Unit := do
   guardedImage
   stackStorage
   countedBranches
+  entryChecks

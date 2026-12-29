@@ -4,7 +4,7 @@ use super::{
     ByteSpan, EntryErrors, EntryReport, ExitSite, ImageAddress, ImageEntry, ImageError,
     MappedError, MappedImage, MemoryProfile, Policy, PreparedImage,
 };
-use crate::PendingRead;
+use crate::{PendingRead, RegisterAnalysis};
 use std::{error::Error, hash::Hash};
 use typed_isa_core::{ControlAction, ControlTarget, LocatedPoint, StaticSemantics};
 
@@ -104,7 +104,8 @@ pub enum CompletionError<E: Error + 'static, L> {
     UnusedRead(usize),
 }
 
-type Checked<S, E> = Result<EntryReport<S>, CompletionError<E, <S as StaticSemantics>::Location>>;
+pub(super) type Checked<S, E, A = RegisterAnalysis<S>> =
+    Result<EntryReport<S, A>, CompletionError<E, <S as StaticSemantics>::Location>>;
 
 impl<S: MemoryProfile> PreparedImage<'_, S>
 where
@@ -153,16 +154,16 @@ fn claim<T>(rules: &[T], used: &mut [bool], matches: impl Fn(&T) -> bool) -> Opt
     Some(i)
 }
 
-impl<S: MemoryProfile> EntryReport<S>
+impl<S: MemoryProfile, R: AsRef<RegisterAnalysis<S>>> EntryReport<S, R>
 where
     S::CodeLocation: Hash + ImageAddress,
     S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
 {
-    fn complete<E: Error + 'static>(
+    pub(super) fn complete<E: Error + 'static>(
         self,
         contract: &ImageContract<'_, S>,
         external: impl Fn(ByteSpan) -> bool,
-    ) -> Checked<S, E> {
+    ) -> Checked<S, E, R> {
         use CompletionError::*;
         if let Some(&i) = self.unreached_inputs().first() {
             return Err(Unreached(i));
@@ -173,6 +174,7 @@ where
         let mut exits = vec![false; contract.exits.len()];
         let mut old = vec![false; contract.old_reads.len()];
         for (entry, a) in graphs.iter().enumerate() {
+            let a = a.as_ref();
             let g = a.graph();
             for read in a.pending_reads() {
                 if claim(contract.old_reads, &mut old, |(case, r)| {
@@ -261,7 +263,7 @@ where
         use CompletionError::*;
         use ControlAction as A;
         use ControlTarget::{Direct, Indirect};
-        let g = self.analyses()[entry].graph();
+        let g = self.analyses()[entry].as_ref().graph();
         let site = ExitSite::new(g, entry, i);
         let owner = g.slot_owner(i).unwrap_or(i);
         let items = g.facts().instructions();
@@ -304,7 +306,7 @@ where
                     return Err(Resume(site));
                 };
                 if entry == *resume_entry
-                    || a.graph().facts().instructions()[0].point != after(return_site)
+                    || a.as_ref().graph().facts().instructions()[0].point != after(return_site)
                 {
                     return Err(Resume(site));
                 }
@@ -327,13 +329,13 @@ where
         let all = self.analyses();
         let mut live: Vec<_> = all
             .iter()
-            .map(|a| vec![false; a.graph().facts().instructions().len()])
+            .map(|a| vec![false; a.as_ref().graph().facts().instructions().len()])
             .collect();
         while let Some((entry, i)) = work.pop() {
             if std::mem::replace(&mut live[entry][i], true) {
                 continue;
             }
-            let g = all[entry].graph();
+            let g = all[entry].as_ref().graph();
             work.extend(g.predecessors(i).unwrap().iter().map(|&j| (entry, j)));
             if i == 0 {
                 work.extend_from_slice(&resumes[entry]);
@@ -341,7 +343,29 @@ where
         }
         live.iter().enumerate().find_map(|(entry, nodes)| {
             let i = nodes.iter().position(|ok| !*ok)?;
-            Some(ExitSite::new(all[entry].graph(), entry, i))
+            Some(ExitSite::new(all[entry].as_ref().graph(), entry, i))
         })
+    }
+}
+
+// Two different entry sites may name the same external PC. Compare the
+// production matcher to a permutation of the independent entry numbers.
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(4)]
+fn two_entry_approvals() {
+    let a: u8 = kani::any();
+    let b: u8 = kani::any();
+    let rules = [a, b];
+    let mut used = [false; 2];
+    let zero = claim(&rules, &mut used, |x| *x == 0);
+    let one = claim(&rules, &mut used, |x| *x == 1);
+    assert_eq!(
+        zero.is_some() && one.is_some() && used == [true; 2],
+        (a == 0 && b == 1) || (b == 0 && a == 1)
+    );
+    if zero.is_some() && one.is_some() {
+        assert!(claim(&rules, &mut used, |_| true).is_none());
+        assert_ne!(zero, one);
     }
 }

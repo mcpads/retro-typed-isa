@@ -21,6 +21,17 @@ mod entries;
 mod guarded;
 mod output;
 mod storage;
+#[cfg(any(
+    feature = "arm7tdmi",
+    feature = "m68000",
+    feature = "rp2a03",
+    feature = "sh2",
+    feature = "sh4",
+    feature = "sm83",
+    feature = "w65c816",
+    feature = "z80"
+))]
+mod variants;
 pub use completion::{AllowedExit, CompletionError, ImageContract};
 pub use entries::{EntryErrors, EntryReport, ExitSite, ImageEntry};
 pub use output::OutputError;

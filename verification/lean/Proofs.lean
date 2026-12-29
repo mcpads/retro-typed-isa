@@ -19,6 +19,7 @@ import Proofs.ControlRegisters
 import Proofs.Counted
 import Proofs.CountedBranches
 import Proofs.Cursor
+import Proofs.EntryChecks
 import Proofs.EqualityBranch
 import Proofs.Exchange
 import Proofs.FlagTests
