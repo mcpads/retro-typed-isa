@@ -11,3 +11,4 @@ def main : IO Unit := do
   installation
   conditions
   paths
+  repeats

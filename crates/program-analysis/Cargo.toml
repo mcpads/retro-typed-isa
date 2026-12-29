@@ -18,6 +18,8 @@ allegrex = ["dep:allegrex"]
 arm7tdmi = ["dep:arm7tdmi"]
 # This profile inherits the base ARMv4T types and instruction model.
 arm946e-s = ["dep:arm946e-s", "arm7tdmi"]
+# Whole-instruction block plans only. Keep the default graph unchanged.
+huc6280 = ["dep:huc6280"]
 m68000 = ["dep:m68000"]
 psx-r3000a = ["dep:psx-r3000a"]
 rp2a03 = ["dep:rp2a03"]
@@ -33,6 +35,7 @@ allegrex = { path = "../allegrex", optional = true }
 typed-isa-core = { path = "../typed-isa-core" }
 arm7tdmi = { path = "../arm7tdmi", optional = true }
 arm946e-s = { path = "../arm946e-s", optional = true }
+huc6280 = { path = "../huc6280", optional = true }
 m68000 = { path = "../m68000", optional = true }
 rp2a03 = { path = "../rp2a03", optional = true }
 sm83 = { path = "../sm83", optional = true }

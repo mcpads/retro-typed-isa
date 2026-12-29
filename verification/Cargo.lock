@@ -139,6 +139,7 @@ dependencies = [
  "allegrex",
  "arm7tdmi",
  "arm946e-s",
+ "huc6280",
  "m68000",
  "psx-r3000a",
  "rp2a03",

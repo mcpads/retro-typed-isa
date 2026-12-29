@@ -118,6 +118,7 @@ dependencies = [
  "arm7tdmi",
  "arm946e-s",
  "expected-write",
+ "huc6280",
  "m68000",
  "psx-r3000a",
  "rp2a03",

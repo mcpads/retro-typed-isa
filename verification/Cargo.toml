@@ -89,7 +89,7 @@ contracts = ["analysis", "program-analysis/v30", "dep:expected-write"]
 analysis = [
     "profiles", "program-analysis/arm946e-s", "program-analysis/m68000",
     "program-analysis/sm83", "program-analysis/z80", "program-analysis/rp2a03",
-    "program-analysis/w65c816",
+    "program-analysis/w65c816", "program-analysis/huc6280",
 ]
 codecs = [
     "dep:allegrex", "dep:arm7tdmi", "dep:psx-r3000a", "dep:rp2a03",

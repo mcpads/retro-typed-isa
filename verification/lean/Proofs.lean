@@ -42,6 +42,7 @@ import Proofs.PowerBranch
 import Proofs.Primary
 import Proofs.RegisterFacts
 import Proofs.RelativePc
+import Proofs.Repeat
 import Proofs.Replacement
 import Proofs.Replay
 import Proofs.Routes
