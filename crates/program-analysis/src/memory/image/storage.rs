@@ -10,8 +10,12 @@ mod blocks;
 #[cfg(feature = "huc6280")]
 pub(super) mod pages;
 #[cfg(any(
+    feature = "allegrex",
     feature = "arm7tdmi",
     feature = "m68000",
+    feature = "psx-r3000a",
+    feature = "sh2",
+    feature = "sh4",
     feature = "w65c816",
     feature = "z80"
 ))]

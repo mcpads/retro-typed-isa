@@ -187,6 +187,17 @@ fn a_big_endian_pool_pointer_can_name_a_separate_sh2_exchange() {
     };
     let proof = run(&body, WRITABLE.to_be_bytes()).unwrap();
     assert_eq!(proof.store(6).unwrap().address, WRITABLE);
+    proof
+        .graph
+        .verify_word_writes(
+            0,
+            &[program_analysis::calls::word_writes::WordWrite {
+                entry: 0,
+                site: 6,
+                address: WRITABLE,
+            }],
+        )
+        .unwrap();
     assert!(run(&body, WRITABLE.to_le_bytes()).is_err());
     body[3].1 = H::MovLStore {
         rm: S::R0,

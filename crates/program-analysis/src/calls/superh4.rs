@@ -1,7 +1,7 @@
 //! SH-4 primary-bank word-stack policy. All memory operands and their
 //! widths are derived from the profile, including FMOV's SZ selection.
 use super::{
-    Error, Function, Machine, Proof, Store,
+    Error, Function, Machine, Permit, Proof, Store, Verified, WordProof,
     architecture::{Action, Address, superh_span},
     ordinary, verify,
 };
@@ -26,22 +26,55 @@ pub fn verify_sh4_with_literals(
     literals: &[(u32, [u8; 4])],
     allow: impl Fn(Store<'_, L>) -> bool,
 ) -> Result<Proof, Error<sh4::SemanticError, L>> {
-    let store = |s: Store<'_, L>| ordinary(allow(s));
+    check(functions, fpscr, alignment, literals, None, |s| {
+        ordinary(allow(s))
+    })
+    .map(|p| p.graph)
+}
+
+/// As [verify_sh4_with_literals], with distinct aligned writable words and
+/// explicit [Permit] grants. Track GPR MOV.L through register-indirect,
+/// displacement and R0-indexed addresses without base writeback. The
+/// caller establishes stable storage, physical separation from other
+/// words, literals, stack and code, and absence of interfering writers.
+///
+/// For an external [callback](super::Callback), require TST Rn,Rn on the
+/// loaded pointer immediately followed by BT or BT/S skipping the call
+/// on zero. JSR samples the target before its slot and the contract checks
+/// arguments after it. The callback implementation remains an assumption.
+pub fn verify_sh4_with_words(
+    functions: &[Function<'_, I, L>],
+    fpscr: FpscrState,
+    alignment: u32,
+    literals: &[(u32, [u8; 4])],
+    words: &[u32],
+    allow: impl Fn(Store<'_, L>) -> Permit,
+) -> Result<WordProof<L>, Error<sh4::SemanticError, L>> {
+    check(functions, fpscr, alignment, literals, Some(words), allow)
+}
+
+fn check(
+    functions: &[Function<'_, I, L>],
+    fpscr: FpscrState,
+    alignment: u32,
+    literals: &[(u32, [u8; 4])],
+    words: Option<&[u32]>,
+    allow: impl Fn(Store<'_, L>) -> Permit,
+) -> Verified<sh4::SemanticError, L> {
     match (fpscr.precision(), fpscr.transfer_size()) {
         (FpuPrecision::Single, FpuTransferSize::Single) => {
-            verify::<sh4::Sh4Pr0Sz0>(functions, alignment, literals, None, store)
+            verify::<sh4::Sh4Pr0Sz0>(functions, alignment, literals, words, allow)
         }
         (FpuPrecision::Single, FpuTransferSize::Pair) => {
-            verify::<sh4::Sh4Pr0Sz1>(functions, alignment, literals, None, store)
+            verify::<sh4::Sh4Pr0Sz1>(functions, alignment, literals, words, allow)
         }
         (FpuPrecision::Double, FpuTransferSize::Single) => {
-            verify::<sh4::Sh4Pr1Sz0>(functions, alignment, literals, None, store)
+            verify::<sh4::Sh4Pr1Sz0>(functions, alignment, literals, words, allow)
         }
         (FpuPrecision::Double, FpuTransferSize::Pair) => {
-            verify::<sh4::Sh4Pr1Sz1>(functions, alignment, literals, None, store)
+            verify::<sh4::Sh4Pr1Sz1>(functions, alignment, literals, words, allow)
         }
     }
-    .map(|p| p.graph)
 }
 
 pub(super) const fn reg(r: R) -> L {
@@ -163,8 +196,18 @@ macro_rules! primary {
                     m.byte_len,
                 )
             }
-            fn word_operand(_: &I) -> Option<L> {
-                None
+            fn word_operand(i: &I) -> Option<L> {
+                // Data register only. The profile supplies the effective
+                // address, including the scaled displacement or R0 index.
+                match *i {
+                    I::MovLLoad { rn, .. }
+                    | I::MovLDispLoad { rn, .. }
+                    | I::MovLR0LoadIndexed { rn, .. } => Some(reg(rn)),
+                    I::MovLStore { rm, .. }
+                    | I::MovLDispStore { rm, .. }
+                    | I::MovLR0StoreIndexed { rm, .. } => Some(reg(rm)),
+                    _ => None,
+                }
             }
             fn field_address(
                 i: &I,
@@ -172,17 +215,8 @@ macro_rules! primary {
                 memory: &L,
                 values: &RegisterValues<L>,
             ) -> Option<crate::RegisterValue<L>> {
-                let (I::MovLLoad { rn, .. }
-                | I::MovLDispLoad { rn, .. }
-                | I::MovLR0LoadIndexed { rn, .. }
-                | I::MovLStore { rm: rn, .. }
-                | I::MovLDispStore { rm: rn, .. }
-                | I::MovLR0StoreIndexed { rm: rn, .. }) = *i
-                else {
-                    return None;
-                };
                 let L::Memory(m) = memory else { return None };
-                if operand != reg(rn) {
+                if Some(operand) != Self::word_operand(i) {
                     return None;
                 }
                 super::fields::address(crate::superh::sh4(*m, G::Primary(R::R0))?, values)
@@ -194,11 +228,11 @@ macro_rules! primary {
                     _ => None,
                 }
             }
-            fn tests_zero(_: &I, _: L) -> bool {
-                false
+            fn tests_zero(i: &I, r: L) -> bool {
+                matches!(*i, I::Tst { rm, rn } if rm == rn && r == reg(rn))
             }
-            fn branches_on_zero(_: &I, _: L, _: bool) -> bool {
-                false
+            fn branches_on_zero(i: &I, _: L, tested: bool) -> bool {
+                tested && matches!(i, I::Bt { .. } | I::Bts { .. })
             }
         }
     };
@@ -207,3 +241,44 @@ primary!(sh4::Sh4Pr0Sz0);
 primary!(sh4::Sh4Pr0Sz1);
 primary!(sh4::Sh4Pr1Sz0);
 primary!(sh4::Sh4Pr1Sz1);
+
+// Renesas REJ09B0318-0600 §§9.5–6, 9.11–12, 9.101. For a TST and
+// BT, BF, BT/S or BF/S, recognition promises the taken arm is exactly
+// the null-pointer arm. This checks the predicate, not the slot or CFG.
+#[cfg(kani)]
+#[kani::proof]
+fn callback_zero_test() {
+    use sh4::Sh4Pr0Sz0 as Cpu;
+    let m = kani::any::<u8>() & 15;
+    let n = kani::any::<u8>() & 15;
+    let p = kani::any::<u8>() & 15;
+    let on_true: bool = kani::any();
+    let delayed: bool = kani::any();
+    let test = I::Tst {
+        rm: R::new(m).unwrap(),
+        rn: R::new(n).unwrap(),
+    };
+    let disp = kani::any();
+    let branch = match (on_true, delayed) {
+        (true, false) => I::Bt { disp },
+        (true, true) => I::Bts { disp },
+        (false, false) => I::Bf { disp },
+        (false, true) => I::Bfs { disp },
+    };
+    let r = reg(R::new(p).unwrap());
+    assert!(!Cpu::branches_on_zero(&branch, r, false));
+    let recognizes = Cpu::branches_on_zero(&branch, r, Cpu::tests_zero(&test, r));
+    let agrees = |regs: [u32; 16]| {
+        let t = (regs[n as usize] & regs[m as usize]) == 0;
+        (t == on_true) == (regs[p as usize] == 0)
+    };
+    if recognizes {
+        assert!(agrees(kani::any()));
+    } else {
+        // A rejected pair must have a concrete counterexample. Try a
+        // nonzero pointer alone for BT, all-zero registers for BF.
+        let mut witness = [0; 16];
+        witness[p as usize] = u32::from(on_true);
+        assert!(!agrees(witness));
+    }
+}

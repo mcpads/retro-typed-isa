@@ -269,6 +269,19 @@ fn lw_word_and_literal_values_are_available_without_an_extra_psx_delay() {
         });
         let result = verify_allegrex_with_words(&[f], 16, &[], &[0x400], |_| Permit::Word(0x400));
         assert_eq!(result.is_ok(), ok, "{slot:x} {result:?}");
+        if let Ok(proof) = result {
+            proof
+                .graph
+                .verify_word_writes(
+                    0x1000,
+                    &[program_analysis::calls::word_writes::WordWrite {
+                        entry: 0x1000,
+                        site: 0x1008,
+                        address: 0x400,
+                    }],
+                )
+                .unwrap();
+        }
     }
     // LW t0,$400(zero) / ADDIU v0,t0,1 / JR ra / NOP.
     let body = code(0x1000, &[0x8c08_0400, 0x2502_0001, RETURN, 0]);

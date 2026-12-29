@@ -66,6 +66,8 @@ pub struct Proof {
     calls: BTreeMap<u32, Vec<Call>>,
     callbacks: BTreeMap<u32, Vec<CallbackCall>>,
     external: BTreeSet<u32>,
+    pub(super) layout: super::storage::Layout,
+    pub(super) tracked: Option<super::word_writes::Inventory>,
 }
 
 impl Proof {
@@ -148,7 +150,7 @@ impl Graph {
 
     // Process leaves first without recursion on the host stack. Count
     // sites, not distinct callees. Two calls can have different depths.
-    pub(super) fn finish<F, L>(self) -> Result<Proof, Error<F, L>> {
+    pub(super) fn finish<F, L>(self, layout: super::storage::Layout) -> Result<Proof, Error<F, L>> {
         let mut callers = BTreeMap::<_, Vec<_>>::new();
         let mut remaining = BTreeMap::new();
         let mut ready = VecDeque::new();
@@ -201,6 +203,8 @@ impl Graph {
             calls,
             callbacks,
             external: self.external,
+            layout,
+            tracked: None,
         })
     }
 }

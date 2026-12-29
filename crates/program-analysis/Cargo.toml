@@ -79,6 +79,14 @@ name = "checked_arm_words"
 required-features = ["arm7tdmi"]
 
 [[example]]
+name = "checked_call_limits"
+required-features = ["psx-r3000a"]
+
+[[example]]
+name = "checked_word_writes"
+required-features = ["psx-r3000a"]
+
+[[example]]
 name = "checked_call_region"
 required-features = ["sh4"]
 
@@ -291,6 +299,14 @@ name = "call_graph"
 required-features = ["psx-r3000a"]
 
 [[test]]
+name = "call_limits"
+required-features = ["psx-r3000a"]
+
+[[test]]
+name = "call_storage"
+required-features = ["psx-r3000a"]
+
+[[test]]
 name = "call_regions"
 required-features = ["psx-r3000a", "sh2", "sh4"]
 
@@ -479,6 +495,10 @@ name = "sh4_setups"
 required-features = ["sh4"]
 
 [[test]]
+name = "sh4_words"
+required-features = ["sh4"]
+
+[[test]]
 name = "sm83"
 required-features = ["sm83"]
 
@@ -572,6 +592,10 @@ required-features = ["w65c816"]
 
 [[test]]
 name = "word_contracts"
+required-features = ["psx-r3000a"]
+
+[[test]]
+name = "word_writes"
 required-features = ["psx-r3000a"]
 
 [[test]]

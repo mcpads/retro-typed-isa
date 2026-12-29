@@ -202,6 +202,28 @@ impl<L> Origin<L> {
     }
 }
 
+// The checked inventory consists of disjoint aligned words. A known
+// store intersects one iff the word base lies between the aligned-down
+// first byte and the inclusive last byte of the store.
+fn grant<L>(
+    permit: Permit,
+    location: L,
+    span: Option<ByteSpan>,
+    full: bool,
+    tracked: impl FnOnce(u32) -> bool,
+    occupied: impl FnOnce(std::ops::RangeInclusive<u32>) -> bool,
+) -> Result<Option<u32>, Violation<L>> {
+    match permit {
+        Permit::Word(address) if full && tracked(address) && span == ByteSpan::new(address, 4) => {
+            Ok(Some(address))
+        }
+        Permit::Disjoint if !span.is_some_and(|s| occupied((s.first() & !3)..=s.last())) => {
+            Ok(None)
+        }
+        _ => Err(Violation::Store(location)),
+    }
+}
+
 impl<L: Copy + Eq, A: Fn(Store<'_, L>) -> Permit> Policy<'_, L, A> {
     pub(super) fn admit(
         &self,
@@ -212,23 +234,18 @@ impl<L: Copy + Eq, A: Fn(Store<'_, L>) -> Permit> Policy<'_, L, A> {
     ) -> Result<Option<WordStore<L>>, Violation<L>> {
         let pc = store.pc;
         let location = *store.location;
-        let fact = match (self.allow)(store) {
-            Permit::Word(address)
-                if full && self.words.contains(&address) && span == ByteSpan::new(address, 4) =>
-            {
-                Some(WordStore { address, source })
-            }
-            Permit::Disjoint
-                if !span.is_some_and(|s| {
-                    let range = (s.first() & !3)..=s.last();
-                    self.words.range(range.clone()).next().is_some()
-                        || self.literals.range(range).next().is_some()
-                }) =>
-            {
-                None
-            }
-            _ => return Err(Violation::Store(location)),
-        };
+        let fact = grant(
+            (self.allow)(store),
+            location,
+            span,
+            full,
+            |address| self.words.contains(&address),
+            |range| {
+                self.words.range(range.clone()).next().is_some()
+                    || self.literals.range(range).next().is_some()
+            },
+        )?
+        .map(|address| WordStore { address, source });
         if let Some(log) = &self.observations
             && let Some(old) = log.borrow_mut().stores.insert(pc, fact)
             && old.map(|s| s.address) != fact.map(|s| s.address)
@@ -237,4 +254,41 @@ impl<L: Copy + Eq, A: Fn(Store<'_, L>) -> Permit> Policy<'_, L, A> {
         }
         Ok(fact)
     }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+fn grant_against_four_bytes() {
+    let word = kani::any::<u32>() & !3;
+    let literal = kani::any::<u32>() & !3;
+    kani::assume(word != literal);
+    let address: u32 = kani::any();
+    let first: u32 = kani::any();
+    let width: u32 = kani::any();
+    let span = ByteSpan::new(first, width);
+    let full: bool = kani::any();
+    let check = |permit| {
+        grant(
+            permit,
+            (),
+            span,
+            full,
+            |a| a == word,
+            |range| range.contains(&word) || range.contains(&literal),
+        )
+    };
+    let touches = |base| {
+        span.is_some_and(|s| {
+            let byte = |at| s.first() <= at && at <= s.last();
+            byte(base) || byte(base + 1) || byte(base + 2) || byte(base + 3)
+        })
+    };
+    let disjoint = check(Permit::Disjoint);
+    assert_eq!(disjoint.is_ok(), !touches(word) && !touches(literal));
+    assert!(disjoint.ok().flatten().is_none());
+    let result = check(Permit::Word(address));
+    let exact = full && width == 4 && first == word && address == word;
+    assert_eq!(result.is_ok(), exact);
+    assert_eq!(result.ok().flatten(), exact.then_some(word));
+    assert!(check(Permit::Reject).is_err());
 }

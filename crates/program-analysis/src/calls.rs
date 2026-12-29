@@ -25,6 +25,7 @@ mod cursor;
 mod fields;
 mod graph;
 mod guard;
+pub mod limits;
 mod memory;
 mod region;
 mod routes;
@@ -33,9 +34,11 @@ mod setup;
 #[cfg(feature = "sm83")]
 pub mod sm83;
 mod stack;
+pub mod storage;
 #[cfg(feature = "sh4")]
 mod superh4;
 mod transfer;
+pub mod word_writes;
 mod words;
 
 pub use contract::Contract;
@@ -57,7 +60,7 @@ pub use setup::{
     verify_sh4_initialized_calls,
 };
 #[cfg(feature = "sh4")]
-pub use superh4::verify_sh4_with_literals;
+pub use superh4::{verify_sh4_with_literals, verify_sh4_with_words};
 pub use words::{Callback, Inputs, Origin, Permit, WordContract, WordProof, WordStore};
 
 use self::{architecture::Machine, contract::Bounds, stack::Frame, transfer::Transfer};
@@ -226,8 +229,8 @@ impl<'a, I, L> Function<'a, I, L> {
     }
 
     /// Declare word effects to check in this definition or assume for an
-    /// external. Use `verify_psx_with_words`, `verify_allegrex_with_words`
-    /// or `verify_sh2_with_words`.
+    /// external. Use `verify_psx_with_words`, `verify_allegrex_with_words`,
+    /// `verify_sh2_with_words` or `verify_sh4_with_words`.
     pub fn with_words(mut self, words: WordContract<'a, L>) -> Self {
         self.words = words;
         self
@@ -708,12 +711,20 @@ fn verify_observed<S: Machine>(
         }
         graph.add(entry, usage.into_inner());
     }
+    let layout = storage::Layout::new(functions, &owners, S::WIDTH, &policy);
+    let mut graph = graph.finish(layout)?;
+    let observations = if let Some(log) = policy.observations {
+        let log = log.into_inner();
+        // Keep the scope, validated site owners and stores together even
+        // when the public graph is moved out of the word proof.
+        graph.tracked = Some(word_writes::Inventory::new(policy.words, &owners, &log));
+        log
+    } else {
+        Observations::default()
+    };
     Ok(WordProof {
-        graph: graph.finish()?,
-        observations: policy
-            .observations
-            .map(RefCell::into_inner)
-            .unwrap_or_default(),
+        graph,
+        observations,
     })
 }
 
