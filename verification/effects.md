@@ -2,7 +2,7 @@
 
 Run `verification/check.sh effects` for Lean and the public Rust comparison.
 Run `verification/check.sh kani effects` for CPU implementation checks and
-`verification/check.sh kani analysis` for the derived SuperH addresses.
+`verification/check.sh kani analysis` for derived addresses and register slots.
 Each [Lean input](lean/EffectInputs.lean) is enumerated again by the
 [Rust receiver](compare/effects/main.rs). It checks keys, result fields
 and the end of the stream. A matched row checks only the named projection.
@@ -131,8 +131,7 @@ including empty, all singletons, alternating masks and the full list.
   occurrence, range on execution and post-state of SP. Kani checks
   [all 25 block fields below the fixed encoding](../crates/arm7tdmi/src/codec/effects.rs)
   for AL and [register enumeration](../crates/arm7tdmi/src/semantics/effects.rs)
-  on arbitrary masks. The Rust storage view exposes an aggregate range.
-  The register-to-byte assignment is a Lean model property.
+  on arbitrary masks.
 - [Thumb PUSH and POP](https://documentation-service.arm.com/static/5f8dacc8f86e16515cdb865a)
   (A7.1.49–50). All 511 nonempty lists in each direction and IRQ/FIQ
   give 2,044 rows. Both ARM7TDMI and ARM946E-S must match the selected
@@ -140,6 +139,17 @@ including empty, all singletons, alternating masks and the full list.
   distinguishes addresses relative to a common incoming SP from those
   of a POP after a PUSH. [Kani](../crates/arm7tdmi/src/semantics/effects.rs)
   compares block overlaps for all pairs of P/U modes and word counts.
+
+The [register-list comparison](compare/effects/arm_words.rs) also checks
+each physical register and its four bytes in both ARM implementations.
+[Lean](lean/Proofs/ArmWords.lean) proves unique byte ownership and
+correspondence between matching LR saves and PC restores. The
+[14,834 rows](lean/EffectInputs/ArmWords.lean) include 3,584 ARM-state
+cases, 7,154 Thumb stack cases across seven modes and 4,096 Thumb
+multiple transfers in IRQ. They include profile rejections. The
+[long sweep](modes.md#arm-register-lists) crosses every mask with all P/U/S/W/L
+fields at two specific ARM entry points. See [the public API](../reference/analysis/arm-words.md)
+for the separate Kani bounds and assumptions.
 
 ## Allegrex VFPU
 

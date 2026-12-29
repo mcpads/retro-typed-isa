@@ -195,7 +195,7 @@ case "${1:-all}" in
     controls) check_controls ;;
     sweep)
         RUST_TEST_THREADS=${RUST_TEST_THREADS:-2} \
-            cargo test --locked --release --features profiles --test sweep -- --include-ignored
+            cargo test --locked --release --features analysis --test sweep -- --include-ignored
         ;;
     lean) check_lean ;;
     fields) check_lean; compare_fields ;;

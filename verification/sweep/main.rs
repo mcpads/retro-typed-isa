@@ -3,6 +3,9 @@
 mod pair;
 use pair::check;
 
+#[cfg(feature = "analysis")]
+mod arm_blocks;
+
 #[path = "../nec_address.rs"]
 mod nec_address;
 mod wdc;

@@ -32,7 +32,7 @@ in release mode. To replay one long test, keep `--ignored`.
 
 ```sh
 cargo test --locked --release --manifest-path verification/Cargo.toml \
-  --features profiles --test sweep -- vr4300_except_cop1_sweep --exact --ignored
+  --features analysis --test sweep -- vr4300_except_cop1_sweep --exact --ignored
 ```
 
 ## Word coverage
@@ -102,3 +102,20 @@ and [paired singles](modes/powerpc_lanes.rs) use separate finite domains.
 For example, varying all 20 bits of one PSP source prefix leaves the
 simultaneous variation of both prefixes to the narrower [VCMP harness](../crates/allegrex/src/semantics/effects.rs).
 The checks do not execute floating-point arithmetic or model device state.
+
+## ARM register lists
+
+The [ARM register-list sweep](sweep/arm_blocks.rs) exercises the
+[word APIs](../reference/analysis/arm-words.md). Select the `analysis`
+feature to include it. It checks NE in IRQ with SP and FIQ with R8 on
+ARM7TDMI and ARM946E-S. At each point, cross all 32 P/U/S/W/L selections
+with all 65,536 masks. Of 8,388,608 profile inputs, 2,882,624 must be
+rejected under the profiles' defined-value rules. The remaining 5,505,984
+yield 43,520,576 individual register words. The reference steps directly
+from the base, visiting registers in reverse for decrementing modes.
+Count the words independently from the number of free and required bits.
+
+```sh
+cargo test --locked --release --manifest-path verification/Cargo.toml \
+  --features analysis --test sweep -- arm_blocks::every_arm_register_list --exact --ignored
+```
