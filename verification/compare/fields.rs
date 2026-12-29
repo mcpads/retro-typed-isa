@@ -1,4 +1,6 @@
 //! Each stream input names the instruction independently of its machine word.
+#[path = "fields/arm_multiply.rs"]
+mod arm_multiply;
 #[path = "fields/mips_control.rs"]
 mod mips_control;
 mod rows;
@@ -191,5 +193,6 @@ fn main() {
     registers(&mut rows);
     control_registers(&mut rows);
     mips_control::transfers(&mut rows);
+    arm_multiply::compare(&mut rows);
     rows.finish("codec field");
 }

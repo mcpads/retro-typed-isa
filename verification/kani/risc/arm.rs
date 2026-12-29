@@ -1,4 +1,4 @@
-//! ARM DDI 0100I A4.1.8 and A7.1.17. BLX changes execution state.
+//! ARM DDI 0100I A4.1.8 and A7.1.17 (BLX), A7.1.45 (Thumb MUL).
 use arm946e_s::{
     AnalysisPoint as At, ArmInstruction as Arm, ExecutionState as State, ProcessorMode,
     ThumbInstruction as Thumb, decode_arm_bytes, decode_thumb_bytes, encode_arm_bytes,
@@ -6,6 +6,35 @@ use arm946e_s::{
 };
 
 const MODE: ProcessorMode = ProcessorMode::Supervisor;
+
+// The six operand bits are two octal digits. Equal digits occur exactly
+// at multiples of nine (ThumbMultiply.diagonal). Test both codecs with
+// independent inputs, including deliberate construction of an invalid op.
+#[kani::proof]
+#[kani::unwind(6)]
+fn thumb_mul_operands() {
+    use arm7tdmi::{DecodeError, LowRegister, ThumbAluOperation, ThumbInstruction};
+    let digits = kani::any::<u8>() & 63;
+    let bytes = [0x40 + digits, 0x43];
+    let op = ThumbInstruction::Alu {
+        operation: ThumbAluOperation::Multiply,
+        destination: LowRegister::new(digits % 8).unwrap(),
+        source: LowRegister::new(digits / 8).unwrap(),
+    };
+    let decoded = arm7tdmi::decode_thumb_bytes(&bytes);
+    let encoded = arm7tdmi::encode_thumb_bytes(&op);
+    if digits % 9 == 0 {
+        assert!(matches!(
+            decoded,
+            Err(DecodeError::UnpredictableEncoding { width: 16, value })
+            if value == u32::from(u16::from_le_bytes(bytes))
+        ));
+        assert!(encoded.is_err());
+    } else {
+        assert_eq!(decoded.unwrap(), op);
+        assert_eq!(encoded.unwrap().as_slice(), &bytes);
+    }
+}
 
 #[kani::proof]
 #[kani::unwind(6)]

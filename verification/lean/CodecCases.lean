@@ -2,6 +2,7 @@ import AnalysisInputs.Common
 import Proofs.CodecFields
 import Proofs.ControlRegisters
 import Proofs.MipsControl
+import Proofs.ThumbMultiply
 
 open AnalysisInputs CodecFields
 
@@ -45,3 +46,9 @@ def main : IO Unit := do
           let ee := MipsControl.transfer (if write then 0x246 else 0x242) rt rd interlock
           row "ee-vu0" [rt, rd, flag write, flag interlock]
             [ee, flag (MipsControl.possible write rd)]
+
+  for d in [:8] do
+    for n in [:8] do
+      let w := ThumbMultiply.t1 d n
+      row "thumb-mul" [d,n] [w, ThumbMultiply.copy d n, ThumbMultiply.a1 true d n d,
+        ThumbMultiply.a1 false n d d, flag (ThumbMultiply.thumbOK w)]

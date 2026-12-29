@@ -79,7 +79,7 @@ operand ranges that complement the public byte comparisons.
 | Kani group | Coverage |
 | --- | --- |
 | `core` | [VMMUL and PS1 COP0](identity.md#field-models), [Memory](#kani-input-domains), [ARM MOV](conditions.md#arm7tdmi) and [ARM7TDMI, PS1, PSP, SH-2, SH-4, SM83, RP2A03 and W65C816](addresses.md#kani-domains) |
-| `risc` | [Comparison, MMI and VU0 fields](identity.md#field-models), [VR4300, R5900, ARM946E-S, V810, Gekko and PowerPC 750CL](risc.md) |
+| `risc` | [Thumb MUL](arm-multiply.md), [comparison, MMI and VU0 fields](identity.md#field-models), [VR4300, R5900, ARM946E-S, V810, Gekko and PowerPC 750CL](risc.md) |
 | `variable` | [Z80, HuC6280, TLCS-900/H, MC68000, V30 and V30MZ](variable.md) |
 | `direct` | [TLCS-900/H direct24 with a second independent field](extensions.md) |
 | `extensions` | [MC68000 MOVE and 80386 memory/immediate pairs](extensions.md) |

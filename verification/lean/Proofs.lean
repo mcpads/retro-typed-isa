@@ -71,6 +71,7 @@ import Proofs.StackEffects
 import Proofs.StackStorage
 import Proofs.SuperHEffects
 import Proofs.ThumbLink
+import Proofs.ThumbMultiply
 import Proofs.Transfers
 import Proofs.V810
 import Proofs.Values

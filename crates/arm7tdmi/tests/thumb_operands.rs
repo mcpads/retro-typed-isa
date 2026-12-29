@@ -1,9 +1,11 @@
 // ARM DDI 0100I A7.1.23, .27, .45 and .57. Derive both the raw
 // selector and typed operands from the source register numbers.
 use arm7tdmi::{
-    LowRegister, Register, ThumbAluOperation, ThumbHighOperation, ThumbInstruction as I,
+    Arm7TdmiThumb, DecodeError, EncodeError, LowRegister, Register, ShiftKind, ThumbAluOperation,
+    ThumbAssembler, ThumbAssemblerError, ThumbHighOperation, ThumbInstruction as I,
     ThumbRegisterList, decode_thumb_bytes, encode_thumb_bytes,
 };
+use typed_isa_core::TypedIsa;
 
 fn check(word: u16, i: I, valid: bool) {
     let raw = word.to_le_bytes();
@@ -34,6 +36,53 @@ fn multiply_takes_two_distinct_low_registers_before_v6() {
             );
         }
     }
+}
+
+// DDI 0406C.d A8.8.115 T1. Each field pair is recognized, but
+// unpredictable before v6. A following BX LR cannot change that.
+#[test]
+fn thumb_square_is_an_operand_error_at_either_halfword_position() {
+    for (pc, byte) in [(0, 0x40), (2, 0x6d), (4, 0x52)] {
+        let raw = [byte, 0x43, 0x70, 0x47];
+        let expected = DecodeError::UnpredictableEncoding {
+            width: 16,
+            value: 0x4300 + u32::from(byte),
+        };
+        assert_eq!(Arm7TdmiThumb::decode_one(&raw, &pc), Err(expected));
+    }
+}
+
+#[test]
+fn square_with_a_spare_low_register_uses_lsl_zero_then_mul() {
+    // DDI 0100I A7.1.38. Copy r0 into a disposable r1. LSL #0
+    // leaves V intact, unlike the ADD #0 form of a low-register copy.
+    let r0 = LowRegister::new(0).unwrap();
+    let r1 = LowRegister::new(1).unwrap();
+    let mul = |source| I::Alu {
+        operation: ThumbAluOperation::Multiply,
+        destination: r0,
+        source,
+    };
+    assert!(matches!(
+        ThumbAssembler::new().emit(mul(r0)).assemble(0),
+        Err(ThumbAssemblerError::Encode(
+            EncodeError::InvalidOperand { .. }
+        ))
+    ));
+    let program = ThumbAssembler::new()
+        .emit(I::ShiftImmediate {
+            kind: ShiftKind::LogicalLeft,
+            destination: r1,
+            source: r0,
+            amount: 0,
+        })
+        .emit(mul(r1))
+        .emit(I::BranchExchange {
+            source: Register::LINK,
+        })
+        .assemble(0)
+        .unwrap();
+    assert_eq!(program.bytes(), [0x01, 0x00, 0x48, 0x43, 0x70, 0x47]);
 }
 
 #[test]

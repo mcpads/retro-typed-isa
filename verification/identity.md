@@ -58,12 +58,13 @@ state, exceptions or physical device behavior.
 ## Field models
 
 [Lean](lean/Proofs/CodecFields.lean) relates named operands to bit slices
-in both directions. [The generator](lean/CodecCases.lean) emits 54,656
+in both directions. [The generator](lean/CodecCases.lean) emits 54,720
 rows. [Rust](compare/fields.rs) checks the entire input schedule and the
 absence of extra rows. Each family also has a symbolic encoding check.
 
 | Family | Stream and additional checks |
 | --- | --- |
+| [Thumb MUL](arm-multiply.md) | 64 rows. Check each pair of low registers, a zero shift, the corresponding ARM MULS and an ARM square on ARM7TDMI and ARM946E-S. [Kani risc](kani/risc/arm.rs) checks the six Thumb operand bits. |
 | [VMMUL](../crates/allegrex/tests/vmmul.rs) | 384 rows. All 128 left selectors for each of P, T and Q, with the other two banks distinct. VS transposes the block using the [Sony size rules](../reference/profiles/allegrex-vfpu.md#vmmul). [Kani core](kani/vmmul.rs) varies all three seven-bit selectors. This covers wire fields, including combinations outside canonical assembly spellings. |
 | [PEXT5, PPAC5, PLZCW](../crates/r5900/tests/mmi_register_fields.rs) | 3,072 rows. For every register pair, check the selected source and reject all 31 nonzero values of the other source field. [Kani risc](kani/risc/identity.rs) checks all encoded register pairs. |
 | [VR4300 C.cond.fmt](../crates/vr4300/tests/profile_census.rs) | 32,768 rows. Two formats, 16 predicates, 32 × 32 register pairs. Check both FR modes and all 32 values of bits 10–6. [Kani risc](kani/risc/identity.rs) checks encoding, decoding and rejection over the same fields. |

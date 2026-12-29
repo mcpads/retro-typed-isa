@@ -86,6 +86,8 @@ including Thumb STMIA, rejects storing its base unless it is the lowest
 register in the list. The stored base value would be unpredictable even
 when the addresses are known. Thumb LDMIA may load its base.
 See DDI 0100I A5.1–3 and A7.1.23, .27, .45 and .57.
+The [Thumb multiply example](../../verification/arm-multiply.md) explains
+the rejected squares, a valid register copy and the ARM-state alternative.
 
 [Thumb PUSH and POP](https://documentation-service.arm.com/static/5f8dacc8f86e16515cdb865a)
 (A7.1.49–50) use `MemoryAddress::ArmBlock` with the selected R13
