@@ -89,6 +89,7 @@ mod arm {
                     protected: &[ByteSpan::new(start + 3, 1).unwrap()],
                     ..Policy::default()
                 };
+                assert_eq!(g.certificate().check(&facts, &policy).is_ok(), !active);
                 match g.verify_memory(&policy) {
                     Ok(()) => assert!(!active),
                     Err(Violation::Operand { input, .. }) => {
@@ -117,6 +118,7 @@ mod arm {
             ..Policy::default()
         };
         g.verify_memory(&only_aligned).unwrap();
+        g.certificate().check(&facts, &only_aligned).unwrap();
     }
 
     #[test]
@@ -176,11 +178,12 @@ fn delayed_stores_see_the_post_slot_base_on_either_arm() {
                         .collect::<Vec<_>>();
                     assert_eq!(spans, [(start, start + 3)], "{code:?}");
                     assert!(g.verify_memory(&Policy::default()).is_err());
-                    g.verify_memory(&Policy {
+                    let permitted = Policy {
                         writable: &[ByteSpan::new(start, 4).unwrap()],
                         ..Policy::default()
-                    })
-                    .unwrap();
+                    };
+                    g.verify_memory(&permitted).unwrap();
+                    g.certificate().check(&facts, &permitted).unwrap();
                 }
             }
         }};
@@ -246,6 +249,7 @@ macro_rules! compare_stores {
             ..Policy::default()
         };
         g.verify_memory(&policy).unwrap();
+        g.certificate().check(&facts, &policy).unwrap();
         for span in &allowed {
             assert!(
                 g.verify_memory(&Policy {

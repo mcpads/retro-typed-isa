@@ -10,6 +10,7 @@ mod counted_branches;
 mod entry_checks;
 mod flow;
 mod graph_certificates;
+mod guard_certificates;
 mod guarded_image;
 mod guarded_paths;
 mod installation;
@@ -56,6 +57,7 @@ fn main() {
     entry_checks::compare(&mut rows);
     call_certificates::compare(&mut rows);
     graph_certificates::compare(&mut rows);
+    guard_certificates::compare(&mut rows);
     rows.finish("analysis");
 }
 

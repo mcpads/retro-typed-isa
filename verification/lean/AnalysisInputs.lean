@@ -21,3 +21,4 @@ import AnalysisInputs.CountedBranches
 import AnalysisInputs.EntryChecks
 import AnalysisInputs.CallCertificates
 import AnalysisInputs.GraphCertificates
+import AnalysisInputs.GuardCertificates

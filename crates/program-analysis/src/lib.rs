@@ -387,6 +387,8 @@ impl State {
 #[derive(Debug)]
 pub struct RegisterAnalysis<S: RegisterProfile> {
     graph: FlowGraph<S>,
+    // Local immutable inputs, independent of propagated register states.
+    literals: BTreeMap<usize, (S::Location, u32)>,
     instructions: Vec<S::Instruction>,
     locations: Vec<S::Location>,
     // Keep the independent entry separate from arrivals on backedges.
@@ -528,6 +530,13 @@ where
             })
             .collect();
         let entry = seed.iter().map(|t| t.value.constant).collect();
+        let literals: BTreeMap<_, _> = items
+            .iter()
+            .enumerate()
+            .filter_map(|(i, item)| {
+                S::literal(ins(i), &item.point, &item.semantics, pool).map(|fact| (i, fact))
+            })
+            .collect();
         let mut incoming = vec![None; items.len()];
         incoming[0] = Some(State {
             visible: seed.clone(),
@@ -555,7 +564,7 @@ where
                 visible: state.settled.clone(),
                 settled: state.settled.clone(),
             };
-            let literal = S::literal(ins(i), &item.point, &item.semantics, pool);
+            let literal = literals.get(&i);
             for (j, l) in locations.iter().enumerate() {
                 let Writes {
                     exact,
@@ -579,7 +588,6 @@ where
                         overlap.constant::<S>(ins(i), &item.point, l, &item.semantics, read);
                 } else if exact && !possible {
                     value.constant = literal
-                        .as_ref()
                         .filter(|(dest, _)| dest == l)
                         .map(|(_, value)| *value)
                         .or_else(|| S::constant(ins(i), &item.point, l, read));
@@ -649,6 +657,7 @@ where
         }
         Ok(Self {
             graph,
+            literals,
             instructions,
             locations: locations.to_vec(),
             entry,
@@ -665,6 +674,12 @@ where
     /// Reachability and control successors, including composed slots.
     pub fn graph(&self) -> &FlowGraph<S> {
         &self.graph
+    }
+
+    /// An immutable literal load recognized from the supplied pool at
+    /// this graph index. This local fact is independent of propagation.
+    pub fn literal_write(&self, index: usize) -> Option<(&S::Location, u32)> {
+        self.literals.get(&index).map(|(l, v)| (l, *v))
     }
 
     /// Constant at the independent entry, before joining any backedges.

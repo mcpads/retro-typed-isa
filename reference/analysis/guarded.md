@@ -77,3 +77,19 @@ on the result for conditional queries. Check its original graph for
 opaque and external exits. The caller supplies stable mappings and
 accounts for device effects and interrupts. See the
 [examples and verification scope](../../verification/guarded-image.md).
+
+## Check the arrival states independently
+
+Export `let cert = analysis.guarded().certificate();` and use
+`cert.check(&analysis, &policy)?` to check a proposed invariant. Each
+`GuardedState` lists its incoming flag assignment, any branch decision
+pending at a slot, and the possible values of each tracked register.
+Keep one row per key. Use a sorted, unique, nonempty set up to the
+[finite limit](registers.md#finite-alternatives) or `None` for unknown.
+Tracked control flags have singleton cells consistent with the key.
+
+The checker derives the executing accesses and obligations on internal
+edges, including revisits. The proposal cannot provide its own seed,
+successors, literal contents or memory policy. A successful logical
+check concerns the given entry, with no inference about unlisted code.
+See [the independent verifier and its scope](../../verification/guard-certificates.md).

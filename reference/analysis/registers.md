@@ -34,6 +34,10 @@ Use `entry_constant(&location)` for the independent seed before any
 backedge. Use [guarded propagation](guarded.md) for opt-in conditional
 register updates and feasible memory addresses.
 
+Use `literal_write(i)` to inspect the destination and value of a direct
+load resolved from the declared immutable pool at graph index `i`.
+This local fact is available even when the destination was not tracked.
+
 ### Finite alternatives
 
 `values_before` and `values_after` return sorted numbers covering the

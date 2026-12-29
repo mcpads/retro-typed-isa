@@ -29,6 +29,7 @@ import Proofs.Frame
 import Proofs.Gaps
 import Proofs.GraphCertificates
 import Proofs.Guard
+import Proofs.GuardCertificates
 import Proofs.GuardedImage
 import Proofs.GuardedPaths
 import Proofs.HookImage

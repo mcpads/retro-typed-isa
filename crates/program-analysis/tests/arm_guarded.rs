@@ -177,6 +177,7 @@ fn pre_and_post_indexed_rrx_use_the_same_old_carry_as_the_condition() {
         ..Policy::default()
     };
     assert_eq!(g.verify_memory(&policy), Ok(()));
+    g.certificate().check(&a, &policy).unwrap();
     let other = Policy {
         writable: &[span(0x20, 4)],
         ..policy
@@ -205,6 +206,7 @@ fn correlated_addresses_become_ambiguous_when_cpsr_changes() {
     for (msr, safe) in [(0xe168_f002, true), (0xe128_f002, false)] {
         let a = facts(&[0x1281_1004, msr, 0x0581_0000], &[(reg(1), RAM)]);
         assert_eq!(a.guarded().verify_memory(&policy).is_ok(), safe);
+        assert_eq!(a.guarded().certificate().check(&a, &policy).is_ok(), safe);
     }
 }
 
@@ -277,6 +279,7 @@ fn arm946_pair_advances_the_base_on_only_the_executing_path() {
         ..Policy::default()
     };
     assert_eq!(g.verify_memory(&policy), Ok(()));
+    g.certificate().check(&a, &policy).unwrap();
     let deny = Policy {
         protected: &[span(RAM + 15, 1)],
         ..policy

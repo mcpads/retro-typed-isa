@@ -20,6 +20,7 @@ use typed_isa_core::{DirectControlKind, LocatedPoint};
 
 #[cfg(feature = "arm7tdmi")]
 mod arm;
+mod certificate;
 #[cfg(feature = "m68000")]
 mod m68000;
 #[cfg(feature = "sm83")]
@@ -34,6 +35,7 @@ mod sm83;
     feature = "m68000"
 ))]
 mod status;
+pub use certificate::{GuardedCertificate, GuardedState};
 mod transfer;
 #[cfg(feature = "z80")]
 mod z80;

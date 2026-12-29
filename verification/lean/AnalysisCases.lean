@@ -26,3 +26,4 @@ def main : IO Unit := do
   entryChecks
   callCertificates
   graphCertificates
+  guardCertificates
