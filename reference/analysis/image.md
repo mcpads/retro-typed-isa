@@ -16,6 +16,13 @@ intervals must be disjoint. A region exception must be inside its region
 and disjoint from all fixed bytes. The prepared inventory can be reused
 with different initial registers. Every entry starts a new graph.
 
+## Segment and bank placement
+
+For V30 and V30MZ the graph keeps segmented PCs and the inventory uses
+20-bit bus bytes. For HuC6280, use [`verify_pages`](banked-memory.md#huc6280-instruction-images)
+to bind the initial inventory to the CPU bus and recheck instruction
+fetches after TAM. A fixed map rejects mapping changes in its inventory.
+
 ## Whole repeat instructions
 
 For Z80 or W65C816, `PreparedImage::verify_repeats(entry, locations,

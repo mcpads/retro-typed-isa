@@ -62,9 +62,10 @@ and the source entries in the lockfile for duplicate crate identities.
 
 ## Select CPU profiles for program-analysis
 
-The [default features](../crates/program-analysis/Cargo.toml) enable every
-register profile. For [HuC6280 block transfers](../reference/analysis/repeats.md)
-enable the separate `huc6280` feature. To use the [ARM7TDMI IRQ example](memory.md#arm7tdmi-conditional-accesses)
+The [default features](../crates/program-analysis/Cargo.toml) include V30.
+Enable `v30mz` or `huc6280` explicitly for [segment and page checks](banked-memory.md).
+The latter includes [HuC6280 block transfers](../reference/analysis/repeats.md).
+To use the [ARM7TDMI IRQ example](memory.md#arm7tdmi-conditional-accesses)
 from a project beside this checkout, select the `arm7tdmi` feature.
 It covers both ARM and Thumb. Keep the three dependencies on the same checkout or Git revision.
 
@@ -77,7 +78,8 @@ typed-isa-core = { path = "../retro-typed-isa/crates/typed-isa-core" }
 
 Feature names match the [CPU packages](#choose-a-profile-type) that
 implement `RegisterProfile`. Combine them as needed. `arm946e-s` also
-enables `arm7tdmi` for its base instruction types. With defaults disabled
+enables `arm7tdmi` for its base instruction types. Likewise `v30mz` enables
+`v30` for shared addressing types. With defaults disabled
 and no CPU features, only the shared analysis APIs are available.
 
 From this repository, check one profile in isolation and run its example.
@@ -133,7 +135,7 @@ profile selects PR and SZ, while its analysis point supplies bank state.
 | [`allegrex`](../reference/profiles/mips.md#allegrex) | `allegrex::Allegrex` | Yes |
 | [`arm7tdmi`](../reference/profiles/arm.md#arm7tdmi) | `arm7tdmi::{Arm7TdmiArm, Arm7TdmiThumb}` | Yes |
 | [`arm946e-s`](../reference/profiles/arm.md#arm946e-s) | `arm946e_s::{Arm946EsArm, Arm946EsThumb}` | Yes |
-| [`huc6280`](../reference/profiles/6502.md#huc6280) | `huc6280::HuC6280` | No |
+| [`huc6280`](../reference/profiles/6502.md#huc6280) | `huc6280::HuC6280` | Yes, opt in |
 | [`i386`](../reference/profiles/x86.md#intel-80386) | `i386::{I386Code16, I386Code32}` | No |
 | [`m68000`](../reference/profiles/m68000.md#mc68000) | `m68000::Mc68000` | Yes |
 | [`powerpc-gekko-750cl`](../reference/profiles/powerpc-gekko-750cl.md#gekko-and-powerpc-750cl) | `powerpc_gekko_750cl::{PowerPcGekko, PowerPc750Cl}` | No |
@@ -145,7 +147,7 @@ profile selects PR and SZ, while its analysis point supplies bank state.
 | [`sm83`](../reference/profiles/sm83.md#sm83) | `sm83::Sm83` | Yes |
 | [`tlcs900h`](../reference/profiles/tlcs900h.md#tlcs-900h) | `tlcs900h::Tlcs900H` | No |
 | [`v30`](../reference/profiles/x86.md#nec-v30) | `v30::V30` | Yes |
-| [`v30mz`](../reference/profiles/x86.md#nec-v30mz) | `v30mz::V30Mz` | No |
+| [`v30mz`](../reference/profiles/x86.md#nec-v30mz) | `v30mz::V30Mz` | Yes, opt in |
 | [`v810`](../reference/profiles/v810.md#v810) | `v810::V810` | No |
 | [`vr4300`](../reference/profiles/mips.md#vr4300) | `vr4300::{Vr4300Fr0, Vr4300Fr1}` | No |
 | [`w65c816`](../reference/profiles/6502.md#w65c816) | `w65c816::{W65C816M8X8, W65C816M8X16, W65C816M16X8, W65C816M16X16}` | Yes |

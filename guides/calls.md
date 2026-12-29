@@ -28,6 +28,28 @@ can still have an unknown bound on nested stack use. The store callback
 grants access outside the verified stack. Start with `|_| false` and
 allow only the writes you can show are separate from protected memory.
 
+### Check a stack budget and write sites
+
+For PSX, Allegrex, SH-2 and SH-4, start with the returned `calls::Proof`
+or the `graph` in a word proof. See [the exact rules](../reference/analysis/call-obligations.md).
+
+1. Pass an inclusive byte limit and one allowance per open dependency to
+   `verify_stack_limit`. Inspect the chain and all assumptions. Recheck
+   proposed peaks with `LimitCertificate::check`.
+2. Supply the entry SP, allocation and storage windows to
+   `verify_stack_storage` or `LimitCertificate::check_storage`. The
+   [PSX example](../crates/program-analysis/examples/checked_call_limits.rs)
+   finds a code mirror even though the 40-byte stack fits.
+3. Declare tracked words with `verify_*_with_words`. For a closed root,
+   check the exact store sites with `verify_word_writes` or forbid writes
+   to a subset with `verify_words_untouched`. The [restoring return slot](../crates/program-analysis/examples/checked_word_writes.rs)
+   leaves the value unchanged after two stores.
+
+```sh
+cargo run --locked -p program-analysis --example checked_call_limits
+cargo run --locked -p program-analysis --example checked_word_writes
+```
+
 ### Allegrex
 
 Enable the `allegrex` feature for PSP. Pass the alignment in bytes to

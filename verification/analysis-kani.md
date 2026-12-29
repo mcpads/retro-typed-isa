@@ -13,6 +13,10 @@ comparisons exercise the collections and graph traversal.
 
 ## Analysis
 
+The [ten segment and page harnesses](banked-memory.md) use `v30mz` and
+`huc6280` in addition to the default profiles. They check address arithmetic,
+register widths, page selection and a two-predecessor fetch.
+
 See [guarded paths](guarded-paths.md) for status masks, SH slot selection and ARM carry-dependent addresses.
 See [Thumb branches and ARM arithmetic](arm-results.md#symbolic-rust-checks) for four harnesses and the restricted long multiplier domain.
 See [MIPS guards](mips-guards.md#symbolic-rust-checks) for predicates, slots, links and delayed destinations.

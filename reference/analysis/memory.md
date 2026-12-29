@@ -31,7 +31,8 @@ that declaration separately. No policy here
 selects a mapper, device model or runtime memory contents.
 
 This is a derived view for the RP2A03, W65C816, SM83, Z80, MC68000, PSX,
-Allegrex, ARM7TDMI, ARM946E-S, SH-2 and SH-4 register analyses. Existing explicit alignment
+Allegrex, ARM7TDMI, ARM946E-S, SH-2, SH-4 and the
+[V30, V30MZ and HuC6280](banked-memory.md) register analyses. Existing explicit alignment
 and bounds consumers can supply checked spans in the same space.
 Other profiles keep their own address
 and update rules. No width-based default applies to unresolved, banked,

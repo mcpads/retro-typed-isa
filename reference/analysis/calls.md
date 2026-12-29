@@ -122,7 +122,9 @@ leave the exact entry value there. The caller must own that entire word
 in its live frame and substitutes the register value at callee entry.
 No intervening bytes are implicitly lent. Stack depths must agree at joins.
 The checked peak includes each caller's live frame at that call plus its
-callee's peak. A reachable external assumption precludes a total bound.
+callee's peak. A reachable external assumption precludes an unconditional
+bound. Use [explicit budgets, peak certificates and storage placement](call-obligations.md)
+to check a limit conditional on every reachable open dependency.
 
 The consumer establishes valid, disjoint code and stack placement, entry
 alignment, stable data and all aliases, including pointers passed into
@@ -185,8 +187,12 @@ assumption. A capture names the pre-call word returned by an exchange.
 Revisiting its site must invalidate old copies before creating a new
 identity. Stack copies follow the existing ownership and scratch rules.
 
-Only exact, unconditional LW/SW on PSX or Allegrex and register-indirect
-MOV.L on SH-2 can transfer word identities. Reject overlapping partial,
+Exact, unconditional LW/SW on PSX or Allegrex and register-indirect
+MOV.L on SH-2 can transfer word identities. SH-4 also admits GPR MOV.L
+using direct register indirection, displacement or R0 indexing with a
+known address. See [the SH-4 listing](../../crates/program-analysis/tests/sh4_words.rs).
+Use [tracked store sites](call-obligations.md#check-writes-during-the-call)
+when even a temporary write is forbidden. Reject overlapping partial,
 ambiguous or unsupported writes. When a numeric address interval crosses
 the end of the address space, conservatively include every word in the
 possible overlap check. An unresolved store needs an explicit
@@ -199,7 +205,7 @@ remain consumer obligations. A lost source cannot certify a target.
 A guarded callback is a separate, open edge. Require a load from the
 declared word and a zero test on that very register on all incoming
 paths. PSX and Allegrex use BEQ against zero. Allegrex excludes BEQL
-from this guard. SH-2 uses TST of a register with itself immediately
+from this guard. SH-2 and SH-4 use TST of a register with itself immediately
 followed by BT or BT/S. Only the nonzero fallthrough can
 carry the guard, after any mandatory slot. No source overwrite, word
 replacement, call or bypass may intervene. Check the register before
@@ -209,12 +215,12 @@ inside a declared data word or at an invalid instruction alignment
 contradicts the assumed external interface. Separate checks of other
 routines do not identify them as implementations of the interface.
 Record the site, word and caller depth separately
-from calls with a known callee. Any such edge prevents a total stack
-bound. A concrete call through a writable word still requires proof of
+from calls with a known callee. Any such edge requires an explicit
+budget for a conditional bound. A concrete call through a writable word still requires proof of
 its **exact** value under the ordinary indirect call policy.
 
-Use `verify_psx_with_words`, `verify_allegrex_with_words` or
-`verify_sh2_with_words` with the corresponding profile. The
+Use `verify_psx_with_words`, `verify_allegrex_with_words`,
+`verify_sh2_with_words` or `verify_sh4_with_words` with the corresponding profile. The
 [Allegrex listing](../../crates/program-analysis/tests/allegrex_calls.rs)
 checks both operand orders of BEQ, a clobber in its slot and the argument
 supplied by the call slot. The caller still owns writers outside the

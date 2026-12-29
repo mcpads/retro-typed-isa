@@ -7,8 +7,8 @@
 The [program-analysis consumer](../../crates/program-analysis/src/lib.rs) computes
 constants and reaching definitions from one independent entry on SH-2,
 the four SH-4 PR/SZ profiles, PSX R3000A, Allegrex, RP2A03, SM83, Z80, MC68000, the ARM and Thumb
-profiles of ARM7TDMI and ARM946E-S, V30 and the four fixed W65C816 width
-profiles.
+profiles of ARM7TDMI and ARM946E-S, V30, V30MZ, HuC6280 and the four fixed
+W65C816 width profiles. Enable `v30mz` and `huc6280` separately as needed.
 Supply exact instruction starts, matching decode context, a list of distinct tracked
 registers or flags, and no pending input. Include every source register
 needed for folding. All reachable instructions must encode. The consumer
@@ -145,6 +145,21 @@ retains a common byte across a join of different words. For
 example, after AX = $1234 or $1278, AH = $12 on both paths. Writing
 AL = $56 then establishes AX = $1256. An unknown source invalidates
 the destination byte and its word. See [register examples](../../crates/program-analysis/tests/v30.rs).
+
+V30 and V30MZ accept complete 16-bit word and ES, DS or SS inputs. CS
+comes from placement. The [segment examples](../../crates/program-analysis/tests/v30_memory.rs)
+cover LEA offsets, word INC and DEC, immediate word ADD and SUB, segment
+moves and the two-byte SP updates of PUSH, PUSHF, POP and POPF. POP into
+SP leaves its value unknown. An out-of-range reader value cannot justify
+a constant through a narrower view.
+
+### HuC6280
+
+Track the four byte registers and MPR0–7. Selected transfers, immediate
+loads, shifts, index changes, stack adjustments and TAM/TMA can supply
+constants. T affects which location receives an arithmetic result.
+Memory contents and unknown page selections stay unresolved.
+See [page operands and image checks](banked-memory.md#huc6280-registers-and-operands).
 
 ### W65C816
 

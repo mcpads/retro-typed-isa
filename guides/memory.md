@@ -106,6 +106,8 @@ must belong to the same logical CPU space.
 
 | Profile | Useful entry inputs | Address rules |
 | --- | --- | --- |
+| [V30 and V30MZ](banked-memory.md#v30-and-v30mz) | Complete words and DS, ES or SS | The segmented PC supplies CS. Compare both data and code on the 20-bit bus. |
+| [HuC6280](banked-memory.md#huc6280) | A, X, Y, S and MPR0–7 | Ordinary operands are logical. Use `verify_pages` to check bus permissions and instruction bytes after TAM. |
 | [SM83](../crates/program-analysis/tests/memory_policy.rs) | Individual byte registers and SP | Track both halves of a pair. The common query resolves stack bytes from SP. The existing `memory_accesses` query preserves symbolic stack locations. |
 | [Z80](../crates/program-analysis/tests/z80_memory.rs) | Byte registers, including both halves of IX or IY, and SP | Use `index_before` or `pair_before` for the incoming word. Ports stay unsupported. Use `with_repeats` for whole copies and searches. |
 | [MC68000](../crates/program-analysis/tests/m68000_memory.rs) | Physical address registers and four-byte data registers | Resolve A7 with `at.address_register`. MOVEM checks a contiguous range. MOVEP checks each transferred byte. Keep logical addresses and handle physical aliases separately. |

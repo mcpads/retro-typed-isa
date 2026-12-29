@@ -126,8 +126,9 @@ See [mapped transfer verification](../../verification/mapped-transfers.md).
 ## Scope
 
 Establish stable instruction bytes, uninterrupted execution and the
-actual address mapping. Device effects and dynamic bank changes are
-outside the model. `huc6280` enables the block constructor and its
-storage queries. It adds no `RegisterProfile` or whole-graph approval.
+actual address mapping. Device effects and dynamic bank changes during
+the transfer are outside the block model. Use the optional `huc6280`
+feature for [page windows and scalar graphs](banked-memory.md).
+Check whole HuC6280 blocks separately at their established entry mapping.
 
 See the [specification and verification domains](../../verification/repeats.md).

@@ -1,7 +1,7 @@
 # Symbolic checks of register and write contracts
 
 Run `verification/check.sh kani contracts` after [setup](README.md#run-the-checks).
-The command runs 25 harnesses in `program-analysis` with default profiles,
+The command runs 29 harnesses in `program-analysis` with default profiles,
 then three in `expected-write`. These checks exercise Rust implementation
 functions. The [Lean comparisons](contracts.md) cover separate end-to-end
 examples. Each bound below is part of the corresponding claim.
@@ -24,6 +24,10 @@ examples. Each bound below is part of the corresponding claim.
   A symbolic entry file and word check preservation of either witness.
 
 ## Obligations and calls
+
+See [stack and word contracts](call-obligations.md#symbolic-rust-checks)
+for repeated calls, stack reservations, overlapping word grants and the
+SH-4 callback predicate.
 
 See [slots and calls](paths.md#slot-effects-and-call-summaries) for the
 XORI, opaque resume and explicit summary checks.

@@ -15,6 +15,10 @@ and [CPU](condition-kani.md) implementations. Only
 | [Basic comparisons](compare/main.rs), [addresses](addresses.md), [conditions](conditions.md), [assembly](assembly.md), [analysis](analysis.md), [instruction effects](effects.md), [contracts](contracts.md) and [hooks](hooks.md) | The public Rust APIs agree with the executable Lean models on the generated cases. |
 | [Kani harnesses](kani/lib.rs) | The assertions hold on the Rust paths and input domains described below, including loop unwinding checks. |
 
+For worked examples of the separation between specifications and consumers,
+see [segment and page addresses](banked-memory.md) and
+[stack limits, placement and tracked writes](call-obligations.md).
+
 The Lean definitions are handwritten. Only the differential checks connect
 them to the Rust implementation. A successful run leaves the rest of the
 implementation, interpretation of the manuals, runtime inputs, memory maps

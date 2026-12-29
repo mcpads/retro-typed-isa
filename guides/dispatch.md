@@ -9,11 +9,17 @@ declare the aligned words, their effects at each return and the interface
 at each indirect site. The [callback example](../crates/program-analysis/examples/guarded_callback.rs)
 checks a pointer exchange and the argument passed on the nonzero branch.
 It rejects an overwrite in the branch slot. The callback remains an open
-dependency, so the proof gives no total stack bound.
+dependency. A [conditional stack limit](calls.md#check-a-stack-budget-and-write-sites)
+requires an explicit allowance for the site.
 
 For PSP use [the Allegrex word policy](calls.md#allegrex). A scalar LW
 can feed an ordinary BEQ immediately. Test the same register used by
 JALR and keep its value intact through the branch slot.
+
+For SH-4, pass explicit FPSCR precision and transfer size to
+`verify_sh4_with_words`. The [SH-4 cases](../crates/program-analysis/tests/sh4_words.rs)
+use a GPR MOV.L, TST of the register with itself, BT or BT/S to skip the
+zero case and JSR through that same register.
 
 ```sh
 cargo run --locked -p program-analysis --example guarded_callback

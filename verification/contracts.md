@@ -1,12 +1,12 @@
 # Checking register, call and write contracts
 
 Run `verification/check.sh contracts` from the repository root. It checks
-[the proofs](lean/Proofs.lean), then pipes [42,386 cases](lean/ContractCases.lean)
+[the proofs](lean/Proofs.lean), then pipes [43,330 cases](lean/ContractCases.lean)
 to the [Rust comparison](compare/contracts/main.rs). Rust independently
 enumerates the inputs in order. The [receiver](compare/rows.rs) checks
 the tag, arguments, result and end of input. Each row counts once even
 when several profiles or input permutations are checked. See the
-[26 Kani harnesses](contracts-kani.md) for symbolic Rust checks.
+[Kani harnesses](contracts-kani.md) for symbolic Rust checks.
 
 | Contract | Lean inputs | Rust comparison | Rows |
 | --- | --- | --- | ---: |
@@ -17,6 +17,9 @@ when several profiles or input permutations are checked. See the
 | Final image | [Image](lean/ContractInputs/Image.lean) | [Apply and audit](compare/contracts/image.rs) | 10,842 |
 | [PS1 cursors](loops.md#ps1) | [Cursor](lean/ContractInputs/Cursor.lean) | [Loops and buffers](compare/contracts/cursor.rs) | 780 |
 | [SM83 counted loops](loops.md#sm83) | [Counted](lean/ContractInputs/Counted.lean) | [Fills and copies](compare/contracts/counted.rs) | 16,340 |
+| [Stack limits](call-obligations.md#costs-and-proposed-peaks) | [CallLimits](lean/ContractInputs/CallLimits.lean) | [Peaks and proposals](compare/contracts/call_limits.rs) | 704 |
+| [Tracked stores](call-obligations.md#stores-versus-final-values) | [WordWrites](lean/ContractInputs/WordWrites.lean) | [Closed and open roots](compare/contracts/word_writes.rs) | 112 |
+| [Stack placement](call-obligations.md#storage) | [CallStorage](lean/ContractInputs/CallStorage.lean) | [Reserved bytes](compare/contracts/call_storage.rs) | 128 |
 
 ## Register facts
 
