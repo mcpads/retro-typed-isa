@@ -16,8 +16,10 @@ and [CPU](condition-kani.md) implementations. Only
 | [Kani harnesses](kani/lib.rs) | The assertions hold on the Rust paths and input domains described below, including loop unwinding checks. |
 
 For worked examples of the separation between specifications and consumers,
-see [segment and page addresses](banked-memory.md) and
-[stack limits, placement and tracked writes](call-obligations.md).
+see [segment and page addresses](banked-memory.md), [block transfers and page certificates](page-transfers.md),
+[segmented strings](segmented-strings.md), [PSX jump tables](dispatch-paths.md),
+[stack limits, placement and tracked writes](call-obligations.md) and
+[store aliases across calls](call-aliases.md).
 
 The Lean definitions are handwritten. Only the differential checks connect
 them to the Rust implementation. A successful run leaves the rest of the

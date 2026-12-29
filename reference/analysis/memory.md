@@ -7,7 +7,9 @@
 For Z80 and W65C816 repeat instructions and HuC6280 block transfers see
 [whole-instruction checks](repeats.md). Supply the first iteration
 directly or use `with_repeats` on Z80 and W65C816 to derive it from
-an independent graph entry.
+an independent graph entry. For V30 and V30MZ see
+[segmented strings](segmented-strings.md). For a HuC6280 transfer after
+TAM see [mapped blocks](banked-memory.md#blocks-after-tam).
 
 At the consumer layer, refine the existing memory accesses at a
 reachable graph index using the exact instruction form, analysis point

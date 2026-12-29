@@ -128,7 +128,7 @@ See [mapped transfer verification](../../verification/mapped-transfers.md).
 Establish stable instruction bytes, uninterrupted execution and the
 actual address mapping. Device effects and dynamic bank changes during
 the transfer are outside the block model. Use the optional `huc6280`
-feature for [page windows and scalar graphs](banked-memory.md).
-Check whole HuC6280 blocks separately at their established entry mapping.
+feature for [page windows and transfers after TAM](banked-memory.md#blocks-after-tam).
+For V30 and V30MZ see [segmented strings](segmented-strings.md).
 
 See the [specification and verification domains](../../verification/repeats.md).

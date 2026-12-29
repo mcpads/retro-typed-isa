@@ -21,7 +21,7 @@ and [V30MZ hardware §§3.4–3.5](https://www.renesas.com/en/document/lbr/v30mz
 | Other offsets crossing the segment end, including V30MZ | `Unsupported` |
 | Instruction encoding crossing either boundary | Image preparation fails because the encoding needs one contiguous span |
 | Missing address component | `Unresolved` |
-| Port, coprocessor command, repeat prefix or packed decimal string with a memory effect | `Unsupported` for that effect |
+| Port, coprocessor command, repeat prefix or packed decimal string with a memory effect | `Unsupported` in the scalar API. Use [segmented strings](segmented-strings.md) for supported repeats |
 
 The native crossing rule uses [scoped bus observations](../../verification/banked-memory.md#native-word-boundary).
 The direct AX form is excluded because a typed instruction can lose the
@@ -82,3 +82,38 @@ different maps. Use `verify_pages` for such sequences. Instruction fetch
 checks cover encoded bytes. Device mirrors, implicit bus cycles, DMA,
 prefetch, opaque exits, asynchronous execution and installation remain
 outside this check.
+
+## Blocks after TAM
+
+For TII, TDD, TAI, TIA and TIN the [page analysis](../../crates/program-analysis/src/memory/image/storage/pages.rs)
+treats the instruction as one graph point. The three temporary saves,
+all source and destination bytes, and three pulls each have an operand
+ordinal. A zero length field means 65,536 iterations. Apply the
+[block rules](repeats.md) under every incoming page choice. For each
+stack event include all possible S values paired with all MPR1 values.
+The payload can change a saved byte. S returns to its entry value and
+A, X and Y become unknown.
+
+`PagedAnalysis::accesses` groups alternatives by event. Its
+`MAX_TRANSFER_ACCESSES` limit counts retained block accesses across
+the report. A larger report fails with `TransferLimit`. The streaming
+`check_pages` has the same memory obligations and returns the ordinary
+register analysis without these lists. Neither method checks the value
+of copied data. To diagnose a particular possible overlap under a fixed
+mapping, use the [dependency checks](repeats.md#storage-mirrors).
+
+## Page certificates
+
+A [`PageCertificate`](../../crates/program-analysis/src/memory/image/storage/pages/certificate.rs)
+proposes one state **before** each point in structural discovery order.
+Each of A, X, Y, S and the eight MPRs has its own nonempty, sorted,
+duplicate-free byte set or `None` for unknown. An unknown input or
+result requires an unknown cell, even if an explicit list has 256 values.
+
+`check_page_certificate` reconstructs the graph from the original code
+and checks every entry fact and every internal edge, including both
+branch arms and loop arrivals. A successor may have extra values.
+Every proposed arrival must still pass the fetch, operand and protection
+checks above. The proof uses the same local memory expressions and
+permissions as the ordinary check. It carries no trusted worklist output,
+edge list or authorization. See [verification scope](../../verification/page-transfers.md).

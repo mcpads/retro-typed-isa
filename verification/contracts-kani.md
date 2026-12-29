@@ -1,7 +1,7 @@
 # Symbolic checks of register and write contracts
 
 Run `verification/check.sh kani contracts` after [setup](README.md#run-the-checks).
-The command runs 29 harnesses in `program-analysis` with default profiles,
+The command runs 33 harnesses in `program-analysis` with default profiles,
 then three in `expected-write`. These checks exercise Rust implementation
 functions. The [Lean comparisons](contracts.md) cover separate end-to-end
 examples. Each bound below is part of the corresponding claim.
@@ -25,6 +25,8 @@ examples. Each bound below is part of the corresponding claim.
 
 ## Obligations and calls
 
+- [Store aliases](call-aliases.md) checks word merge lanes and union
+  membership for two observations at a store site.
 See [stack and word contracts](call-obligations.md#symbolic-rust-checks)
 for repeated calls, stack reservations, overlapping word grants and the
 SH-4 callback predicate.
@@ -50,6 +52,8 @@ XORI, opaque resume and explicit summary checks.
 
 ## Dispatch and image ownership
 
+- [PSX paths](dispatch-paths.md) covers paired paths with slots and the
+  register changes spanning a load, jump and jump slot.
 - [PS1 and Z80](../crates/program-analysis/src/dispatch/proofs.rs) use
   an arbitrary u32 selector with three destinations and a fallback, and
   every pair of bytes for CP carry and zero. The [PS1 guard](conditions.md#ps1-dispatch)

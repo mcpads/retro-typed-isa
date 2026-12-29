@@ -16,6 +16,8 @@ comparisons exercise the collections and graph traversal.
 The [ten segment and page harnesses](banked-memory.md) use `v30mz` and
 `huc6280` in addition to the default profiles. They check address arithmetic,
 register widths, page selection and a two-predecessor fetch.
+Three more cover [HuC6280 block and certificate rules](page-transfers.md).
+Six cover [V30 string addresses, outcomes and branches](segmented-strings.md#symbolic-rust-checks).
 
 See [guarded paths](guarded-paths.md) for status masks, SH slot selection and ARM carry-dependent addresses.
 See [Thumb branches and ARM arithmetic](arm-results.md#symbolic-rust-checks) for four harnesses and the restricted long multiplier domain.

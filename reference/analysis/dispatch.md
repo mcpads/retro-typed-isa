@@ -59,3 +59,36 @@ This establishes a finite mapping at a particular guard. It neither
 proves which selector occurs nor closes an indirect exit in ordinary
 flow, liveness or the function policy. No other profile, encoding,
 instruction semantics or coverage denominator changes.
+
+## PSX return paths
+
+[`PsxTable::verify_paths`](../../crates/program-analysis/src/dispatch/paths.rs)
+rechecks the local guard and table, then verifies a single-entry leaf.
+The BEQ slot leads to the lookup and default. The JR slot leads to
+the verified row destinations. Slots can change the values seen at a
+destination. They cannot change a previously sampled transfer target.
+Each repeated destination is checked with every corresponding input.
+An out-of-range selector stays unknown on the default path.
+
+- Bind each known entry GPR once, excluding zero and the selector.
+  RA, SP and any additional preserved registers must remain unwritten.
+  Each required result must be known after every JR ra slot.
+- Grant the individual four-byte table reads, any guard-slot store
+  through a known SP and all reachable arm accesses. Protect the whole
+  image, including the table. Supply stable storage windows for mirrored
+  views. Omitting the windows assumes distinct logical bytes have distinct
+  backing storage.
+- Every instruction must be covered and have a structural path to a
+  return. Check both arms of ordinary conditional branches. Reject entry
+  into a slot, reentry into the prefix, detached code, calls, other
+  unresolved exits, stale reads and loads pending at return.
+- `successors` gives sorted distinct PCs. `dispatch().cases()` retains
+  selector order and multiplicity. `live_in(r, out)` reports possible
+  demand for the **visible** register before each instruction. A pending
+  load can supply a later use even when the old value is dead. A forwarded
+  merge can consume the pending result. A ready arrival at a shared PC
+  can still require the old register there.
+
+The result belongs to this inventory only. Loops with exits are possible.
+Termination, exception handling, outside writers and secondary entries
+remain caller obligations. See the [slot and path models](../../verification/dispatch-paths.md).

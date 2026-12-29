@@ -22,6 +22,10 @@ and [guarded repeat](../reference/analysis/guarded-repeats.md) formats
 permit conservative supersets. The [call checker](../reference/analysis/frames.md#check-a-proposed-bound)
 requires an exact structural maximum, including the cost of every suspended call.
 
+For HuC6280, [page certificates](banked-memory.md#blocks-and-page-certificates)
+are checked directly against a prepared image, independent entry values,
+the initial page map and separate logical and bus policies.
+
 ## Check one image entry
 
 Call `image.check_certificate(&entry, &cert, &policy)?` on a

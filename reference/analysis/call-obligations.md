@@ -99,3 +99,26 @@ unresolved pointers and physical aliases. Supply accurate words, code,
 literals and stack placement, check all other stores and exclude
 interference. No claim covers time after an approved exit, hardware
 behavior, asynchronous writers or termination.
+
+## Map all stores
+
+For PSX, Allegrex, SH-2 and SH-4,
+[`Proof::verify_store_aliases`](../../crates/program-analysis/src/calls/aliases.rs)
+requires a closed root and the same `StackPlacement` and depth limit as
+the stack check. It applies that placement to each non-stack store in
+the root and all reachable definitions, including slots. It accepts a
+proof made with or without word tracking.
+
+Each possible CPU byte must have a storage identity. Check it against
+the complete fixed inventory, the stack reservation and additional
+protections. The sole exception is a `Permit::Word` store of exactly its
+own tracked word through its declared address. Additional protection
+still wins. A missing bound or mapping fails. Stores may overlap other
+ordinary stores. Repeated visits may contribute several ranges, and
+a conservative range can include gaps between possible values.
+
+`verify_words_untouched_mapped` applies this check and the tracked
+no-write obligation to the same root. The original permission callback
+still controls access. A writable alias cannot justify a change to a
+protected byte. The result assumes correct input ranges, stable storage
+identities and normal completion. See [model and cases](../../verification/call-aliases.md).

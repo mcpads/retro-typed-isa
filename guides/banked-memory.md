@@ -29,6 +29,31 @@ cargo run --locked -p program-analysis --no-default-features --features v30 --ex
 cargo test --locked -p program-analysis --no-default-features --features v30mz --test v30_memory
 ```
 
+## V30 strings
+
+Use [`memory::strings::Repeat`](../crates/program-analysis/src/memory/strings.rs)
+for a single repeated instruction. Call `v30` or `v30mz` with the state
+before iteration zero. Provide CX and, when it is nonzero, DF and the
+required segment and index registers. Inspect `lengths()`, `exit(n)` and
+`events()`. In the [MOVSW example](../crates/program-analysis/examples/checked_v30_strings.rs),
+`verify_memory` passes and `first_dependency()` finds a previous write
+to the high byte of a later read.
+
+To check subsequent instructions, use
+`image.verify_strings(entry, &locations, &inputs, direction, &policy)`
+on a prepared image. Pass `Some(Direction::Forward)` for known clear DF,
+`Some(Direction::Backward)` for set DF or `None` for both. Track CX, SI,
+DI and the segment registers you use. The [scan example](../crates/program-analysis/examples/checked_v30_string_graph.rs)
+sets DF in the code and checks a store after JCXZ. Inspect `plans(i)`,
+`branch_taken(i)` and `values_before(i, &location)` by graph index.
+The [string reference](../reference/analysis/segmented-strings.md)
+covers mapped writes, multiple entries and exit checks.
+
+```sh
+cargo run --locked -p program-analysis --no-default-features --features v30 --example checked_v30_strings
+cargo run --locked -p program-analysis --no-default-features --features v30 --example checked_v30_string_graph
+```
+
 ## HuC6280
 
 [The placed image](../crates/program-analysis/examples/checked_paged_image.rs)
@@ -60,3 +85,25 @@ cargo run --locked -p program-analysis --no-default-features --features huc6280 
 The CPU bus is the last layer checked by `verify_pages`. Establish
 cartridge mapping, device permissions, external exits, interrupt isolation
 and the actual installed bytes separately.
+
+## Blocks and page certificates
+
+For a block inside the image, supply S and include both logical and bus
+grants for the temporary stack bytes. In the [TAM and TII example](../crates/program-analysis/examples/checked_paged_transfer.rs)
+the final write at `$a001` hits a protected byte with bank 7 and avoids
+it with bank 6. Use `check_pages` when you only need the verified register
+analysis and want to stream a large transfer.
+
+To check an independent proposal, build one `PageClaim` per incoming
+graph point and pass `PageCertificate { states }` to
+`image.check_page_certificate(entry, &registers, pages, &logical, &bus, &proposal)`.
+The [hand-written proposal](../crates/program-analysis/examples/checked_page_certificate.rs)
+shows a missing successor and an extra bank that needs another grant.
+For a starting proposal, export `report.certificate()` from `verify_pages`
+or use `PageCertificate::from_analysis(&analysis)` after `check_pages`.
+Keep the original entry and policies when [rechecking](../reference/analysis/banked-memory.md#page-certificates).
+
+```sh
+cargo run --locked -p program-analysis --no-default-features --features huc6280 --example checked_paged_transfer
+cargo run --locked -p program-analysis --no-default-features --features huc6280 --example checked_page_certificate
+```

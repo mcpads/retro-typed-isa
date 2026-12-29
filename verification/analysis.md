@@ -7,7 +7,7 @@ the inputs independently, checks the tag and all input and result fields,
 then requires end of input. Each line has the form
 `tag input ... | result ...`. Both the basic and analysis streams use
 the [documented limit of 256](../reference/analysis/registers.md#finite-alternatives)
-directly in [Lean](lean/Proofs/Choices.lean). The fixtures currently give 233,115 comparisons.
+directly in [Lean](lean/Proofs/Choices.lean). The fixtures currently give 234,998 comparisons.
 See [Kani domains](analysis-kani.md) for checks on symbolic Rust inputs.
 [Contract comparisons](contracts.md) extend this work to register joins,
 write obligations, function interfaces, dispatch and image resizing.
@@ -26,6 +26,11 @@ updates, permissions and decisions across delay slots.
 [Stack reservations](stack-storage.md) add 41 cases for concrete pointers and aliases.
 [V30 and V30MZ segments and HuC6280 pages](banked-memory.md) add 1,234
 cases for bus bytes, transfer windows, fetch stability and data permissions.
+[Transfers and page certificates](page-transfers.md) add 204 cases.
+[Segmented strings](segmented-strings.md) add 1,068 cases for REP,
+continuations and comparison flags.
+[PSX jump table paths](dispatch-paths.md) add 611 cases for successors,
+register demand, memory checks and return conditions.
 [Counted branches](counted-branches.md) add 136 cases for branch outcomes and updated counters.
 [Independent entry checks](entry-checks.md) add 84 cases for whole repeats, conditional memory and exact exit declarations.
 [Call certificates](call-certificates.md) add 45 cases for independent peak and rank proposals.

@@ -44,10 +44,19 @@ or the `graph` in a word proof. See [the exact rules](../reference/analysis/call
    check the exact store sites with `verify_word_writes` or forbid writes
    to a subset with `verify_words_untouched`. The [restoring return slot](../crates/program-analysis/examples/checked_word_writes.rs)
    leaves the value unchanged after two stores.
+4. To [check storage aliases](../reference/analysis/call-obligations.md#map-all-stores),
+   call `proof.verify_store_aliases(root, limit, placement)`. Inspect
+   `stores` for the callee, instruction PC and possible CPU bytes. Use
+   `verify_words_untouched_mapped(root, &words, limit, placement)` when
+   even a permitted store to one of the words would violate the contract.
+   In the [PSX mirror example](../crates/program-analysis/examples/checked_call_aliases.rs)
+   a return-slot store at `0x1700` can change the tracked word at `0x700`.
+   Moving its backing to `0x703` still overlaps by one byte.
 
 ```sh
 cargo run --locked -p program-analysis --example checked_call_limits
 cargo run --locked -p program-analysis --example checked_word_writes
+cargo run --locked -p program-analysis --example checked_call_aliases
 ```
 
 ### Allegrex

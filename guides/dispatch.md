@@ -34,6 +34,23 @@ It checks the address selected by each input and compares each stored
 destination with the expected row. You can check the destination blocks
 separately. Ordinary flow analysis still leaves the indirect exit open.
 
+For a [leaf routine with returns](../reference/analysis/dispatch.md#psx-return-paths),
+put the same five inputs in `PsxTable`. Supply the remaining instructions
+once, including the default and each return slot. In `PsxPathContract`
+set the entry constants, registers to preserve, required return values,
+data permissions and any storage windows. Include every table read.
+
+Call `table.verify_paths(&arms, &contract)`. In the
+[example](../crates/program-analysis/examples/checked_psx_paths.rs),
+both selectors jump to the same store, but only one can reach byte 519.
+Inspect `dispatch().cases()` for both rows and `successors(24)` for the
+distinct destinations after the JR slot. Use `live_in(R::V0, true)` to
+locate instructions where the caller needs the incoming result.
+
+```sh
+cargo run --locked -p program-analysis --no-default-features --features psx-r3000a --example checked_psx_paths
+```
+
 ## MC68000 indexed longwords
 
 For [MC68000 indexed loads](../reference/analysis/dispatch.md#mc68000-indexed-longwords),

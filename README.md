@@ -18,7 +18,7 @@ processors outside that profile.
 Start with [the API guide](API.md) for runnable examples and diagnostics.
 To use the crates in your own tool, [set up a Cargo project](guides/setup.md)
 and [select CPU features](guides/setup.md#select-cpu-profiles-for-program-analysis)
-for `program-analysis`. Its default build includes every supported CPU.
+for `program-analysis`. Enable `huc6280` and `v30mz` explicitly when needed.
 
 | Question | Reference |
 | --- | --- |

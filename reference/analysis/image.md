@@ -25,6 +25,10 @@ fetches after TAM. A fixed map rejects mapping changes in its inventory.
 
 ## Whole repeat instructions
 
+Use [`verify_strings`](segmented-strings.md) for V30 and V30MZ and
+[`verify_pages`](banked-memory.md#blocks-after-tam) for HuC6280 blocks.
+Both keep the complete placed inventory protected.
+
 For Z80 or W65C816, `PreparedImage::verify_repeats(entry, locations,
 inputs, policy)` checks [complete repeats](repeats.md#whole-instructions-in-a-graph)
 and their ordinary successors. Every write must respect all fixed spans,

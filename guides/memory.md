@@ -106,7 +106,7 @@ must belong to the same logical CPU space.
 
 | Profile | Useful entry inputs | Address rules |
 | --- | --- | --- |
-| [V30 and V30MZ](banked-memory.md#v30-and-v30mz) | Complete words and DS, ES or SS | The segmented PC supplies CS. Compare both data and code on the 20-bit bus. |
+| [V30 and V30MZ](banked-memory.md#v30-and-v30mz) | Complete words and DS, ES or SS | The segmented PC supplies CS. Compare code and data on the 20-bit bus. Use [`verify_strings`](banked-memory.md#v30-strings) for REP. |
 | [HuC6280](banked-memory.md#huc6280) | A, X, Y, S and MPR0–7 | Ordinary operands are logical. Use `verify_pages` to check bus permissions and instruction bytes after TAM. |
 | [SM83](../crates/program-analysis/tests/memory_policy.rs) | Individual byte registers and SP | Track both halves of a pair. The common query resolves stack bytes from SP. The existing `memory_accesses` query preserves symbolic stack locations. |
 | [Z80](../crates/program-analysis/tests/z80_memory.rs) | Byte registers, including both halves of IX or IY, and SP | Use `index_before` or `pair_before` for the incoming word. Ports stay unsupported. Use `with_repeats` for whole copies and searches. |
