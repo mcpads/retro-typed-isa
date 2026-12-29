@@ -25,3 +25,4 @@ def main : IO Unit := do
   countedBranches
   entryChecks
   callCertificates
+  graphCertificates

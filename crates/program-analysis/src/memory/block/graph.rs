@@ -11,7 +11,9 @@ use std::{
 };
 use typed_isa_core::{AccessKind, LocatedPoint};
 
+mod certificate;
 mod cpu;
+pub use certificate::{RepeatCertificate, RepeatState};
 
 /// Profiles with whole-instruction exits and no pending delay results.
 /// The implementation is sealed to the supported Z80 and W65C816 profiles.

@@ -27,6 +27,7 @@ import Proofs.FlagTests
 import Proofs.Flow
 import Proofs.Frame
 import Proofs.Gaps
+import Proofs.GraphCertificates
 import Proofs.Guard
 import Proofs.GuardedImage
 import Proofs.GuardedPaths

@@ -23,6 +23,8 @@ pub(crate) mod arm_guard;
 pub use arm_guard::ArmPredicates;
 #[cfg(any(feature = "z80", feature = "w65c816", feature = "huc6280"))]
 pub mod block;
+mod certificate;
+pub use certificate::CertificateError;
 mod cases;
 pub use cases::MemoryCases;
 mod image;

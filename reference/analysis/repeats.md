@@ -81,6 +81,18 @@ collapse to the constants on which they agree. Lost precision can prevent
 a later access from resolving. No exit is discarded to fit the limit.
 See [repeat graph verification](../../verification/repeat-graphs.md).
 
+### Check a proposed invariant
+
+For a whole-instruction graph `r`, export `let cert = r.certificate();`
+and call `cert.check(r.ordinary(), &policy)?`. A `RepeatCertificate`
+stores `states[i]` for graph index `i`. Each `RepeatState` is one
+correlated assignment in the tracked-location order. A value of `None`
+admits every word. The checker rederives all memory operations and
+continuations. It accepts conservative widening only if every proposed
+state still passes. A long search requires an arrival that covers all
+written registers as unknown. The error uses original instruction indices.
+See [proof obligations](../../verification/graph-certificates.md).
+
 ## Storage mirrors
 
 Supply [fixed storage windows](image.md#storage-aliases) when different
