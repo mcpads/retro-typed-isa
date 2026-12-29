@@ -27,12 +27,18 @@ mod certificate;
 pub use certificate::CertificateError;
 mod cases;
 pub use cases::MemoryCases;
+#[cfg(feature = "huc6280")]
+pub mod huc6280;
+#[cfg(feature = "huc6280")]
+mod hudson;
 mod image;
 #[cfg(feature = "m68000")]
 pub mod m68000;
 mod policy;
 #[cfg(feature = "rp2a03")]
 mod rp2a03;
+#[cfg(feature = "v30")]
+mod v30;
 #[cfg(feature = "w65c816")]
 mod w65c816;
 #[cfg(feature = "z80")]
@@ -44,6 +50,8 @@ pub use image::{
     MappedError, MappedImage, OutputError, PreparedImage, StorageError, StorageTarget,
     StorageWindow,
 };
+#[cfg(feature = "huc6280")]
+pub use image::{PageAccess, PageImageError, PagedAnalysis};
 pub use policy::{Policy, Reason, StridedViolation, Violation};
 
 /// One contiguous portion of an architectural memory access. A wrapped
@@ -58,7 +66,20 @@ pub struct Operand<'a, L> {
 }
 
 /// A profile that can enumerate every memory operand, including unknowns.
+#[cfg_attr(feature = "v30", doc = concat!(
+    "\n# V30 code and data in different segments\n\n```rust\n",
+    include_str!("../examples/checked_v30_memory.rs"), "\n```"
+))]
 pub trait MemoryProfile: RegisterProfile {
+    /// Whether this instruction can change the profile's logical-to-bus
+    /// mapping. Fixed storage windows cannot follow such a change. Device
+    /// state outside the ISA (for example a cartridge latch) remains an
+    /// assumption of the caller.
+    #[cfg(feature = "huc6280")]
+    fn changes_mapping(_instruction: &Self::Instruction) -> bool {
+        false
+    }
+
     /// Resolve an instruction in graph order. Return None only for an
     /// absent index. Preserve repeated, conditional and implicit accesses.
     fn operands(
@@ -95,9 +116,11 @@ impl<S: MemoryProfile> RegisterAnalysis<S> {
 #[cfg(any(
     feature = "allegrex",
     feature = "arm7tdmi",
+    feature = "huc6280",
     feature = "psx-r3000a",
     feature = "rp2a03",
     feature = "sm83",
+    feature = "v30",
     feature = "w65c816",
     feature = "z80"
 ))]
@@ -211,9 +234,11 @@ impl MemoryProfile for psx_r3000a::PsxR3000A {
 #[cfg(any(
     feature = "allegrex",
     feature = "arm7tdmi",
+    feature = "huc6280",
     feature = "psx-r3000a",
     feature = "rp2a03",
     feature = "sm83",
+    feature = "v30",
     feature = "w65c816",
     feature = "z80"
 ))]

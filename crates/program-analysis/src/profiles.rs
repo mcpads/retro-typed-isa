@@ -13,6 +13,8 @@ pub(crate) mod arm;
     feature = "w65c816"
 ))]
 pub(crate) mod compare_flags;
+#[cfg(feature = "huc6280")]
+mod huc6280;
 #[cfg(feature = "m68000")]
 pub(crate) mod m68000;
 #[cfg(feature = "rp2a03")]
@@ -53,7 +55,7 @@ use psx_r3000a as p;
 #[cfg(feature = "sh2")]
 use sh2 as h;
 #[cfg(feature = "v30")]
-mod v30;
+pub(crate) mod v30;
 #[cfg(feature = "w65c816")]
 mod w65c816;
 

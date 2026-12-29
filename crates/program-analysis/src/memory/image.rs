@@ -43,6 +43,8 @@ mod variants;
 pub use completion::{AllowedExit, CompletionError, ImageContract};
 pub use entries::{EntryErrors, EntryReport, ExitSite, ImageEntry};
 pub use output::OutputError;
+#[cfg(feature = "huc6280")]
+pub use storage::pages::{PageAccess, PageImageError, PagedAnalysis};
 pub use storage::{MappedError, MappedImage, StorageError, StorageTarget, StorageWindow};
 
 /// A code location in the logical byte space used for data permissions.

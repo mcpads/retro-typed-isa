@@ -58,6 +58,16 @@ pub(super) struct Piece {
 }
 
 impl Piece {
+    #[cfg(feature = "huc6280")]
+    pub(super) fn bus(logical: u32, bus: ByteSpan) -> Self {
+        Self {
+            space: 0,
+            first: bus.first(),
+            last: bus.last(),
+            logical,
+        }
+    }
+
     pub(super) fn start(self) -> (u32, u32) {
         (self.space, self.first)
     }

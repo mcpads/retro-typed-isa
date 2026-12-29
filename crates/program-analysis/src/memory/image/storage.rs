@@ -7,6 +7,8 @@ use std::hash::Hash;
 
 #[cfg(any(feature = "z80", feature = "w65c816", feature = "huc6280"))]
 mod blocks;
+#[cfg(feature = "huc6280")]
+pub(super) mod pages;
 #[cfg(any(
     feature = "arm7tdmi",
     feature = "m68000",
@@ -32,6 +34,10 @@ pub struct StorageWindow {
 /// A map cannot establish the identity of all protected bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum StorageError {
+    /// A supplied instruction can change the CPU mapping during execution.
+    #[cfg(feature = "huc6280")]
+    #[error("input {0} can change the fixed mapping")]
+    MappingChange(usize),
     /// Two windows claim the same logical byte.
     #[error(transparent)]
     Windows(#[from] crate::bounds::Error),
@@ -144,7 +150,21 @@ impl<S: MemoryProfile> PreparedImage<'_, S> {
     /// caller-declared storage. Each protected byte and each reachable
     /// write needs a mapping. Read permissions remain in logical space.
     /// Exceptions apply only to writes at their declared logical addresses.
+    /// The fixed map must hold throughout. On HuC6280, any nonempty TAM
+    /// in the inventory is rejected, even if unreachable.
     pub fn map_storage<'a>(
+        &'a self,
+        windows: &[StorageWindow],
+        policy: &Policy<'a>,
+    ) -> Result<MappedImage<'a, S>, StorageError> {
+        #[cfg(feature = "huc6280")]
+        if let Some(input) = self.code.iter().position(|(_, i)| S::changes_mapping(i)) {
+            return Err(StorageError::MappingChange(input));
+        }
+        self.map_inventory(windows, policy)
+    }
+
+    fn map_inventory<'a>(
         &'a self,
         windows: &[StorageWindow],
         policy: &Policy<'a>,

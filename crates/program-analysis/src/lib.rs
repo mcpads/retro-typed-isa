@@ -6,9 +6,9 @@
 //! Use [RegisterAnalysis] for reaching writes, [verify_value_paths] to
 //! enforce a condition along paths, [alignment] for effective addresses,
 //! [bounds] for object layout and [memory::Policy] for permitted reads
-//! and writes at reachable instructions. CPU features are additive. Defaults
-//! include every profile. Select `arm7tdmi` with default features disabled
-//! for ARM7TDMI analysis in both ARM and Thumb state.
+//! and writes at reachable instructions. CPU features are additive.
+//! Enable `huc6280` or `v30mz` explicitly. Select `arm7tdmi` with default
+//! features disabled for ARM7TDMI analysis in both ARM and Thumb state.
 #![cfg_attr(
     feature = "psx-r3000a",
     doc = "\nSee [pending_load] for a load across a PSX branch slot."

@@ -86,11 +86,11 @@ hooks = [
     "dep:checked-replacement", "dep:checked-trampoline", "dep:z80", "dep:v30",
     "dep:w65c816", "w65c816/expected-write", "dep:expected-write", "dep:sh2", "dep:psx-r3000a",
 ]
-contracts = ["analysis", "program-analysis/v30", "dep:expected-write"]
+contracts = ["analysis", "dep:expected-write"]
 analysis = [
     "profiles", "program-analysis/arm946e-s", "program-analysis/m68000",
     "program-analysis/sm83", "program-analysis/z80", "program-analysis/rp2a03",
-    "program-analysis/w65c816", "program-analysis/huc6280",
+    "program-analysis/w65c816", "program-analysis/huc6280", "program-analysis/v30mz",
 ]
 codecs = [
     "dep:allegrex", "dep:arm7tdmi", "dep:psx-r3000a", "dep:rp2a03",

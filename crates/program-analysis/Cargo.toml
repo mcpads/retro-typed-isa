@@ -18,7 +18,7 @@ allegrex = ["dep:allegrex"]
 arm7tdmi = ["dep:arm7tdmi"]
 # This profile inherits the base ARMv4T types and instruction model.
 arm946e-s = ["dep:arm946e-s", "arm7tdmi"]
-# Whole-instruction block plans only. Keep the default graph unchanged.
+# Optional CPU profiles keep the default dependency graph unchanged.
 huc6280 = ["dep:huc6280"]
 m68000 = ["dep:m68000"]
 psx-r3000a = ["dep:psx-r3000a"]
@@ -27,6 +27,7 @@ sh2 = ["dep:sh2"]
 sh4 = ["dep:sh4"]
 sm83 = ["dep:sm83"]
 v30 = ["dep:v30"]
+v30mz = ["v30", "dep:v30mz"]
 w65c816 = ["dep:w65c816"]
 z80 = ["dep:z80"]
 
@@ -43,6 +44,7 @@ psx-r3000a = { path = "../psx-r3000a", optional = true }
 sh2 = { path = "../sh2", optional = true }
 sh4 = { path = "../sh4", optional = true }
 v30 = { path = "../v30", optional = true }
+v30mz = { path = "../v30mz", optional = true }
 w65c816 = { path = "../w65c816", optional = true }
 z80 = { path = "../z80", optional = true }
 thiserror.workspace = true
@@ -121,6 +123,14 @@ name = "checked_guarded_repeat"
 required-features = ["z80"]
 
 [[example]]
+name = "checked_huc6280_pages"
+required-features = ["huc6280"]
+
+[[example]]
+name = "checked_paged_image"
+required-features = ["huc6280"]
+
+[[example]]
 name = "checked_memory"
 required-features = ["psx-r3000a"]
 
@@ -191,6 +201,10 @@ required-features = ["arm7tdmi"]
 [[example]]
 name = "checked_thumb_guards"
 required-features = ["arm7tdmi"]
+
+[[example]]
+name = "checked_v30_memory"
+required-features = ["v30"]
 
 [[example]]
 name = "checked_z80_memory"
@@ -339,6 +353,18 @@ required-features = ["psx-r3000a", "sh2"]
 [[test]]
 name = "handler_paths"
 required-features = ["arm7tdmi", "sh2", "sh4", "sm83"]
+
+[[test]]
+name = "huc6280_operands"
+required-features = ["huc6280"]
+
+[[test]]
+name = "huc6280_pages"
+required-features = ["huc6280"]
+
+[[test]]
+name = "huc6280_image"
+required-features = ["huc6280"]
 
 [[test]]
 name = "image_completion"
@@ -518,6 +544,10 @@ required-features = ["arm7tdmi"]
 
 [[test]]
 name = "v30"
+required-features = ["v30"]
+
+[[test]]
+name = "v30_memory"
 required-features = ["v30"]
 
 [[test]]
