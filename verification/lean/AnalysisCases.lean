@@ -42,3 +42,4 @@ def main : IO Unit := do
   SegmentStrings.cases
   StringPaths.cases
   StringFlags.cases
+  DispatchPaths.cases

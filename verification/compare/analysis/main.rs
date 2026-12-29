@@ -9,6 +9,7 @@ mod calls;
 mod compare_flags;
 mod conditions;
 mod counted_branches;
+mod dispatch_paths;
 mod entry_checks;
 mod flow;
 mod graph_certificates;
@@ -84,6 +85,7 @@ fn main() {
     segment_strings::compare(&mut rows);
     string_paths::compare(&mut rows);
     string_flags::compare(&mut rows);
+    dispatch_paths::compare(&mut rows);
     rows.finish("analysis");
 }
 

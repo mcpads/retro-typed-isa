@@ -111,6 +111,10 @@ name = "checked_field_routes"
 required-features = ["sh4"]
 
 [[example]]
+name = "checked_psx_paths"
+required-features = ["psx-r3000a"]
+
+[[example]]
 name = "checked_image"
 required-features = ["sh4"]
 
@@ -349,6 +353,10 @@ required-features = ["psx-r3000a"]
 [[test]]
 name = "dataflow"
 required-features = ["psx-r3000a", "sh2", "v30", "w65c816"]
+
+[[test]]
+name = "dispatch_paths"
+required-features = ["psx-r3000a"]
 
 [[test]]
 name = "dispatch"

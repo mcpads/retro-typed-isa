@@ -5,12 +5,16 @@
 mod choice;
 #[cfg(feature = "m68000")]
 mod mc68000;
+#[cfg(feature = "psx-r3000a")]
+mod paths;
 #[cfg(feature = "z80")]
 mod z80;
 #[cfg(feature = "sh2")]
 pub use choice::{Sh2ChoiceError, Sh2LongwordChoice};
 #[cfg(feature = "m68000")]
 pub use mc68000::{M68000TableError, M68000WordTable};
+#[cfg(feature = "psx-r3000a")]
+pub use paths::{PsxPathContract, PsxPathError, PsxPaths, PsxTable};
 #[cfg(feature = "z80")]
 pub use z80::{Z80ByteRoutes, Z80RouteError, Z80RouteExit};
 

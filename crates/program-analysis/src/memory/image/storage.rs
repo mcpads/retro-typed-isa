@@ -274,6 +274,22 @@ impl<S: MemoryProfile> MappedImage<'_, S> {
         )
     }
 
+    // A dispatch prefix has a proved logical address on each arm. Reuse
+    // both levels of write protection without relaxing ordinary graph checks.
+    #[cfg(feature = "psx-r3000a")]
+    pub(crate) fn check_dispatch_store(
+        &self,
+        input: usize,
+        bytes: ByteSpan,
+    ) -> Result<(), MappedError<S::SemanticError>>
+    where
+        S::CodeLocation: Hash,
+        S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
+    {
+        self.image
+            .protect_writes(|i, op, b| self.check_alias(i, op, b))(input, 0, bytes)
+    }
+
     pub(super) fn check_alias(
         &self,
         input: usize,
