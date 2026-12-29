@@ -4,10 +4,11 @@ Start from the instruction tables. [SH-2 §6](https://www.renesas.com/en/documen
 and [SH-4 §9](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=255)
 compare Rn against Rm. GE/GT use signed order and HS/HI unsigned
 order. STR tests corresponding bytes. EQ sign extends the immediate,
-TST zero extends it. [BT/S and BF/S](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=251)
+[TST](https://www.renesas.com/en/document/mas/sh-1sh-2sh-dsp-software-manual#page=280) zero extends it. [BT/S and BF/S](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=251)
 read T before the slot and execute it on either outcome.
 
-For [6502 CMP, CPX and CPY](https://www.masswerk.at/6502/6502_instruction_set.html#CMP)
+For [MOS CMP §4.2.1](https://www.bitsavers.org/components/mosTechnology/6500-50A_MCS6500pgmManJan76.pdf#page=56),
+[CPX and CPY §§7.8–7.9](https://www.bitsavers.org/components/mosTechnology/6500-50A_MCS6500pgmManJan76.pdf#page=113)
 and [W65C816 table 5-5](https://www.westerndesigncenter.com/wdc/documentation/w65c816s.pdf#page=32)
 use register minus operand, with no carry input. C indicates no borrow,
 Z equality and N the high bit of the reduced difference. V survives the
@@ -32,6 +33,11 @@ independently. Run `verification/check.sh analysis`.
   SETT, CLRT and four branch opcodes on SH-2 and all four SH-4 PR/SZ
   profiles. Observe the incoming T, decision and outgoing T, using CLRT
   in the BT/S slot and SETT in the BF/S slot.
+
+[Kani](analysis-kani.md) checks the production register transfers and
+branch selectors on symbolic operands. The public graph checks above
+also cover the placement, decoding, flag writes and slot ordering.
+SH-4 inputs use explicit physical registers in both checks.
 
 The [regression tests](../crates/program-analysis/tests/compare_flags.rs)
 check untracked inputs, overwrites, ambiguous joins, operand width,

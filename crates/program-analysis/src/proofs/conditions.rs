@@ -1,6 +1,14 @@
 //! Exact decisions over partial flags. Bit i of a set is a complete
 //! assignment i = 8*N + 4*Z + 2*C + V. P/V occupies V on the Z80.
 //! Select all compatible assignments before consulting the condition.
+#[cfg(any(
+    feature = "sh2",
+    feature = "sh4",
+    feature = "rp2a03",
+    feature = "w65c816"
+))]
+mod compare_flags;
+#[cfg(any(feature = "m68000", feature = "z80"))]
 use crate::RegisterProfile;
 
 const N: u16 = 0xff00;
