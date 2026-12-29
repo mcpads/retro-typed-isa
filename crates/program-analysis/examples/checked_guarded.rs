@@ -41,6 +41,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             assert_eq!(paths.executes(1), Some(false));
             assert_eq!(paths.values_before(2, &reg(1)), Some(vec![base]));
             paths.verify_memory(&only_first)?;
+            paths.certificate().check(&facts, &only_first)?;
         } else {
             // Unknown R0 makes the second load address possible. Even
             // with both loads permitted, the conditional store needs a grant.
@@ -51,7 +52,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 readable: &both,
                 ..only_first
             };
-            paths.verify_memory(&allowed)?;
+            let certificate = paths.certificate();
+            certificate.check(&facts, &allowed)?;
+            assert!(certificate.check(&facts, &only_first).is_err());
             assert!(
                 paths
                     .verify_memory(&Policy {

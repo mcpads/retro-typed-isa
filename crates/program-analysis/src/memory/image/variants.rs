@@ -26,7 +26,7 @@ macro_rules! variant {
                 policy: &Policy<'_>,
             ) -> Result<EntryReport<S, $analysis<S>>, EntryErrors<ImageError<S::SemanticError>>>
             {
-                EntryReport::check(self.code.len(), entries, |e| {
+                EntryReport::check(self.code.len(), entries, |_, e| {
                     self.$one(e.point.clone(), e.locations, e.inputs, policy)
                 })
             }
@@ -61,7 +61,7 @@ macro_rules! variant {
                 entries: &[ImageEntry<'_, S>],
             ) -> Result<EntryReport<S, $analysis<S>>, EntryErrors<MappedError<S::SemanticError>>>
             {
-                EntryReport::check(self.image.code.len(), entries, |e| {
+                EntryReport::check(self.image.code.len(), entries, |_, e| {
                     self.$one(e.point.clone(), e.locations, e.inputs)
                 })
             }

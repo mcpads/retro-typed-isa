@@ -41,7 +41,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
     assert_eq!(main.local().peak, 4);
-    let bounds = verify_calls(&[main, sub])?;
+    let routines = [main, sub];
+    let certificate = verify_calls(&routines)?.certificate();
+    // Reconstruct a trusted bound from the original bodies and proposed peaks.
+    let bounds = certificate.check(&routines)?;
     // The caller's BC, the callee's two-byte return PC, then DE.
     assert_eq!(bounds.peak(0), Some(6));
     let chain = bounds.chain(0).unwrap();

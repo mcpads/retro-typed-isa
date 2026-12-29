@@ -118,7 +118,7 @@ impl GuardedCertificate {
             for (j, l) in base.locations.iter().enumerate() {
                 if let Some(offer) = &entry.values[j] {
                     let seed = S::flag_value(flags, l).or(base.entry[j]);
-                    if !seed.is_some_and(|n| offer.binary_search(&n).is_ok()) {
+                    if seed.is_none_or(|n| offer.binary_search(&n).is_err()) {
                         return Err(MissingEntry);
                     }
                 }

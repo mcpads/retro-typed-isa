@@ -4,7 +4,7 @@
 use program_analysis::{
     ByteSpan, RegisterAnalysis,
     memory::{
-        CertificateError as Bad, Policy, Violation,
+        CertificateError as Bad, Policy,
         block::{RepeatCertificate, RepeatState},
     },
 };
@@ -20,6 +20,7 @@ fn known(values: &[u32]) -> RepeatState {
 #[cfg(feature = "z80")]
 mod z {
     use super::*;
+    use program_analysis::memory::Violation;
     use z80::{
         ByteOperand,
         ByteRegister::*,

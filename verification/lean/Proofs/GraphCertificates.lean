@@ -123,4 +123,24 @@ theorem sound {r : Rules K} {p : Program (State K)} {entry safe : State K → Pr
   exact ⟨included, (permitted s included).1, fun rep _ _ stop =>
     permissions_cover closed (fun t ht => (permitted t ht).2) seen rep stop⟩
 
+-- Pair entries by declaration index. Zipping unchecked lists could accept
+-- a missing last start or a stale extra certificate.
+def batch (entries : List (Rules K)) (certs : List (List (Row K))) : Bool :=
+  !entries.isEmpty && decide (entries.length = certs.length) &&
+    (entries.zip certs).all fun pair => verify pair.1 pair.2
+
+theorem every_entry {entries : List (Rules K)} {certs : List (List (Row K))}
+    (ok : batch entries certs = true) :
+    entries ≠ [] ∧ entries.length = certs.length ∧
+    ∀ (i : Nat) (hi : i < entries.length), ∃ xs,
+      certs[i]? = some xs ∧ verify entries[i] xs = true := by
+  simp only [batch, Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff,
+    decide_eq_true_eq, List.all_eq_true] at ok
+  refine ⟨ok.1.1, ok.1.2, ?_⟩
+  intro i hi
+  have hx : i < certs.length := ok.1.2 ▸ hi
+  refine ⟨certs[i], List.getElem?_eq_getElem hx, ok.2 (entries[i],certs[i]) ?_⟩
+  have idx : i < (entries.zip certs).length := by rw [List.length_zip]; omega
+  simpa using List.getElem_mem (l := entries.zip certs) idx
+
 end GraphCertificates

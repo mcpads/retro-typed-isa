@@ -121,6 +121,11 @@ graph for coverage and boundaries, including a branch whose predicate
 always fails under the supplied bindings. See [the independent entry
 tests](../../crates/program-analysis/tests/image_variants.rs).
 
+To check externally supplied arrival tables, use
+[`check_certificate` and `check_certified_complete`](../../guides/certificates.md).
+They bind the same inventory, policy and storage obligations to the
+original entries and the supplied tables.
+
 ## Coverage and readiness
 
 The optional `verify_complete` first applies the ordinary independent

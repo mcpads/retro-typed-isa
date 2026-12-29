@@ -6,6 +6,8 @@ use crate::{AnalysisError, ByteSpan, RegisterAnalysis, RegisterProfile, bounds};
 use std::{collections::BTreeMap, hash::Hash};
 use typed_isa_core::LocatedPoint;
 
+mod certificates;
+pub use certificates::{CertificateBatchError, ImageCertificate};
 mod completion;
 mod entries;
 #[cfg(any(

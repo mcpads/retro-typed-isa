@@ -147,7 +147,7 @@ mod superh {
             (2, Bts { disp: 2 }),
         ];
         let base = RegisterAnalysis::<Sh2>::analyze(&code, 0, &[t]).unwrap();
-        let mut cert = base.guarded().certificate();
+        let mut cert: GuardedCertificate = base.guarded().certificate();
         let i = |id| {
             (0..5)
                 .find(|&i| base.graph().input_index(i) == Some(id))

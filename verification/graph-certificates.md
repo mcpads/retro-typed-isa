@@ -65,3 +65,16 @@ work queue and reads no saved block or outgoing value. Its
 detected ten local negative controls affecting the seed, shape, unknown
 direction, widening, early stops, continuation, ordinary self-edge,
 last read, writes or ordinary memory obligations.
+
+## Whole images
+
+The `every_entry` theorem requires a nonempty list of starts and exact
+length equality before pairing proposals by index. Every original entry
+then has a matching proposal accepted by the local verifier.
+[Image checks](../crates/program-analysis/tests/image_certificates.rs)
+also challenge mapped writes, detached code, changed grants, missing
+and extra proposals, swapped entries at one PC and invalid external
+destinations. Six local negative controls changed the length requirement,
+entry selection, fixed image protection, write mapping, external mapping
+or permission choice. All caused test failures. Complete checks still
+depend on the original [structural boundary checks](entry-checks.md).

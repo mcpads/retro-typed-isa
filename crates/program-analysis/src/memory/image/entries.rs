@@ -110,7 +110,7 @@ where
     pub(super) fn check<E>(
         count: usize,
         entries: &[ImageEntry<'_, S>],
-        verify: impl Fn(&ImageEntry<'_, S>) -> Result<A, E>,
+        verify: impl Fn(usize, &ImageEntry<'_, S>) -> Result<A, E>,
     ) -> Result<Self, EntryErrors<E>> {
         if entries.is_empty() {
             return Err(EntryErrors::Empty);
@@ -119,7 +119,7 @@ where
         let mut reached = vec![false; count];
         let mut errors = Vec::new();
         for (case, entry) in entries.iter().enumerate() {
-            match verify(entry) {
+            match verify(case, entry) {
                 Ok(analysis) if errors.is_empty() => {
                     let graph = analysis.as_ref().graph();
                     for i in 0..graph.facts().instructions().len() {
@@ -218,7 +218,7 @@ where
         entries: &[ImageEntry<'_, S>],
         policy: &Policy<'_>,
     ) -> Result<EntryReport<S>, EntryErrors<ImageError<S::SemanticError>>> {
-        EntryReport::check(self.code.len(), entries, |e| {
+        EntryReport::check(self.code.len(), entries, |_, e| {
             self.verify(e.point.clone(), e.locations, e.inputs, policy)
         })
     }
@@ -234,7 +234,7 @@ where
         &self,
         entries: &[ImageEntry<'_, S>],
     ) -> Result<EntryReport<S>, EntryErrors<MappedError<S::SemanticError>>> {
-        EntryReport::check(self.image.code.len(), entries, |e| {
+        EntryReport::check(self.image.code.len(), entries, |_, e| {
             self.verify(e.point.clone(), e.locations, e.inputs)
         })
     }

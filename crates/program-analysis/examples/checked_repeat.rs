@@ -90,7 +90,10 @@ fn main() {
 
 // Include the following store in the same permission check.
 fn check_continuation() {
-    use program_analysis::{RegisterAnalysis, memory::Violation};
+    use program_analysis::{
+        RegisterAnalysis,
+        memory::{AllowedExit, ExitSite, Image, ImageContract, ImageEntry, Violation},
+    };
     use z80::{
         ByteRegister::*,
         Instruction as I,
@@ -121,4 +124,34 @@ fn check_continuation() {
         Err(Violation::Operand { input: 4, reason: Reason::Outside { bytes }, .. })
             if bytes.first() == 0x8004
     ));
+    // The listing ends at PC 12 after the extra byte store. Require an
+    // independent proposal for every declared entry and the exact exit.
+    let image = Image::<Z80>::new(&code).prepare().unwrap();
+    let entries = [ImageEntry {
+        point: 0,
+        locations: &regs,
+        inputs: &[],
+    }];
+    let exit = ExitSite {
+        entry: 0,
+        input: 4,
+        slot_owner: None,
+    };
+    let contract = ImageContract {
+        exits: &[(exit, AllowedExit::External(12))],
+        old_reads: &[],
+    };
+    let claims = [graph.certificate()];
+    assert!(
+        image
+            .check_certified_complete(&entries, &claims, &policy, &contract)
+            .is_err()
+    );
+    let permitted = Policy {
+        writable: &[ByteSpan::new(0x8000, 5).unwrap()],
+        ..policy
+    };
+    image
+        .check_certified_complete(&entries, &claims, &permitted, &contract)
+        .unwrap();
 }
