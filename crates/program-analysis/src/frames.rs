@@ -19,7 +19,10 @@ use typed_isa_core::{
 mod nested;
 mod state;
 mod storage;
-pub use nested::{CallError, CallStep, Routine, StackBounds, verify_calls};
+pub use nested::{
+    CallCertificate, CallCertificateError, CallError, CallStep, Routine, StackBounds, StackClaim,
+    verify_calls,
+};
 use state::State;
 use storage::StackConvention;
 pub use storage::{StackError, StackReservation, StackTarget};

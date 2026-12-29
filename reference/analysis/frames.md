@@ -50,6 +50,17 @@ mappings, entry alignment and isolation as above. This bound excludes
 asynchronous entry and the starting routine's incoming record.
 See [the observation model](../../verification/nested-frames.md).
 
+### Check a proposed bound
+
+Export `let certificate = bounds.certificate();` or construct
+`CallCertificate { claims }` with a `StackClaim { peak, rank }` for each
+body in input order. Call `certificate.check(&routines)?` to obtain a
+fresh `StackBounds`. The checker visits all locally certified calls
+including smaller, repeated and disconnected ones. An overestimate also
+fails. Ranks may change as long as they decrease along every call.
+The checker reconstructs its own attaining chain and the list of code
+bytes needed for storage checks. See [proof and limits](../../verification/call-certificates.md).
+
 ## Concrete stack storage
 
 Given the result of `verify_calls`, call

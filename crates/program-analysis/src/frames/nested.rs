@@ -4,6 +4,8 @@ use super::{ByteSpan, Error, Interface, Machine, Proof, bounds, inspect};
 use super::{StackConvention, StackError, StackReservation};
 use crate::memory::StorageWindow;
 use std::collections::{HashMap, VecDeque};
+mod certificate;
+pub use certificate::{CallCertificate, CallCertificateError, StackClaim};
 use typed_isa_core::{LocatedPoint, StaticSemantics};
 
 /// Locally checked body and its still-open call assumptions. Construct it
@@ -124,6 +126,7 @@ pub enum CallError {
 
 #[derive(Debug, Clone, Copy)]
 struct Cost {
+    rank: usize,
     peak: u32,
     next: Option<CallStep>,
     stack: StackConvention,
@@ -260,6 +263,7 @@ where
             ready.push_back(caller);
         }
         costs.push(Cost {
+            rank: 0,
             peak: body.local.peak,
             next: None,
             stack: body.stack,
@@ -283,6 +287,9 @@ where
                 costs[j].peak = depth;
                 costs[j].next = Some(step);
             }
+            // Each discharged body adds one to a chain of distinct routines.
+            // Keep this evidence even for calls that do not raise the peak.
+            costs[j].rank = costs[j].rank.max(costs[i].rank + 1);
             pending[j] -= 1;
             if pending[j] == 0 {
                 ready.push_back(j);

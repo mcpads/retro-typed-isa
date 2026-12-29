@@ -24,3 +24,4 @@ def main : IO Unit := do
   stackStorage
   countedBranches
   entryChecks
+  callCertificates

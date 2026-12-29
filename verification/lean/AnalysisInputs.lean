@@ -19,3 +19,4 @@ import AnalysisInputs.GuardedImage
 import AnalysisInputs.StackStorage
 import AnalysisInputs.CountedBranches
 import AnalysisInputs.EntryChecks
+import AnalysisInputs.CallCertificates

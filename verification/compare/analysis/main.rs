@@ -2,6 +2,7 @@
 mod alternatives;
 mod arm_carry;
 mod arm_guard;
+mod call_certificates;
 mod calls;
 mod compare_flags;
 mod conditions;
@@ -52,6 +53,7 @@ fn main() {
     stack_storage::compare(&mut rows);
     counted_branches::compare(&mut rows);
     entry_checks::compare(&mut rows);
+    call_certificates::compare(&mut rows);
     rows.finish("analysis");
 }
 

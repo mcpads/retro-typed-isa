@@ -10,6 +10,23 @@ use program_analysis::frames::Call;
 ))]
 use program_analysis::frames::{CallError, Contract, verify_calls};
 
+#[cfg(any(feature = "arm7tdmi", feature = "m68000", feature = "w65c816"))]
+fn claims(root: u32, child: u32) -> program_analysis::frames::CallCertificate {
+    use program_analysis::frames::{CallCertificate, StackClaim};
+    CallCertificate {
+        claims: vec![
+            StackClaim {
+                peak: root,
+                rank: 1,
+            },
+            StackClaim {
+                peak: child,
+                rank: 0,
+            },
+        ],
+    }
+}
+
 #[cfg(feature = "z80")]
 mod zilog {
     use super::*;
@@ -181,6 +198,9 @@ fn local_high_water_mark_and_call_depth_are_different() {
         )
         .unwrap()
     };
+    let proof = claims(36, 24);
+    proof.check(&[caller(), callee(0x2000, 4)]).unwrap();
+    assert!(proof.check(&[caller(), callee(0x2000, 8)]).is_err());
     assert_eq!(caller().local().peak, 32);
     let costs = verify_calls(&[caller(), callee(0x2000, 4)]).unwrap();
     assert_eq!(costs.peak(0), Some(36));
@@ -252,6 +272,18 @@ fn long_return_bank_counts_towards_the_emulation_page() {
         )
         .unwrap()
     };
+    use program_analysis::frames::CallCertificateError::Calls;
+    claims(253, 250)
+        .check(&[caller(), leaf(250, Long)])
+        .unwrap();
+    assert!(matches!(
+        claims(254, 251).check(&[caller(), leaf(251, Long)]),
+        Err(Calls(CallError::Capacity(_)))
+    ));
+    assert!(matches!(
+        claims(4, 1).check(&[caller(), leaf(1, Short)]),
+        Err(Calls(CallError::Contract(_)))
+    ));
     assert_eq!(
         verify_calls(&[caller(), leaf(250, Long)]).unwrap().peak(0),
         Some(253)
@@ -317,6 +349,14 @@ fn arm_calls_select_the_callee_bank_and_do_not_push_a_record() {
         )
         .unwrap()
     };
+    let proof = claims(16, 8);
+    proof.check(&[caller(), leaf(Irq)]).unwrap();
+    assert!(matches!(
+        proof.check(&[caller(), leaf(Fiq)]),
+        Err(program_analysis::frames::CallCertificateError::Calls(
+            CallError::Missing { .. }
+        ))
+    ));
     assert_eq!(
         verify_calls(&[caller(), leaf(Irq)]).unwrap().peak(0),
         Some(16)
