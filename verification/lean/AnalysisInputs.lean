@@ -31,3 +31,4 @@ import AnalysisInputs.GuardedRepeat
 import AnalysisInputs.Segmented
 import AnalysisInputs.PageMap
 import AnalysisInputs.PageImage
+import AnalysisInputs.PageTransfers

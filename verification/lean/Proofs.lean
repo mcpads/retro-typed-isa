@@ -60,6 +60,7 @@ import Proofs.Outputs
 import Proofs.PageImage
 import Proofs.PageMap
 import Proofs.PagePaths
+import Proofs.PageTransfers
 import Proofs.PartialFlags
 import Proofs.Paths
 import Proofs.Policy

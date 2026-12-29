@@ -22,6 +22,7 @@ mod mapped_transfers;
 mod nested_frames;
 mod page_image;
 mod page_map;
+mod page_transfers;
 mod paths;
 mod psx_delay;
 mod repeat_graph;
@@ -74,6 +75,7 @@ fn main() {
     segmented::compare(&mut rows);
     page_map::compare(&mut rows);
     page_image::compare(&mut rows);
+    page_transfers::compare(&mut rows);
     rows.finish("analysis");
 }
 

@@ -139,6 +139,10 @@ name = "checked_huc6280_pages"
 required-features = ["huc6280"]
 
 [[example]]
+name = "checked_paged_transfer"
+required-features = ["huc6280"]
+
+[[example]]
 name = "checked_paged_image"
 required-features = ["huc6280"]
 
@@ -384,6 +388,10 @@ required-features = ["huc6280"]
 
 [[test]]
 name = "huc6280_pages"
+required-features = ["huc6280"]
+
+[[test]]
+name = "huc6280_transfers"
 required-features = ["huc6280"]
 
 [[test]]

@@ -7,23 +7,26 @@ use super::{
 use crate::{
     alignment::Access,
     memory::{
-        Reason,
+        Operand, Reason,
         huc6280::{PageMap, mapped, page_end},
     },
 };
 use ::huc6280::{
-    AnalysisPoint, HuC6280,
+    AnalysisPoint, HuC6280, Location,
     Location::{MemoryPageRegister as Mpr, Register},
     RegisterLocation::{self, Accumulator, StackPointer, X, Y},
     SemanticError,
 };
 use typed_isa_core::{AccessKind, AccessOccurrence};
 
+mod transfer;
+
 /// A possible data access at a reachable HuC6280 instruction. Pieces
 /// stop at both logical operand boundaries and page boundaries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PageAccess {
-    /// Index in the logical operand list for this case.
+    /// Index in the logical operand list for this case. For a complete
+    /// transfer, the zero-based byte event including saves and pulls.
     pub operand: usize,
     /// Inclusive 16-bit logical bytes.
     pub logical: ByteSpan,
@@ -65,21 +68,29 @@ pub struct PagedAnalysis {
 }
 
 impl PagedAnalysis {
+    /// Maximum number of retained transfer accesses in one report,
+    /// enough for four full-length transfers with one mapping each.
+    /// [PreparedImage::check_pages] streams checks without this limit.
+    pub const MAX_TRANSFER_ACCESSES: usize = 4 * (2 * 65_536 + 6);
+
     /// Graph and register facts including incoming MPR alternatives.
     pub fn ordinary(&self) -> &RegisterAnalysis<HuC6280> {
         &self.ordinary
     }
 
     /// Data pieces in graph order, indexed like [RegisterAnalysis::memory_cases].
-    /// Cases can overlap. The list does not imply a joint execution or an
-    /// ordering of bus cycles. An invalid graph index returns `None`.
+    /// Cases can overlap. For a block, all alternatives for one event
+    /// precede those of the next event. Alternatives are in increasing
+    /// S then MPR value order. The list does not imply a joint execution
+    /// or the order of bus cycles. An invalid graph index returns `None`.
     pub fn accesses(&self, index: usize) -> Option<&[PageAccess]> {
         self.accesses.get(index).map(Vec::as_slice)
     }
 }
 
-/// A placement, mapping or data permission failed. Input indices refer
-/// to the original placement, independently of graph discovery order.
+/// A placement, mapping, data permission or reporting obligation failed.
+/// Input indices refer to the original placement, independently of graph
+/// discovery order. Operand indices follow [PageAccess::operand].
 #[derive(Debug, thiserror::Error)]
 pub enum PageImageError {
     /// The initial map cannot identify the complete protected inventory.
@@ -88,6 +99,14 @@ pub enum PageImageError {
     /// Analysis or ordinary logical authorization failed.
     #[error(transparent)]
     Image(#[from] ImageError<SemanticError>),
+    /// Recording a complete report would exceed
+    /// [PagedAnalysis::MAX_TRANSFER_ACCESSES]. Use [PreparedImage::check_pages]
+    /// to check permissions without retaining data alternatives.
+    #[error("input {input} exceeds the page report's transfer access limit")]
+    TransferLimit {
+        /// First instruction whose complete report would not fit.
+        input: usize,
+    },
     /// A reachable instruction can fetch a different physical byte.
     #[error("input {input} fetch at {address:#06x} requires bus {expected:#08x}, found {actual:?}")]
     Fetch {
@@ -105,7 +124,7 @@ pub enum PageImageError {
     Missing {
         /// Instruction index.
         input: usize,
-        /// Index in the logical operand list.
+        /// Logical operand or transfer event.
         operand: usize,
         /// First affected logical byte.
         logical: u32,
@@ -117,7 +136,7 @@ pub enum PageImageError {
     Bus {
         /// Instruction index.
         input: usize,
-        /// Index in the logical operand list.
+        /// Logical operand or transfer event.
         operand: usize,
         /// First logical byte of the failing piece.
         logical: u32,
@@ -135,7 +154,7 @@ pub enum PageImageError {
     Alias {
         /// Instruction index.
         input: usize,
-        /// Index in the logical operand list.
+        /// Logical operand or transfer event.
         operand: usize,
         /// Affected logical byte in the active mapping.
         address: u32,
@@ -165,8 +184,18 @@ impl PreparedImage<'_, HuC6280> {
     /// may be lost. This covers the CPU bus, assuming stable backing at
     /// each bus address. The caller owns external exits, installed bytes,
     /// devices, further mirrors and interrupt behavior.
+    ///
+    /// A block transfer needs finite sets of incoming stack pointers
+    /// and banks for every accessed page. This checks all three saves,
+    /// every payload byte and all three pulls. A, X and Y are unknown
+    /// after the transfer because payload writes can modify saved bytes.
+    /// The report retains at most [PagedAnalysis::MAX_TRANSFER_ACCESSES]
+    /// entries across all transfers. Use [Self::check_pages] for larger
+    /// inputs when the individual access lists are unnecessary.
     #[doc = concat!("\n# TAM and a store through another page\n\n```rust\n",
         include_str!("../../../../examples/checked_paged_image.rs"), "\n```")]
+    #[doc = concat!("\n# TAM before a block transfer across two pages\n\n```rust\n",
+        include_str!("../../../../examples/checked_paged_transfer.rs"), "\n```")]
     pub fn verify_pages(
         &self,
         entry: AnalysisPoint,
@@ -175,6 +204,36 @@ impl PreparedImage<'_, HuC6280> {
         logical: &Policy<'_>,
         bus: &Policy<'_>,
     ) -> Result<PagedAnalysis, PageImageError> {
+        let mut accesses = Vec::new();
+        let ordinary =
+            self.scan_pages(entry, registers, pages, logical, bus, Some(&mut accesses))?;
+        Ok(PagedAnalysis { ordinary, accesses })
+    }
+
+    /// Check the same fetches, data permissions and aliases as
+    /// [Self::verify_pages] without collecting access lists. The report
+    /// limit does not apply. The returned graph retains ordinary register
+    /// facts, including conservative unknowns after block transfers.
+    pub fn check_pages(
+        &self,
+        entry: AnalysisPoint,
+        registers: &[(RegisterLocation, u8)],
+        pages: PageMap,
+        logical: &Policy<'_>,
+        bus: &Policy<'_>,
+    ) -> Result<RegisterAnalysis<HuC6280>, PageImageError> {
+        self.scan_pages(entry, registers, pages, logical, bus, None)
+    }
+
+    fn scan_pages(
+        &self,
+        entry: AnalysisPoint,
+        registers: &[(RegisterLocation, u8)],
+        pages: PageMap,
+        logical: &Policy<'_>,
+        bus: &Policy<'_>,
+        mut report: Option<&mut Vec<Vec<PageAccess>>>,
+    ) -> Result<RegisterAnalysis<HuC6280>, PageImageError> {
         let inventory = self.map_inventory(&pages.windows(0), logical)?;
         let mut locations = vec![
             Register(Accumulator),
@@ -196,12 +255,40 @@ impl PreparedImage<'_, HuC6280> {
         let ordinary = self.analyze_entry(entry, &locations, &inputs)?;
         let graph = ordinary.graph();
         let count = graph.facts().instructions().len();
-        let mut accesses = Vec::with_capacity(count);
+        let mut remaining = PagedAnalysis::MAX_TRANSFER_ACCESSES;
         for index in 0..count {
             let input = graph.input_index(index).expect("graph instruction");
-            accesses.push(inventory.check_instruction(&ordinary, index, input, pages, bus)?);
+            let read = |location: &Location| ordinary.values_before(index, location);
+            inventory.check_fetch(input, pages, read)?;
+            let op = &self.code[input].1;
+            let transfer = transfer::is_transfer(op);
+            let mut row = Vec::new();
+            let mut visit = |access| {
+                if report.is_some() {
+                    if transfer {
+                        remaining = remaining
+                            .checked_sub(1)
+                            .ok_or(PageImageError::TransferLimit { input })?;
+                    }
+                    row.push(access);
+                }
+                Ok(())
+            };
+            if transfer {
+                inventory.check_transfer(input, op, read, bus, visit)?;
+            } else {
+                let cases = ordinary
+                    .memory_cases(index)
+                    .ok_or(Violation::Missing { input })?;
+                for operands in cases.alternatives() {
+                    inventory.check_scalar(input, operands, read, bus, &mut visit)?;
+                }
+            }
+            if let Some(rows) = report.as_mut() {
+                rows.push(row);
+            }
         }
-        Ok(PagedAnalysis { ordinary, accesses })
+        Ok(ordinary)
     }
 }
 
@@ -244,19 +331,17 @@ fn two_incoming_banks() {
 }
 
 impl MappedImage<'_, HuC6280> {
-    fn check_instruction(
+    fn check_fetch<'v>(
         &self,
-        ordinary: &RegisterAnalysis<HuC6280>,
-        index: usize,
         input: usize,
         pages: PageMap,
-        bus: &Policy<'_>,
-    ) -> Result<Vec<PageAccess>, PageImageError> {
-        let banks = |address: u32| ordinary.values_before(index, &Mpr((address >> 13) as u8));
+        read: impl Fn(&Location) -> Option<&'v [u32]>,
+    ) -> Result<(), PageImageError> {
         let bytes = self.image.spans[input];
         for address in bytes.first()..=bytes.last() {
             let expected = pages.bus(address as u16).expect("mapped inventory");
-            verify_fetch(address as u16, expected, banks(address)).map_err(|actual| {
+            let banks = read(&Mpr((address >> 13) as u8));
+            verify_fetch(address as u16, expected, banks).map_err(|actual| {
                 PageImageError::Fetch {
                     input,
                     address,
@@ -265,47 +350,72 @@ impl MappedImage<'_, HuC6280> {
                 }
             })?;
         }
-        let cases = ordinary
-            .memory_cases(index)
-            .ok_or(Violation::Missing { input })?;
-        let mut data = Vec::new();
-        for operands in cases.alternatives() {
-            self.policy.check_operands(input, operands, |i, j, bytes| {
-                self.image
-                    .check_write(i, j, bytes)
-                    .map_err(PageImageError::from)
-            })?;
-            for (operand, op) in operands.iter().enumerate() {
-                let bytes = op.bytes.expect("logical policy resolved every operand");
-                let mut first = bytes.first();
-                while first <= bytes.last() {
-                    let last = u32::from(page_end(first as u16, bytes.last() as u16));
-                    let piece = ByteSpan::new(first, last - first + 1).expect("page piece");
-                    let missing = || PageImageError::Missing {
-                        input,
-                        operand,
-                        logical: first,
-                    };
-                    let values = banks(first)
-                        .filter(|set| !set.is_empty())
-                        .ok_or_else(missing)?;
-                    for &value in values {
-                        let bank = u8::try_from(value).map_err(|_| missing())?;
-                        let access = PageAccess::new(
-                            operand,
-                            piece,
-                            bank,
-                            op.source.kind,
-                            op.source.occurrence,
-                        );
-                        self.check_page(input, access, bus)?;
-                        data.push(access);
-                    }
-                    first = last + 1;
-                }
-            }
+        Ok(())
+    }
+
+    fn check_scalar<'v>(
+        &self,
+        input: usize,
+        operands: &[Operand<'_, Location>],
+        read: impl Fn(&Location) -> Option<&'v [u32]>,
+        bus: &Policy<'_>,
+        mut visit: impl FnMut(PageAccess) -> Result<(), PageImageError>,
+    ) -> Result<(), PageImageError> {
+        self.policy.check_operands(input, operands, |i, j, bytes| {
+            self.image
+                .check_write(i, j, bytes)
+                .map_err(PageImageError::from)
+        })?;
+        for (operand, op) in operands.iter().enumerate() {
+            let bytes = op.bytes.expect("logical policy resolved every operand");
+            self.check_access(
+                (input, operand),
+                Access {
+                    kind: op.source.kind,
+                    bytes,
+                },
+                op.source.occurrence,
+                &read,
+                bus,
+                &mut visit,
+            )?;
         }
-        Ok(data)
+        Ok(())
+    }
+
+    // Each page can select a different bank. Only the alternatives at
+    // this particular address affect a single read or write obligation.
+    fn check_access<'v>(
+        &self,
+        (input, operand): (usize, usize),
+        access: Access,
+        occurrence: AccessOccurrence,
+        read: impl Fn(&Location) -> Option<&'v [u32]>,
+        bus: &Policy<'_>,
+        mut visit: impl FnMut(PageAccess) -> Result<(), PageImageError>,
+    ) -> Result<(), PageImageError> {
+        let Access { bytes, kind } = access;
+        let mut first = bytes.first();
+        while first <= bytes.last() {
+            let last = u32::from(page_end(first as u16, bytes.last() as u16));
+            let piece = ByteSpan::new(first, last - first + 1).expect("page piece");
+            let missing = || PageImageError::Missing {
+                input,
+                operand,
+                logical: first,
+            };
+            let values = read(&Mpr((first >> 13) as u8))
+                .filter(|set| !set.is_empty())
+                .ok_or_else(missing)?;
+            for &value in values {
+                let bank = u8::try_from(value).map_err(|_| missing())?;
+                let mapped = PageAccess::new(operand, piece, bank, kind, occurrence);
+                self.check_page(input, mapped, bus)?;
+                visit(mapped)?;
+            }
+            first = last + 1;
+        }
+        Ok(())
     }
 
     fn check_page(

@@ -37,3 +37,4 @@ def main : IO Unit := do
   Segmented.cases
   PageMap.cases
   PageImage.cases
+  PageTransfers.cases
