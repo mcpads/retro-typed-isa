@@ -4,10 +4,23 @@
 //! recognized result gives both values for every flag it may replace.
 
 use super::Guard;
+#[cfg(any(
+    feature = "sh2",
+    feature = "sh4",
+    feature = "rp2a03",
+    feature = "w65c816"
+))]
 use crate::profiles::compare_flags;
 use typed_isa_core::ProfileSemantics;
 
-fn status<S: Guard>(
+#[cfg(any(feature = "m68000", feature = "z80", feature = "sm83"))]
+pub(super) fn bit<L: PartialEq>(bits: &[(L, u8)], flags: u8, l: &L) -> Option<u32> {
+    bits.iter()
+        .find(|(r, _)| r == l)
+        .map(|(_, mask)| u32::from(flags & mask != 0))
+}
+
+pub(super) fn status<S: Guard>(
     ins: &S::Instruction,
     point: &S::AnalysisPoint,
     facts: &ProfileSemantics<S>,

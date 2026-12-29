@@ -10,10 +10,13 @@ mod completion;
 mod entries;
 #[cfg(any(
     feature = "arm7tdmi",
+    feature = "m68000",
     feature = "rp2a03",
     feature = "sh2",
     feature = "sh4",
-    feature = "w65c816"
+    feature = "sm83",
+    feature = "w65c816",
+    feature = "z80"
 ))]
 mod guarded;
 mod output;

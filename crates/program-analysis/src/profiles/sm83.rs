@@ -90,6 +90,8 @@ fn alu(
 }
 
 impl RegisterProfile for Sm83 {
+    const RETAIN_INSTRUCTIONS: bool = true;
+
     fn tracks(l: &Location) -> bool {
         matches!(l, Register(_) | StackPointer | Location::Status(_))
     }

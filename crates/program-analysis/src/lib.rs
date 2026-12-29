@@ -70,7 +70,10 @@ pub mod frames;
     feature = "sh2",
     feature = "sh4",
     feature = "rp2a03",
-    feature = "w65c816"
+    feature = "w65c816",
+    feature = "z80",
+    feature = "sm83",
+    feature = "m68000"
 ))]
 pub mod guarded;
 pub mod memory;
@@ -252,7 +255,9 @@ impl Overlap {
     feature = "sh4",
     feature = "rp2a03",
     feature = "w65c816",
-    feature = "z80"
+    feature = "z80",
+    feature = "sm83",
+    feature = "m68000"
 ))]
 fn written_constant<S: RegisterProfile>(
     ins: &S::Instruction,

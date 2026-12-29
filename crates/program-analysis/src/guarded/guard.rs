@@ -18,6 +18,15 @@ pub trait Guard: MemoryProfile {
         Some(Self::executes(ins, flags))
     }
 
+    // Counter branches bind the same input for the update and the edge.
+    fn branch(
+        ins: &Self::Instruction,
+        flags: u8,
+        _read: impl Fn(&Self::Location) -> Option<u32>,
+    ) -> Option<bool> {
+        Self::taken(ins, flags)
+    }
+
     fn next_flags(
         ins: &Self::Instruction,
         point: &Self::AnalysisPoint,

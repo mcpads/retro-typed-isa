@@ -20,14 +20,23 @@ use typed_isa_core::{DirectControlKind, LocatedPoint};
 
 #[cfg(feature = "arm7tdmi")]
 mod arm;
+#[cfg(feature = "m68000")]
+mod m68000;
+#[cfg(feature = "sm83")]
+mod sm83;
 #[cfg(any(
     feature = "rp2a03",
     feature = "w65c816",
     feature = "sh2",
-    feature = "sh4"
+    feature = "sh4",
+    feature = "z80",
+    feature = "sm83",
+    feature = "m68000"
 ))]
 mod status;
 mod transfer;
+#[cfg(feature = "z80")]
+mod z80;
 
 #[cfg(kani)]
 mod proofs;
@@ -183,25 +192,24 @@ where
         let key = row.key;
         let flags = key.flags;
         let ins = &base.instructions[index];
-        let taken = if owner.is_none()
+        let conditional = owner.is_none()
             && flow.fallthrough.is_some()
-            && matches!(target, Some((_, DirectControlKind::Transfer)))
-        {
-            S::taken(ins, flags)
-        } else {
-            None
-        };
+            && matches!(target, Some((_, DirectControlKind::Transfer)));
         let execute = S::executes(ins, flags);
-        let outcomes = transfer::step(base, index, row, execute);
+        let outcomes = transfer::step(base, index, row, execute, conditional);
         if execute {
             points[index].executing |= 1 << flags;
         }
-        if let Some(direction) = taken {
-            points[index].branches[usize::from(direction)] = true;
-        }
 
-        for (mut output, next_flags) in outcomes {
-            for next in assignments(next_flags) {
+        for (mut output, route) in outcomes {
+            let taken = route.taken;
+            if let Some(direction) = taken {
+                points[index].branches[usize::from(direction)] = true;
+            } else if conditional {
+                // An unknown counter or predicate cannot justify pruning.
+                points[index].branches = [true; 2];
+            }
+            for next in assignments(route.flags) {
                 // Tracked status bits are views of the destination assignment.
                 // Update them together, after every producer read the old state.
                 for (value, location) in output.iter_mut().zip(&base.locations) {
@@ -275,7 +283,9 @@ where
     }
 
     /// Bitset of possible incoming assignments, including backedges.
-    /// ARM and MOS use bit `8*N + 4*Z + 2*C + V`. SuperH uses bit `T`.
+    /// ARM, MC68000 and MOS use bit `8*N + 4*Z + 2*C + V`. SuperH uses
+    /// bit `T`. Z80 uses S and P/V in place of N and V. SM83 uses
+    /// only Z and C in the same positions.
     /// An unreachable instruction has zero bits. An invalid index has none.
     pub fn flags_before(&self, index: usize) -> Option<u16> {
         Some(self.points.get(index)?.flags)
@@ -283,7 +293,8 @@ where
 
     /// Whether the instruction executes on every arrival or is always
     /// skipped. Mixed, unreachable and invalid cases return None.
-    /// A SuperH or MOS branch executes on both outcomes. Query
+    /// On SM83 and Z80 a skipped conditional CALL or RET has no stack
+    /// effect. Direct branch instructions execute on both outcomes. Query
     /// [Self::branch_taken] for its direction.
     pub fn executes(&self, index: usize) -> Option<bool> {
         let p = self.points.get(index)?;

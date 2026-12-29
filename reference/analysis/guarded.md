@@ -4,8 +4,8 @@
 
 Call `analysis.guarded()` to derive facts on executing paths from an
 ordinary `RegisterAnalysis`. Supported profiles are ARM7TDMI and ARM946E-S
-in ARM state, SH-2, all four SH-4 PR/SZ profiles, RP2A03 and all four
-W65C816 widths. Keep the structural graph for inventory, opaque exits
+in ARM state, SH-2, all four SH-4 PR/SZ profiles, RP2A03, all four
+W65C816 widths, MC68000, Z80 and SM83. Keep the structural graph for inventory, opaque exits
 and coverage. A graph index is distinct from the original input index.
 
 ## Queries
@@ -13,7 +13,7 @@ and coverage. A graph index is distinct from the original input index.
 | Query | Result |
 | --- | --- |
 | `reachable(i)` | A possible arrival. A skipped ARM instruction still has an arrival. Invalid indices return false. |
-| `flags_before(i)` | Possible assignments as a bit mask. Bit number is T for SH or 8N + 4Z + 2C + V for ARM and MOS. Zero means unreachable. None means an invalid index. |
+| `flags_before(i)` | Possible assignments as a bit mask. Bit number is T for SH or 8N + 4Z + 2C + V for ARM, MOS and MC68000. Z80 uses S and P/V for N and V. SM83 uses 4Z + 2C. Zero means unreachable. None means an invalid index. |
 | `executes(i)` | Whether all arrivals execute or all skip. None for mixed, unreachable or invalid inputs. |
 | `branch_taken(i)` | Shared direction of a supported conditional direct branch. None for disagreement, a slot, a call or a missing decision. |
 | `values_before(i, &location)`, `values_after(i, &location)` | Sorted values for an explicitly tracked location. None if unavailable or beyond the finite limit. |
@@ -42,6 +42,15 @@ and BF/S select using T before the slot and forward the slot's results,
 including a new T. A coincident target and fallthrough keeps both outcomes.
 Unclassified structural edges remain possible. No opaque continuation or
 call return is inferred. See [comparison producers](../../verification/compare-flags.md).
+
+MC68000 Bcc and DBcc, Z80 JP, JR and DJNZ, and SM83 JP and JR use
+the incoming status or counter. Track Dn (word or long) for DBcc and B
+for DJNZ. On DBcc a true condition exits with the old Dn. A false
+condition decrements its low word. Each edge receives its own updated
+counter values, including loop revisits. A missing counter keeps every
+direction the flags allow. On Z80 and SM83, a skipped conditional CALL
+or RET has no stack access or SP update. Both remain structural call
+or return boundaries. See [worked examples](../../verification/counted-branches.md).
 
 Only normal completion is covered. A missing fact cannot establish an
 address. `guarded().verify_memory` checks logical permissions alone.

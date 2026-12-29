@@ -22,3 +22,4 @@ def main : IO Unit := do
   mappedTransfers
   guardedImage
   stackStorage
+  countedBranches

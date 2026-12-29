@@ -17,6 +17,7 @@ import Proofs.CompareFlags
 import Proofs.Compression
 import Proofs.ControlRegisters
 import Proofs.Counted
+import Proofs.CountedBranches
 import Proofs.Cursor
 import Proofs.EqualityBranch
 import Proofs.Exchange
