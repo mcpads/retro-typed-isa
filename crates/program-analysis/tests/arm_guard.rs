@@ -10,6 +10,9 @@ use program_analysis::{
 };
 use typed_isa_core::{AccessKind::Write, AccessOccurrence::Conditional};
 
+#[path = "arm_guard/carry.rs"]
+mod carry;
+
 const IRQ: AnalysisPoint = AnalysisPoint::arm(0x0300_0000, ProcessorMode::Irq);
 const RAM: u32 = 0x0200_0000;
 const CMP_ZERO: u32 = 0xe350_0000;
@@ -244,11 +247,11 @@ fn arm946_pair_is_predicated_and_unconditional_extension_is_not_nv() {
 #[test]
 fn shifted_compare_needs_the_architectural_operand() {
     // CMP r0,r2,LSL #1 / CMP r0,r2,LSL r3 / CMP r0,r2,RRX.
-    // The register count is the low byte. RRX needs incoming C.
+    // The count is the low byte. Both possible RRX results differ from 2.
     for (word, expected) in [
         (0xe150_0082, Some(false)),
         (0xe150_0312, Some(true)),
-        (0xe150_0062, None),
+        (0xe150_0062, Some(true)),
     ] {
         let f = facts(
             &[word, STR_NE],

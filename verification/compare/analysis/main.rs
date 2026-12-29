@@ -1,5 +1,6 @@
 //! Compare independently enumerated public API results with the Lean stream.
 mod alternatives;
+mod arm_carry;
 mod arm_guard;
 mod calls;
 mod compare_flags;
@@ -34,6 +35,7 @@ fn main() {
     paths::compare(&mut rows);
     repeats::compare(&mut rows);
     slot_paths::compare(&mut rows);
+    arm_carry::compare(&mut rows);
     rows.finish("analysis");
 }
 

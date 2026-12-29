@@ -15,3 +15,4 @@ def main : IO Unit := do
   paths
   repeats
   SlotPaths.cases
+  ArmCarry.cases

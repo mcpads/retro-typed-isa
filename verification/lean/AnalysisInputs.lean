@@ -6,6 +6,7 @@ import AnalysisInputs.Calls
 import AnalysisInputs.Installation
 import AnalysisInputs.Conditions
 import AnalysisInputs.ArmGuard
+import AnalysisInputs.ArmCarry
 import AnalysisInputs.CompareFlags
 import AnalysisInputs.Paths
 import AnalysisInputs.Repeats

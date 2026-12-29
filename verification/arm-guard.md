@@ -4,9 +4,10 @@
 
 The [ARM7TDMI-S instruction set](https://iitd-plos.github.io/col718/ref/arm-instructionset.pdf#page=5)
 gives the 15 conditions in table 4-2 and data processing in §4.5.
-[ARM DDI 0100I A3.2](https://people.freebsd.org/`chuckr/arm/ARMArchitectureRefMan.pdf#page=111)
-defines a failed predicate as having no data effect. The
-[A4 descriptions of CMN and CMP](https://people.freebsd.org/`chuckr/arm/ARMArchitectureRefMan.pdf#page=178)
+[ARM DDI 0100I A3.2](https://people.freebsd.org/~chuckr/arm/ARMArchitectureRefMan.pdf#page=111)
+defines a failed predicate as having no data effect.
+[CMN](https://people.freebsd.org/~chuckr/arm/ARMArchitectureRefMan.pdf#page=176)
+and [CMP](https://people.freebsd.org/~chuckr/arm/ARMArchitectureRefMan.pdf#page=178)
 distinguish unsigned carry and no-borrow. Logical operations take the
 shifter carry from addressing mode 1 in A5.1.
 

@@ -2,6 +2,7 @@ import Proofs.Arm
 import Proofs.ArmBanks
 import Proofs.ArmCondition
 import Proofs.ArmGuard
+import Proofs.ArmCarry
 import Proofs.ArmWords
 import Proofs.Arrival
 import Proofs.Assignments
