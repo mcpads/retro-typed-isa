@@ -38,3 +38,4 @@ def main : IO Unit := do
   PageMap.cases
   PageImage.cases
   PageTransfers.cases
+  PageCertificates.cases

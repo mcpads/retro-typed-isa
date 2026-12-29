@@ -51,7 +51,9 @@ pub use image::{
     StorageWindow,
 };
 #[cfg(feature = "huc6280")]
-pub use image::{PageAccess, PageImageError, PagedAnalysis};
+pub use image::{
+    PageAccess, PageCertificate, PageCertificateError, PageClaim, PageImageError, PagedAnalysis,
+};
 pub use policy::{Policy, Reason, StridedViolation, Violation};
 
 /// One contiguous portion of an architectural memory access. A wrapped

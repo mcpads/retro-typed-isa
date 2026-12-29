@@ -32,3 +32,4 @@ import AnalysisInputs.Segmented
 import AnalysisInputs.PageMap
 import AnalysisInputs.PageImage
 import AnalysisInputs.PageTransfers
+import AnalysisInputs.PageCertificates

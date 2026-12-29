@@ -20,6 +20,7 @@ mod installation;
 mod lanes;
 mod mapped_transfers;
 mod nested_frames;
+mod page_certificates;
 mod page_image;
 mod page_map;
 mod page_transfers;
@@ -76,6 +77,7 @@ fn main() {
     page_map::compare(&mut rows);
     page_image::compare(&mut rows);
     page_transfers::compare(&mut rows);
+    page_certificates::compare(&mut rows);
     rows.finish("analysis");
 }
 

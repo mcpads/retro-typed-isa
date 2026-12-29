@@ -22,16 +22,22 @@ impl MemoryProfile for HuC6280 {
         read: impl Fn(&Location) -> Option<u32> + Copy,
     ) -> Option<Vec<Operand<'a, Location>>> {
         let item = a.graph.facts().instructions().get(index)?;
-        let reg = |r| u8::try_from(read(&Location::Register(r))?).ok();
-        Some(collect(
-            &item.semantics.location_accesses,
-            |access| match access.location {
-                Location::Memory(m) => Some(resolve(m, reg)),
-                Location::HardwarePort(_) => Some(Err(Error::Unsupported)),
-                _ => None,
-            },
-        ))
+        Some(scalar(&item.semantics.location_accesses, read))
     }
+}
+
+// This local projection needs only one assignment, independent of how
+// the graph's arrivals were produced or proposed.
+pub(super) fn scalar(
+    accesses: &[typed_isa_core::LocationAccess<Location>],
+    read: impl Fn(&Location) -> Option<u32> + Copy,
+) -> Vec<Operand<'_, Location>> {
+    let reg = |r| u8::try_from(read(&Location::Register(r))?).ok();
+    collect(accesses, |access| match access.location {
+        Location::Memory(m) => Some(resolve(m, reg)),
+        Location::HardwarePort(_) => Some(Err(Error::Unsupported)),
+        _ => None,
+    })
 }
 
 // All scalar transfers are at most three bytes. Retain disjoint pieces

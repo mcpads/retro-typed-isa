@@ -57,6 +57,7 @@ import Proofs.MovemWords
 import Proofs.Multiple
 import Proofs.NestedFrames
 import Proofs.Outputs
+import Proofs.PageCertificates
 import Proofs.PageImage
 import Proofs.PageMap
 import Proofs.PagePaths

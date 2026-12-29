@@ -262,7 +262,12 @@ fn transfer(op: u8, variant: u32) -> Vec<u32> {
         let report = prepared.verify_pages(at, registers, map, &l, &b);
         let compact = prepared.check_pages(at, registers, map, &l, &b);
         let (class, events) = match report {
-            Ok(proof) => (0, accesses(&proof, variant)),
+            Ok(proof) => {
+                prepared
+                    .check_page_certificate(at, registers, map, &l, &b, &proof.certificate())
+                    .unwrap();
+                (0, accesses(&proof, variant))
+            }
             Err(e) => (failure(e, variant, hole), vec![]),
         };
         assert_eq!(
