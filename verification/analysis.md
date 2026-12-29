@@ -7,7 +7,7 @@ the inputs independently, checks the tag and all input and result fields,
 then requires end of input. Each line has the form
 `tag input ... | result ...`. Both the basic and analysis streams use
 the [documented limit of 256](../reference/analysis/registers.md#finite-alternatives)
-directly in [Lean](lean/Proofs/Choices.lean). The fixtures currently give 182,969 comparisons.
+directly in [Lean](lean/Proofs/Choices.lean). The fixtures currently give 225,977 comparisons.
 See [Kani domains](analysis-kani.md) for checks on symbolic Rust inputs.
 [Contract comparisons](contracts.md) extend this work to register joins,
 write obligations, function interfaces, dispatch and image resizing.
@@ -39,7 +39,8 @@ do not prune paths or infer correlations at joins.
 [SuperH and 6502 comparisons](compare-flags.md) add 79,588 rows with
 the actual branch at the consumer, including SH slot effects.
 
-The [ARM guard cases](arm-guard.md) add 13,395 rows. Each one checks
+The [ARM guard cases](arm-guard.md) add 56,403 rows, including
+[carry and shift cases](arm-carry.md). Each one checks
 both ARM7TDMI and ARM946E-S, including the final protected-byte decision.
 
 ## Delayed transfers

@@ -2,6 +2,7 @@
 //! arithmetic and single concrete flag assignments as independent oracles.
 use super::*;
 use Condition::*;
+use arm7tdmi::{DataOperation, ImmediateShift, Operand2};
 
 fn condition() -> Condition {
     let index = kani::any::<usize>();
@@ -240,3 +241,5 @@ fn arithmetic_flags() {
     let expected = if taken(cc, old) { new } else { old };
     assert_eq!(step.after(), 1 << expected);
 }
+
+mod carry;

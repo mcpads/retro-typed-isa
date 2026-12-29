@@ -2,12 +2,11 @@
 //! assignments so that signed predicates can survive a join even when
 //! neither N nor V agrees. No register or graph edge is refined here.
 use super::{MemoryProfile, Policy, Violation};
-use crate::{RegisterAnalysis, profiles::arm::shifted_operand};
-use arm7tdmi::{
-    AnalysisPoint, Arm7TdmiArm, ArmInstruction, Condition, DataOperation, Flag, ImmediateShift,
-    Location, Operand2, Register,
-};
+use crate::RegisterAnalysis;
+use arm7tdmi::{AnalysisPoint, Arm7TdmiArm, ArmInstruction, Condition, Flag, Location, Register};
 use std::collections::VecDeque;
+
+mod producer;
 
 // Bit i represents the assignment i = 8*N + 4*Z + 2*C + V.
 const N: u16 = 0xff00;
@@ -66,7 +65,7 @@ impl Change {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 struct Effect {
     n: Change,
     z: Change,
@@ -80,84 +79,6 @@ impl Effect {
         let states = self.z.apply(states, Z, 4);
         let states = self.c.apply(states, C, 2);
         self.v.apply(states, V, 1)
-    }
-
-    fn arithmetic(a: u32, b: u32, add: bool) -> Self {
-        let (word, carry, overflow) = if add {
-            let (word, carry) = a.overflowing_add(b);
-            (word, carry, (a as i32).overflowing_add(b as i32).1)
-        } else {
-            let (word, borrow) = a.overflowing_sub(b);
-            (word, !borrow, (a as i32).overflowing_sub(b as i32).1)
-        };
-        Self {
-            n: Change::Set((word as i32) < 0),
-            z: Change::Set(word == 0),
-            c: Change::Set(carry),
-            v: Change::Set(overflow),
-        }
-    }
-
-    // Preserve the incoming carry for an unrotated immediate or plain Rm.
-    // Other register shifts may supply a new carry independently of N,Z.
-    fn logical(word: u32, second: Operand2) -> Self {
-        let c = match second {
-            Operand2::Immediate(i) if i.rotate_right() != 0 => {
-                Change::Set((i.resolved_value() as i32) < 0)
-            }
-            Operand2::Immediate(_)
-            | Operand2::Register {
-                shift: ImmediateShift::LogicalLeft(0),
-                ..
-            } => Change::Keep,
-            _ => Change::Unknown,
-        };
-        Self {
-            n: Change::Set((word as i32) < 0),
-            z: Change::Set(word == 0),
-            c,
-            v: Change::Keep,
-        }
-    }
-
-    fn data(i: ArmInstruction, read: impl Fn(Register) -> Option<u32>) -> Option<Self> {
-        use DataOperation::*;
-        let ArmInstruction::DataProcessing {
-            operation,
-            set_flags,
-            destination,
-            first,
-            second,
-            ..
-        } = i
-        else {
-            return None;
-        };
-        // S and Rd=PC can restore the SPSR. The PC as a source depends
-        // on the instruction and shift form.
-        if !operation.is_test() && (!set_flags || destination == Register::PC) {
-            return None;
-        }
-        let reg = |r| if r == Register::PC { None } else { read(r) };
-        let b = shifted_operand(second, |r| reg(r).into()).constant()?;
-        let a = if operation.ignores_first_register() {
-            0
-        } else {
-            reg(first)?
-        };
-        let logical = |word| Self::logical(word, second);
-        Some(match operation {
-            Compare | Subtract => Self::arithmetic(a, b, false),
-            ReverseSubtract => Self::arithmetic(b, a, false),
-            CompareNegative | Add => Self::arithmetic(a, b, true),
-            And | Test => logical(a & b),
-            ExclusiveOr | TestEquivalence => logical(a ^ b),
-            Or => logical(a | b),
-            Move => logical(b),
-            BitClear => logical(a & !b),
-            MoveNot => logical(!b),
-            AddWithCarry | SubtractWithCarry | ReverseSubtractWithCarry => return None,
-        })
     }
 
     // Include aliases such as writes to the whole CPSR. Profile-specific
@@ -183,7 +104,7 @@ impl Effect {
 struct Step {
     cc: Condition,
     before: u16,
-    effect: Effect,
+    effects: [Effect; 2],
 }
 
 impl Step {
@@ -193,19 +114,24 @@ impl Step {
         read: impl Fn(Register) -> Option<u32>,
         writes: impl Fn(Flag) -> bool,
     ) -> Self {
-        let effect = shared
+        let effects = shared
             .and_then(|op| Effect::data(op, read))
-            .unwrap_or_else(|| Effect::fallback(writes));
+            .unwrap_or_else(|| [Effect::fallback(writes); 2]);
         Self {
             cc,
             before: 0,
-            effect,
+            effects,
         }
     }
 
     fn after(&self) -> u16 {
         let gate = passing(self.cc);
-        (self.before & !gate) | self.effect.apply(self.before & gate)
+        let active = self.before & gate;
+        // Preserve all correlations with C. RRX and the enclosing
+        // instruction consume the same old C on every passing path.
+        (self.before & !gate)
+            | self.effects[0].apply(active & !C)
+            | self.effects[1].apply(active & C)
     }
 
     fn executes(&self) -> Option<bool> {

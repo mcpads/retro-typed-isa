@@ -208,12 +208,16 @@ ARMv5 extension space passes for every assignment.
 
 The analysis uses constants for the incoming physical registers. It
 models CMP, CMN, TST, TEQ and the flag-setting forms of SUB, RSB, ADD,
-AND, EOR, ORR, MOV, BIC and MVN. Logical operations preserve V. With
-known operands they preserve C for unrotated immediates and plain Rm,
-derive C for rotated immediates and leave it unknown for other shifts.
-An unresolved operand, carry-dependent arithmetic, RRX or another
-unsupported producer discards the flags it may write. The profile
-determines aliases and writes, including CPSR versus SPSR.
+ADC, SBC, RSC, AND, EOR, ORR, MOV, BIC and MVN with an ordinary destination.
+Logical operations preserve V. With known operands they preserve C for an
+unrotated immediate or a zero shift and take the outgoing bit for other
+shifts. RRX and carry-dependent arithmetic use the same incoming C in
+each assignment. For example, a conditional ADC of zero and zero with
+S and CS leaves C clear on both paths. A following STRCS can be skipped.
+The [carry model](../../verification/arm-carry.md) concerns the flags
+only. An unresolved operand or another unsupported producer discards
+the flags it may write. The profile determines aliases and writes,
+including CPSR versus SPSR.
 
 `ArmPredicates::verify_memory` retains the same access and alternative
 checks for every instruction whose condition can pass. The separate

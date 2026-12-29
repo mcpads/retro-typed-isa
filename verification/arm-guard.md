@@ -42,6 +42,9 @@ is protected. Unknown execution must retain the protection error.
 | `armConditional` | 900 | CMP against zero on four values, all 15 producer conditions crossed with all 15 store conditions |
 | `armUnknown` | 15 | CMP of unknown registers followed by each store condition |
 
+The [carry and shift checks](arm-carry.md) add 43,008 rows for both
+profiles and two Kani harnesses. Their three stores use separate policies.
+
 The [regressions](../crates/program-analysis/tests/arm_guard.rs) also
 cover entry and loop arrivals, joins, status banks, shifts, opaque
 calls, a doubleword transfer, a strided address set and SWP.
