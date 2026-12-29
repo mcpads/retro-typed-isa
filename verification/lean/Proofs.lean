@@ -52,6 +52,8 @@ import Proofs.Replay
 import Proofs.Routes
 import Proofs.Segmented
 import Proofs.Settlement
+import Proofs.SlotClosure
+import Proofs.SlotFacts
 import Proofs.StackEffects
 import Proofs.SuperHEffects
 import Proofs.ThumbLink
