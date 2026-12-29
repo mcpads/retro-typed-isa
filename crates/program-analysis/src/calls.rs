@@ -14,6 +14,7 @@
 //! valid and disjoint code and stack placement, aligned entry SP, the
 //! external contracts and the caller's non-stack store policy.
 
+pub mod aliases;
 #[cfg(feature = "allegrex")]
 mod allegrex;
 #[cfg(feature = "allegrex")]
@@ -460,6 +461,7 @@ struct Policy<'a, L, A> {
     detours: BTreeSet<u32>,
     literals: BTreeMap<u32, [u8; 4]>,
     words: BTreeSet<u32>,
+    stores: RefCell<aliases::Stores>,
     observations: Option<RefCell<Observations<L>>>,
     alignment: u32,
     allow: A,
@@ -582,6 +584,7 @@ fn verify_observed<S: Machine>(
             .collect(),
         literals: pool,
         words: tracked,
+        stores: RefCell::default(),
         observations: words.map(|_| RefCell::new(Observations::default())),
         alignment,
         allow,

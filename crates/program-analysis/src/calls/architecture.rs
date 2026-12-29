@@ -62,6 +62,11 @@ pub(super) trait Machine:
     fn frame(i: &Self::Instruction) -> Option<Action<Self::Location>>;
     fn memory(l: &Self::Location, values: &RegisterValues<Self::Location>) -> Option<Address>;
     fn span(l: &Self::Location, values: &RegisterValues<Self::Location>) -> Option<ByteSpan>;
+    // The legacy permission check works in aligned-word units. Refine
+    // that bound to the bytes actually selected for physical separation.
+    fn store_bytes(_l: &Self::Location, span: Option<ByteSpan>) -> Option<ByteSpan> {
+        span
+    }
     fn word_operand(i: &Self::Instruction) -> Option<Self::Location>;
     fn field_address(
         i: &Self::Instruction,
@@ -192,6 +197,16 @@ impl Machine for p::PsxR3000A {
         // A merge touches only the aligned word containing its effective
         // address. The overlap check already rounds down to word indices.
         span(base, offset, if m.merge.is_some() { 1 } else { m.byte_len })
+    }
+
+    fn store_bytes(l: &p::Location, span: Option<ByteSpan>) -> Option<ByteSpan> {
+        let p::Location::Memory(m) = l else {
+            return None;
+        };
+        match m.merge {
+            Some(side) => Some(merge_bytes(span?, side == p::MergeSide::Left)),
+            None => span,
+        }
     }
 
     fn field_address(
@@ -449,6 +464,20 @@ pub(super) fn span<L>(base: RegisterValue<L>, offset: i32, width: u8) -> Option<
     indexed_span(base, RegisterValue::Constant(offset as u32), width)
 }
 
+// Little-endian SWL selects through the effective byte, SWR from it.
+// Both selected endpoints are monotone across all containing words.
+#[cfg(any(feature = "psx-r3000a", feature = "allegrex"))]
+pub(super) fn merge_bytes(addresses: ByteSpan, left: bool) -> ByteSpan {
+    let first = addresses.first();
+    let last = addresses.last();
+    let range = if left {
+        (first & !3)..=last
+    } else {
+        first..=(last | 3)
+    };
+    ByteSpan::indexed(0, range, 1, 1).expect("merge expands an ordered interval")
+}
+
 // None means an unresolved pointer. Never turn a known wraparound
 // interval into permission to ignore a possible word overlap.
 fn indexed_span<L>(base: RegisterValue<L>, index: RegisterValue<L>, width: u8) -> Option<ByteSpan> {
@@ -461,4 +490,32 @@ fn indexed_span<L>(base: RegisterValue<L>, index: RegisterValue<L>, width: u8) -
             .and_then(|n| ByteSpan::indexed(first, 0..=n, 1, u32::from(width)))
             .unwrap_or(ByteSpan::ALL),
     )
+}
+
+#[cfg(all(kani, any(feature = "psx-r3000a", feature = "allegrex")))]
+#[kani::proof]
+fn merge_store_lanes() {
+    let first: u32 = kani::any();
+    let last: u32 = kani::any();
+    let probe: u32 = kani::any();
+    let left: bool = kani::any();
+    kani::assume(first <= last);
+    let addresses = ByteSpan::indexed(0, first..=last, 1, 1).unwrap();
+    let bytes = merge_bytes(addresses, left);
+    // Enumerate the four possible effective bytes of the probe's word.
+    // A transfer in another word can never select this lane.
+    let selected = |lane: u32| {
+        let address = (probe / 4) * 4 + lane;
+        first <= address
+            && address <= last
+            && if left {
+                probe % 4 <= lane
+            } else {
+                probe % 4 >= lane
+            }
+    };
+    assert_eq!(
+        bytes.first() <= probe && probe <= bytes.last(),
+        selected(0) || selected(1) || selected(2) || selected(3)
+    );
 }

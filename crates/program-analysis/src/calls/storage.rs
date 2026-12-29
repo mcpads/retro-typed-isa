@@ -109,7 +109,8 @@ struct Incoming {
 #[derive(Debug)]
 pub(super) struct Layout {
     alignment: u32,
-    fixed: Vec<(ByteSpan, StackTarget)>,
+    pub(super) fixed: Vec<(ByteSpan, StackTarget)>,
+    pub(super) stores: super::aliases::Stores,
     incoming: BTreeMap<u32, Incoming>,
 }
 
@@ -150,6 +151,7 @@ impl Layout {
         Self {
             alignment: policy.alignment,
             fixed,
+            stores: policy.stores.take(),
             incoming,
         }
     }

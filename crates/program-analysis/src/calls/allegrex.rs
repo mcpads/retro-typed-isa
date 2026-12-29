@@ -154,6 +154,20 @@ impl Machine for Allegrex {
             width,
         )
     }
+    fn store_bytes(l: &L, span: Option<ByteSpan>) -> Option<ByteSpan> {
+        use typed_isa_core::ByteSelection::{Contiguous, From, Through};
+        let L::Memory(m) = l else { return None };
+        match (m.width, m.selection) {
+            (MemoryWidth::Known(_), Contiguous) => span,
+            (MemoryWidth::Merge(4), Through { element_bytes: 1 }) => {
+                Some(architecture::merge_bytes(span?, true))
+            }
+            (MemoryWidth::Merge(4), From { element_bytes: 1 }) => {
+                Some(architecture::merge_bytes(span?, false))
+            }
+            _ => None,
+        }
+    }
     fn word_operand(i: &I) -> Option<L> {
         match *i {
             I::Memory {

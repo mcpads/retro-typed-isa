@@ -103,10 +103,105 @@ mod frames {
     feature = "sh4"
 ))]
 mod calls {
+    use super::super::Piece;
     use super::*;
-    use crate::calls::storage::{PlacementError, StackPlacement, StackTarget};
+    use crate::calls::{
+        aliases::{AliasError, StoreSpan},
+        storage::{PlacedStack, PlacementError, StackPlacement, StackTarget},
+    };
+
+    type Targets = Vec<(Piece, StackTarget)>;
+
+    fn overlap(targets: &Targets, piece: Piece) -> Option<(u32, u32, StackTarget)> {
+        let i = targets.partition_point(|(p, _)| p.end() < piece.start());
+        let &(other, target) = targets.get(i)?;
+        let (address, other) = piece.overlap(other)?;
+        Some((address, other, target))
+    }
 
     impl StackPlacement<'_> {
+        // The same placement has already passed check_storage, so fixed and
+        // reserved pieces are disjoint. Extra regions may cover either set
+        // and must also be checked for an authorized tracked-word store.
+        pub(crate) fn check_stores(
+            &self,
+            fixed: &[(ByteSpan, StackTarget)],
+            stack: &PlacedStack,
+            stores: &[StoreSpan],
+        ) -> Result<(), AliasError> {
+            if stores.is_empty() {
+                return Ok(());
+            }
+            let map = Windows::new(self.windows).map_err(PlacementError::from)?;
+            let reserved = stack
+                .private
+                .into_iter()
+                .chain(stack.arguments)
+                .chain(stack.saves.iter().copied());
+            let project = |bytes| {
+                map.project(bytes)
+                    .map_err(|a| PlacementError::Storage(StorageError::Unmapped(a)))
+            };
+            let mut targets = Targets::with_capacity(fixed.len());
+            for (bytes, target) in fixed
+                .iter()
+                .copied()
+                .chain(reserved.map(|b| (b, StackTarget::Stack)))
+            {
+                targets.extend(project(bytes)?.map(|p| (p, target)));
+            }
+            targets.sort_by_key(|(p, _)| p.start());
+
+            let mut extra = Targets::new();
+            for (i, &bytes) in self.protected.iter().enumerate() {
+                extra.extend(project(bytes)?.map(|p| (p, StackTarget::Protected(i))));
+            }
+            // Discard nested pieces only in the extra index. This preserves
+            // their union and makes ends monotone for the interval lookup.
+            extra.sort_by_key(|(p, _)| p.start());
+            let mut end = None;
+            extra.retain(|(p, _)| {
+                if end.is_some_and(|last| p.end() <= last) {
+                    return false;
+                }
+                end = Some(p.end());
+                true
+            });
+
+            for &StoreSpan {
+                entry,
+                site,
+                bytes,
+                word,
+            } in stores
+            {
+                let parts = map.project(bytes).map_err(|address| AliasError::Unmapped {
+                    entry,
+                    site,
+                    address,
+                })?;
+                for piece in parts {
+                    let hit = overlap(&targets, piece)
+                        .filter(|&(address, other, target)| {
+                            !matches!(target, StackTarget::Word(w)
+                                if word == Some(w) && Some(bytes) == ByteSpan::new(w, 4)
+                                    && address == other)
+                        })
+                        .or_else(|| overlap(&extra, piece));
+                    if let Some((address, other, target)) = hit {
+                        return Err(AliasError::Alias {
+                            entry,
+                            site,
+                            address,
+                            other,
+                            target,
+                        });
+                    }
+                }
+            }
+            Ok(())
+        }
+
         pub(crate) fn check_storage(
             &self,
             fixed: &[(ByteSpan, StackTarget)],

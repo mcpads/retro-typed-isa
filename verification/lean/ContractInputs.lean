@@ -8,3 +8,4 @@ import ContractInputs.Counted
 import ContractInputs.CallLimits
 import ContractInputs.WordWrites
 import ContractInputs.CallStorage
+import ContractInputs.CallAliases

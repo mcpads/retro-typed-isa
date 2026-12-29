@@ -196,6 +196,15 @@ macro_rules! primary {
                     m.byte_len,
                 )
             }
+            fn store_bytes(l: &L, span: Option<ByteSpan>) -> Option<ByteSpan> {
+                let L::Memory(m) = l else { return None };
+                // Cache writeback and PREF store-queue destinations are
+                // not established by an ordinary register address.
+                match m.byte_len {
+                    1 | 2 | 4 | 8 => span,
+                    _ => None,
+                }
+            }
             fn word_operand(i: &I) -> Option<L> {
                 // Data register only. The profile supplies the effective
                 // address, including the scaled displacement or R0 index.

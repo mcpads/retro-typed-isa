@@ -87,21 +87,31 @@ impl Proof {
     fn closed_words(&self, root: u32) -> Result<(&Inventory, BTreeSet<u32>), WriteError> {
         let scope = self.reachable(root).ok_or(WriteError::UnknownRoot(root))?;
         let inventory = self.tracked.as_ref().ok_or(WriteError::NoTracking)?;
+        Ok((
+            inventory,
+            self.closed_entries(scope).map_err(WriteError::Open)?,
+        ))
+    }
+
+    pub(super) fn closed_entries(
+        &self,
+        scope: impl Iterator<Item = u32>,
+    ) -> Result<BTreeSet<u32>, Boundary> {
         let mut entries = BTreeSet::new();
         for caller in scope {
             let Some(callbacks) = self.callbacks(caller) else {
-                return Err(WriteError::Open(Boundary::External(caller)));
+                return Err(Boundary::External(caller));
             };
             if let Some(c) = callbacks.first() {
-                return Err(WriteError::Open(Boundary::Callback {
+                return Err(Boundary::Callback {
                     caller,
                     site: c.site,
                     word: c.word,
-                }));
+                });
             }
             entries.insert(caller);
         }
-        Ok((inventory, entries))
+        Ok(entries)
     }
 
     /// All tracked stores reachable through concrete calls, sorted and

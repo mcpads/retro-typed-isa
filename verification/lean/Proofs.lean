@@ -10,6 +10,7 @@ import Proofs.Arrival
 import Proofs.Assignments
 import Proofs.Bank
 import Proofs.BranchLayout
+import Proofs.CallAliases
 import Proofs.CallCertificates
 import Proofs.CallLimits
 import Proofs.CallPeak

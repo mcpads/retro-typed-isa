@@ -79,6 +79,10 @@ name = "checked_arm_words"
 required-features = ["arm7tdmi"]
 
 [[example]]
+name = "checked_call_aliases"
+required-features = ["psx-r3000a"]
+
+[[example]]
 name = "checked_call_limits"
 required-features = ["psx-r3000a"]
 
@@ -296,6 +300,10 @@ required-features = ["psx-r3000a"]
 
 [[test]]
 name = "call_graph"
+required-features = ["psx-r3000a"]
+
+[[test]]
+name = "call_aliases"
 required-features = ["psx-r3000a"]
 
 [[test]]

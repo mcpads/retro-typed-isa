@@ -14,3 +14,4 @@ def main : IO Unit := do
   callLimits
   wordWrites
   callStorage
+  callAliases

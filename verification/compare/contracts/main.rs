@@ -1,4 +1,5 @@
 //! Compare analysis and image contracts with the executable specifications.
+mod call_aliases;
 mod call_limits;
 mod call_storage;
 mod counted;
@@ -26,5 +27,6 @@ fn main() {
     call_limits::compare(&mut rows);
     word_writes::compare(&mut rows);
     call_storage::compare(&mut rows);
+    call_aliases::compare(&mut rows);
     rows.finish("contract");
 }
