@@ -1,3 +1,4 @@
+import Proofs.AllegrexPaths
 import Proofs.Arm
 import Proofs.ArmBanks
 import Proofs.ArmCondition
@@ -33,6 +34,7 @@ import Proofs.Guard
 import Proofs.GuardCertificates
 import Proofs.GuardedImage
 import Proofs.GuardedPaths
+import Proofs.GuardedRepeat
 import Proofs.HookImage
 import Proofs.Image
 import Proofs.Immediate
@@ -56,6 +58,7 @@ import Proofs.Paths
 import Proofs.Policy
 import Proofs.PowerBranch
 import Proofs.Primary
+import Proofs.PsxDelay
 import Proofs.RegisterFacts
 import Proofs.RelativePc
 import Proofs.Repeat

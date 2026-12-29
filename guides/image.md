@@ -97,7 +97,9 @@ For Z80 LDIR followed by a store through DE, give each initial count its
 own entry. Call `image.verify_repeat_entries(&entries, &policy)` to check
 all copied bytes and each resulting DE. Inspect
 `report.analyses()[i].blocks(j)` at the repeat's graph index. Use
-`verify_guarded_entries` when the memory check depends on branch outcomes.
+`verify_guarded_entries` for conditional single-step accesses. Use
+[`verify_guarded_repeat_entries`](../reference/analysis/guarded-repeats.md)
+when a branch controls the repeat or tests its result.
 See [per-entry analysis options](../reference/analysis/image.md#choose-the-per-entry-analysis)
 for the complete checks and mapped forms.
 

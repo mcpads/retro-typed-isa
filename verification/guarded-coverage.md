@@ -6,9 +6,12 @@
 | --- | --- |
 | ARM7TDMI and ARM946E-S, each in ARM and Thumb state | Conditional register and memory facts, insertion checks and certificates. See [ARM results](arm-results.md). |
 | SH-2, four SH-4 PR/SZ profiles, RP2A03, four W65C816 widths, MC68000, Z80 and SM83 | The same interfaces with profile-specific producers and [branch rules](../reference/analysis/guarded.md#propagation). |
-| Allegrex and PSX R3000A | [Register facts](../reference/analysis/registers.md) and [memory operands](../reference/analysis/memory.md). The graph records slots. Neither profile offers `guarded()`. |
+| Allegrex and PSX R3000A | [Register facts](../reference/analysis/registers.md) and [memory operands](../reference/analysis/memory.md). [Integer guards](mips-guards.md) include likely slots on PSP and load delays on PS1. |
 | V30 | Register facts. A general memory policy would first need an explicit segmented address and span contract. |
 | HuC6280 | Optional whole-instruction block plans. No general register graph in this crate. |
+
+Z80 and W65C816 also support [whole repeats with control flags](guarded-repeats.md).
+Each proof and comparison covers its specified observations only.
 
 ## Allegrex and a store in a taken-only slot
 
@@ -19,21 +22,21 @@ and protect `0x103`. The branch target and the continuation after the
 slot are both 8. [BEQL](https://courses.cs.washington.edu/courses/cse378/resources/mips32v2.pdf#page=64)
 executes the slot only on a taken branch. See also [Allegrex pp. 19–20](https://github.com/Decompollaborate/rabbitizer/files/11356332/ALLEGREX-Instruction_Manual-English.pdf).
 
-The following results use `analyze_with_inputs` and ordinary `verify_memory`.
-The successors are input indices directly after the branch.
+The [example](../crates/program-analysis/examples/checked_allegrex_slot.rs)
+uses `analyze_with_inputs`. The [image regression](../crates/program-analysis/tests/mips_guarded.rs)
+also checks a mirror of the last byte in code. The successors below
+are byte addresses.
 
-| First word | Successors for a0=0 and 1 | Observed policy for both | Required when distinguishing a0=0 / a0=1 |
+| First word | Structural successors at the branch | Ordinary memory check | Guarded memory for a0=0 / a0=1 / unknown |
 | --- | --- | --- | --- |
-| `50800001` BEQL | 1, 2 | Deny | Deny / allow |
-| `10800001` BEQ | 1 | Deny | Deny / deny |
-| `54000001` BNEL zero,zero | 2 | Allow | Allow / allow |
+| `50800001` BEQL | 4, 8 | Deny | Deny / allow / deny |
+| `10800001` BEQ | 4 | Deny | Deny / deny / deny |
+| `54000001` BNEL zero,zero | 8 | Allow | Allow / allow / allow |
 
-Start here if adding another guarded profile. Resolve the branch before
-selecting the slot or bypass. Require a slot write when the condition is
-true or unknown. Keep the bypass when false or unknown. Check this
-separately in the producer and certificate verifier. An invariant with
-only the final PC cannot distinguish the two histories. The existing
-[slot comparisons](paths.md) cover the structural graph.
+BNEL zero,zero always skips the next word. The memory check passes but
+a complete image with that word listed and no other entry rejects it as
+unreached. An insertion containing this branch would skip an existing
+instruction and must fail the straight-line check.
 
 ## PSX R3000A and a pending load
 
@@ -56,8 +59,32 @@ At the store in slot 3 the value comes from the load and is unknown.
 The address remains unresolved. A permission for `0x80..=0x83` cannot
 discharge the write.
 
-A future proof needs both the value visible to the branch and the
-pending update. It must keep early reads visible to `verify_ready_paths`
-and respect the [LWL/LWR forwarding cases](../crates/program-analysis/tests/psx_merges.rs).
-An insertion can consume a load delay even if it writes no registers.
-These are static cases. They give no evidence about a device or game.
+The [load-delay checks](mips-guards.md#psx-r3000a)
+test the old branch input and new slot address separately. Early reads
+remain visible to `verify_ready_paths`. The [insertion example](../crates/program-analysis/examples/checked_psx_insertion.rs)
+checks both a forwarded merge input and a second outstanding result.
+There is no device or game-level claim.
+
+## Shared errors
+
+For the [MIPS](mips-guards.md) and [repeat](guarded-repeats.md)
+extensions, the Rust analysis and certificate checker share some local
+rules. Comparing their answers with each other alone would miss errors
+in those rules. The following controls changed a shared dependency or
+both implementations in an isolated source copy. The unchanged receiver
+compared against the original Lean inputs. The unmodified build passed.
+Each modified build compiled and reached a differing observation.
+
+| Change | First distinguishing observation |
+| --- | --- |
+| Execute the slot even on the false likely arm in both implementations | BEQL with a0=0, a1=1 has no slot event. |
+| Drop the structural non-calling edge of a mandatory conditional link | BLTZAL with a0=0 must reach PC+8 after the slot. |
+| Keep the pre-load constant after the first read in both analyses | The branch sees 0 but the following SW base is unknown. |
+| Remove forwarding at the producer and in the checker | The second merge input cannot retain the pre-pair value 128. |
+| Exchange the two residual BC values in the shared CPIR register projection | With initial BC=2 the same marginal values pair with different HL values. Only the tuple fields differ. |
+| Toggle bit 0 of the shared W65C816 source bank | MVN must be denied when the last source byte is excluded. |
+| Omit the payload write at offset 1 from both permission checks | Both accepted an LDIR with BC=2 and a protected final byte. |
+| Flip carry after each search in both flag rules | CPIR with BC=1 and A=0 following CP 1 must reach the carry branch with C set. |
+
+These are development controls, separate from the comparisons run in
+CI. They demonstrate sensitivity to these particular errors only.

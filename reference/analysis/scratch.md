@@ -30,10 +30,20 @@ original register inputs still counts.
 
 The check accepts sequential instructions with immediate register or
 flag effects. MOS permits registers and NZCV. SuperH permits resolved
-general registers and T. An output cannot authorize a memory access,
-a control transfer, a mode or bank switch, or insertion in a delay slot.
+general registers and T. Allegrex and PSX permit GPRs. Even a folded
+PSP branch that skips the next word is a control transfer. An output
+cannot authorize a memory access, a control transfer, a mode or bank
+switch, or insertion in a delay slot.
 `guarded::ScratchError::Live(step, location)` reports the first offending
 write. The fragment index `step` starts at zero.
+
+For [PS1 code](mips-guards.md#check-a-ps1-insertion),
+`ScratchError::Pending { site, producer, location }` rejects a nonempty
+insertion that could consume a load delay. Both indices are graph
+indices. A pending register can be untracked. The old value is live
+before the load if the following instruction can read it without
+forwarding or an external successor may need it. The original
+`pending_reads()` list uses inventory indices.
 
 A successful check makes no claim about the intended output value, a
 save and restore sequence, relocation, other entry points or the ABI.

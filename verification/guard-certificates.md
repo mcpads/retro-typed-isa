@@ -7,8 +7,9 @@ For each possible assignment the checker must rederive the executing
 memory operands and every possible combination of next key and register
 values. An instruction skipped by its predicate keeps the incoming state.
 At a delay slot the owner determines the destination before the slot
-changes any flags. An edge with identical target and fallthrough is
-valid for either outcome.
+changes any flags. An ordinary branch with identical target and fallthrough can share
+the successor. The two outcomes can have different slot requirements.
+A link to the same address still has an opaque calling arm.
 
 ## Challenges specified from the instruction sequences
 
@@ -19,6 +20,11 @@ valid for either outcome.
   revisits the branch at B=1 and reaches the next instruction at B=0.
   All 16 assignments of S,Z,C,P/V remain possible. An extra unknown
   on the fallthrough can be sound. Dropping B=1 at the header cannot.
+* [MIPS](mips-guards.md) slot deletion and stale post-load cells test
+  distinct obligations. An annulled slot has no required row. A delayed
+  data write becomes unknown after the next ordinary read.
+* [Guarded repeats](guarded-repeats.md) have a separate checker that
+  requires complete correlated successor rows under the correct flags.
 * [SH-2](guarded-paths.md) SETT, BT/S, CLRT transfers to the direct
   destination with T clear. An immutable big-endian longword of -1
   loaded by MOV.L has a false CMP/PL result.

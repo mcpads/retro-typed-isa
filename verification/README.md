@@ -23,6 +23,8 @@ when changing a profile.
 
 For conditional paths, start with [profile coverage](guarded-coverage.md)
 and [ARM product, Thumb branch and insertion checks](arm-results.md).
+The [MIPS](mips-guards.md) and [whole-repeat](guarded-repeats.md)
+checks include independent certificate challenges.
 
 ## Run the checks
 

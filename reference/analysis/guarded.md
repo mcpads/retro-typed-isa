@@ -5,7 +5,8 @@
 Call `analysis.guarded()` to derive facts on executing paths from an
 ordinary `RegisterAnalysis`. Supported profiles are ARM7TDMI and ARM946E-S
 in both ARM and Thumb states, SH-2, all four SH-4 PR/SZ profiles, RP2A03, all four
-W65C816 widths, MC68000, Z80 and SM83. Keep the structural graph for inventory, opaque exits
+W65C816 widths, MC68000, Z80, SM83, Allegrex and PSX R3000A.
+Keep the structural graph for inventory, opaque exits
 and coverage. A graph index is distinct from the original input index.
 
 ## Queries
@@ -13,9 +14,9 @@ and coverage. A graph index is distinct from the original input index.
 | Query | Result |
 | --- | --- |
 | `reachable(i)` | A possible arrival. A skipped ARM instruction still has an arrival. Invalid indices return false. |
-| `flags_before(i)` | Possible assignments as a bit mask. Bit number is T for SH or 8N + 4Z + 2C + V for ARM, Thumb, MOS and MC68000. Z80 uses S and P/V for N and V. SM83 uses 4Z + 2C. Zero means unreachable. None means an invalid index. |
+| `flags_before(i)` | Possible assignments as a bit mask. Bit number is T for SH or 8N + 4Z + 2C + V for ARM, Thumb, MOS and MC68000. Z80 uses S and P/V for N and V. SM83 uses 4Z + 2C. Allegrex and PSX use bit 0 for the single integer state. Zero means unreachable. None means an invalid index. |
 | `executes(i)` | Whether all arrivals execute or all skip. None for mixed, unreachable or invalid inputs. |
-| `branch_taken(i)` | Shared direction of a supported conditional direct branch. None for disagreement, a slot, a call or a missing decision. |
+| `branch_taken(i)` | Shared direction of a supported conditional direct branch. Includes conditional MIPS links. None for disagreement, a slot or a missing decision. |
 | `values_before(i, &location)`, `values_after(i, &location)` | Sorted values for an explicitly tracked location. None if unavailable or beyond the finite limit. |
 | `memory_cases(i)` | One operand list per distinct executing alternative. An empty outer list means no execution. An empty inner list means no operands. Unresolved accesses retain their errors. |
 | `verify_memory(&policy)` | Check every executing alternative. Errors identify the original input and operand. |
@@ -35,6 +36,15 @@ and BF/S select using T before the slot and forward the slot's results,
 including a new T. A coincident target and fallthrough keeps both outcomes.
 Unclassified structural edges remain possible. No opaque continuation or
 call return is inferred. See [comparison producers](../../verification/compare-flags.md).
+
+For [Allegrex and PSX](mips-guards.md), the integer source values
+determine the branch before the slot. A likely branch can skip a store
+even if both arms meet at PC+8. A PSX load remains pending during the
+next ordinary read. An insertion can change that observation.
+
+For [Z80 and W65C816 whole repeats](guarded-repeats.md), use
+`analysis.with_guarded_repeats()?` to retain the control flags through
+the transfer. The ordinary `guarded()` query keeps its single-step rules.
 
 MC68000 Bcc and DBcc, Z80 JP, JR and DJNZ, and SM83 JP and JR use
 the incoming status or counter. Track Dn (word or long) for DBcc and B
@@ -103,6 +113,8 @@ pending at a slot, and the possible values of each tracked register.
 Keep one row per key. Use a sorted, unique, nonempty set up to the
 [finite limit](registers.md#finite-alternatives) or `None` for unknown.
 Tracked control flags have singleton cells consistent with the key.
+Finite candidates must fit their register views. In particular, every
+W65C816 data bank and byte index must fit eight bits, even on extra rows.
 
 The checker derives the executing accesses and obligations on internal
 edges, including revisits. The proposal cannot provide its own seed,

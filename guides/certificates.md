@@ -11,13 +11,15 @@ no authority to choose the inputs or grant an access.
 | --- | --- | --- |
 | `analysis.guarded().certificate()` | `cert.check(&analysis, &policy)?` | [ARM conditional store](../crates/program-analysis/examples/checked_guarded.rs) |
 | `repeats.certificate()` | `cert.check(repeats.ordinary(), &policy)?` | [Z80 copy and final store](../crates/program-analysis/examples/checked_repeat.rs) |
+| `let r = analysis.with_guarded_repeats()?;` then `r.certificate()` | `cert.check(r.ordinary(), &policy)?` | [Z80 early search exit](../crates/program-analysis/examples/checked_guarded_repeat.rs) |
 | `verify_calls(&routines)?.certificate()` | `cert.check(&routines)?` returns checked `StackBounds` | [Z80 nested call](../crates/program-analysis/examples/checked_nested.rs) |
 
-The two graph checks use logical permissions. Each rederives local
-obligations from the structural graph and the proposed arrivals. Neither
-runs the specialized solver. The [guarded](../reference/analysis/guarded.md#check-the-arrival-states-independently)
-and [repeat](../reference/analysis/repeats.md#check-a-proposed-invariant)
-formats both permit conservative supersets. The [call checker](../reference/analysis/frames.md#check-a-proposed-bound)
+The three graph checks use logical permissions. They derive local
+obligations from the structural graph and the proposed arrivals without
+running the specialized solver. The [guarded](../reference/analysis/guarded.md#check-the-arrival-states-independently),
+[repeat](../reference/analysis/repeats.md#check-a-proposed-invariant)
+and [guarded repeat](../reference/analysis/guarded-repeats.md) formats
+permit conservative supersets. The [call checker](../reference/analysis/frames.md#check-a-proposed-bound)
 requires an exact structural maximum, including the cost of every suspended call.
 
 ## Check one image entry

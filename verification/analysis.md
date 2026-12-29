@@ -7,7 +7,7 @@ the inputs independently, checks the tag and all input and result fields,
 then requires end of input. Each line has the form
 `tag input ... | result ...`. Both the basic and analysis streams use
 the [documented limit of 256](../reference/analysis/registers.md#finite-alternatives)
-directly in [Lean](lean/Proofs/Choices.lean). The fixtures currently give 231,343 comparisons.
+directly in [Lean](lean/Proofs/Choices.lean). The fixtures currently give 231,881 comparisons.
 See [Kani domains](analysis-kani.md) for checks on symbolic Rust inputs.
 [Contract comparisons](contracts.md) extend this work to register joins,
 write obligations, function interfaces, dispatch and image resizing.
@@ -30,6 +30,9 @@ updates, permissions and decisions across delay slots.
 [Graph certificates](graph-certificates.md) add 32 cases for independent search stops and register pairings.
 [Guarded certificates](guard-certificates.md) add 54 cases for loop invariants and a final store.
 [ARM products and Thumb branches](arm-results.md) add 4,524 cases for results, permissions, scratch use and proposed invariants.
+
+[MIPS guards](mips-guards.md) add 384 Allegrex and 74 PSX cases for delay slots, delayed words and certificate claims.
+[Guarded repeats](guarded-repeats.md) add 80 cases for Z80 and W65C816 memory, flags and correlated exits.
 
 ## Conditions after comparison
 

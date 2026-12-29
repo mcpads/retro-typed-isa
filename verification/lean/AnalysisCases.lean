@@ -31,3 +31,6 @@ def main : IO Unit := do
   Thumb.cases
   thumbClaims
   scratchSites
+  AllegrexPaths.cases
+  PsxDelay.cases
+  GuardedRepeat.cases

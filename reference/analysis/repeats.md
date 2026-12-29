@@ -93,6 +93,12 @@ state still passes. A long search requires an arrival that covers all
 written registers as unknown. The error uses original instruction indices.
 See [proof obligations](../../verification/graph-certificates.md).
 
+### Carry predicates through a repeat
+
+Use [`with_guarded_repeats`](guarded-repeats.md) when a branch can skip
+a transfer or test its result. It retains per-flag rows through ordinary
+instructions and whole exits, with a separate certificate checker.
+
 ## Storage mirrors
 
 Supply [fixed storage windows](image.md#storage-aliases) when different

@@ -1,4 +1,5 @@
 //! Compare independently enumerated public API results with the Lean stream.
+mod allegrex_paths;
 mod alternatives;
 mod arm_carry;
 mod arm_guard;
@@ -14,11 +15,13 @@ mod graph_certificates;
 mod guard_certificates;
 mod guarded_image;
 mod guarded_paths;
+mod guarded_repeat;
 mod installation;
 mod lanes;
 mod mapped_transfers;
 mod nested_frames;
 mod paths;
+mod psx_delay;
 mod repeat_graph;
 mod repeats;
 mod slot_paths;
@@ -62,6 +65,9 @@ fn main() {
     guard_certificates::compare(&mut rows);
     arm_results::compare(&mut rows);
     thumb_evidence::compare(&mut rows);
+    allegrex_paths::compare(&mut rows);
+    psx_delay::compare(&mut rows);
+    guarded_repeat::compare(&mut rows);
     rows.finish("analysis");
 }
 

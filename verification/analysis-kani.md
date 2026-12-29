@@ -15,6 +15,8 @@ comparisons exercise the collections and graph traversal.
 
 See [guarded paths](guarded-paths.md) for status masks, SH slot selection and ARM carry-dependent addresses.
 See [Thumb branches and ARM arithmetic](arm-results.md#symbolic-rust-checks) for four harnesses and the restricted long multiplier domain.
+See [MIPS guards](mips-guards.md#symbolic-rust-checks) for predicates, slots, links and delayed destinations.
+See [guarded repeats](guarded-repeats.md#symbolic-rust-checks) for exit flags and certificate widths.
 See [nested frames](nested-frames.md) for call-site alignment and stack limits.
 See [concrete stack storage](stack-storage.md) for byte reservations and SP after return.
 See [repeat graphs](repeat-graphs.md) for search lengths, widening and exit projections.

@@ -271,6 +271,9 @@ that delay has no guaranteed merged value. Retain the earlier possible
 origins conservatively. Other collisions, including write cancellation,
 are outside this policy. Forwarding alone proves no relationship between
 the addresses of the two loads.
+[PSX COP0 selectors 16–31](https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/#cop0r16-r31-na)
+leave the destination unchanged and introduce no delay. See
+[MIPS guards](mips-guards.md) for conditional consumers of an old value.
 The ordinary `live_in` query still requires immediately visible writes.
 
 For routines that must never consume an earlier value during a load delay,

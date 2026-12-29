@@ -25,3 +25,6 @@ import AnalysisInputs.GuardCertificates
 import AnalysisInputs.ArmProduct
 import AnalysisInputs.ThumbControl
 import AnalysisInputs.ThumbEvidence
+import AnalysisInputs.AllegrexPaths
+import AnalysisInputs.PsxDelay
+import AnalysisInputs.GuardedRepeat
