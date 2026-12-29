@@ -6,6 +6,7 @@ mod flow;
 mod installation;
 mod lanes;
 mod paths;
+mod repeats;
 mod transfers;
 
 use program_analysis::MAX_ALTERNATIVES;
@@ -26,6 +27,7 @@ fn main() {
     installation::compare(&mut rows);
     conditions::compare(&mut rows);
     paths::compare(&mut rows);
+    repeats::compare(&mut rows);
     rows.finish("analysis");
 }
 

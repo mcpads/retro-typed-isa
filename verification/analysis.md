@@ -7,7 +7,7 @@ the inputs independently, checks the tag and all input and result fields,
 then requires end of input. Each line has the form
 `tag input ... | result ...`. Both the basic and analysis streams use
 the [documented limit of 256](../reference/analysis/registers.md#finite-alternatives)
-directly in [Lean](lean/Proofs/Choices.lean). The fixtures currently give 75,843 comparisons.
+directly in [Lean](lean/Proofs/Choices.lean). The fixtures currently give 81,794 comparisons.
 See [Kani domains](analysis-kani.md) for checks on symbolic Rust inputs.
 [Contract comparisons](contracts.md) extend this work to register joins,
 write obligations, function interfaces, dispatch and image resizing.
@@ -35,6 +35,9 @@ and all 16 MC68000 and eight Z80 decisions. All 65,536 byte pairs use
 full observations. Another 375 rows use both operands from 0, 1, 127,
 128 and 255 with every proper subset of the four flags. These queries
 do not prune paths or infer correlations at joins.
+
+[Repeat operations](repeats.md) add 5,951 comparisons covering entry
+registers, wrapped addresses, search lengths, byte order and stack phases.
 
 ## Address choices and storage
 

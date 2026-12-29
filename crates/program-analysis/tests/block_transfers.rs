@@ -6,7 +6,7 @@ use program_analysis::{
     ByteSpan,
     alignment::Error,
     memory::{
-        Policy, Reason,
+        Policy,
         block::{Block, Exit, Phase},
     },
 };
@@ -26,7 +26,7 @@ fn all() -> Policy<'static> {
 #[cfg(feature = "z80")]
 mod zilog {
     use super::*;
-    use program_analysis::memory::block::Z80Entry;
+    use program_analysis::memory::{Reason, block::Z80Entry};
     use typed_isa_core::AccessOccurrence::{Always, Conditional};
     use z80::Instruction::*;
 

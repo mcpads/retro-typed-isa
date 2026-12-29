@@ -9,6 +9,10 @@ reachable access against readable and writable ranges, use a [memory policy](#ch
 Add [image protection](#protect-code-and-literals) when a store could change
 an instruction or a literal used by the analysis.
 
+For Z80, W65C816 and HuC6280 repeats with known initial registers, check
+the [entire transfer](../reference/analysis/repeats.md) including possible
+search tails and temporary stack bytes.
+
 Use `program_analysis::alignment` to derive the accessed bytes and
 `program_analysis::bounds::Table::new(base, count, stride)` to describe
 the expected records. A `ByteSpan` takes a start and a nonzero byte count.

@@ -17,6 +17,8 @@ mod arm;
 pub use arm::arm7;
 #[cfg(feature = "arm946e-s")]
 pub use arm::arm946;
+#[cfg(any(feature = "z80", feature = "w65c816", feature = "huc6280"))]
+pub mod block;
 mod cases;
 pub use cases::MemoryCases;
 mod image;

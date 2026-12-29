@@ -4,6 +4,10 @@
 
 ## Resolved memory operands
 
+For Z80 and W65C816 repeat instructions and HuC6280 block transfers see
+[whole-instruction checks](repeats.md). Those require independent entry
+facts for the first iteration.
+
 At the consumer layer, refine the existing memory accesses at a
 reachable graph index using the exact instruction form, analysis point
 and incoming register facts. Keep each original access, including its
@@ -42,8 +46,8 @@ check that refining a location preserves the underlying effects.
   Split a word starting at `$FFFF` into two spans. PUSH, CALL and RST write
   at SP minus two. POP, returns and exchanges use the old SP. Conditional
   calls and returns retain their occurrence. A non-repeating block operation
-  exposes one step. Keep port cycles and repeated block effects unsupported
-  even if an associated memory byte is known.
+  exposes one step. Port cycles and repeated operations remain unsupported
+  in the graph even if an associated memory byte is known.
 * MC68000 [effective addresses and transfers](https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf#page=232)
   use logical addresses. Reject each transfer whose extent crosses a
   24-bit bus boundary. Bytes can be odd, words and longwords must be even.
@@ -72,7 +76,7 @@ check that refining a location preserves the underlying effects.
   nonzero DL in emulation. Keep a disputed page or bank crossing
   unsupported. Non-indexed indirect control pointers at an unresolved
   bank edge stay symbolic. A single iteration cannot certify an entire
-  MVN or MVP transfer. Both block operands remain unsupported.
+  MVN or MVP transfer. Both operands remain unsupported in the graph.
 * PSX resolves the signed displacement with the visible base GPR,
   including a delayed base. This establishes addressed bytes only.
   Use the [readiness check](registers.md#register-analysis) separately.

@@ -105,6 +105,10 @@ name = "checked_paths"
 required-features = ["psx-r3000a"]
 
 [[example]]
+name = "checked_repeat"
+required-features = ["z80"]
+
+[[example]]
 name = "checked_sh2_choice"
 required-features = ["sh2"]
 

@@ -63,7 +63,8 @@ and the source entries in the lockfile for duplicate crate identities.
 ## Select CPU profiles for program-analysis
 
 The [default features](../crates/program-analysis/Cargo.toml) enable every
-supported CPU. To use the [ARM7TDMI IRQ example](memory.md#arm7tdmi-conditional-accesses)
+register profile. For [HuC6280 block transfers](../reference/analysis/repeats.md)
+enable the separate `huc6280` feature. To use the [ARM7TDMI IRQ example](memory.md#arm7tdmi-conditional-accesses)
 from a project beside this checkout, select the `arm7tdmi` feature.
 It covers both ARM and Thumb. Keep the three dependencies on the same checkout or Git revision.
 
