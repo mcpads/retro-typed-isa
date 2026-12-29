@@ -226,3 +226,5 @@ fn conditional_tail() {
         (u32::from(hl) + 1) % 65536
     );
 }
+
+mod trace;

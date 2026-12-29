@@ -32,8 +32,8 @@ comparisons exercise the collections and graph traversal.
 | [return_state, link_overwrite](../crates/program-analysis/src/frames/arm/proofs.rs) | ARM/Thumb expected, current and exchange states, unknown expected state and all entry-register origins or no origin. Model a call with r4 and LR, with or without an r4 guarantee. |
 | [overlap, split](../crates/program-analysis/src/memory/image/storage/windows/proofs.rs) | Arbitrary valid u32 translated intervals and logical origins. Check the least overlap against any common byte. Project a four-byte write across two adjacent windows or a one-byte gap with arbitrary fitting base and first offset. |
 
-See [repeat operations](repeats.md) for five additional checks of Z80,
-W65C816 and HuC6280 counters, conditional permissions and byte sets.
+See [repeat operations](repeats.md) for six additional checks of Z80,
+W65C816 and HuC6280 counters, permissions, byte sets and prior writes.
 
 ## Tables
 

@@ -97,27 +97,38 @@ impl Block {
         self.saves().chain(payload).chain(restores)
     }
 
+    // Resolve one read independently of the scan order. Saves precede
+    // all payload events and are exempt only at their own restore.
+    pub(super) fn prior_write(self, reader: Event) -> Option<Event> {
+        let dst = self.destination?;
+        let earlier = if let Phase::Payload(i) = reader.phase {
+            if let Some(writer) = self.saves().find(|e| e.access.bytes == reader.access.bytes) {
+                return Some(writer);
+            }
+            i
+        } else {
+            self.limit
+        };
+        let address = reader.access.bytes.first();
+        let j = dst.first(address).filter(|&j| j < earlier)?;
+        Some(Event::new(
+            Phase::Payload(j),
+            Write,
+            address,
+            AccessOccurrence::Always,
+        ))
+    }
+
     /// First read after a write to its address. Ignore each restore's
     /// intended save, but report payload writes that can corrupt it.
     /// Search in transfer order with constant auxiliary storage.
     pub fn first_dependency(self) -> Option<Dependency> {
-        let dst = self.destination?;
-        for reader in self.events().filter(|e| e.access.kind == Read) {
-            let earlier = if let Phase::Payload(i) = reader.phase {
-                if let Some(writer) = self.saves().find(|e| e.access.bytes == reader.access.bytes) {
-                    return Some(Dependency { writer, reader });
-                }
-                i
-            } else {
-                self.limit
-            };
-            let address = reader.access.bytes.first();
-            if let Some(j) = dst.first(address).filter(|&j| j < earlier) {
-                let writer =
-                    Event::new(Phase::Payload(j), Write, address, AccessOccurrence::Always);
-                return Some(Dependency { writer, reader });
-            }
-        }
-        None
+        self.destination?;
+        self.events()
+            .filter(|e| e.access.kind == Read)
+            .find_map(|reader| {
+                self.prior_write(reader)
+                    .map(|writer| Dependency { writer, reader })
+            })
     }
 }

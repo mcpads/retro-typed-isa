@@ -109,6 +109,25 @@ mod zilog {
     }
 
     #[test]
+    fn only_the_last_read_depends_on_the_first_write() {
+        for (op, de) in [(Ldir, 0xffff), (Lddr, 1)] {
+            let entry = Z80Entry {
+                de: Some(de),
+                ..ENTRY
+            };
+            let short = Block::z80(&op, Z80Entry { bc: 65535, ..entry }).unwrap();
+            assert!(short.overlaps());
+            assert_eq!(short.first_dependency(), None);
+            let full = Block::z80(&op, entry).unwrap();
+            let dep = full.first_dependency().unwrap();
+            assert_eq!(dep.writer.phase, Phase::Payload(0));
+            assert_eq!(dep.reader.phase, Phase::Payload(65535));
+            assert_eq!(dep.writer.access.bytes, span(de.into(), 1));
+            assert_eq!(dep.reader.access.bytes, dep.writer.access.bytes);
+        }
+    }
+
+    #[test]
     fn a_search_can_stop_on_the_first_match_but_all_reads_require_permission() {
         let entry = Z80Entry { de: None, ..ENTRY };
         let scan = Block::z80(&Cpdr, entry).unwrap();
@@ -331,3 +350,7 @@ mod hudson {
         );
     }
 }
+
+#[cfg(feature = "huc6280")]
+#[path = "block_transfers/trace.rs"]
+mod trace;
