@@ -273,8 +273,15 @@ fn thumb<S: StaticSemantics<AnalysisPoint = P, Location = L>>(
     }
 }
 
+/// Checked ARM or Thumb body for one ARM7TDMI call graph.
+pub type Arm7Routine = super::Routine<arm7tdmi::Arm7TdmiArm, R, Mode>;
+
+#[cfg(feature = "arm946e-s")]
+/// Checked ARM or Thumb body for one ARM946E-S call graph.
+pub type Arm946Routine = super::Routine<arm946e_s::Arm946EsArm, R, Mode>;
+
 macro_rules! profile {
-    ($verify:ident, $cpu:ty, $mode:ident, $i:ident, $step:ident, $frame:ident, $returns:ident, $body:expr) => {
+    ($verify:ident, $certify:ident, $family:ty, $cpu:ty, $mode:ident, $i:ident, $step:ident, $frame:ident, $returns:ident, $body:expr) => {
         impl Machine for $cpu {
             type Reg = R;
             type Kind = Mode;
@@ -317,11 +324,22 @@ macro_rules! profile {
         ) -> std::result::Result<Proof, Error<<$cpu as StaticSemantics>::SemanticError>> {
             verify::<$cpu>(code, entry, contract)
         }
+
+        #[doc = concat!("Check a ", stringify!($cpu), " body and retain its call obligations for [super::verify_calls].")]
+        pub fn $certify(
+            code: &[(u32, <$cpu as typed_isa_core::TypedIsa>::Instruction)],
+            entry: P,
+            contract: &Contract<'_, P, R, Mode>,
+        ) -> std::result::Result<$family, Error<<$cpu as StaticSemantics>::SemanticError>> {
+            super::nested::certify::<$cpu, _>(code, entry, contract)
+        }
     };
 }
 
 profile!(
     verify_arm7,
+    certify_arm7,
+    Arm7Routine,
     arm7tdmi::Arm7TdmiArm,
     Arm,
     i,
@@ -332,6 +350,8 @@ profile!(
 );
 profile!(
     verify_thumb7,
+    certify_thumb7,
+    Arm7Routine,
     arm7tdmi::Arm7TdmiThumb,
     Thumb,
     i,
@@ -343,6 +363,8 @@ profile!(
 #[cfg(feature = "arm946e-s")]
 profile!(
     verify_arm946,
+    certify_arm946,
+    Arm946Routine,
     arm946e_s::Arm946EsArm,
     Arm,
     i,
@@ -358,6 +380,8 @@ profile!(
 #[cfg(feature = "arm946e-s")]
 profile!(
     verify_thumb946,
+    certify_thumb946,
+    Arm946Routine,
     arm946e_s::Arm946EsThumb,
     Thumb,
     i,

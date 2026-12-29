@@ -41,6 +41,7 @@ import Proofs.MipsJump
 import Proofs.MipsSlot
 import Proofs.MovemWords
 import Proofs.Multiple
+import Proofs.NestedFrames
 import Proofs.Outputs
 import Proofs.PartialFlags
 import Proofs.Paths

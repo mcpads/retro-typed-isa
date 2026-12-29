@@ -17,3 +17,4 @@ def main : IO Unit := do
   SlotPaths.cases
   ArmCarry.cases
   GuardedPaths.cases
+  nestedFrames

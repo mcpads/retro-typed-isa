@@ -26,6 +26,22 @@ pub fn verify(
     super::verify::<Base>(code, entry, contract)
 }
 
+/// Locally verified body for [super::verify_calls].
+pub type Routine = super::Routine<Base, R, Rule>;
+
+/// Check the same obligations as [verify] and retain the evidence
+/// needed to close the direct calls with [super::verify_calls].
+pub fn certify(
+    code: &[(CodeLocation, Instruction)],
+    entry: P,
+    contract: &Contract<'_, P, R, Rule>,
+) -> Result<Routine, Error<SemanticError>> {
+    if !matches!(contract.returns, Subroutine | LongSubroutine) {
+        return Err(Error::Contract);
+    }
+    super::nested::certify::<Base, Base>(code, entry, contract)
+}
+
 fn acc(w: W) -> R {
     R::Accumulator(if w.accumulator == Width::Eight {
         Low

@@ -21,6 +21,19 @@ pub fn verify(
     super::verify::<Z80>(code, entry, contract)
 }
 
+/// Locally verified body for [super::verify_calls].
+pub type Routine = super::Routine<Z80, R>;
+
+/// Check the same obligations as [verify] and retain the evidence
+/// needed to close the direct calls with [super::verify_calls].
+pub fn certify(
+    code: &[(u16, I)],
+    entry: u16,
+    contract: &Contract<'_, u16, R>,
+) -> Result<Routine, Error<SemanticError>> {
+    super::nested::certify::<Z80, Z80>(code, entry, contract)
+}
+
 fn pair(r: StackRegister) -> (R, R) {
     match r {
         StackRegister::Bc => (B, C),

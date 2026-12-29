@@ -117,6 +117,10 @@ name = "checked_memory"
 required-features = ["psx-r3000a"]
 
 [[example]]
+name = "checked_nested"
+required-features = ["z80"]
+
+[[example]]
 name = "checked_paths"
 required-features = ["psx-r3000a"]
 

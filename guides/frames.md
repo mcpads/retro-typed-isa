@@ -4,7 +4,7 @@
 
 Use `program_analysis::frames` for one closed listing. A direct call
 requires an independent assumption for its target and return convention.
-The consumer checks the other body separately. To verify sets of scalar
+Check the other body separately or [close the set of calls](#bound-nested-calls). To verify sets of scalar
 MIPS or SuperH functions together use [calls](calls.md).
 
 ## ARM and Thumb
@@ -67,3 +67,21 @@ alignment. To protect B and C with EXX before a CALL, specify
 then exchange back. The [Z80 examples](../crates/program-analysis/tests/z80_frames.rs)
 check all choices of main or alternate bytes, including the separate
 exchange of AF. List an RST site with its exact vector as the target.
+
+## Bound nested calls
+
+Run [checked_nested](../crates/program-analysis/examples/checked_nested.rs)
+with `cargo run --locked -p program-analysis --example checked_nested`.
+
+1. Keep the target, preservation and return declarations on each call.
+   Check each listing with `frames::z80::certify`, `m68000::certify`,
+   `w65c816::certify`, or the appropriate `arm::certify_arm7`,
+   `certify_thumb7`, `certify_arm946` or `certify_thumb946`.
+2. Pass all bodies to `frames::verify_calls(&routines)`. The input
+   order defines routine indices. Every call must resolve inside the set.
+3. Compare `bounds.peak(entry_index)` with the bytes **below** the
+   entry stack pointer. Reserve the initial return record separately.
+   Use `bounds.chain(entry_index)` to inspect a maximizing call path.
+
+See [the exact contract](../reference/analysis/frames.md#nested-calls)
+for alignment, limits and treatment of recursion.

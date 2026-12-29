@@ -28,6 +28,19 @@ pub fn verify(
     super::verify::<Mc68000>(code, entry, contract)
 }
 
+/// Locally verified body for [super::verify_calls].
+pub type Routine = super::Routine<Mc68000, R>;
+
+/// Check the same obligations as [verify] and retain the evidence
+/// needed to close the direct calls with [super::verify_calls].
+pub fn certify(
+    code: &[(CodeLocation, I)],
+    entry: AnalysisPoint,
+    contract: &Contract<'_, AnalysisPoint, R>,
+) -> Result<Routine, Error<SemanticError>> {
+    super::nested::certify::<Mc68000, Mc68000>(code, entry, contract)
+}
+
 fn ordered() -> impl Iterator<Item = R> {
     DataRegister::ALL
         .into_iter()

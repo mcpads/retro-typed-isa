@@ -14,6 +14,7 @@ comparisons exercise the collections and graph traversal.
 ## Analysis
 
 See [guarded paths](guarded-paths.md) for status masks, SH slot selection and ARM carry-dependent addresses.
+See [nested frames](nested-frames.md) for call-site alignment and stack limits.
 
 | Harness | Inputs and property |
 | --- | --- |

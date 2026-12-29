@@ -28,6 +28,28 @@ and excludes the incoming record and callee-private storage. Independent
 checks are needed for total nested costs, physical aliases, interrupts,
 memory permissions and termination. Unsupported effects fail closed.
 
+## Nested calls
+
+Use [certified routines](../../guides/frames.md#bound-nested-calls) to
+close the call assumptions of every supplied body. A routine retains its
+checked byte spans, exact entry point, per-call depth and return record,
+alignment, preservation and return convention. `Routine::local()` still
+requires the declared callees. The combined check rejects overlapping
+code, unknown targets, mismatched context, missing promises, recursion
+and an empty set. ARM and Thumb may interwork within one CPU revision.
+
+The callee's entry alignment must divide both the caller's alignment
+and the live depth plus the record. Count each live frame and hardware
+record once. Each body must fit its own stack limit including descendants.
+The result gives the largest additional byte count on a structural path
+from each entry. A witness lists suspended callers in order. Add the
+last body's local peak to the live depths and records along this chain.
+
+A call-free maximum has an empty chain. The caller supplies storage,
+mappings, entry alignment and isolation as above. This bound excludes
+asynchronous entry and the starting routine's incoming record.
+See [the observation model](../../verification/nested-frames.md).
+
 ## ARM7TDMI and ARM946E-S
 
 Use a known processor mode and one state per body. The mode selects

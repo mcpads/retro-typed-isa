@@ -1,4 +1,4 @@
-//! Optional proofs for a single subroutine with private stack storage.
+//! Optional proofs of private stack storage and [nested call bounds](verify_calls).
 //!
 //! All instructions and direct callees must be declared. Check an entire
 //! control-flow graph, including both arms of branches. Each normal return
@@ -15,7 +15,9 @@ use typed_isa_core::{
     ControlAction, ControlTarget, FlowGraph, LocatedPoint, PathAction, PathError, PathProfile,
     PathStep, StaticSemantics,
 };
+mod nested;
 mod state;
+pub use nested::{CallError, CallStep, Routine, StackBounds, verify_calls};
 use state::State;
 #[cfg(feature = "arm7tdmi")]
 pub mod arm;
@@ -156,6 +158,23 @@ fn verify<S: Machine>(
     entry: S::AnalysisPoint,
     contract: &Interface<'_, S>,
 ) -> Result<Proof, Error<S::SemanticError>> {
+    Ok(inspect::<S>(code, entry, contract)?.proof)
+}
+
+// Keep the bytes and architectural records from the actual checked
+// instructions. Neither can be recovered from a caller-supplied Proof.
+struct Checked {
+    proof: Proof,
+    spans: Vec<ByteSpan>,
+    records: Vec<u32>,
+    limit: u32,
+}
+
+fn inspect<S: Machine>(
+    code: &[(S::CodeLocation, S::Instruction)],
+    entry: S::AnalysisPoint,
+    contract: &Interface<'_, S>,
+) -> Result<Checked, Error<S::SemanticError>> {
     let registers = S::domain(entry).ok_or(Error::Contract)?;
     let valid = |regs: &[S::Reg]| {
         regs.iter()
@@ -205,7 +224,7 @@ fn verify<S: Machine>(
                 {
                     return Err(Violation::Call);
                 }
-                calls.borrow_mut()[i] = Some(s.depth);
+                calls.borrow_mut()[i] = Some((s.depth, record));
                 peak.set(
                     peak.get().max(
                         s.depth
@@ -270,12 +289,17 @@ fn verify<S: Machine>(
             return Err(Error::Declaration(j));
         }
     }
-    Ok(Proof {
+    let records = contract
+        .calls
+        .iter()
+        .map(|c| depths[c.input].unwrap().1)
+        .collect();
+    let proof = Proof {
         peak: peak.get(),
         calls: depths
             .into_iter()
             .enumerate()
-            .filter_map(|(i, d)| Some((i, d?)))
+            .filter_map(|(i, d)| Some((i, d?.0)))
             .collect(),
         exits: exits
             .into_inner()
@@ -283,5 +307,11 @@ fn verify<S: Machine>(
             .enumerate()
             .filter_map(|(i, r)| r.then_some(i))
             .collect(),
+    };
+    Ok(Checked {
+        proof,
+        spans,
+        records,
+        limit,
     })
 }
