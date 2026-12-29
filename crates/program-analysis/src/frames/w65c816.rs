@@ -95,6 +95,12 @@ impl Machine for Base {
     type Reg = R;
     type Kind = Rule;
     const ALIGN: u32 = 1;
+    fn stack(entry: P, returns: Rule) -> super::StackConvention {
+        super::StackConvention::w65c816(
+            entry.mode() == Some(CpuMode::Emulation),
+            returns == LongSubroutine,
+        )
+    }
     fn limit(entry: P, returns: Rule) -> u32 {
         let last = if entry.mode() == Some(CpuMode::Emulation) {
             0xff

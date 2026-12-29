@@ -121,6 +121,9 @@ impl Machine for Mc68000 {
     type Reg = R;
     type Kind = ();
     const ALIGN: u32 = 2;
+    fn stack(_: AnalysisPoint, _: ()) -> super::StackConvention {
+        super::StackConvention::MC68000
+    }
     // The incoming RTS record must fit too.
     fn limit(_: AnalysisPoint, _: ()) -> u32 {
         0x0100_0000 - 4

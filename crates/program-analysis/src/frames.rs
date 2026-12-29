@@ -3,9 +3,10 @@
 //! All instructions and direct callees must be declared. Check an entire
 //! control-flow graph, including both arms of branches. Each normal return
 //! must recover the original continuation, balance the frame and satisfy
-//! the requested register guarantees. The caller establishes an aligned,
-//! nonwrapping stack disjoint from code and all other storage, and proves
-//! the external call summaries separately. No device or ABI is inferred.
+//! the requested register guarantees. Use [verify_calls] to discharge
+//! direct calls and [StackBounds::verify_storage] to place the stack.
+//! The caller supplies entry facts, the storage map and isolation from
+//! external effects. No device or ABI is inferred.
 use crate::{ByteSpan, bounds, memory::ImageAddress};
 use std::{
     cell::{Cell, RefCell},
@@ -17,8 +18,11 @@ use typed_isa_core::{
 };
 mod nested;
 mod state;
+mod storage;
 pub use nested::{CallError, CallStep, Routine, StackBounds, verify_calls};
 use state::State;
+use storage::StackConvention;
+pub use storage::{StackError, StackReservation, StackTarget};
 #[cfg(feature = "arm7tdmi")]
 pub mod arm;
 #[cfg(feature = "m68000")]
@@ -125,6 +129,7 @@ trait Machine:
     type Reg: Copy + Eq;
     type Kind: Copy + Eq;
     const ALIGN: u32;
+    fn stack(entry: Self::AnalysisPoint, returns: Self::Kind) -> StackConvention;
     fn limit(_: Self::AnalysisPoint, _: Self::Kind) -> u32 {
         u32::MAX
     }

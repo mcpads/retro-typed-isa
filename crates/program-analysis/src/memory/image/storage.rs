@@ -7,6 +7,13 @@ use std::hash::Hash;
 
 #[cfg(any(feature = "z80", feature = "w65c816", feature = "huc6280"))]
 mod blocks;
+#[cfg(any(
+    feature = "arm7tdmi",
+    feature = "m68000",
+    feature = "w65c816",
+    feature = "z80"
+))]
+mod stack;
 mod windows;
 use windows::{Piece, Windows};
 

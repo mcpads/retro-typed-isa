@@ -1,6 +1,8 @@
 //! Compose checked routine inventories. A routine's local maximum may
 //! occur far from a call. Every edge therefore retains its own depth.
 use super::{ByteSpan, Error, Interface, Machine, Proof, bounds, inspect};
+use super::{StackConvention, StackError, StackReservation};
+use crate::memory::StorageWindow;
 use std::collections::{HashMap, VecDeque};
 use typed_isa_core::{LocatedPoint, StaticSemantics};
 
@@ -15,6 +17,7 @@ pub struct Routine<S: StaticSemantics, R, K = ()> {
     returns: K,
     alignment: u32,
     limit: u32,
+    stack: StackConvention,
     spans: Vec<ByteSpan>,
     local: Proof,
     sites: Vec<Site<S::AnalysisPoint, R, K>>,
@@ -57,6 +60,7 @@ where
         returns: contract.returns,
         alignment: contract.alignment,
         limit: checked.limit,
+        stack: S::stack(entry, contract.returns),
         spans: checked.spans,
         local: checked.proof,
         sites: sites
@@ -122,17 +126,48 @@ pub enum CallError {
 struct Cost {
     peak: u32,
     next: Option<CallStep>,
+    stack: StackConvention,
+    alignment: u32,
 }
 
 /// Maximum additional stack bytes for each supplied entry, excluding its
 /// incoming return record. Indices are stable under graph traversal.
 #[derive(Debug)]
-pub struct StackBounds(Vec<Cost>);
+pub struct StackBounds(Vec<Cost>, Vec<ByteSpan>);
 
 impl StackBounds {
     /// Upper bound for all ordinary structural paths from this routine.
     pub fn peak(&self, routine: usize) -> Option<u32> {
         Some(self.0.get(routine)?.peak)
+    }
+
+    /// Place this entry's [peak](Self::peak) and incoming record in
+    /// `area`. Supply the architectural SP after entry, before the first
+    /// instruction, and bus coordinates for the spans and windows.
+    /// MC68000 projects A7 to 24 bits. W65C816 S points at a free byte.
+    ///
+    /// Require distinct storage for every reserved byte, disjoint from
+    /// the entire certified code inventory and all protected spans.
+    /// Map every such byte. An unused part of the allocation needs no
+    /// mapping. The caller establishes permissions, the incoming return
+    /// contents, a stable mapping and isolation from external effects.
+    pub fn verify_storage(
+        &self,
+        routine: usize,
+        sp: u32,
+        area: ByteSpan,
+        protected: &[ByteSpan],
+        windows: &[StorageWindow],
+    ) -> Result<StackReservation, StackError> {
+        let body = self
+            .0
+            .get(routine)
+            .ok_or(StackError::UnknownRoutine(routine))?;
+        let reservation = body
+            .stack
+            .reserve(sp, body.peak, body.alignment, area, protected)?;
+        reservation.check_storage(windows, &self.1, protected)?;
+        Ok(reservation)
     }
 
     /// One chain attaining the structural bound, outermost first.
@@ -227,6 +262,8 @@ where
         costs.push(Cost {
             peak: body.local.peak,
             next: None,
+            stack: body.stack,
+            alignment: body.alignment,
         });
     }
     // Only a fully discharged callee can contribute to a caller. This
@@ -243,10 +280,8 @@ where
                 body.limit,
             )?;
             if depth > costs[j].peak {
-                costs[j] = Cost {
-                    peak: depth,
-                    next: Some(step),
-                };
+                costs[j].peak = depth;
+                costs[j].next = Some(step);
             }
             pending[j] -= 1;
             if pending[j] == 0 {
@@ -257,7 +292,7 @@ where
     if pending.iter().any(|&n| n != 0) {
         return Err(CallError::Recursion);
     }
-    Ok(StackBounds(costs))
+    Ok(StackBounds(costs, bytes))
 }
 
 #[cfg(kani)]

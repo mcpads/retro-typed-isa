@@ -63,6 +63,7 @@ import Proofs.Settlement
 import Proofs.SlotClosure
 import Proofs.SlotFacts
 import Proofs.StackEffects
+import Proofs.StackStorage
 import Proofs.SuperHEffects
 import Proofs.ThumbLink
 import Proofs.Transfers

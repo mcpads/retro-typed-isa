@@ -16,6 +16,7 @@ mod paths;
 mod repeat_graph;
 mod repeats;
 mod slot_paths;
+mod stack_storage;
 mod transfers;
 
 use program_analysis::MAX_ALTERNATIVES;
@@ -46,6 +47,7 @@ fn main() {
     repeat_graph::compare(&mut rows);
     mapped_transfers::compare(&mut rows);
     guarded_image::compare(&mut rows);
+    stack_storage::compare(&mut rows);
     rows.finish("analysis");
 }
 

@@ -79,6 +79,9 @@ impl Machine for Z80 {
     type Reg = R;
     type Kind = ();
     const ALIGN: u32 = 1;
+    fn stack(_: u16, _: ()) -> super::StackConvention {
+        super::StackConvention::Z80
+    }
     fn limit(_: u16, _: ()) -> u32 {
         0xffff - 2
     }

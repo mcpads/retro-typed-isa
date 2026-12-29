@@ -286,6 +286,9 @@ macro_rules! profile {
             type Reg = R;
             type Kind = Mode;
             const ALIGN: u32 = 4;
+            fn stack(_: P, _: Mode) -> super::StackConvention {
+                super::StackConvention::ARM
+            }
 
             fn domain(entry: P) -> Option<Vec<R>> {
                 if entry.mode == ProcessorMode::Unknown || entry.state != Mode::$mode {

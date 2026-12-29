@@ -21,3 +21,4 @@ def main : IO Unit := do
   repeatGraph
   mappedTransfers
   guardedImage
+  stackStorage

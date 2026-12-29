@@ -50,6 +50,37 @@ mappings, entry alignment and isolation as above. This bound excludes
 asynchronous entry and the starting routine's incoming record.
 See [the observation model](../../verification/nested-frames.md).
 
+## Concrete stack storage
+
+Given the result of `verify_calls`, call
+`bounds.verify_storage(routine, sp, area, protected, windows)`. Select
+the starting routine by its index and supply its architectural SP at the
+first instruction, after any incoming record. Use the physical register
+bank selected by that entry. Supply a `ByteSpan` allocation, a slice of
+other reserved spans and [fixed storage windows](image.md#storage-aliases)
+in bus coordinates.
+
+The result separates `private` bytes, including live nested call records,
+from the `incoming` return bytes and gives the architectural
+`returned_sp`. An empty part is `None`. Both parts must fit the allocation,
+including unused bytes within the peak. For example, a Z80 routine at
+SP = $8000 with a six-byte peak needs $7FFA…$7FFF for itself and its
+callees, plus $8000…$8001 for its own incoming PC. RET leaves SP = $8002.
+
+Require the promised alignment and reject wrapping of SP even after the
+last push or return. MC68000 checks storage and wrap on the 24-bit bus
+and returns the full A7. W65C816 S points to the next free byte in bank
+zero, restricted to page one in emulation mode. ARM and Thumb have no
+implicit return record on the stack.
+
+Map all reserved stack bytes, all supplied code and every protected byte.
+No stack byte may alias another, any instruction or any protected byte.
+Code bytes must have distinct identities too. Unused space outside the
+reservation needs no mapping. The caller establishes the actual SP,
+incoming return contents, access permissions and absence of external
+writes. See [boundary cases](../../crates/program-analysis/tests/stack_storage.rs)
+and [the byte specification](../../verification/stack-storage.md).
+
 ## ARM7TDMI and ARM946E-S
 
 Use a known processor mode and one state per body. The mode selects
@@ -106,8 +137,9 @@ matching return convention for each callee. RTS also requires the entry
 program bank. RTL restores it from the incoming record. All returns must
 have the entry emulation state and M/X widths. The stack must fit without
 wrapping in the native 16-bit space or emulation page one, including the
-incoming and outgoing records. The caller checks the actual S against
-this bound. See WDC W65C816S table 5-5 and sections 2.7 and 7.8.3.
+incoming and outgoing records. Check the actual S with
+[`verify_storage`](#concrete-stack-storage). See WDC W65C816S
+table 5-5 and sections 2.7 and 7.8.3.
 
 ## Z80
 
