@@ -11,7 +11,10 @@ an instruction or a literal used by the analysis.
 
 For Z80, W65C816 and HuC6280 repeats with known initial registers, check
 the [entire transfer](../reference/analysis/repeats.md) including possible
-search tails and temporary stack bytes.
+search tails and temporary stack bytes. To follow Z80 or W65C816
+registers into the next instruction, call `.with_repeats()?` on the
+register analysis, then `.verify_memory(&policy)?` on its result.
+See [the copy and its successor](../crates/program-analysis/examples/checked_repeat.rs).
 
 Use `program_analysis::alignment` to derive the accessed bytes and
 `program_analysis::bounds::Table::new(base, count, stride)` to describe
@@ -101,10 +104,10 @@ must belong to the same logical CPU space.
 | Profile | Useful entry inputs | Address rules |
 | --- | --- | --- |
 | [SM83](../crates/program-analysis/tests/memory_policy.rs) | Individual byte registers and SP | Track both halves of a pair. The common query resolves stack bytes from SP. The existing `memory_accesses` query preserves symbolic stack locations. |
-| [Z80](../crates/program-analysis/tests/z80_memory.rs) | Byte registers, including both halves of IX or IY, and SP | Use `index_before` or `pair_before` for the incoming word. Ports and repeating block effects stay unsupported. |
+| [Z80](../crates/program-analysis/tests/z80_memory.rs) | Byte registers, including both halves of IX or IY, and SP | Use `index_before` or `pair_before` for the incoming word. Ports stay unsupported. Use `with_repeats` for whole copies and searches. |
 | [MC68000](../crates/program-analysis/tests/m68000_memory.rs) | Physical address registers and four-byte data registers | Resolve A7 with `at.address_register`. MOVEM checks a contiguous range. MOVEP checks each transferred byte. Keep logical addresses and handle physical aliases separately. |
 | [RP2A03](../crates/program-analysis/tests/rp2a03_memory.rs) | X, Y and the eight-bit S | Zero-page indexing wraps in eight bits. Stack addresses stay on page one. An indirect data address needs memory contents. |
-| [W65C816](../crates/program-analysis/tests/w65c816_memory.rs) | DBR, D, S and X/Y at the selected index width | PBR comes from the placed point. In emulation supply S in `$0100..=$01FF`. [Bank and page rules](../reference/analysis/memory.md#resolved-memory-operands) depend on the form. |
+| [W65C816](../crates/program-analysis/tests/w65c816_memory.rs) | Full C, DBR, D, S and X/Y at the selected index width | PBR comes from the placed point. In emulation supply S in `$0100..=$01FF`. [Bank and page rules](../reference/analysis/memory.md#resolved-memory-operands) depend on the form. |
 | [PSX R3000A](../crates/program-analysis/tests/psx_memory.rs) | Nonzero GPRs | `alignment::verify_psx` checks one placed operand. Ordinary halfwords and words need natural alignment. Merge operations report the transferred lanes. |
 | [Allegrex](../crates/program-analysis/tests/allegrex_memory.rs) | Nonzero base GPRs | Scalar, floating and VFPU transfers select their own bytes. Check SC and branch-likely slots as possible stores. CACHE stays unsupported. |
 | [ARM7TDMI](../crates/program-analysis/tests/arm7_memory.rs) | Physical registers from `at.register_location(r)` | ARM and Thumb preserve conditional effects and banked SP. Inspect the [effective address and rotation](#arm7tdmi-conditional-accesses) for scalar word accesses. |

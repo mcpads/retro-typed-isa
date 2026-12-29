@@ -9,6 +9,7 @@ use program_analysis::{
 };
 
 fn main() {
+    check_continuation();
     let op = z80::decode_bytes(&[0xed, 0xb0]).unwrap(); // LDIR
     let block = Block::z80(
         op.instruction(),
@@ -68,4 +69,39 @@ fn main() {
         })
         .unwrap_err();
     assert_eq!(denied.event.phase, Phase::Payload(2));
+}
+
+// Include the following store in the same permission check.
+fn check_continuation() {
+    use program_analysis::{RegisterAnalysis, memory::Violation};
+    use z80::{
+        ByteRegister::*,
+        Instruction as I,
+        Location::ByteRegister as Reg,
+        Register16::{Bc, De, Hl},
+        Z80,
+    };
+    let code = [
+        (0, I::LdRRImm(Hl, 0x1000)),
+        (3, I::LdRRImm(De, 0x8000)),
+        (6, I::LdRRImm(Bc, 4)),
+        (9, I::Ldir),
+        (11, I::LdDEA),
+    ];
+    let regs = [H, L, B, C, D, E].map(Reg);
+    let graph = RegisterAnalysis::<Z80>::analyze(&code, 0, &regs)
+        .unwrap()
+        .with_repeats()
+        .unwrap();
+    let policy = Policy {
+        readable: &[ByteSpan::new(0x1000, 4).unwrap()],
+        writable: &[ByteSpan::new(0x8000, 4).unwrap()],
+        protected: &[],
+    };
+    assert_eq!(graph.values_before(4, &Reg(E)), Some(vec![4]));
+    assert!(matches!(
+        graph.verify_memory(&policy),
+        Err(Violation::Operand { input: 4, reason: Reason::Outside { bytes }, .. })
+            if bytes.first() == 0x8004
+    ));
 }

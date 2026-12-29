@@ -143,6 +143,11 @@ the destination byte and its word. See [register examples](../../crates/program-
 
 ### W65C816
 
+Seed `Register(Accumulator(Full))` with a 16-bit value to supply the
+complete C at entry, including B under M8. Separate A and B seeds
+are unsupported. [Whole block moves](repeats.md#whole-instructions-in-a-graph)
+require both bytes.
+
 For W65C816 transfers, track the source and destination views. In M8/X16
 track both accumulator bytes to follow `LDA #high / XBA / LDA #low / TAX`.
 If B is missing, the resulting X is unknown. A known full C supplies A

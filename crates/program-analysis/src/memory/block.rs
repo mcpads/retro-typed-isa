@@ -8,6 +8,10 @@
 //! A loop-header join is insufficient to establish the initial register values.
 
 mod cursor;
+#[cfg(any(feature = "z80", feature = "w65c816"))]
+mod graph;
+#[cfg(any(feature = "z80", feature = "w65c816"))]
+pub use graph::{RepeatAnalysis, RepeatProfile};
 mod inputs;
 mod trace;
 

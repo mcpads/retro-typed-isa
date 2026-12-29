@@ -52,6 +52,7 @@ import Proofs.RegisterFacts
 import Proofs.RelativePc
 import Proofs.Repeat
 import Proofs.RepeatTrace
+import Proofs.RepeatGraph
 import Proofs.Replacement
 import Proofs.Replay
 import Proofs.Routes

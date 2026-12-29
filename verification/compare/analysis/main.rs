@@ -11,6 +11,7 @@ mod installation;
 mod lanes;
 mod nested_frames;
 mod paths;
+mod repeat_graph;
 mod repeats;
 mod slot_paths;
 mod transfers;
@@ -40,6 +41,7 @@ fn main() {
     arm_carry::compare(&mut rows);
     guarded_paths::compare(&mut rows);
     nested_frames::compare(&mut rows);
+    repeat_graph::compare(&mut rows);
     rows.finish("analysis");
 }
 

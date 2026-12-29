@@ -18,3 +18,4 @@ def main : IO Unit := do
   ArmCarry.cases
   GuardedPaths.cases
   nestedFrames
+  repeatGraph

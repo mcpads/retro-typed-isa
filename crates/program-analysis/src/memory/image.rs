@@ -312,22 +312,78 @@ where
         )
         .map_err(ImageError::Analysis)?;
         facts.verify_memory_with(policy, |input, operand, bytes| {
-            let write = |part, address| ImageError::Write {
-                input,
-                operand,
-                part,
-                address,
-            };
-            if let Some((part, address)) = self.fixed(bytes) {
-                return Err(write(part, address).into());
+            self.check_write(input, operand, bytes)?;
+            check(input, operand, bytes)
+        })?;
+        Ok(facts)
+    }
+
+    fn check_write(
+        &self,
+        input: usize,
+        operand: usize,
+        bytes: ByteSpan,
+    ) -> Result<(), ImageError<S::SemanticError>> {
+        let write = |part, address| ImageError::Write {
+            input,
+            operand,
+            part,
+            address,
+        };
+        if let Some((part, address)) = self.fixed(bytes) {
+            return Err(write(part, address));
+        }
+        for (i, r) in self.regions.iter().enumerate() {
+            if r.bytes.overlaps(bytes) && !r.exceptions.iter().any(|e| e.contains(bytes)) {
+                return Err(write(
+                    ImagePart::Region(i),
+                    r.bytes.first().max(bytes.first()),
+                ));
             }
-            for (i, r) in self.regions.iter().enumerate() {
-                if r.bytes.overlaps(bytes) && !r.exceptions.iter().any(|e| e.contains(bytes)) {
-                    return Err(
-                        write(ImagePart::Region(i), r.bytes.first().max(bytes.first())).into(),
-                    );
-                }
-            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(any(feature = "z80", feature = "w65c816"))]
+use super::block::{RepeatAnalysis, RepeatProfile};
+
+#[cfg(any(feature = "z80", feature = "w65c816"))]
+impl<S: RepeatProfile> PreparedImage<'_, S>
+where
+    S::CodeLocation: Hash,
+    S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
+{
+    /// Check the entire inventory's write protections with whole repeat
+    /// operations. Ordinary [Self::verify] keeps its single-step contract.
+    pub fn verify_repeats(
+        &self,
+        entry: S::AnalysisPoint,
+        locations: &[S::Location],
+        inputs: &[(S::Location, u32)],
+        policy: &Policy<'_>,
+    ) -> Result<RepeatAnalysis<S>, ImageError<S::SemanticError>> {
+        self.verify_repeats_with(entry, locations, inputs, policy, |_, _, _| Ok(()))
+    }
+
+    fn verify_repeats_with<E>(
+        &self,
+        entry: S::AnalysisPoint,
+        locations: &[S::Location],
+        inputs: &[(S::Location, u32)],
+        policy: &Policy<'_>,
+        check: impl Fn(usize, usize, ByteSpan) -> Result<(), E>,
+    ) -> Result<RepeatAnalysis<S>, E>
+    where
+        E: From<ImageError<S::SemanticError>> + From<Violation>,
+    {
+        let facts = RegisterAnalysis::<S>::analyze_with_pool(
+            self.code, entry, locations, inputs, &self.pool,
+        )
+        .map_err(ImageError::Analysis)?
+        .with_repeats()?;
+        facts.verify_with(policy, |input, operand, bytes| {
+            self.check_write(input, operand, bytes)?;
             check(input, operand, bytes)
         })?;
         Ok(facts)

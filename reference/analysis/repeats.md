@@ -3,8 +3,10 @@
 Use [`memory::block::Block`](../../crates/program-analysis/src/memory/block.rs)
 when the entry registers are known **before the first iteration**.
 A loop header may also receive later iterations. Its merged values cannot
-in general establish this precondition. The [graph memory check](memory.md)
-continues to report unsupported repeat operands.
+in general establish this precondition. The [ordinary graph check](memory.md)
+reports unsupported repeat operands. For Z80 and W65C816, use
+[whole instructions in a graph](#whole-instructions-in-a-graph) to
+propagate the first arrival and legal exits separately.
 
 Run [the example](../../crates/program-analysis/examples/checked_repeat.rs) with
 `cargo run --locked -p program-analysis --example checked_repeat`.
@@ -47,6 +49,37 @@ Port I/O and other instructions fail admission.
 Individual steps, ranges and exits take constant work. Event and dependency
 scans use constant auxiliary storage and visit at most 131,078 byte events.
 Permission checking additionally depends on the number of policy intervals.
+
+## Whole instructions in a graph
+
+Start with `RegisterAnalysis::analyze` or `analyze_with_inputs`. Call
+`.with_repeats()?` to consume that analysis and recompute from its
+independent entry. This returns a
+[`RepeatAnalysis`](../../crates/program-analysis/src/memory/block/graph.rs).
+The [example](../../crates/program-analysis/examples/checked_repeat.rs)
+checks LDIR and the additional byte stored by the next instruction.
+
+- Track both halves of Z80 HL and BC. Copies also need DE. For
+  W65C816 track full C, X and Y at the selected width. Include DBR
+  to use the destination bank at the next instruction.
+- `blocks(i)` lists the distinct transfers at graph index `i`. Each
+  needs known inputs at every arrival. An outer branch can start the
+  operation again. Only the internal repeat edge is replaced.
+- `values_before(i, location)` and `values_after(i, location)` report
+  sorted distinct constants at whole instruction boundaries. Unknowns,
+  untracked registers and invalid indices yield `None`. Use `ordinary()`
+  to see the original graph and translate indices to inventory entries.
+- `verify_memory(&policy)` checks every possible byte of every repeat and
+  each ordinary access, including the continuation. On a repeat the
+  operand index counts chronological byte events from zero. To protect
+  the whole inventory use [image verification](image.md#whole-repeat-instructions).
+
+A search admits every positive length through its limit. A search with
+more than 256 possible lengths retains all read checks and forgets
+the registers it may write. At joins, more than 256 distinct assignments
+collapse to the constants on which they agree. Lost precision can prevent
+a later access from resolving. No exit is discarded to fit the limit.
+See [repeat graph verification](../../verification/repeat-graphs.md).
 
 ## Scope
 

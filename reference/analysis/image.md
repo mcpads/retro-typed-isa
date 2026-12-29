@@ -16,6 +16,15 @@ intervals must be disjoint. A region exception must be inside its region
 and disjoint from all fixed bytes. The prepared inventory can be reused
 with different initial registers. Every entry starts a new graph.
 
+## Whole repeat instructions
+
+For Z80 or W65C816, `PreparedImage::verify_repeats(entry, locations,
+inputs, policy)` checks [complete repeats](repeats.md#whole-instructions-in-a-graph)
+and their ordinary successors. Every write must respect all fixed spans,
+including instructions unreachable from this entry. It returns the
+repeat-aware analysis. The ordinary `verify` method retains its
+single-step operand rules.
+
 ## Installed bytes
 
 `PreparedImage::check_output` compares a nonempty code inventory and every

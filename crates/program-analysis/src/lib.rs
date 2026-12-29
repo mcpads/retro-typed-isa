@@ -251,7 +251,8 @@ impl Overlap {
     feature = "sh2",
     feature = "sh4",
     feature = "rp2a03",
-    feature = "w65c816"
+    feature = "w65c816",
+    feature = "z80"
 ))]
 fn written_constant<S: RegisterProfile>(
     ins: &S::Instruction,

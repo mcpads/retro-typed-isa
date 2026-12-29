@@ -13,3 +13,4 @@ import AnalysisInputs.Repeats
 import AnalysisInputs.SlotPaths
 import AnalysisInputs.GuardedPaths
 import AnalysisInputs.NestedFrames
+import AnalysisInputs.RepeatGraph

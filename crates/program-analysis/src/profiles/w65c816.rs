@@ -101,6 +101,9 @@ fn input(at: &w::AnalysisPoint, l: &w::Location, n: u32) -> bool {
     use w::{Location::Register, RegisterLocation::*, Width::Eight};
     let Some(mode) = at.mode() else { return false };
     match l {
+        // Block moves read both bytes even in M8. Accept only the
+        // complete entry view so two seeds cannot disagree on a byte.
+        Register(Accumulator(w::AccumulatorView::Full)) => n <= 0xffff,
         Register(DataBank) => n <= 0xff,
         Register(DirectPage) => n <= 0xffff,
         Register(StackPointer) if mode == w::CpuMode::Emulation => (0x100..=0x1ff).contains(&n),
