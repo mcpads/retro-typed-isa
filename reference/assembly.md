@@ -69,6 +69,22 @@ A label may name an instruction, data or a representable end position. Its
 presence does not certify an executable entry. An end label must not overflow or
 wrap to another address. `Debug` output is not a label interface.
 
+## MC68000 symbolic branches
+
+The [MC68000 assembler](../crates/m68000/src/assembler.rs) keeps
+`bra`, `bsr` and `bcc` at Word. Use `branch(kind, size, label)` with
+`BranchSize::Byte` to require a two-byte encoding, `Word` for four bytes,
+or `Auto` to permit either. The assembler finds the least widths satisfying
+the symbolic ranges in this contiguous, fixed-order source. It checks the
+resulting direct destinations against the final labels and the ordinary
+local control rules. DBcc keeps its word field.
+
+If any site uses Auto, declare every movable branch by label. Numeric
+PC-relative instructions, including indexed effective addresses, are
+rejected. Absolute addresses remain fixed. Check their intended bindings,
+external references and any use of a return address as data separately.
+See [the placement proof and counterexamples](../verification/branch-layout.md).
+
 ## Local direct control
 
 Before returning success, every checked assembler checks direct `Transfer` and

@@ -7,6 +7,9 @@ for the symbolic Rust checks. Both concern [checked assembly](../reference/assem
 A standalone codec has no source inventory. The same Kani group covers
 [delay slot routing](paths.md#slot-effects-and-call-summaries).
 
+For MC68000 see [symbolic branch sizing](branch-layout.md) for
+the independent layout oracle, minimum widths and cascading promotions.
+
 ## Local direct control
 
 [LocalControl](lean/Proofs/LocalControl.lean) separates byte offsets

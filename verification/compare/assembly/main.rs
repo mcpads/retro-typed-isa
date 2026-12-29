@@ -1,4 +1,5 @@
 //! Compare public assembly decisions with independent placement models.
+mod branch_layout;
 mod coordinates;
 mod exchange;
 mod layout;
@@ -19,5 +20,6 @@ fn main() {
     settlement::compare(&mut rows);
     slots::compare(&mut rows);
     exchange::compare(&mut rows);
+    branch_layout::compare(&mut rows);
     rows.finish("assembly");
 }

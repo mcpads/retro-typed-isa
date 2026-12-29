@@ -7,6 +7,7 @@ import Proofs.ArmWords
 import Proofs.Arrival
 import Proofs.Assignments
 import Proofs.Bank
+import Proofs.BranchLayout
 import Proofs.Calls
 import Proofs.Checked
 import Proofs.Choices

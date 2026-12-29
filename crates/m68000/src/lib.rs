@@ -14,7 +14,7 @@ mod instruction;
 mod semantics;
 
 pub use assembler::{
-    AssembledProgram, Assembler, AssemblerError, InstructionSpan, PlacedInstruction,
+    AssembledProgram, Assembler, AssemblerError, BranchSize, InstructionSpan, PlacedInstruction,
     verify_placed_program,
 };
 pub use codec::{

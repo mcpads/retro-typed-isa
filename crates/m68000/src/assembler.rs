@@ -1,12 +1,16 @@
-use std::collections::BTreeMap;
+mod layout;
+#[cfg(kani)]
+mod proofs;
+
+use layout::Layout;
 use typed_isa_core::StaticSemantics;
 
 use thiserror::Error;
 use typed_isa_core::InstructionBytes;
 
 use crate::{
-    BranchDisplacement, BranchKind, CodeLocation, Condition, DataRegister, DecodeError,
-    EncodeError, Instruction, decode_bytes, encode_bytes,
+    BranchKind, CodeLocation, Condition, DataRegister, DecodeError, EncodeError, Instruction,
+    decode_bytes, encode_bytes,
 };
 
 /// Workspace-wide instruction-placement evidence specialized for MC68000.
@@ -14,6 +18,21 @@ pub type InstructionSpan = typed_isa_core::InstructionSpan<CodeLocation, Instruc
 
 /// Compatibility name for an MC68000 instruction span.
 pub type PlacedInstruction = InstructionSpan;
+
+/// Displacement policy for one symbolic `BRA`, `BSR` or `Bcc`.
+///
+/// See [M68000PRM](https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf)
+/// pp. 4-25–26, 4-55 and 4-59–60. Both forms use the opcode address plus two.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BranchSize {
+    /// Require a nonzero signed byte displacement. The instruction occupies two bytes.
+    Byte,
+    /// Require a signed word displacement. The instruction occupies four bytes.
+    Word,
+    /// Start with a byte and widen to a word only when required for the symbolic
+    /// branches to fit. See [`Assembler::branch`] for restrictions on the unit.
+    Auto,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// A verified MC68000 program and its per-instruction placements.
@@ -95,6 +114,32 @@ pub enum AssemblerError {
         /// The missing label.
         label: String,
     },
+    /// The requested byte displacement is zero or outside the signed byte range.
+    #[error(
+        "branch at 0x{address:08X} cannot reach 0x{target:08X} with a nonzero signed byte displacement"
+    )]
+    ByteBranchOutOfRange {
+        /// The branch instruction address.
+        address: u32,
+        /// The requested target address.
+        target: u32,
+    },
+    /// Automatic sizing would leave a numeric PC-relative operand without a label.
+    #[error("numeric PC-relative operand at node {node_index} in an automatically sized unit")]
+    UntrackedPcRelative {
+        /// The offending instruction's source index, counting labels.
+        node_index: usize,
+    },
+    /// The emitted stream gave a symbolic branch the wrong direct target.
+    #[error("symbolic transfer at 0x{address:08X} expected 0x{expected:08X}, found {actual:?}")]
+    SymbolicTargetMismatch {
+        /// The branch instruction address.
+        address: u32,
+        /// The final logical address of the declared label.
+        expected: u32,
+        /// The decoded direct destination, if one was found.
+        actual: Option<u32>,
+    },
     #[error(
         "branch at 0x{address:08X} cannot reach 0x{target:08X} with a signed 16-bit displacement"
     )]
@@ -132,6 +177,14 @@ pub enum AssemblerError {
         #[source]
         /// The underlying decode failure.
         source: DecodeError,
+    },
+    /// Decoding changed the number of instructions in the assembly unit.
+    #[error("expected {expected} instructions, decoded {actual}")]
+    InstructionCountMismatch {
+        /// Number of instructions submitted to the encoder.
+        expected: usize,
+        /// Number of instructions recovered from the bytes.
+        actual: usize,
     },
     #[error(
         "semantic byte round trip changed instruction at 0x{address:08X}: expected {expected:?}, decoded {actual:?}"
@@ -190,22 +243,54 @@ impl Assembler {
 
     /// Emit a word-displacement `BRA` to a label.
     pub fn bra(&mut self, label: impl Into<String>) -> &mut Self {
-        self.branch(BranchKind::Always, label)
+        self.branch(BranchKind::Always, BranchSize::Word, label)
     }
 
     /// Emit a word-displacement `BSR` to a label.
     pub fn bsr(&mut self, label: impl Into<String>) -> &mut Self {
-        self.branch(BranchKind::Subroutine, label)
+        self.branch(BranchKind::Subroutine, BranchSize::Word, label)
     }
 
     /// Emit a word-displacement conditional branch to a label.
     pub fn bcc(&mut self, condition: Condition, label: impl Into<String>) -> &mut Self {
-        self.branch(BranchKind::Conditional(condition), label)
+        self.branch(BranchKind::Conditional(condition), BranchSize::Word, label)
     }
 
-    fn branch(&mut self, kind: BranchKind, label: impl Into<String>) -> &mut Self {
+    /// Emit a symbolic branch with an explicit displacement policy.
+    ///
+    /// Automatic sizing applies only to the selected branches. The other
+    /// instruction widths are fixed, including [`Self::dbcc`]. The assembler
+    /// recomputes all label displacements and checks each direct destination
+    /// against the final label. If any branch uses [`BranchSize::Auto`], the
+    /// unit must contain no emitted numeric PC-relative branches or effective
+    /// addresses, including indexed forms.
+    ///
+    /// Absolute operands retain their literal addresses. Use labels for movable
+    /// destinations and check external references after assembly. A `BSR`
+    /// saves the new continuation, so consumers using its numeric value as data
+    /// must verify that use separately. Sizing considers symbolic branch ranges
+    /// only. All ordinary placement and local-control checks still apply.
+    ///
+    /// ```
+    /// use m68000::{Assembler, BranchKind, BranchSize, CodeLocation, Instruction};
+    /// let program = Assembler::new()
+    ///     .branch(BranchKind::Always, BranchSize::Auto, "done")
+    ///     .emit(Instruction::Nop)
+    ///     .label("done")
+    ///     .emit(Instruction::ReturnFromSubroutine)
+    ///     .assemble(CodeLocation::new(0x1000))?;
+    /// assert_eq!(program.bytes(), [0x60, 0x02, 0x4e, 0x71, 0x4e, 0x75]);
+    /// # Ok::<(), m68000::AssemblerError>(())
+    /// ```
+    pub fn branch(
+        &mut self,
+        kind: BranchKind,
+        size: BranchSize,
+        label: impl Into<String>,
+    ) -> &mut Self {
         self.nodes.push(Node::Branch {
             kind,
+            size,
             label: label.into(),
         });
         self
@@ -235,7 +320,7 @@ impl Assembler {
             });
         }
         let mut resolved_labels = Vec::new();
-        let labels = self.collect_labels(origin_address)?;
+        let layout = Layout::new(&self.nodes, origin_address)?;
         let mut bytes = Vec::new();
         let mut expected = Vec::new();
         let mut address = origin_address;
@@ -245,16 +330,14 @@ impl Assembler {
                     resolved_labels.push(typed_isa_core::ResolvedLabel {
                         name: label.clone(),
                         offset: bytes.len(),
-                        location: CodeLocation::new(labels[label]),
+                        location: CodeLocation::new(address),
                     });
                     continue;
                 }
                 Node::Instruction(instruction) => *instruction,
-                Node::Branch { kind, label } => Instruction::Branch {
+                Node::Branch { kind, label, .. } => Instruction::Branch {
                     kind: *kind,
-                    displacement: BranchDisplacement::Word(resolve_displacement(
-                        address, label, &labels,
-                    )?),
+                    displacement: layout.branch(node_index, address, label)?,
                 },
                 Node::DecrementBranch {
                     condition,
@@ -263,33 +346,37 @@ impl Assembler {
                 } => Instruction::DecrementBranch {
                     condition: *condition,
                     register: *register,
-                    displacement: resolve_displacement(address, label, &labels)?,
+                    displacement: layout.word(address, label)?,
                 },
             };
             let encoded = encode_bytes(&instruction)?;
-            expected.push(PlacedInstruction {
-                offset: bytes.len(),
-                location: CodeLocation::new(address),
-                instruction,
-                bytes: InstructionBytes::new(encoded.clone())
-                    .expect("encoded MC68000 instructions are non-empty"),
-            });
+            expected.push((instruction, node.direct_label()));
             bytes.extend_from_slice(&encoded);
             address = add_length(origin_address, address, encoded.len(), node_index)?;
         }
 
-        let actual = verify_placed_program(&bytes, origin)?;
-        for (expected, actual) in expected.iter().zip(&actual) {
-            if expected.instruction != actual.instruction {
-                return Err(AssemblerError::SemanticRoundTripMismatch {
-                    address: expected.location.logical_address(),
-                    expected: expected.instruction,
-                    actual: actual.instruction,
-                });
-            }
+        let instructions = verify_placed_program(&bytes, origin)?;
+        if expected.len() != instructions.len() {
+            return Err(AssemblerError::InstructionCountMismatch {
+                expected: expected.len(),
+                actual: instructions.len(),
+            });
         }
         resolved_labels.sort_by(|left, right| left.name.cmp(&right.name));
-        for span in &actual {
+        let program = AssembledProgram {
+            resolved_labels,
+            origin,
+            bytes,
+            instructions,
+        };
+        for ((instruction, label), span) in expected.into_iter().zip(&program.instructions) {
+            if instruction != span.instruction {
+                return Err(AssemblerError::SemanticRoundTripMismatch {
+                    address: span.location.logical_address(),
+                    expected: instruction,
+                    actual: span.instruction,
+                });
+            }
             // This pass checks encoded direct targets only. Privileged
             // forms have no direct local transfer. Inspect the executable
             // path without assigning a runtime privilege to the program.
@@ -297,7 +384,24 @@ impl Assembler {
             let flow = crate::Mc68000::semantics(&span.instruction, &point)
                 .map_err(AssemblerError::Semantics)?
                 .control_flow;
-            let Some((&target, kind)) = flow.action.direct_transfer() else {
+            let direct = flow.action.direct_transfer();
+            if let Some(name) = label {
+                let expected =
+                    program
+                        .label_location(name)
+                        .ok_or_else(|| AssemblerError::UndefinedLabel {
+                            label: name.to_owned(),
+                        })?;
+                let actual = direct.map(|(target, _)| target.location);
+                if actual != Some(expected) {
+                    return Err(AssemblerError::SymbolicTargetMismatch {
+                        address: span.location.logical_address(),
+                        expected: expected.logical_address(),
+                        actual: actual.map(CodeLocation::logical_address),
+                    });
+                }
+            }
+            let Some((&target, kind)) = direct else {
                 continue;
             };
             let target_location = target.location;
@@ -306,12 +410,12 @@ impl Assembler {
             let delta = target_location
                 .logical_address()
                 .wrapping_sub(origin_address);
-            let target_offset = if delta as usize <= bytes.len() {
+            let target_offset = if delta as usize <= program.bytes.len() {
                 delta
             } else {
                 crate::bus_address(delta)
             };
-            if target_offset as usize > bytes.len() {
+            if target_offset as usize > program.bytes.len() {
                 continue;
             }
             // Label collection checked the whole output for overflow.
@@ -322,9 +426,9 @@ impl Assembler {
                 kind,
             };
             let _destination = typed_isa_core::validate_local_control_target::<_, _, ()>(
-                &actual,
-                &resolved_labels,
-                bytes.len(),
+                &program.instructions,
+                &program.resolved_labels,
+                program.bytes.len(),
                 Some(target_offset as usize),
                 site,
             )
@@ -333,36 +437,7 @@ impl Assembler {
                 AssemblerError::LocalControl(Box::new(error))
             })?;
         }
-        Ok(AssembledProgram {
-            resolved_labels,
-            origin,
-            bytes,
-            instructions: actual,
-        })
-    }
-
-    fn collect_labels(&self, origin: u32) -> Result<BTreeMap<String, u32>, AssemblerError> {
-        let mut labels = BTreeMap::new();
-        let mut address = origin;
-        for (node_index, node) in self.nodes.iter().enumerate() {
-            match node {
-                Node::Label(label) => {
-                    if labels.insert(label.clone(), address).is_some() {
-                        return Err(AssemblerError::DuplicateLabel {
-                            label: label.clone(),
-                        });
-                    }
-                }
-                Node::Instruction(instruction) => {
-                    let len = encode_bytes(instruction)?.len();
-                    address = add_length(origin, address, len, node_index)?;
-                }
-                Node::Branch { .. } | Node::DecrementBranch { .. } => {
-                    address = add_length(origin, address, 4, node_index)?;
-                }
-            }
-        }
-        Ok(labels)
+        Ok(program)
     }
 }
 
@@ -372,6 +447,7 @@ enum Node {
     Instruction(Instruction),
     Branch {
         kind: BranchKind,
+        size: BranchSize,
         label: String,
     },
     DecrementBranch {
@@ -381,24 +457,19 @@ enum Node {
     },
 }
 
-fn resolve_displacement(
-    address: u32,
-    label: &str,
-    labels: &BTreeMap<String, u32>,
-) -> Result<i16, AssemblerError> {
-    let target = *labels
-        .get(label)
-        .ok_or_else(|| AssemblerError::UndefinedLabel {
-            label: label.to_owned(),
-        })?;
-    let base = address
-        .checked_add(2)
-        .ok_or(AssemblerError::AddressOverflow {
-            origin: address,
-            node_index: 0,
-        })?;
-    let displacement = i64::from(target) - i64::from(base);
-    i16::try_from(displacement).map_err(|_| AssemblerError::BranchOutOfRange { address, target })
+impl Node {
+    fn direct_label(&self) -> Option<&str> {
+        match self {
+            // DBT encodes its word but can never take that path.
+            Self::DecrementBranch {
+                condition: Condition::True,
+                ..
+            }
+            | Self::Instruction(_)
+            | Self::Label(_) => None,
+            Self::Branch { label, .. } | Self::DecrementBranch { label, .. } => Some(label),
+        }
+    }
 }
 
 fn add_length(
