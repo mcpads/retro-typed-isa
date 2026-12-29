@@ -99,6 +99,11 @@ include producers on different incoming edges. Other tests illustrate
 [Thumb literal loads](../crates/program-analysis/tests/thumb.rs) on ARM7TDMI
 and ARM946E-S.
 
+Before inserting code, [check scratch writes](../reference/analysis/scratch.md)
+against the original continuation. The [Thumb example](../crates/program-analysis/examples/checked_thumb_guards.rs)
+inserts a square before CMP. Moving it past CMP would overwrite Z before
+BNE reads it. The example then checks the new image with two inputs.
+
 ### SM83 register pairs and carry
 
 On SM83, handle the `Result` from `sm83::encode_bytes(&op)?` and

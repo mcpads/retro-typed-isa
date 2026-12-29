@@ -4,7 +4,7 @@ use super::{Change, Effect};
 use crate::profiles::arm::{rrx, shifted_operand};
 use arm7tdmi::{ArmInstruction, DataOperation, ImmediateShift, Operand2, Register, ShiftKind};
 
-fn shifted_carry(source: Option<u32>, kind: ShiftKind, amount: u8) -> Change {
+pub(super) fn shifted_carry(source: Option<u32>, kind: ShiftKind, amount: u8) -> Change {
     use ShiftKind::*;
     if amount == 0 {
         return Change::Keep;
@@ -93,7 +93,6 @@ impl Effect {
         i: ArmInstruction,
         read: impl Fn(Register) -> Option<u32>,
     ) -> Option<[(u32, Self); 2]> {
-        use DataOperation::*;
         let ArmInstruction::DataProcessing {
             operation,
             destination,
@@ -116,6 +115,19 @@ impl Effect {
         } else {
             reg(first)?
         };
+        let result = |b, carry| Self::alu(operation, a, b, carry, shifter);
+        Some([result(clear, false), result(set, true)])
+    }
+
+    // Thumb uses the same arithmetic and logical flags as its ARM expansions.
+    pub(super) fn alu(
+        operation: DataOperation,
+        a: u32,
+        b: u32,
+        carry: bool,
+        shifter: Change,
+    ) -> (u32, Self) {
+        use DataOperation::*;
         let logical = |word: u32| {
             (
                 word,
@@ -127,7 +139,7 @@ impl Effect {
                 },
             )
         };
-        let result = |b: u32, carry| match operation {
+        match operation {
             Compare | Subtract => Self::sum(a, !b, true),
             ReverseSubtract => Self::sum(b, !a, true),
             CompareNegative | Add => Self::sum(a, b, false),
@@ -140,7 +152,6 @@ impl Effect {
             Move => logical(b),
             BitClear => logical(a & !b),
             MoveNot => logical(!b),
-        };
-        Some([result(clear, false), result(set, true)])
+        }
     }
 }

@@ -178,6 +178,15 @@ The IRQ example checks a post-indexed store and the next load for a
 known zero and an unknown input. See [guarded facts](../reference/analysis/guarded.md)
 for SH and MOS branches and the query limits.
 
+In the [Thumb example](../crates/program-analysis/examples/checked_thumb_guards.rs),
+a square followed by CMP and BNE determines whether a store reaches a
+protected byte. The example also checks the proposed arrival states
+against the placed image.
+
+```sh
+cargo run --locked -p program-analysis --no-default-features --features arm7tdmi --example checked_thumb_guards
+```
+
 ### ARM7TDMI conditional accesses
 
 For a placed instruction, pass the original instruction, its

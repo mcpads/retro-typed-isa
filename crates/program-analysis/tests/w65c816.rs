@@ -192,3 +192,24 @@ fn sep_forces_both_high_index_bytes_to_zero_without_touching_the_low_bytes() {
         assert_eq!(f.after(2, &Register(r)).unwrap().constant, Some(expected));
     }
 }
+
+#[test]
+fn scratch_outputs_cannot_change_the_next_operand_width() {
+    use program_analysis::guarded::ScratchError;
+    use w65c816::{Location::Status, StatusLocation::AccumulatorWidth};
+    let mode = CpuMode::NATIVE_M16_X8;
+    // The next LDA occupies three bytes. SEP #$20 would change its length.
+    let ops = code(&[0xa9, 0x34, 0x12], mode);
+    let a =
+        RegisterAnalysis::<W65C816M16X8>::analyze(&ops, AnalysisPoint::new(ops[0].0, mode), &[])
+            .unwrap();
+    a.verify_scratch_before(0, std::slice::from_ref(&ops[0].1), &[], |_, _| false)
+        .unwrap();
+    let sep = decode_bytes(&[0xe2, 0x20], mode.widths())
+        .unwrap()
+        .instruction;
+    assert_eq!(
+        a.verify_scratch_before(0, &[sep], &[Status(AccumulatorWidth)], |_, _| false),
+        Err(ScratchError::Unsupported(0, Status(AccumulatorWidth)))
+    );
+}

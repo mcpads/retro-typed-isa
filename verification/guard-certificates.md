@@ -12,6 +12,9 @@ valid for either outcome.
 
 ## Challenges specified from the instruction sequences
 
+* [Thumb MULS and BCS](arm-results.md) require both carry outcomes on
+  ARM7TDMI. A proposal omitting the store may pass on ARM946E-S when
+  the preceding comparison sets C.
 * [Z80 DJNZ](counted-branches.md) at B=2 with a displacement of -2
   revisits the branch at B=1 and reaches the next instruction at B=0.
   All 16 assignments of S,Z,C,P/V remain possible. An extra unknown

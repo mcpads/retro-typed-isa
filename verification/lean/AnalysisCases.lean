@@ -27,3 +27,7 @@ def main : IO Unit := do
   callCertificates
   graphCertificates
   guardCertificates
+  armProducts
+  Thumb.cases
+  thumbClaims
+  scratchSites

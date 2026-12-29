@@ -1,6 +1,6 @@
 # Thumb MUL before ARMv6
 
-[ARM profiles](../reference/profiles/arm.md) · [Field checks](identity.md#field-models)
+[ARM profiles](../reference/profiles/arm.md) · [Field checks](identity.md#field-models) · [Product values and flags](arm-results.md)
 
 ## Which registers may coincide?
 

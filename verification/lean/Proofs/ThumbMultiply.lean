@@ -45,20 +45,24 @@ private def put (r : Registers) (i : Nat) (word : BitVec 32) : Registers :=
   fun j => if j = i then word else r j
 
 -- Read the shift amount and both pairs of registers from the actual
--- halfwords. The caller must allow n to be overwritten. No semantics
--- are assigned to a MUL excluded by the operand restriction.
+-- halfwords. Require distinct fields before assigning a result to MUL.
+def afterPair (r : Registers) (d n : Nat) (_hd : d < 8) (_hn : n < 8)
+    (_ok : thumbOK (t1 d n) = true) : Registers :=
+  let a := copy d n
+  let b := t1 d n
+  let saved := put r (a % 8) (r (a / 8 % 8) <<< (a / 64 % 32))
+  put saved (b % 8) (saved (b / 8 % 8) * saved (b % 8))
+
+-- The caller must allow n to be overwritten.
 theorem square (r : Registers) (d n : Nat) (hd : d < 8) (hn : n < 8)
     (ok : thumbOK (t1 d n) = true) :
-    let a := copy d n
-    let b := t1 d n
-    let saved := put r (a % 8) (r (a / 8 % 8) <<< (a / 64 % 32))
-    let out := put saved (b % 8) (saved (b / 8 % 8) * saved (b % 8))
+    let out := afterPair r d n hd hn ok
     (out d).toNat = (r d).toNat ^ 2 % 2^32 ∧ out n = r d ∧
       ∀ i, i ≠ d → i ≠ n → out i = r i := by
   have distinct : d ≠ n := fun h => (restriction ⟨d,hd⟩ ⟨n,hn⟩).1.mp ok (Fin.ext h)
   obtain ⟨_,src,dst,zero,fromReg,toReg,_⟩ := fields ⟨d,hd⟩ ⟨n,hn⟩
   dsimp only at src dst zero fromReg toReg
-  dsimp only
+  dsimp only [afterPair]
   rw [src,dst,zero,fromReg,toReg]
   refine ⟨?_, ?_, ?_⟩
   · simp [put, distinct, BitVec.toNat_mul, Nat.pow_two]

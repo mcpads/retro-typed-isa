@@ -1,5 +1,7 @@
 # Guarded register and address propagation
 
+[Profile coverage and open cases](guarded-coverage.md) · [ARM products and Thumb branches](arm-results.md)
+
 Start with concrete paths. A permitted access must cover the operand on
 every arrival where the instruction executes, including a later trip
 through the same point. Independently test both the set of addresses and

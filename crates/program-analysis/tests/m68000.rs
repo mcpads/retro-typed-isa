@@ -557,3 +557,21 @@ fn every_table_slot_is_checked_against_the_declared_layout() {
         Err(Sequence)
     );
 }
+
+#[test]
+fn a_byte_output_does_not_authorize_an_entire_scratch_register() {
+    use program_analysis::guarded::ScratchError;
+    let read = I::Move {
+        size: Word,
+        source: E::DataRegister(D0),
+        destination: E::DataRegister(D1),
+    };
+    let old = reg(&[read], &[]);
+    let wide = [imm(Long, N::Long(0))];
+    assert_eq!(
+        old.verify_scratch_before(0, &wide, &[d0(1)], |_, _| false),
+        Err(ScratchError::Live(0, d0(4)))
+    );
+    old.verify_scratch_before(0, &wide, &[d0(4)], |_, _| false)
+        .unwrap();
+}

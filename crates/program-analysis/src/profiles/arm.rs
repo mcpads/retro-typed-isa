@@ -16,6 +16,9 @@ use typed_isa_core::{
     AccessOccurrence, LocationAccess, ProfileSemantics, ReferenceKind, StaticReference,
 };
 
+mod product;
+pub(crate) use product::product;
+
 fn tracked(l: &Location) -> bool {
     use RegisterLocation::*;
     let Location::Register(r) = *l else {
@@ -94,7 +97,11 @@ fn thumb_load(i: &impl Inherited<I>, _pc: u32) -> Option<(Register, u32)> {
 
 // ARM DDI 0100I §A5.1. The decoder already expands the immediate
 // zero encodings. A register-specified shift uses Rs[7:0] literally.
-fn shift(value: RegisterValue<Location>, kind: ShiftKind, amount: u8) -> RegisterValue<Location> {
+pub(crate) fn shift(
+    value: RegisterValue<Location>,
+    kind: ShiftKind,
+    amount: u8,
+) -> RegisterValue<Location> {
     use ShiftKind::*;
     match (kind, amount) {
         (_, 0) => value,
@@ -293,6 +300,20 @@ fn fold_arm7(
 ) -> RegisterValue<Location> {
     use arm7tdmi::{AddressingMode2, AddressingMode3};
     let base = match *i {
+        A::Multiply {
+            condition: Condition::Always,
+            ..
+        }
+        | A::MultiplyLong {
+            condition: Condition::Always,
+            ..
+        } => {
+            return product(i, |r| {
+                read(&Location::Register(at.register_location(r))).constant()
+            })
+            .and_then(|p| p.word(at, dest))
+            .into();
+        }
         A::BlockTransfer {
             condition: Condition::Always,
             ..
@@ -429,6 +450,13 @@ fn fold_thumb(
             source,
         } => {
             use arm7tdmi::ThumbAluOperation as Op;
+            if operation == Op::Multiply {
+                return low(destination)
+                    .constant()
+                    .zip(low(source).constant())
+                    .map(|(a, b)| a.wrapping_mul(b))
+                    .into();
+            }
             if operation == Op::And {
                 return low(destination).and(low(source));
             }

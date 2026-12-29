@@ -22,3 +22,6 @@ import AnalysisInputs.EntryChecks
 import AnalysisInputs.CallCertificates
 import AnalysisInputs.GraphCertificates
 import AnalysisInputs.GuardCertificates
+import AnalysisInputs.ArmProduct
+import AnalysisInputs.ThumbControl
+import AnalysisInputs.ThumbEvidence

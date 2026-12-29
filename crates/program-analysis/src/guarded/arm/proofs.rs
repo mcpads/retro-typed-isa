@@ -160,3 +160,5 @@ fn rrx_transfer_and_base() {
     assert_eq!(transfer, if post { Ok(base) } else { adjusted });
     assert_eq!(after, adjusted.ok());
 }
+
+mod arithmetic;

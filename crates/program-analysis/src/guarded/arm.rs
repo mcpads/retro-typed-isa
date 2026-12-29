@@ -4,7 +4,7 @@
 use super::Guard;
 use crate::{
     memory::arm_guard::{executed_flags, executed_word, passes},
-    profiles::arm::{block_delta, indexed_write_back},
+    profiles::arm::{block_delta, indexed_write_back, product},
 };
 use arm7tdmi::{AnalysisPoint, Arm7TdmiArm, ArmInstruction, Flag, Location, Register};
 use typed_isa_core::{LocationAccess, ProfileSemantics};
@@ -40,6 +40,9 @@ fn written(
                     return None;
                 }
                 return executed_word(op, nzcv, |r| read(&reg(r)));
+            }
+            ArmInstruction::Multiply { .. } | ArmInstruction::MultiplyLong { .. } => {
+                return product(&op, |r| read(&reg(r)))?.word(point, location);
             }
             ArmInstruction::BlockTransfer { .. } => {
                 let delta = block_delta(&op, point, location)?;
@@ -111,6 +114,8 @@ arm!(arm946e_s::Arm946EsArm, |op| match op {
     arm946e_s::ArmInstruction::Armv4T(shared) => Some(shared),
     _ => None,
 });
+
+mod thumb;
 
 #[cfg(kani)]
 mod proofs;

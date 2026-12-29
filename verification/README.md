@@ -21,6 +21,9 @@ implementation, interpretation of the manuals, runtime inputs, memory maps
 and device behavior open. Keep the [source-based gates](../CONTRIBUTING.md#source-work)
 when changing a profile.
 
+For conditional paths, start with [profile coverage](guarded-coverage.md)
+and [ARM product, Thumb branch and insertion checks](arm-results.md).
+
 ## Run the checks
 
 Use Bash, Rust 1.88 or newer through rustup, and

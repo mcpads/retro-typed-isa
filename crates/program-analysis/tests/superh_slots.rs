@@ -38,3 +38,35 @@ fn slot_rules_follow_the_two_manuals_for_every_decoded_word() {
         }
     }
 }
+
+#[test]
+fn a_scratch_sequence_cannot_separate_a_branch_from_its_slot() {
+    use program_analysis::{RegisterAnalysis, guarded::ScratchError};
+    use sh2::{Instruction, Sh2};
+    let branch = sh2::decode_word(0xa000).unwrap();
+    let old =
+        RegisterAnalysis::<Sh2>::analyze(&[(0, branch), (2, Instruction::Nop)], 0, &[]).unwrap();
+    assert_eq!(
+        old.verify_scratch_before(1, &[Instruction::Nop], &[], |_, _| false),
+        Err(ScratchError::DelaySlot(1))
+    );
+}
+
+#[test]
+fn scratch_code_must_leave_the_sh4_register_bank_context_intact() {
+    use program_analysis::{RegisterAnalysis, guarded::ScratchError};
+    let at = AnalysisPoint::for_profile::<Sh4Pr0Sz0>(
+        0x1000,
+        GeneralRegisterBank::Primary,
+        FloatBank::Primary,
+    );
+    let old = RegisterAnalysis::<Sh4Pr0Sz0>::analyze(&[(0x1000, sh4::Instruction::Nop)], at, &[])
+        .unwrap();
+    let mov = sh4::decode_word(0xe001, Sh4Pr0Sz0::FPSCR).unwrap();
+    old.verify_scratch_before(0, &[mov], &[], |_, _| false)
+        .unwrap();
+    assert!(matches!(
+        old.verify_scratch_before(0, &[sh4::Instruction::Frchg], &[], |_, _| false),
+        Err(ScratchError::Unsupported(0, _))
+    ));
+}

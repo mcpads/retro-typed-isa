@@ -4,7 +4,7 @@
 
 Call `analysis.guarded()` to derive facts on executing paths from an
 ordinary `RegisterAnalysis`. Supported profiles are ARM7TDMI and ARM946E-S
-in ARM state, SH-2, all four SH-4 PR/SZ profiles, RP2A03, all four
+in both ARM and Thumb states, SH-2, all four SH-4 PR/SZ profiles, RP2A03, all four
 W65C816 widths, MC68000, Z80 and SM83. Keep the structural graph for inventory, opaque exits
 and coverage. A graph index is distinct from the original input index.
 
@@ -13,7 +13,7 @@ and coverage. A graph index is distinct from the original input index.
 | Query | Result |
 | --- | --- |
 | `reachable(i)` | A possible arrival. A skipped ARM instruction still has an arrival. Invalid indices return false. |
-| `flags_before(i)` | Possible assignments as a bit mask. Bit number is T for SH or 8N + 4Z + 2C + V for ARM, MOS and MC68000. Z80 uses S and P/V for N and V. SM83 uses 4Z + 2C. Zero means unreachable. None means an invalid index. |
+| `flags_before(i)` | Possible assignments as a bit mask. Bit number is T for SH or 8N + 4Z + 2C + V for ARM, Thumb, MOS and MC68000. Z80 uses S and P/V for N and V. SM83 uses 4Z + 2C. Zero means unreachable. None means an invalid index. |
 | `executes(i)` | Whether all arrivals execute or all skip. None for mixed, unreachable or invalid inputs. |
 | `branch_taken(i)` | Shared direction of a supported conditional direct branch. None for disagreement, a slot, a call or a missing decision. |
 | `values_before(i, &location)`, `values_after(i, &location)` | Sorted values for an explicitly tracked location. None if unavailable or beyond the finite limit. |
@@ -29,13 +29,6 @@ and the independent entry constants, then joins revisits by assignment.
 A producer may split a bounded set of register values again. When a
 product exceeds [the limit](registers.md#finite-alternatives), fall back
 to the unsplit transfer. Unknown producers forget flags they may replace.
-
-For ARM, a skipped instruction leaves the registers and status unchanged.
-On execution the same incoming carry feeds RRX and carry arithmetic.
-A post-indexed access uses the old base. A following access sees its
-update. Original operand occurrences remain visible. A memory permission
-does not certify a nonwrapping base update. Use the [word API](arm-words.md)
-for the separate block write-back check.
 
 Conditional direct branches carry only the selected outcomes. SH BT/S
 and BF/S select using T before the slot and forward the slot's results,
@@ -54,8 +47,31 @@ or return boundaries. See [worked examples](../../verification/counted-branches.
 
 Only normal completion is covered. A missing fact cannot establish an
 address. `guarded().verify_memory` checks logical permissions alone.
-Ordinary analysis, `arm_predicates()` and the independent
-single-instruction `verify_arm_offset` keep their previous scope.
+For an insertion, [check scratch writes](scratch.md) against the structural
+graph before checking the new image.
+
+## ARM and Thumb conditions
+
+In ARM state, a skipped instruction leaves the registers and status unchanged.
+On execution the same incoming carry feeds RRX and carry arithmetic.
+A post-indexed access uses the old base. A following access sees its
+update. Original operand occurrences remain visible. A memory permission
+does not certify a nonwrapping base update. Use the [word API](arm-words.md)
+for the separate block write-back check.
+
+In Thumb state, a conditional branch itself executes on every arrival.
+Use `branch_taken(i)` to ask which successor it selects. The flag producers
+include shifts, immediate and register arithmetic, CMP, CMN, TST and
+the other low-register ALU operations. A high-register CMP needs both
+physical inputs. Missing inputs can leave both successors possible.
+
+On both cores a flag-setting product supplies N and Z at the result
+width. On ARM7TDMI the short forms leave C unknown and long forms
+leave C and V unknown. On ARM946E-S both flags survive. See
+[the result rules](../../verification/arm-results.md) and
+[a protected Thumb store](../../crates/program-analysis/examples/checked_thumb_guards.rs).
+`arm_predicates()` remains specific to ARM state. The single-instruction
+`verify_arm_offset` still requires an unconditional transfer.
 
 ## Image protection
 

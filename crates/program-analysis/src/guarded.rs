@@ -21,6 +21,8 @@ use typed_isa_core::{DirectControlKind, LocatedPoint};
 #[cfg(feature = "arm7tdmi")]
 mod arm;
 mod certificate;
+mod scratch;
+pub use scratch::ScratchError;
 #[cfg(feature = "m68000")]
 mod m68000;
 #[cfg(feature = "sm83")]
@@ -285,7 +287,7 @@ where
     }
 
     /// Bitset of possible incoming assignments, including backedges.
-    /// ARM, MC68000 and MOS use bit `8*N + 4*Z + 2*C + V`. SuperH uses
+    /// ARM, Thumb, MC68000 and MOS use bit `8*N + 4*Z + 2*C + V`. SuperH uses
     /// bit `T`. Z80 uses S and P/V in place of N and V. SM83 uses
     /// only Z and C in the same positions.
     /// An unreachable instruction has zero bits. An invalid index has none.
@@ -296,8 +298,8 @@ where
     /// Whether the instruction executes on every arrival or is always
     /// skipped. Mixed, unreachable and invalid cases return None.
     /// On SM83 and Z80 a skipped conditional CALL or RET has no stack
-    /// effect. Direct branch instructions execute on both outcomes. Query
-    /// [Self::branch_taken] for its direction.
+    /// effect. Thumb conditional branches execute on both outcomes. Query
+    /// [Self::branch_taken] for the direction.
     pub fn executes(&self, index: usize) -> Option<bool> {
         let p = self.points.get(index)?;
         match (p.executing != 0, p.flags != p.executing) {

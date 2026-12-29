@@ -8,6 +8,7 @@ use arm7tdmi::{AnalysisPoint, Arm7TdmiArm, ArmInstruction, Condition, Flag, Loca
 use std::collections::VecDeque;
 
 mod producer;
+pub(crate) mod thumb;
 
 // Bit i represents the assignment i = 8*N + 4*Z + 2*C + V.
 const N: u16 = 0xff00;
@@ -48,11 +49,7 @@ pub(crate) fn executed_flags(
     read: impl Fn(Register) -> Option<u32>,
     writes: impl Fn(Flag) -> bool,
 ) -> u16 {
-    shared
-        .and_then(|op| Effect::data(op, read))
-        .map(|effects| effects[usize::from(nzcv & 2 != 0)])
-        .unwrap_or_else(|| Effect::fallback(writes))
-        .apply(1 << nzcv)
+    Effect::arm(shared, read, writes)[usize::from(nzcv & 2 != 0)].apply(1 << nzcv)
 }
 
 pub(crate) fn executed_word(
@@ -102,6 +99,38 @@ struct Effect {
 }
 
 impl Effect {
+    fn arm(
+        shared: Option<ArmInstruction>,
+        read: impl Fn(Register) -> Option<u32>,
+        writes: impl Fn(Flag) -> bool,
+    ) -> [Self; 2] {
+        if let Some(op) = shared {
+            if let Some(effects) = Self::data(op, &read) {
+                return effects;
+            }
+            if matches!(
+                op,
+                ArmInstruction::Multiply {
+                    set_flags: true,
+                    ..
+                } | ArmInstruction::MultiplyLong {
+                    set_flags: true,
+                    ..
+                }
+            ) && let Some(p) = crate::profiles::arm::product(&op, read)
+            {
+                // The profile owns which of C and V a product invalidates.
+                let (n, z) = p.negative_zero();
+                return [Self {
+                    n: Change::Set(n),
+                    z: Change::Set(z),
+                    ..Self::fallback(writes)
+                }; 2];
+            }
+        }
+        [Self::fallback(writes); 2]
+    }
+
     fn apply(&self, states: u16) -> u16 {
         let states = self.n.apply(states, N, 8);
         let states = self.z.apply(states, Z, 4);
@@ -142,9 +171,7 @@ impl Step {
         read: impl Fn(Register) -> Option<u32>,
         writes: impl Fn(Flag) -> bool,
     ) -> Self {
-        let effects = shared
-            .and_then(|op| Effect::data(op, read))
-            .unwrap_or_else(|| [Effect::fallback(writes); 2]);
+        let effects = Effect::arm(shared, read, writes);
         Self {
             cc,
             before: 0,

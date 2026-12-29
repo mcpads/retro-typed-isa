@@ -2,6 +2,7 @@
 mod alternatives;
 mod arm_carry;
 mod arm_guard;
+mod arm_results;
 mod call_certificates;
 mod calls;
 mod compare_flags;
@@ -22,6 +23,7 @@ mod repeat_graph;
 mod repeats;
 mod slot_paths;
 mod stack_storage;
+mod thumb_evidence;
 mod transfers;
 
 use program_analysis::MAX_ALTERNATIVES;
@@ -58,6 +60,8 @@ fn main() {
     call_certificates::compare(&mut rows);
     graph_certificates::compare(&mut rows);
     guard_certificates::compare(&mut rows);
+    arm_results::compare(&mut rows);
+    thumb_evidence::compare(&mut rows);
     rows.finish("analysis");
 }
 

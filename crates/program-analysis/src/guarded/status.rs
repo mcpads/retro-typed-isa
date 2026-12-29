@@ -58,9 +58,15 @@ pub(super) fn matching(domain: u16, defined: u8, ones: u8) -> u16 {
 
 #[cfg(any(feature = "sh2", feature = "sh4"))]
 macro_rules! superh {
-    ($isa:ident, $test:ident, $($cpu:ident),+) => {$(
+    ($isa:ident, $reg:ident, $test:ident, $($cpu:ident),+) => {$(
         impl Guard for $isa::$cpu {
             const ENTRY: u16 = 0b11;
+
+            fn scratch_location(location: &Self::Location) -> bool {
+                // SR and FPSCR can change the banks of subsequent instructions.
+                (matches!(location, $isa::Location::$reg(_)) && <Self as crate::RegisterProfile>::tracks(location))
+                    || Self::flag_value(0, location).is_some()
+            }
 
             fn flag_value(flags: u8, location: &Self::Location) -> Option<u32> {
                 (*location == $isa::Location::SrField($isa::SrField::T)).then_some(u32::from(flags))
@@ -84,14 +90,22 @@ macro_rules! superh {
 }
 
 #[cfg(feature = "sh2")]
-superh!(sh2, sh2_taken, Sh2);
+superh!(sh2, Register, sh2_taken, Sh2);
 #[cfg(feature = "sh4")]
-superh!(sh4, sh4_taken, Sh4Pr0Sz0, Sh4Pr0Sz1, Sh4Pr1Sz0, Sh4Pr1Sz1);
+superh!(
+    sh4, General, sh4_taken, Sh4Pr0Sz0, Sh4Pr0Sz1, Sh4Pr1Sz0, Sh4Pr1Sz1
+);
 
 #[cfg(any(feature = "rp2a03", feature = "w65c816"))]
 macro_rules! mos {
     ($isa:ident, $test:ident, $mnemonic:expr, $($cpu:ident),+) => {$(
         impl Guard for $isa::$cpu {
+            fn scratch_location(location: &Self::Location) -> bool {
+                // In particular, M/X/E may change the next instruction's width.
+                matches!(location, $isa::Location::Register(_))
+                    || Self::flag_value(0, location).is_some()
+            }
+
             fn flag_value(flags: u8, location: &Self::Location) -> Option<u32> {
                 use $isa::StatusLocation::*;
                 let $isa::Location::Status(flag) = location else { return None };

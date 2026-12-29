@@ -216,6 +216,14 @@ counts lose the value. Conditional writes retain the previous definitions
 and lose the constant. An exchange address retains bit zero. A consumer
 following it must check the required destination state and address.
 
+For ARM MUL and MLA, track both factors and any addend. For UMLAL and
+SMLAL, track both halves of the old accumulator too. UMULL and SMULL
+only need the factors. The high and low destinations both use the
+pre-instruction inputs, even when an operand aliases a destination.
+Thumb MULS reads the old destination and a distinct low register.
+Use [guarded propagation](guarded.md#arm-and-thumb-conditions) to follow
+conditional writes, flags and subsequent branch outcomes.
+
 Equal register values can coexist with different status writes. For example,
 MOV and MOVS can produce the same word in R4. Inspect the instruction's
 flag accesses when flags matter. MSR to the CPSR control field keeps ARM state on every defined path.

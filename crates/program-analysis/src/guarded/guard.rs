@@ -9,6 +9,12 @@ pub trait Guard: MemoryProfile {
 
     fn flag_value(flags: u8, location: &Self::Location) -> Option<u32>;
 
+    // The original graph describes a fixed decoding and register context.
+    // Profiles that track context selectors must exclude them here.
+    fn scratch_location(location: &Self::Location) -> bool {
+        Self::tracks(location) || Self::flag_value(0, location).is_some()
+    }
+
     fn executes(_ins: &Self::Instruction, _flags: u8) -> bool {
         true
     }

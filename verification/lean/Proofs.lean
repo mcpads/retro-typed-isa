@@ -3,6 +3,7 @@ import Proofs.ArmBanks
 import Proofs.ArmCondition
 import Proofs.ArmGuard
 import Proofs.ArmCarry
+import Proofs.ArmProduct
 import Proofs.ArmWords
 import Proofs.Arrival
 import Proofs.Assignments
@@ -63,6 +64,7 @@ import Proofs.RepeatGraph
 import Proofs.Replacement
 import Proofs.Replay
 import Proofs.Routes
+import Proofs.Scratch
 import Proofs.Segmented
 import Proofs.Settlement
 import Proofs.SlotClosure
@@ -70,6 +72,8 @@ import Proofs.SlotFacts
 import Proofs.StackEffects
 import Proofs.StackStorage
 import Proofs.SuperHEffects
+import Proofs.ThumbCertificate
+import Proofs.ThumbControl
 import Proofs.ThumbLink
 import Proofs.ThumbMultiply
 import Proofs.Transfers

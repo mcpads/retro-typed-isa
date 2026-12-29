@@ -177,6 +177,10 @@ name = "checked_thumb"
 required-features = ["arm7tdmi"]
 
 [[example]]
+name = "checked_thumb_guards"
+required-features = ["arm7tdmi"]
+
+[[example]]
 name = "checked_z80_memory"
 required-features = ["z80"]
 
@@ -242,6 +246,10 @@ required-features = ["arm7tdmi"]
 
 [[test]]
 name = "arm_offsets"
+required-features = ["arm7tdmi"]
+
+[[test]]
+name = "arm_products"
 required-features = ["arm7tdmi"]
 
 [[test]]
@@ -482,6 +490,10 @@ required-features = ["sh2", "sh4"]
 
 [[test]]
 name = "thumb"
+required-features = ["arm7tdmi"]
+
+[[test]]
+name = "thumb_guards"
 required-features = ["arm7tdmi"]
 
 [[test]]
