@@ -20,3 +20,4 @@ def main : IO Unit := do
   nestedFrames
   repeatGraph
   mappedTransfers
+  guardedImage

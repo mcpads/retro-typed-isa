@@ -8,6 +8,14 @@ use typed_isa_core::LocatedPoint;
 
 mod completion;
 mod entries;
+#[cfg(any(
+    feature = "arm7tdmi",
+    feature = "rp2a03",
+    feature = "sh2",
+    feature = "sh4",
+    feature = "w65c816"
+))]
+mod guarded;
 mod output;
 mod storage;
 pub use completion::{AllowedExit, CompletionError, ImageContract};
@@ -307,15 +315,31 @@ where
     where
         E: From<ImageError<S::SemanticError>> + From<Violation>,
     {
-        let facts = RegisterAnalysis::<S>::analyze_with_pool(
-            self.code, entry, locations, inputs, &self.pool,
-        )
-        .map_err(ImageError::Analysis)?;
-        facts.verify_memory_with(policy, |input, operand, bytes| {
+        let facts = self.analyze_entry(entry, locations, inputs)?;
+        facts.verify_memory_with(policy, self.protect_writes(check))?;
+        Ok(facts)
+    }
+
+    fn analyze_entry(
+        &self,
+        entry: S::AnalysisPoint,
+        locations: &[S::Location],
+        inputs: &[(S::Location, u32)],
+    ) -> Result<RegisterAnalysis<S>, ImageError<S::SemanticError>> {
+        RegisterAnalysis::<S>::analyze_with_pool(self.code, entry, locations, inputs, &self.pool)
+            .map_err(ImageError::Analysis)
+    }
+
+    // A whole operand must pass the logical image check before any
+    // storage projection, including for a guarded or repeated operation.
+    fn protect_writes<E: From<ImageError<S::SemanticError>>>(
+        &self,
+        check: impl Fn(usize, usize, ByteSpan) -> Result<(), E>,
+    ) -> impl Fn(usize, usize, ByteSpan) -> Result<(), E> {
+        move |input, operand, bytes| {
             self.check_write(input, operand, bytes)?;
             check(input, operand, bytes)
-        })?;
-        Ok(facts)
+        }
     }
 
     fn check_write(
@@ -377,15 +401,10 @@ where
     where
         E: From<ImageError<S::SemanticError>> + From<Violation>,
     {
-        let facts = RegisterAnalysis::<S>::analyze_with_pool(
-            self.code, entry, locations, inputs, &self.pool,
-        )
-        .map_err(ImageError::Analysis)?
-        .with_repeats()?;
-        facts.verify_with(policy, |input, operand, bytes| {
-            self.check_write(input, operand, bytes)?;
-            check(input, operand, bytes)
-        })?;
+        let facts = self
+            .analyze_entry(entry, locations, inputs)?
+            .with_repeats()?;
+        facts.verify_with(policy, self.protect_writes(check))?;
         Ok(facts)
     }
 }

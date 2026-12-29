@@ -15,3 +15,4 @@ import AnalysisInputs.GuardedPaths
 import AnalysisInputs.NestedFrames
 import AnalysisInputs.RepeatGraph
 import AnalysisInputs.MappedTransfers
+import AnalysisInputs.GuardedImage

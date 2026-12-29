@@ -6,6 +6,7 @@ mod calls;
 mod compare_flags;
 mod conditions;
 mod flow;
+mod guarded_image;
 mod guarded_paths;
 mod installation;
 mod lanes;
@@ -44,6 +45,7 @@ fn main() {
     nested_frames::compare(&mut rows);
     repeat_graph::compare(&mut rows);
     mapped_transfers::compare(&mut rows);
+    guarded_image::compare(&mut rows);
     rows.finish("analysis");
 }
 

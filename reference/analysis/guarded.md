@@ -44,6 +44,27 @@ Unclassified structural edges remain possible. No opaque continuation or
 call return is inferred. See [comparison producers](../../verification/compare-flags.md).
 
 Only normal completion is covered. A missing fact cannot establish an
-address. This opt-in check grants no image, device, alias or interrupt
-guarantees. Ordinary analysis, `arm_predicates()` and the independent
+address. `guarded().verify_memory` checks logical permissions alone.
+Ordinary analysis, `arm_predicates()` and the independent
 single-instruction `verify_arm_offset` keep their previous scope.
+
+## Image protection
+
+Use `PreparedImage::verify_guarded(entry, locations, inputs, policy)`
+to check each executing alternative against both the policy and the
+[fixed inventory](image.md#fixed-inventory). A skipped instruction has
+no data operands, but its code bytes are still protected. A possible
+write must respect even unused literals and unreachable instructions.
+All overlapping regions must permit the whole write.
+
+After [mapping storage](image.md#storage-aliases), call
+`MappedImage::verify_guarded(entry, locations, inputs)` to include
+the bound policy and protected aliases. A write needs a mapping for
+every byte. A region exception applies only at its declared logical
+address. Reads require logical permission.
+
+Both methods return the structural `RegisterAnalysis`. Call `.guarded()`
+on the result for conditional queries. Check its original graph for
+opaque and external exits. The caller supplies stable mappings and
+accounts for device effects and interrupts. See the
+[examples and verification scope](../../verification/guarded-image.md).

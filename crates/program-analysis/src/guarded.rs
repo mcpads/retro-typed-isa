@@ -12,11 +12,11 @@
 //! at a call, exception or other opaque transfer is never reconstructed.
 
 use crate::{
-    MAX_ALTERNATIVES, RegisterAnalysis, Tracked, Value, choices,
+    ByteSpan, MAX_ALTERNATIVES, RegisterAnalysis, Tracked, Value, choices,
     memory::{MemoryProfile, Operand, Policy, Violation},
 };
 use std::{collections::VecDeque, hash::Hash};
-use typed_isa_core::{DirectControlKind, LocatedPoint, ProfileSemantics};
+use typed_isa_core::{DirectControlKind, LocatedPoint};
 
 #[cfg(feature = "arm7tdmi")]
 mod arm;
@@ -32,43 +32,13 @@ mod transfer;
 #[cfg(kani)]
 mod proofs;
 
-// Only for profiles with retained instructions, immediate register writes
-// and a complete operands_with implementation. Neither memory results nor
-// opaque resumptions are assumed. The ARM flag rule needs the *incoming* C.
-trait Guard: MemoryProfile {
-    const ENTRY: u16 = u16::MAX;
+mod guard;
+use guard::Guard;
 
-    fn flag_value(flags: u8, location: &Self::Location) -> Option<u32>;
-
-    fn executes(_ins: &Self::Instruction, _flags: u8) -> bool {
-        true
-    }
-
-    // Asked only for conditional direct, non-linking transfers.
-    fn taken(ins: &Self::Instruction, flags: u8) -> Option<bool> {
-        Some(Self::executes(ins, flags))
-    }
-
-    fn next_flags(
-        ins: &Self::Instruction,
-        point: &Self::AnalysisPoint,
-        facts: &ProfileSemantics<Self>,
-        flags: u8,
-        read: impl Fn(&Self::Location) -> Option<u32> + Copy,
-    ) -> u16;
-
-    // Called only on executing paths, for locations with a possible write.
-    fn written(
-        ins: &Self::Instruction,
-        point: &Self::AnalysisPoint,
-        facts: &ProfileSemantics<Self>,
-        _flags: u8,
-        location: &Self::Location,
-        read: impl Fn(&Self::Location) -> Option<u32> + Copy,
-    ) -> Option<u32> {
-        crate::written_constant::<Self>(ins, point, facts, location, read)
-    }
-}
+/// Profiles admitting condition-sensitive register and memory analysis.
+/// The contract is sealed to the supported implementations.
+pub trait GuardedProfile: Guard {}
+impl<S: Guard> GuardedProfile for S {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Key {
@@ -402,6 +372,14 @@ where
     /// Opaque exits, aliases, memory contents and devices require separate
     /// evidence, as for [RegisterAnalysis::verify_memory].
     pub fn verify_memory(&self, policy: &Policy<'_>) -> Result<(), Violation> {
+        self.verify_memory_with(policy, |_, _, _| Ok(()))
+    }
+
+    pub(crate) fn verify_memory_with<E: From<Violation>>(
+        &self,
+        policy: &Policy<'_>,
+        mut check_write: impl FnMut(usize, usize, ByteSpan) -> Result<(), E>,
+    ) -> Result<(), E> {
         for index in 0..self.points.len() {
             let input = self
                 .base
@@ -412,45 +390,22 @@ where
                 .memory_cases(index)
                 .ok_or(Violation::Missing { input })?
             {
-                policy.check_operands(input, &list, |_, _, _| Ok(()))?;
+                policy.check_operands(input, &list, &mut check_write)?;
             }
         }
         Ok(())
     }
 }
 
-macro_rules! guarded {
-    ($($profile:ty),+) => {$(
-        impl RegisterAnalysis<$profile> {
-            /// Refine register values, conditional transfers and memory
-            /// operands by the incoming flags. Supply all register sources
-            /// needed for constant folding. Flags are tracked automatically.
-            pub fn guarded(&self) -> GuardedAnalysis<'_, $profile> {
-                analyze(self)
-            }
-        }
-    )+};
+impl<S: GuardedProfile> RegisterAnalysis<S>
+where
+    S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
+    S::CodeLocation: Hash,
+{
+    /// Refine register values, conditional transfers and memory operands
+    /// by the incoming flags. Supply all register sources needed for
+    /// constant folding. Flags are tracked automatically.
+    pub fn guarded(&self) -> GuardedAnalysis<'_, S> {
+        analyze(self)
+    }
 }
-
-#[cfg(feature = "arm7tdmi")]
-guarded!(arm7tdmi::Arm7TdmiArm);
-#[cfg(feature = "arm946e-s")]
-guarded!(arm946e_s::Arm946EsArm);
-#[cfg(feature = "sh2")]
-guarded!(sh2::Sh2);
-#[cfg(feature = "sh4")]
-guarded!(
-    sh4::Sh4Pr0Sz0,
-    sh4::Sh4Pr0Sz1,
-    sh4::Sh4Pr1Sz0,
-    sh4::Sh4Pr1Sz1
-);
-#[cfg(feature = "rp2a03")]
-guarded!(rp2a03::Rp2A03);
-#[cfg(feature = "w65c816")]
-guarded!(
-    w65c816::W65C816M8X8,
-    w65c816::W65C816M8X16,
-    w65c816::W65C816M16X8,
-    w65c816::W65C816M16X16
-);

@@ -116,7 +116,7 @@ impl<E: std::error::Error + 'static> From<Violation> for MappedError<E> {
 /// with [PreparedImage::map_storage]. Reuse only while the map is stable.
 pub struct MappedImage<'a, S: MemoryProfile> {
     pub(super) image: &'a PreparedImage<'a, S>,
-    policy: Policy<'a>,
+    pub(super) policy: Policy<'a>,
     windows: Windows,
     fixed: Vec<(Piece, ImagePart)>,
     protected: Vec<(Piece, StorageTarget)>,
@@ -243,7 +243,7 @@ impl<S: MemoryProfile> MappedImage<'_, S> {
         )
     }
 
-    fn check_alias(
+    pub(super) fn check_alias(
         &self,
         input: usize,
         operand: usize,
