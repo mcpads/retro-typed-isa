@@ -1,4 +1,5 @@
 //! Compare architectural effects against independent instruction descriptions.
+mod arm_words;
 mod interrupts;
 mod multiple;
 #[path = "../rows.rs"]
@@ -28,5 +29,6 @@ fn main() {
     multiple::compare(&mut rows);
     interrupts::compare(&mut rows);
     vfpu::compare(&mut rows);
+    arm_words::compare(&mut rows);
     rows.finish("effects");
 }

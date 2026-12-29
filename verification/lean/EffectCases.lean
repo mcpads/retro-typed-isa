@@ -12,3 +12,4 @@ def main : IO Unit := do
   multiple
   interrupts
   vfpu
+  registerWords

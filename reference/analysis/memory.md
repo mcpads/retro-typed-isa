@@ -176,8 +176,10 @@ offset without write-back.
 
 Use the incoming base for post-indexing and the adjusted base for
 pre-indexing. Check block and stack ranges from the first addressed
-word through the last, independent of the final base. An address proof
-does not certify write-back, a loaded value or an indirect destination.
+word through the last, independent of the final base. For each register's
+physical bank and bytes, inspect the [register-list words](arm-words.md).
+An aggregate span alone cannot certify write-back, a loaded value or
+an indirect destination.
 For subsequent instructions, propagate known unconditional scalar
 and block base updates. A conditional base update loses the constant.
 Keep a Thumb multiple-load base unknown when the list also loads it.

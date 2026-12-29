@@ -199,3 +199,15 @@ The caller supplies the memory map and device rules. See the
 ```sh
 cargo run --locked -p program-analysis --example checked_arm7_memory
 ```
+
+### ARM and Thumb register lists
+
+Use `arm_block` or `thumb_block` in `memory::arm7` or `memory::arm946`
+to [locate the word for each physical register](../reference/analysis/arm-words.md).
+The [caller example](../crates/program-analysis/examples/checked_arm_words.rs)
+checks which of two equally sized saves provides the IRQ link to a
+subsequent PC load.
+
+```sh
+cargo run --locked -p program-analysis --no-default-features --features arm7tdmi --example checked_arm_words
+```

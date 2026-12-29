@@ -105,7 +105,7 @@ fn movem(mode: u32, width: u32, load: bool, mask: u16) -> Vec<u32> {
     out
 }
 
-fn register(r: RegisterLocation) -> u32 {
+pub(super) fn register(r: RegisterLocation) -> u32 {
     use RegisterLocation::*;
     let (index, bank) = match r {
         Unbanked(r) => return r.index().into(),
@@ -117,7 +117,9 @@ fn register(r: RegisterLocation) -> u32 {
         RegisterBank::UserSystem => 0x10,
         RegisterBank::Fiq => 0x11,
         RegisterBank::Irq => 0x12,
-        _ => panic!("unexpected bank {bank:?}"),
+        RegisterBank::Supervisor => 0x13,
+        RegisterBank::Abort => 0x17,
+        RegisterBank::Undefined => 0x1b,
     };
     16 * owner + u32::from(index)
 }

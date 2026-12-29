@@ -16,6 +16,8 @@ use arm7tdmi::{
 };
 use typed_isa_core::{AccessKind, LocationAccess, StaticSemantics, TypedIsa};
 
+mod words;
+
 /// A single access on the path where its predicate holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Transfer {
@@ -206,7 +208,7 @@ fn resolve(
 }
 
 macro_rules! profile {
-    ($cpu:ty, $op:ty, $variant:ident, $name:ident, $method:ident) => {
+    ($cpu:ty, $op:ty, $variant:ident, $name:ident, $method:ident, $block:ident, $graph_block:ident) => {
         /// Inspect a placed instruction with pre-instruction register
         /// values. A placement or state error rejects the instruction.
         /// The list is empty only if there are no memory effects.
@@ -225,7 +227,26 @@ macro_rules! profile {
             ))
         }
 
+        /// Inspect the words of a placed register list. Invalid placement
+        /// or state is an error. Other valid instructions yield None.
+        pub fn $block(
+            op: &$op,
+            at: AnalysisPoint,
+            read: impl Fn(RegisterLocation) -> Option<u32>,
+        ) -> Result<Option<BlockTransfer>, Error> {
+            let operands = $name(op, at, read)?;
+            Ok(words::project(Instruction::$variant(op), at, operands))
+        }
+
         impl RegisterAnalysis<$cpu> {
+            /// Register-list words from the incoming graph state. Returns
+            /// None for an absent index or an instruction without a list.
+            pub fn $graph_block(&self, index: usize) -> Option<BlockTransfer> {
+                let at = self.graph().facts().instructions().get(index)?.point;
+                let op = Instruction::$variant(self.retained_instruction(index)?);
+                words::project(op, at, self.$method(index)?)
+            }
+
             /// Effective addresses, storage bytes and word rotations at
             /// this graph index. Returns None for an absent instruction.
             pub fn $method(&self, index: usize) -> Option<Vec<Operand>> {
@@ -269,21 +290,29 @@ macro_rules! profile {
 /// ARM7TDMI effective addresses and actual storage on the executed path.
 /// Supply banked register values before the instruction.
 pub mod arm7 {
+    pub(crate) use super::words::{register_words, stack_mask};
     use super::*;
-    pub use super::{Operand, Transfer};
+    pub use super::{
+        Operand, Transfer,
+        words::{BlockTransfer, BlockWord},
+    };
     profile!(
         Arm7TdmiArm,
         ArmInstruction,
         Arm,
         arm_operands,
-        arm7_memory_operands
+        arm7_memory_operands,
+        arm_block,
+        arm7_block
     );
     profile!(
         Arm7TdmiThumb,
         ThumbInstruction,
         Thumb,
         thumb_operands,
-        arm7_memory_operands
+        arm7_memory_operands,
+        thumb_block,
+        arm7_block
     );
 }
 
@@ -292,21 +321,28 @@ pub mod arm7 {
 #[cfg(feature = "arm946e-s")]
 pub mod arm946 {
     use super::*;
-    pub use super::{Operand, Transfer};
+    pub use super::{
+        Operand, Transfer,
+        words::{BlockTransfer, BlockWord},
+    };
     use arm946e_s::{Arm946EsArm, Arm946EsThumb};
     profile!(
         Arm946EsArm,
         arm946e_s::ArmInstruction,
         arm946,
         arm_operands,
-        arm946_memory_operands
+        arm946_memory_operands,
+        arm_block,
+        arm946_block
     );
     profile!(
         Arm946EsThumb,
         arm946e_s::ThumbInstruction,
         thumb946,
         thumb_operands,
-        arm946_memory_operands
+        arm946_memory_operands,
+        thumb_block,
+        arm946_block
     );
 }
 

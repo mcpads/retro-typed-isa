@@ -2,6 +2,7 @@
 //! full-descending stack ordering, and the ARMv4T / ARMv5TE distinction
 //! for ordinary loads of PC. Exception returns are outside this policy.
 use super::{Contract, Effect, Error, Machine, Proof, State, Violation, verify};
+use crate::memory::arm7::{register_words, stack_mask};
 use arm7tdmi::{
     AnalysisPoint as P, ArmInstruction as A, BlockAddressing as Block, Condition::Always,
     DataOperation as Op, ExecutionState as Mode, ImmediateShift, Location as L, Operand2,
@@ -61,13 +62,8 @@ fn multiple(
         s.reserve(bytes)?
     }
     // Lowest register at the lowest address for both STMDB and LDMIA.
-    let mut offset = 0;
     let mut result = Effect::Ordinary;
-    for index in 0..16 {
-        if mask & (1 << index) == 0 {
-            continue;
-        }
-        let r = R::new(index).unwrap();
+    for (r, offset) in register_words(mask) {
         if load {
             let value = s.load(offset, 4)?;
             if r == R::PC {
@@ -78,7 +74,6 @@ fn multiple(
         } else {
             s.store(offset, 4, s.get(r))?
         }
-        offset += 4;
     }
     if load {
         s.release(bytes)?
@@ -238,7 +233,7 @@ fn thumb<S: StaticSemantics<AnalysisPoint = P, Location = L>>(
         T::Push { registers, link } => multiple(
             s,
             false,
-            u16::from(registers.bits()) | (u16::from(link) << 14),
+            stack_mask(registers.bits(), link, R::LINK),
             returns,
             Mode::Thumb,
             v5,
@@ -249,7 +244,7 @@ fn thumb<S: StaticSemantics<AnalysisPoint = P, Location = L>>(
         } => multiple(
             s,
             true,
-            u16::from(registers.bits()) | (u16::from(program_counter) << 15),
+            stack_mask(registers.bits(), program_counter, R::PC),
             returns,
             Mode::Thumb,
             v5,

@@ -69,6 +69,10 @@ name = "checked_arm7_memory"
 required-features = ["arm7tdmi"]
 
 [[example]]
+name = "checked_arm_words"
+required-features = ["arm7tdmi"]
+
+[[example]]
 name = "checked_call_region"
 required-features = ["sh4"]
 
@@ -214,6 +218,10 @@ required-features = ["arm7tdmi"]
 
 [[test]]
 name = "arm_offsets"
+required-features = ["arm7tdmi"]
+
+[[test]]
+name = "arm_words"
 required-features = ["arm7tdmi"]
 
 [[test]]
