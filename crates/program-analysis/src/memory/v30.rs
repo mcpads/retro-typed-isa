@@ -142,7 +142,7 @@ fn resolve(
     parts(CodeLocation { seg, off }, location.byte_len, wraps)
 }
 
-fn parts(at: CodeLocation, width: u8, wraps: bool) -> Result<Parts, Error> {
+pub(super) fn parts(at: CodeLocation, width: u8, wraps: bool) -> Result<Parts, Error> {
     let first = bus(at);
     let len = u32::from(width);
     if u32::from(at.off) + len > 1 << 16 {

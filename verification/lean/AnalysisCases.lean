@@ -39,3 +39,6 @@ def main : IO Unit := do
   PageImage.cases
   PageTransfers.cases
   PageCertificates.cases
+  SegmentStrings.cases
+  StringPaths.cases
+  StringFlags.cases

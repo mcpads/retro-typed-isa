@@ -33,3 +33,6 @@ import AnalysisInputs.PageMap
 import AnalysisInputs.PageImage
 import AnalysisInputs.PageTransfers
 import AnalysisInputs.PageCertificates
+import AnalysisInputs.SegmentStrings
+import AnalysisInputs.StringPaths
+import AnalysisInputs.StringFlags

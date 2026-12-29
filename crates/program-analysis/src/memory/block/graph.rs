@@ -1,15 +1,17 @@
 //! Cover complete repeat instructions before propagating their exits.
 //! Ordinary graph facts remain available through the original analysis.
 use super::{Block, Exit, Policy};
+#[cfg(kani)]
+use crate::memory::rows::merge;
 use crate::{
     ByteSpan, MAX_ALTERNATIVES, RegisterAnalysis,
     guarded::GuardedProfile,
-    memory::{MemoryProfile, Reason, Violation},
+    memory::{
+        MemoryProfile, Reason, Violation,
+        rows::{Row, Rows},
+    },
 };
-use std::{
-    collections::{BTreeSet, VecDeque},
-    hash::Hash,
-};
+use std::{collections::VecDeque, hash::Hash};
 use typed_isa_core::{AccessKind, LocatedPoint};
 
 mod certificate;
@@ -22,55 +24,6 @@ pub use guarded::{GuardedRepeatAnalysis, GuardedRepeatCertificate, GuardedRepeat
 /// The implementation is sealed to the supported Z80 and W65C816 profiles.
 pub trait RepeatProfile: GuardedProfile + cpu::Model {}
 impl<S: GuardedProfile + cpu::Model> RepeatProfile for S {}
-
-type Row = Vec<Option<u32>>;
-
-// Keep assignments together across a join so two bytes of different
-// Z80 pairs are never silently recombined. Once widened, only forget
-// constants. This bounds the work even for outer loops.
-#[derive(Debug, Default)]
-struct Rows {
-    values: BTreeSet<Row>,
-    widened: bool,
-}
-
-fn merge(row: &mut [Option<u32>], incoming: &[Option<u32>]) {
-    for (value, other) in row.iter_mut().zip(incoming) {
-        if value != other {
-            *value = None;
-        }
-    }
-}
-
-impl Rows {
-    // Return the new obligation, if any.
-    fn add(&mut self, mut row: Row) -> Option<Row> {
-        if self.widened {
-            let previous = self.values.first().unwrap();
-            merge(&mut row, previous);
-            if row == *previous {
-                return None;
-            }
-            self.values.clear();
-        } else if self.values.len() == MAX_ALTERNATIVES && !self.values.contains(&row) {
-            for old in &self.values {
-                merge(&mut row, old);
-            }
-            self.values.clear();
-            self.widened = true;
-        }
-        self.values.insert(row.clone()).then_some(row)
-    }
-
-    fn numbers(&self, j: usize) -> Option<Vec<u32>> {
-        let values = self
-            .values
-            .iter()
-            .map(|row| row[j])
-            .collect::<Option<BTreeSet<_>>>()?;
-        Some(values.into_iter().collect())
-    }
-}
 
 #[derive(Debug, Default)]
 struct Point {

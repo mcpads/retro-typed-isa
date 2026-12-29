@@ -28,9 +28,12 @@ mod paths;
 mod psx_delay;
 mod repeat_graph;
 mod repeats;
+mod segment_strings;
 mod segmented;
 mod slot_paths;
 mod stack_storage;
+mod string_flags;
+mod string_paths;
 mod thumb_evidence;
 mod transfers;
 
@@ -78,6 +81,9 @@ fn main() {
     page_image::compare(&mut rows);
     page_transfers::compare(&mut rows);
     page_certificates::compare(&mut rows);
+    segment_strings::compare(&mut rows);
+    string_paths::compare(&mut rows);
+    string_flags::compare(&mut rows);
     rows.finish("analysis");
 }
 

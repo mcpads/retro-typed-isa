@@ -27,6 +27,8 @@ mod output;
 #[cfg(any(feature = "z80", feature = "w65c816"))]
 mod repeats;
 mod storage;
+#[cfg(feature = "v30")]
+mod strings;
 #[cfg(any(
     feature = "allegrex",
     feature = "arm7tdmi",

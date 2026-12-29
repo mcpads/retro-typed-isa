@@ -223,6 +223,14 @@ name = "checked_thumb_guards"
 required-features = ["arm7tdmi"]
 
 [[example]]
+name = "checked_v30_strings"
+required-features = ["v30"]
+
+[[example]]
+name = "checked_v30_string_graph"
+required-features = ["v30"]
+
+[[example]]
 name = "checked_v30_memory"
 required-features = ["v30"]
 
@@ -588,6 +596,14 @@ required-features = ["arm7tdmi"]
 
 [[test]]
 name = "v30"
+required-features = ["v30"]
+
+[[test]]
+name = "v30_strings"
+required-features = ["v30"]
+
+[[test]]
+name = "v30_string_graph"
 required-features = ["v30"]
 
 [[test]]

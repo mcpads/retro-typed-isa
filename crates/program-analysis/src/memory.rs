@@ -35,8 +35,12 @@ mod image;
 #[cfg(feature = "m68000")]
 pub mod m68000;
 mod policy;
+#[cfg(any(feature = "z80", feature = "w65c816", feature = "v30"))]
+mod rows;
 #[cfg(feature = "rp2a03")]
 mod rp2a03;
+#[cfg(feature = "v30")]
+pub mod strings;
 #[cfg(feature = "v30")]
 mod v30;
 #[cfg(feature = "w65c816")]
