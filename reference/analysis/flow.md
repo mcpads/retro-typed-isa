@@ -117,7 +117,11 @@ can still reject the two adjacent words. [SH-2 literals](../profiles/superh.md#s
 require a single effective address across the owner's possible paths.
 
 A call or indirect transfer ends in an opaque exit at its executed slot.
-A likely call retains a separate bypass on the non-calling path.
+A conditional link with a mandatory slot also has the explicit
+non-calling successor after that slot. It uses the slot's outgoing
+context, even if the callee and the successor have the same address.
+A likely call retains a separate bypass at the owner on the non-calling
+path. An opaque edge still blocks a proof that requires all paths.
 `slot_owner` identifies the governing transfer. Missing required slots,
 nested transfers, loss of profile context, unsupported conditional targets
 and simultaneous slot and ordinary entry at one instruction are errors.
@@ -143,6 +147,9 @@ incoming demand, and a read in the same instruction takes priority.
 Demand propagates backward over all predecessors to a fixed point.
 Opaque exits keep every query live. The caller specifies demand at known
 external points and should return true for unknown continuations.
-Use only for immediately visible writes. Pending results, load delays,
-symbolic memory, asynchronous observation and ABI rules need additional
-consumer analysis.
+Use `live_in` only for immediately visible writes.
+`live_in_with_reads(location, external, additional_read)` also treats
+each graph index satisfying `additional_read` as reading the old value
+before a write. The [PSX scratch check](scratch.md) uses this to account
+for delayed reads. Memory, asynchronous observation and ABI rules
+require separate evidence.

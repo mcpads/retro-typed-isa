@@ -507,10 +507,12 @@ where
             if selector.is_none() {
                 S::encode_one(instruction, &code[i].0).map_err(|_| PathError::Encoding(i))?;
             }
+            // A conditional call can also have an external fallthrough.
+            // Its opaque arm still prevents a closed path proof.
+            if graph.opaque[node] && (continuation.is_some() || !graph.exits[node].is_empty()) {
+                return Err(PathError::Unsupported(i));
+            }
             let expected = if graph.exits[node].is_empty() {
-                if continuation.is_some() && graph.opaque[node] {
-                    return Err(PathError::Unsupported(i));
-                }
                 graph
                     .disposition(node, approved.as_deref())
                     .ok_or(PathError::Unsupported(i))?

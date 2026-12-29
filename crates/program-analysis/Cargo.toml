@@ -345,6 +345,10 @@ name = "likely_paths"
 required-features = ["allegrex"]
 
 [[test]]
+name = "link_slots"
+required-features = ["allegrex", "psx-r3000a"]
+
+[[test]]
 name = "m68000"
 required-features = ["m68000"]
 

@@ -117,13 +117,15 @@ where
         Self::build(code, entry, semantics, None, Calls::Opaque)
     }
 
-    /// Follow each delay slot on the paths where it executes. Supply an
+    /// Follow each delay slot on the paths where it executes. Supply a
     /// policy that admits the slot at this placement. The profile then
     /// checks or refines its facts with [StaticSemantics::refine_delay_slot].
     /// The caller must cover any remaining context. The slot must be an
     /// ordinary instruction with a known context, with no independent arrival
     /// on any reached path. An annulled arm of a direct branch bypasses
     /// the slot. A call ends at its executed slot with an opaque exit.
+    /// A conditional direct call also retains its non-calling fallthrough,
+    /// through the slot when mandatory and from the owner when annulled.
     /// Missing slots and ambiguous conditional destinations fail.
     pub fn propagate_with_slots(
         code: &[Input<S>],
@@ -278,7 +280,9 @@ where
                 }
             }
             let mut outside = Vec::new();
-            if !blocked {
+            // Composed slots already exclude opaque arms from their
+            // destinations. A known fallthrough can coexist with an exit.
+            if !blocked || owner.is_some() {
                 for dest in next {
                     if let Some(&target) = indices.get(&dest.code_location()) {
                         if preds[target].last() != Some(&id) {
@@ -355,7 +359,8 @@ where
         self.predecessors.get(index).map(Vec::as_slice)
     }
 
-    /// Instructions whose continuation cannot be propagated.
+    /// Instructions with at least one unmodeled continuation. A mandatory
+    /// slot of a conditional call can also have a known successor.
     pub fn opaque_exits(&self) -> impl Iterator<Item = usize> + '_ {
         self.opaque
             .iter()
@@ -373,6 +378,20 @@ where
         location: &S::Location,
         external: impl Fn(&S::AnalysisPoint) -> bool,
     ) -> Vec<bool> {
+        self.live_in_with_reads(location, external, |_| false)
+    }
+
+    /// As [Self::live_in], with additional uses of the incoming value.
+    /// The predicate receives a graph discovery index. A true result
+    /// keeps the value live on entry even when the instruction overwrites
+    /// it. A false result leaves architectural reads and exit rules intact.
+    /// The caller must account for any delayed results and pending reads.
+    pub fn live_in_with_reads(
+        &self,
+        location: &S::Location,
+        external: impl Fn(&S::AnalysisPoint) -> bool,
+        additional_read: impl Fn(usize) -> bool,
+    ) -> Vec<bool> {
         let mut live = vec![false; self.opaque.len()];
         let mut kill = vec![false; live.len()];
         let mut work = Vec::new();
@@ -385,6 +404,7 @@ where
             });
             if self.opaque[i]
                 || facts.may_read::<S>(location)
+                || additional_read(i)
                 || (!kill[i] && self.exits[i].iter().any(&external))
             {
                 live[i] = true;

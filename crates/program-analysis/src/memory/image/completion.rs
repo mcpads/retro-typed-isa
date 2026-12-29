@@ -196,18 +196,8 @@ where
                 }),
                 None => Ok(()),
             };
-            for i in 0..g.facts().instructions().len() {
-                for dest in g.external_successors(i).expect("graph instruction") {
-                    ready(i)?;
-                    let rule = AllowedExit::External(dest.clone());
-                    claim(contract.exits, &mut exits, |(s, e)| {
-                        *s == site(i) && e == &rule
-                    })
-                    .ok_or(MissingExit(site(i)))?;
-                    Self::outside::<E>(site(i), dest, &external)?;
-                    terminal.push((entry, i));
-                }
-            }
+            // A conditional call can share a slot with a known external
+            // fallthrough. Reject its opaque arm before asking for exit rules.
             for i in g.opaque_exits() {
                 let s = site(i);
                 ready(i)?;
@@ -221,6 +211,18 @@ where
                     Self::outside::<E>(s, target, &external)?;
                     resumes[*resume_entry].push((entry, i));
                 } else {
+                    terminal.push((entry, i));
+                }
+            }
+            for i in 0..g.facts().instructions().len() {
+                for dest in g.external_successors(i).expect("graph instruction") {
+                    ready(i)?;
+                    let rule = AllowedExit::External(dest.clone());
+                    claim(contract.exits, &mut exits, |(s, e)| {
+                        *s == site(i) && e == &rule
+                    })
+                    .ok_or(MissingExit(site(i)))?;
+                    Self::outside::<E>(site(i), dest, &external)?;
                     terminal.push((entry, i));
                 }
             }

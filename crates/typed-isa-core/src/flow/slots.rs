@@ -1,9 +1,8 @@
 //! Partition outgoing paths before composing the slot's state transition.
-use crate::{ControlFlow, DelaySlotExecution};
+use crate::{ControlFlow, DelaySlotExecution, DirectControlKind};
 
-/// Leave bypasses at the owner. Move executed paths to the slot even
-/// when both outcomes have the same destination. Only the calling arm
-/// of a conditional link may carry an opaque exit.
+/// Leave bypasses at the owner and return the known successors of the
+/// executed slot. The owner passes its opaque exit to the slot separately.
 pub(super) fn destinations<P: Clone, I, B>(
     flow: &ControlFlow<P, I, B>,
     execution: DelaySlotExecution,
@@ -12,7 +11,17 @@ pub(super) fn destinations<P: Clone, I, B>(
 ) -> Option<Vec<P>> {
     use DelaySlotExecution::*;
     if execution == Always {
-        // These can already include a resolved jump or a call resume.
+        if blocked {
+            // The non-calling arm is an explicit fallthrough, even if its
+            // point coincides with the callee or the return site.
+            next.clear();
+            if let Some((_, DirectControlKind::LinkedTransfer)) = flow.action.direct_transfer()
+                && let Some(fall) = &flow.fallthrough
+            {
+                next.push(fall.clone());
+            }
+        }
+        // Unblocked paths can include a resolved jump or a call resume.
         return Some(std::mem::take(next));
     }
     let fall = flow.fallthrough.as_ref()?;
@@ -24,7 +33,11 @@ pub(super) fn destinations<P: Clone, I, B>(
     };
     next.clear();
     next.push(bypass.clone());
-    Some(vec![through.clone()])
+    Some(if blocked {
+        Vec::new()
+    } else {
+        vec![through.clone()]
+    })
 }
 
 #[cfg(kani)]
@@ -84,9 +97,17 @@ mod proofs {
         assert!(destinations(&flow, WhenFallthroughOccurs, true, &mut owner).is_none());
         let executed = destinations(&flow, WhenTransferOccurs, true, &mut owner).unwrap();
         assert!(owner.len() == 1 && owner[0] == fall);
-        assert!(executed.len() == 1 && executed[0] == callee);
+        assert!(executed.is_empty());
+
+        let mut owner = vec![fall, callee];
+        let executed = destinations(&flow, Always, true, &mut owner).unwrap();
+        assert!(owner.is_empty());
+        assert!(executed.len() == 1 && executed[0] == fall);
 
         flow.fallthrough = None;
+        let mut owner = vec![callee];
+        let executed = destinations(&flow, Always, true, &mut owner).unwrap();
+        assert!(owner.is_empty() && executed.is_empty());
         let mut next = vec![resume];
         assert!(destinations(&flow, WhenTransferOccurs, false, &mut next).is_none());
         let executed = destinations(&flow, Always, false, &mut next).unwrap();
