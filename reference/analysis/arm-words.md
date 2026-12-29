@@ -48,6 +48,8 @@ A2.4, A4.1.20–22, A4.1.97–98, A5.4 and A7.1.27, .49–50, .57.
 The [Lean model](../../verification/lean/Proofs/ArmWords.lean) proves
 byte ownership and saved-link slot correspondence. The
 [comparison](../../verification/compare/effects/arm_words.rs) checks both
-profiles on finite inputs. [Kani](../../crates/program-analysis/src/memory/arm/words/proofs.rs)
-checks the offset iterator for all masks and the conditional IRQ save
-for arbitrary incoming addresses.
+profiles through their public APIs for the [listed inputs](../../verification/lean/EffectInputs/ArmWords.lean).
+[Kani](../../crates/program-analysis/src/memory/arm/words/proofs.rs)
+checks the offset iterator for all masks and the checked base update
+for all four address modes. The conditional IRQ proof takes an eight-byte
+aggregate as given and varies the incoming address and its availability.

@@ -141,3 +141,6 @@ pub(super) fn project(
         words,
     })
 }
+
+#[cfg(kani)]
+mod proofs;
