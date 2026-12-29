@@ -96,10 +96,10 @@ macro_rules! common_words {
     }};
 }
 
-mod sh4_words;
+pub(crate) mod sh4_words;
 
 #[test]
-fn sh2_word_and_operand_fields() {
+pub(crate) fn sh2_word_and_operand_fields() {
     let mut seen = [false; 65536];
     let mut pair = |word: u16, insn| {
         assert!(!std::mem::replace(&mut seen[word as usize], true));

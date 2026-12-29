@@ -24,3 +24,33 @@ It checks one arithmetic property on the selected installation. It cannot
 establish that a prover or translation is sound in general. The [80386
 checks](extensions.md) still split construction and emission at the typed
 operand boundary.
+
+## Encoder and decoder agreement
+
+Run `verification/check.sh controls`. The same checks run in `identity`
+and `modes`, including in CI. [Identity](identity/swaps.rs) names 21
+profiles and [modes](modes/swaps.rs) names ten. Each list pins the exact
+profile identifiers and rejects duplicates or omissions.
+
+Each control names a real manual fixture, a location and two encodings
+of equal length. For example, SH-4 PR=1 SZ=0 uses `AD F0` and `BD F0`
+for FCNVSD and FCNVDS. The [collector](controls/codec.rs) requires that
+the named test actually visits both rows at that PC and supplies distinct
+typed instructions. The regular checks still run on the entire fixture.
+The expected instruction is never taken from the production decoder.
+
+For each profile, swap the two byte strings after encoding, before
+decoding, then on both sides. For the faulty decoder retain the original
+source bytes while returning the other meaning. On both rows require
+the [same comparison](pair.rs) to identify the exact faulty side or
+both. In the coupled case, also require both conventional round trips
+to succeed. This gives 93 faults across 31 profiles, each observed from
+both directions. A separate control keeps the right instruction but
+changes the consumed source. The 80386 controls check different typed
+operands and the RP2A03 and HuC6280 controls check different semantic
+forms even when instructions retain their spelling.
+
+The collector and swaps live entirely in the verification tests.
+These are specific transpositions at the public boundary. They measure
+sensitivity to these errors, without estimating detection rates for
+unrelated changes or certifying the original manual transcription.

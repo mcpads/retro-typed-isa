@@ -63,7 +63,7 @@ fn sm83_all_literals_and_offsets() {
 }
 
 #[test]
-fn z80_immediates_and_displaced_selectors() {
+pub(crate) fn z80_immediates_and_displaced_selectors() {
     use z80::{
         AluOperation::*, ByteOperand::*, Condition as Cc, IndexRegister::*, Instruction::*,
         Register16::*, Z80,

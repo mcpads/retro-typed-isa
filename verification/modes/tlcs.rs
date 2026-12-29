@@ -32,7 +32,7 @@ use crate::tlcs_families::ldc as map;
 use map::control;
 
 #[test]
-fn control_register_access_width_and_direction() {
+pub(crate) fn control_register_access_width_and_direction() {
     let mut both = 0;
     let mut first = None;
     let mut valid = 0;

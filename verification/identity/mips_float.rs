@@ -4,7 +4,7 @@
 use super::check;
 
 #[test]
-fn vr4300_formats_and_rounding() {
+pub(crate) fn vr4300_formats_and_rounding() {
     use vr4300::{
         FixedFormat::{Longword, Word},
         FloatingFormat::{Double, Single},

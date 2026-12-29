@@ -102,7 +102,7 @@ fn brief_index_extension_fields() {
 }
 
 #[test]
-fn full_movem_masks() {
+pub(crate) fn full_movem_masks() {
     for mask in 0..=u16::MAX {
         let mut registers = RegisterMask::EMPTY;
         let mut reversed = 0;

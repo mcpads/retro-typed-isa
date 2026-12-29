@@ -56,7 +56,7 @@ fn multiply_four_register_fields() {
 }
 
 #[test]
-fn dsp_register_fields_and_halves() {
+pub(crate) fn dsp_register_fields_and_halves() {
     use arm946e_s::HalfwordSelection::*;
     for d in 0..16 {
         for a in 0..16 {

@@ -157,7 +157,7 @@ fn verify<P: TypedIsa<Instruction = Instruction, CodeLocation = u32>>(
 }
 
 #[test]
-fn every_word_in_every_precision_and_transfer_mode() {
+pub(crate) fn every_word_in_every_precision_and_transfer_mode() {
     verify::<Sh4Pr0Sz0>(false, false, 58961);
     verify::<Sh4Pr0Sz1>(false, true, 58961);
     verify::<Sh4Pr1Sz0>(true, false, 57475);

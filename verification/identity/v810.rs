@@ -7,7 +7,7 @@ use v810::{Instruction as I, Register, V810};
 mod long;
 
 #[test]
-fn first_halfword_partition() {
+pub(crate) fn first_halfword_partition() {
     let mut assigned = [false; 65536];
     let mut short = |first: u16, i: I| {
         assert!(!assigned[first as usize], "duplicate {first:04x}");

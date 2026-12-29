@@ -35,7 +35,7 @@ fn index(n: u8) -> O {
 }
 
 #[test]
-fn floating_and_paired_arithmetic() {
+pub(crate) fn floating_and_paired_arithmetic() {
     forms(
         [field(6), f(3), f(5)],
         &[

@@ -13,7 +13,7 @@ fn word(bits: u32, ins: I) {
 }
 
 #[test]
-fn gte_real_and_fake_commands() {
+pub(crate) fn gte_real_and_fake_commands() {
     for (fun, opcode) in gte::COMMANDS {
         // The five-bit fake opcode, sf, mx, v and cv are contiguous.
         // Bits 12..11 and 9..6 remain clear. The limit bit is bit 10.

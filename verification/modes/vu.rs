@@ -328,7 +328,7 @@ fn expected(mask: u32, t: u32, s: u32, d: u32, op: u32) -> Option<(Form, O)> {
 }
 
 #[test]
-fn entire_vu_macro_space() {
+pub(crate) fn entire_vu_macro_space() {
     let mut transfers = 0;
     primary(18, true, |word, rs, t, low| {
         let bytes = word.to_le_bytes();

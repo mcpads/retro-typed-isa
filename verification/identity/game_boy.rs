@@ -8,7 +8,7 @@ use sm83::{
 };
 
 #[test]
-fn sm83_primary_and_cb() {
+pub(crate) fn sm83_primary_and_cb() {
     let p = |bytes: &[u8], insn| check::<Sm83>(0x4000, bytes, insn);
     let one = |op, insn| p(&[op], insn);
     let abs = |op, insn| p(&[op, 0x35, 0x82], insn);

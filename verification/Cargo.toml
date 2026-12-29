@@ -79,6 +79,7 @@ path = "sweep/main.rs"
 required-features = ["profiles"]
 
 [features]
+controls = ["profiles"]
 direct = ["dep:tlcs900h"]
 extensions = ["dep:m68000", "dep:i386"]
 hooks = [

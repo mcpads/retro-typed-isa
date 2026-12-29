@@ -29,7 +29,7 @@ fn v30_modrm_direction_width_and_groups() {
 }
 
 #[test]
-fn v30mz_modrm_direction_width_and_groups() {
+pub(crate) fn v30mz_modrm_direction_width_and_groups() {
     shared_selectors(|bytes, insn| {
         check::<V30Mz>(PC, bytes, v30mz::Instruction::new(insn).unwrap());
     });
@@ -202,7 +202,7 @@ fn shared_selectors(pair: impl Fn(&[u8], I)) {
 }
 
 #[test]
-fn native_nibble_bit_and_bitfield_operations() {
+pub(crate) fn native_nibble_bit_and_bitfield_operations() {
     for (code, insn) in [(0x20, I::Add4s), (0x22, I::Sub4s), (0x26, I::Cmp4s)] {
         check::<V30>(PC, &[0x0f, code], insn);
     }

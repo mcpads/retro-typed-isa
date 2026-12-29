@@ -72,7 +72,7 @@ fn rp2a03_addressing_directions_and_read_modify_write() {
 }
 
 #[test]
-fn huc6280_block_fields_ports_and_bit_numbers() {
+pub(crate) fn huc6280_block_fields_ports_and_bit_numbers() {
     use huc6280::{AddressingMode::*, HuC6280, Instruction, Mnemonic::*, Operand as O};
     let pair = |bytes: &[u8], op, mode, operand| {
         let i = Instruction::new(op, mode, operand).unwrap();
@@ -146,7 +146,7 @@ fn huc6280_block_fields_ports_and_bit_numbers() {
 }
 
 #[test]
-fn w65c816_block_move_destination_first() {
+pub(crate) fn w65c816_block_move_destination_first() {
     // W65C816S Table 5-4 and §7.18. The second byte sets DBR.
     use w65c816::{
         AddressingMode::BlockMove, CodeLocation, Instruction, Mnemonic::*, Operand, W65C816M8X8,

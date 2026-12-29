@@ -38,6 +38,8 @@ verification/check.sh kani
 ```
 
 - `identity` runs the [source-based codec checks](identity.md) with Rust alone.
+- `controls` runs the [31 encoder and decoder controls](controls.md#encoder-and-decoder-agreement)
+  included in `identity` and `modes`.
 - `modes` runs the [routine products](modes.md) with Rust in release mode.
   Run `verification/check.sh sweep` separately for the long products.
   It is excluded from `compare`, `all` and the normal CI jobs.

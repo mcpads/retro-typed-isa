@@ -251,7 +251,7 @@ fn vector_and_matrix_operand_classes() {
 // Sony VFPU pp. 211, 213, 215. Each entry pairs a matrix register in
 // bank zero with the VS field for VMMUL. Use all eight banks.
 #[test]
-fn vmmul_submatrix_positions() {
+pub(crate) fn vmmul_submatrix_positions() {
     let pair_sources = &[
         (0, 0x20),
         (2, 0x60),

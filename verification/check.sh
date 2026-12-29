@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 check_identity() {
-    cargo test --quiet --locked --features profiles --test identity
+    cargo test --quiet --locked --features controls --test identity
     cargo test --quiet --locked --manifest-path ../Cargo.toml \
         -p sh4 -p allegrex -p r5900 -p m68000 -p rp2a03 -p huc6280 -p w65c816 \
         --test source_conversions --test manual_cpu_fpu_coverage --test vmmul \
@@ -16,7 +16,11 @@ check_identity() {
 }
 
 check_modes() {
-    cargo test --quiet --locked --release --features profiles --test modes
+    cargo test --quiet --locked --release --features controls --test modes
+}
+
+check_controls() {
+    cargo test --locked --release --features controls --test identity --test modes -- --exact swaps::codec_controls
 }
 
 check_lean() (
@@ -178,7 +182,7 @@ compare_all() {
 }
 
 usage() {
-    echo "Usage: $0 [identity|modes|sweep|lean|fields|addresses|conditions|assembly|analysis|effects|contracts|hooks|compare|setup-kani|kani [controls|core|risc|variable|intel|direct|extensions|assembly|analysis|effects|tables|contracts|hooks|all]|all]" >&2
+    echo "Usage: $0 [identity|modes|controls|sweep|lean|fields|addresses|conditions|assembly|analysis|effects|contracts|hooks|compare|setup-kani|kani [controls|core|risc|variable|intel|direct|extensions|assembly|analysis|effects|tables|contracts|hooks|all]|all]" >&2
     exit 2
 }
 
@@ -188,6 +192,7 @@ fi
 case "${1:-all}" in
     identity) check_identity ;;
     modes) check_modes ;;
+    controls) check_controls ;;
     sweep)
         RUST_TEST_THREADS=${RUST_TEST_THREADS:-2} \
             cargo test --locked --release --features profiles --test sweep -- --include-ignored

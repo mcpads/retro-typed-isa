@@ -5,7 +5,7 @@ use crate::arm_words::conditions::CONDITIONS;
 use arm7tdmi::{Arm7TdmiArm as V4, ArmInstruction as A, Condition::Always, Register};
 use arm946e_s::{Arm946EsArm as V5, ArmInstruction as B};
 mod banks;
-mod multiply;
+pub(crate) mod multiply;
 mod transfer;
 const PC: u32 = 0x0400_0000;
 
@@ -85,7 +85,7 @@ fn rotated_immediates() {
 }
 
 #[test]
-fn block_lists_and_writeback() {
+pub(crate) fn block_lists_and_writeback() {
     use arm7tdmi::{BlockAddressing::*, RegisterList};
     for (op, addressing) in [
         (0xe800_0000, DecrementAfter),

@@ -312,7 +312,7 @@ fn thumb_first_halfwords() {
 }
 
 #[test]
-fn thumb_branch_pairs() {
+pub(crate) fn thumb_branch_pairs() {
     for n in -1024i16..1024 {
         for lo in [0u16, 1, 0x12a, 0x7fe, 0x7ff] {
             let hi = (0xf000 | (n as u16 & 0x7ff)).to_le_bytes();

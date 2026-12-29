@@ -302,7 +302,7 @@ fn string_widths_and_conditions() {
 // PRM §17.2, 32-bit addressing forms. Index 100 means no index.
 // Base 101 loses EBP only for mod=00 and then requires disp32.
 #[test]
-fn scaled_index_and_base_fields() {
+pub(crate) fn scaled_index_and_base_fields() {
     use Displacement::{AbsoluteDoubleword, Byte, Doubleword};
     for mode in [Code16, Code32] {
         let c = Case {

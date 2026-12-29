@@ -11,7 +11,7 @@ mod nes;
 mod wdc;
 
 #[test]
-fn rp2a03_physical_selectors_and_operands() {
+pub(crate) fn rp2a03_physical_selectors_and_operands() {
     use rp2a03::{AddressingMode::*, Instruction, Operand as O, Rp2A03};
     let mut sizes = [0; 3];
     for (code, (documented, f)) in (0u8..=255).zip(nes::SOURCE) {
@@ -167,7 +167,7 @@ where
 }
 
 #[test]
-fn wdc_immediate_extent_and_bank_fields() {
+pub(crate) fn wdc_immediate_extent_and_bank_fields() {
     widths::<w65c816::W65C816M8X8>(false, false);
     widths::<w65c816::W65C816M8X16>(false, true);
     widths::<w65c816::W65C816M16X8>(true, false);

@@ -1,6 +1,14 @@
 //! Compare independently specified byte strings and instruction values.
+#[cfg(feature = "controls")]
+#[path = "../controls/codec.rs"]
+mod controls;
 #[path = "../pair.rs"]
 mod pair;
+#[cfg(feature = "controls")]
+mod swaps;
+#[cfg(feature = "controls")]
+use controls::check;
+#[cfg(not(feature = "controls"))]
 use pair::check;
 
 mod arm;

@@ -1,7 +1,15 @@
 //! Cartesian products of operand fields for the selected encoding modes.
 //! Keep the expected instruction independent of both production directions.
+#[cfg(feature = "controls")]
+#[path = "../controls/codec.rs"]
+mod controls;
 #[path = "../pair.rs"]
 mod pair;
+#[cfg(feature = "controls")]
+mod swaps;
+#[cfg(feature = "controls")]
+use controls::check;
+#[cfg(not(feature = "controls"))]
 use pair::check;
 use typed_isa_core::TypedIsa;
 
