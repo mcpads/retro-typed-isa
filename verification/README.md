@@ -62,7 +62,8 @@ verification/check.sh kani
   and a [supported host](https://model-checking.github.io/kani/install-guide.html).
   The script sets the local Rust and Kani paths only for the relevant command.
   `kani` uses this installation when present and otherwise uses `cargo kani`
-  from the environment.
+  and `kani` from the environment. The [arithmetic control](controls.md#arithmetic-control)
+  requires the pinned versions and checks a known false assertion before each group run.
 - `kani` runs all groups sequentially. To run one group use, for example,
   `verification/check.sh kani risc`. The groups are listed below.
 - `verification/check.sh all` runs the Lean checks, all comparisons and

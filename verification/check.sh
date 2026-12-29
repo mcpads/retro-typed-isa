@@ -96,13 +96,15 @@ check_kani() (
     local -a run=(cargo kani --lib --output-format terse)
     local -a groups=(core risc variable intel direct extensions assembly analysis effects tables contracts hooks)
     case "$selected" in
-        all) ;;
+        all|controls) ;;
         core|risc|variable|intel|direct|extensions|assembly|analysis|effects|tables|contracts|hooks) groups=("$selected") ;;
         *) usage ;;
     esac
     if [[ -x "$tools/bin/cargo-kani" ]]; then
         use_local_kani
     fi
+    bash controls/kani.sh
+    if [[ $selected == controls ]]; then return 0; fi
     cargo metadata --locked --format-version 1 >/dev/null
     # Some harnesses use private implementation functions in the parent workspace.
     if [[ $selected != risc ]]; then
@@ -176,7 +178,7 @@ compare_all() {
 }
 
 usage() {
-    echo "Usage: $0 [identity|modes|sweep|lean|fields|addresses|conditions|assembly|analysis|effects|contracts|hooks|compare|setup-kani|kani [core|risc|variable|intel|direct|extensions|assembly|analysis|effects|tables|contracts|hooks|all]|all]" >&2
+    echo "Usage: $0 [identity|modes|sweep|lean|fields|addresses|conditions|assembly|analysis|effects|contracts|hooks|compare|setup-kani|kani [controls|core|risc|variable|intel|direct|extensions|assembly|analysis|effects|tables|contracts|hooks|all]|all]" >&2
     exit 2
 }
 

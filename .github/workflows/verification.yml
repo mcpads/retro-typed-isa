@@ -52,6 +52,7 @@ jobs:
         working-directory: verification
         run: |
           cargo fmt --check
+          rustfmt --edition 2024 --check controls/product.rs
           cargo clippy --locked --all-targets --all-features -- -D warnings
       - name: Check the Allegrex opcode index and manual coverage
         run: cargo test --locked -p allegrex --lib --test manual_vfpu_coverage
