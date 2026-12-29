@@ -1,0 +1,49 @@
+# Conditional register and memory facts
+
+[Register analysis](registers.md) · [Example](../../crates/program-analysis/examples/checked_guarded.rs) · [Proof scope](../../verification/guarded-paths.md)
+
+Call `analysis.guarded()` to derive facts on executing paths from an
+ordinary `RegisterAnalysis`. Supported profiles are ARM7TDMI and ARM946E-S
+in ARM state, SH-2, all four SH-4 PR/SZ profiles, RP2A03 and all four
+W65C816 widths. Keep the structural graph for inventory, opaque exits
+and coverage. A graph index is distinct from the original input index.
+
+## Queries
+
+| Query | Result |
+| --- | --- |
+| `reachable(i)` | A possible arrival. A skipped ARM instruction still has an arrival. Invalid indices return false. |
+| `flags_before(i)` | Possible assignments as a bit mask. Bit number is T for SH or 8N + 4Z + 2C + V for ARM and MOS. Zero means unreachable. None means an invalid index. |
+| `executes(i)` | Whether all arrivals execute or all skip. None for mixed, unreachable or invalid inputs. |
+| `branch_taken(i)` | Shared direction of a supported conditional direct branch. None for disagreement, a slot, a call or a missing decision. |
+| `values_before(i, &location)`, `values_after(i, &location)` | Sorted values for an explicitly tracked location. None if unavailable or beyond the finite limit. |
+| `memory_cases(i)` | One operand list per distinct executing alternative. An empty outer list means no execution. An empty inner list means no operands. Unresolved accesses retain their errors. |
+| `verify_memory(&policy)` | Check every executing alternative. Errors identify the original input and operand. |
+
+## Propagation
+
+Use physical locations selected at the entry. Supply all source registers
+needed by a comparison. The analysis follows the incoming flags even when
+they are omitted from the location list. It seeds every flag assignment
+and the independent entry constants, then joins revisits by assignment.
+A producer may split a bounded set of register values again. When a
+product exceeds [the limit](registers.md#finite-alternatives), fall back
+to the unsplit transfer. Unknown producers forget flags they may replace.
+
+For ARM, a skipped instruction leaves the registers and status unchanged.
+On execution the same incoming carry feeds RRX and carry arithmetic.
+A post-indexed access uses the old base. A following access sees its
+update. Original operand occurrences remain visible. A memory permission
+does not certify a nonwrapping base update. Use the [word API](arm-words.md)
+for the separate block write-back check.
+
+Conditional direct branches carry only the selected outcomes. SH BT/S
+and BF/S select using T before the slot and forward the slot's results,
+including a new T. A coincident target and fallthrough keeps both outcomes.
+Unclassified structural edges remain possible. No opaque continuation or
+call return is inferred. See [comparison producers](../../verification/compare-flags.md).
+
+Only normal completion is covered. A missing fact cannot establish an
+address. This opt-in check grants no image, device, alias or interrupt
+guarantees. Ordinary analysis, `arm_predicates()` and the independent
+single-instruction `verify_arm_offset` keep their previous scope.

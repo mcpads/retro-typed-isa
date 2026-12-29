@@ -109,6 +109,10 @@ name = "checked_m68000_table"
 required-features = ["m68000"]
 
 [[example]]
+name = "checked_guarded"
+required-features = ["arm7tdmi"]
+
+[[example]]
 name = "checked_memory"
 required-features = ["psx-r3000a"]
 
@@ -226,6 +230,10 @@ required-features = ["arm7tdmi"]
 
 [[test]]
 name = "arm_guard"
+required-features = ["arm7tdmi"]
+
+[[test]]
+name = "arm_guarded"
 required-features = ["arm7tdmi"]
 
 [[test]]

@@ -1,6 +1,7 @@
 //! ARM DDI 0100I A3.2, A4 and A5.1. Abstract over complete NZCV
 //! assignments so that signed predicates can survive a join even when
-//! neither N nor V agrees. No register or graph edge is refined here.
+//! neither N nor V agrees. ArmPredicates leaves registers and edges
+//! unchanged. The guarded analysis consumes the same transfer per NZCV.
 use super::{MemoryProfile, Policy, Violation};
 use crate::RegisterAnalysis;
 use arm7tdmi::{AnalysisPoint, Arm7TdmiArm, ArmInstruction, Condition, Flag, Location, Register};
@@ -33,6 +34,33 @@ fn passing(cc: Condition) -> u16 {
         SignedLessOrEqual => Z | (N ^ V),
         Always => u16::MAX,
     }
+}
+
+pub(crate) fn passes(cc: Condition, nzcv: u8) -> bool {
+    passing(cc) & (1 << nzcv) != 0
+}
+
+// The guarded worklist calls these only for an executing assignment.
+// Read the old carry from that same assignment for both projections.
+pub(crate) fn executed_flags(
+    shared: Option<ArmInstruction>,
+    nzcv: u8,
+    read: impl Fn(Register) -> Option<u32>,
+    writes: impl Fn(Flag) -> bool,
+) -> u16 {
+    shared
+        .and_then(|op| Effect::data(op, read))
+        .map(|effects| effects[usize::from(nzcv & 2 != 0)])
+        .unwrap_or_else(|| Effect::fallback(writes))
+        .apply(1 << nzcv)
+}
+
+pub(crate) fn executed_word(
+    op: ArmInstruction,
+    nzcv: u8,
+    read: impl Fn(Register) -> Option<u32>,
+) -> Option<u32> {
+    Some(Effect::results(op, read)?[usize::from(nzcv & 2 != 0)].0)
 }
 
 fn decide(states: u16, cc: Condition) -> Option<bool> {

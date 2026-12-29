@@ -81,6 +81,15 @@ pub(crate) fn scalar_address(
     rule: Rule,
     read: impl Fn(RegisterLocation) -> Option<u32>,
 ) -> Result<u32, Error> {
+    scalar_address_with_carry(address, rule, read, || None)
+}
+
+pub(crate) fn scalar_address_with_carry(
+    address: MemoryAddress,
+    rule: Rule,
+    read: impl Fn(RegisterLocation) -> Option<u32>,
+    carry: impl FnOnce() -> Option<bool>,
+) -> Result<u32, Error> {
     use ImmediateShift::LogicalLeft;
     let get = |r| input(r, &read);
     let get_base = |r| match (&rule, r) {
@@ -121,6 +130,10 @@ pub(crate) fn scalar_address(
                 AddressOffsetLocation::Register { .. } if matches!(rule, Rule::Field) => {
                     return Err(Error::Unsupported);
                 }
+                AddressOffsetLocation::Register {
+                    register,
+                    shift: ImmediateShift::RotateRightExtended,
+                } => crate::profiles::arm::rrx(get(register)?, carry().ok_or(Error::Unresolved)?),
                 AddressOffsetLocation::Register { register, shift } => {
                     let value = crate::RegisterValue::Constant(get(register)?);
                     crate::profiles::arm::immediate_shift(value, shift)

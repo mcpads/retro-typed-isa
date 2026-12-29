@@ -6,6 +6,7 @@ mod calls;
 mod compare_flags;
 mod conditions;
 mod flow;
+mod guarded_paths;
 mod installation;
 mod lanes;
 mod paths;
@@ -36,6 +37,7 @@ fn main() {
     repeats::compare(&mut rows);
     slot_paths::compare(&mut rows);
     arm_carry::compare(&mut rows);
+    guarded_paths::compare(&mut rows);
     rows.finish("analysis");
 }
 

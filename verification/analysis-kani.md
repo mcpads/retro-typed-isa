@@ -13,6 +13,8 @@ comparisons exercise the collections and graph traversal.
 
 ## Analysis
 
+See [guarded paths](guarded-paths.md) for status masks, SH slot selection and ARM carry-dependent addresses.
+
 | Harness | Inputs and property |
 | --- | --- |
 | [ccr, cmpi, cp](../crates/program-analysis/src/proofs/conditions.rs) | All 16 MC68000 conditions on independent set, clear or missing N/Z/C/V bits. CMPI.B/W/L on D0 with arbitrary register and immediate bits, checked against widened differences. Z80 immediate CP plus a JP condition with any byte operands and any retained flag subset. Compare decisions with the set of compatible concrete flag states. |

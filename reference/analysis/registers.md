@@ -30,6 +30,10 @@ reads. An untracked register or nonexistent definition returns `None`.
 A tracked definition with no local reader returns an empty list. External
 consumers can still observe that value.
 
+Use `entry_constant(&location)` for the independent seed before any
+backedge. Use [guarded propagation](guarded.md) for opt-in conditional
+register updates and feasible memory addresses.
+
 ### Finite alternatives
 
 `values_before` and `values_after` return sorted numbers covering the

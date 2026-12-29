@@ -134,6 +134,18 @@ pub(super) fn cases<'a, L: Eq, T>(
     source: impl Fn(usize) -> Option<&'a [u32]>,
     eval: impl Fn(&dyn Fn(&L) -> Option<u32>) -> T,
 ) -> Option<Vec<T>> {
+    cases_with_bindings(locations, source, eval, |result, _| result)
+}
+
+// A producer of branch flags can keep the input alternatives that
+// established each outcome. Only complete leaves receive bindings, and
+// exceeding the budget discards the whole collection as in `cases`.
+pub(super) fn cases_with_bindings<'a, L: Eq, T, U>(
+    locations: &[L],
+    source: impl Fn(usize) -> Option<&'a [u32]>,
+    eval: impl Fn(&dyn Fn(&L) -> Option<u32>) -> T,
+    leaf: impl Fn(T, Vec<(usize, u32)>) -> U,
+) -> Option<Vec<U>> {
     let mut pending = vec![Vec::new()];
     let mut completed = Vec::new();
     while let Some(bindings) = pending.pop() {
@@ -152,7 +164,7 @@ pub(super) fn cases<'a, L: Eq, T>(
                 pending.push(next);
             }
         } else {
-            completed.push(result);
+            completed.push(leaf(result, bindings));
         }
     }
     Some(completed)

@@ -9,6 +9,7 @@ See the [protocols](README.md#documentation) for the exact scope of each check.
 | Guide | Go directly to |
 | --- | --- |
 | <a name="use-the-crates-in-another-project"></a>[Use the crates in another project](guides/setup.md#use-the-crates-in-another-project) | <a name="local-checkout"></a>[Local checkout](guides/setup.md#local-checkout) · <a name="git-revision"></a>[Git revision](guides/setup.md#git-revision) · <a name="select-cpu-profiles-for-program-analysis"></a>[Select CPU features](guides/setup.md#select-cpu-profiles-for-program-analysis) |
+| Track conditional addresses | [ARM IRQ example](guides/memory.md#follow-conditional-addresses) · [ARM, SuperH and MOS queries](reference/analysis/guarded.md) |
 | Choose MC68000 branch sizes | [Byte, Word and Auto](reference/assembly.md#mc68000-symbolic-branches) · [Assembler example](crates/m68000/src/assembler.rs) |
 | Look up the API | <a name="choose-a-profile-type"></a>[Rust profile types](guides/setup.md#choose-a-profile-type) · <a name="find-signatures-and-run-the-examples"></a>[Rustdoc and examples](guides/setup.md#find-signatures-and-run-the-examples) |
 | <a name="place-code-and-declare-inputs"></a>[Place and analyze code](guides/analysis.md#place-code-and-declare-inputs) | <a name="control-flow-and-registers"></a>[Control flow and registers](guides/analysis.md#control-flow-and-registers) · <a name="check-every-path"></a>[Check every path](guides/analysis.md#check-every-path) |

@@ -7,7 +7,7 @@ the inputs independently, checks the tag and all input and result fields,
 then requires end of input. Each line has the form
 `tag input ... | result ...`. Both the basic and analysis streams use
 the [documented limit of 256](../reference/analysis/registers.md#finite-alternatives)
-directly in [Lean](lean/Proofs/Choices.lean). The fixtures currently give 225,977 comparisons.
+directly in [Lean](lean/Proofs/Choices.lean). The fixtures currently give 226,037 comparisons.
 See [Kani domains](analysis-kani.md) for checks on symbolic Rust inputs.
 [Contract comparisons](contracts.md) extend this work to register joins,
 write obligations, function interfaces, dispatch and image resizing.
@@ -16,6 +16,9 @@ A theorem applies to its mathematical definitions under its hypotheses.
 A comparison also exercises decoding, profile selection and public APIs on
 specific inputs. Neither establishes an ISA manual's completeness or the
 contents of a running machine.
+
+[Guarded paths](guarded-paths.md) add 60 cases for conditional base
+updates, permissions and decisions across delay slots.
 
 ## Conditions after comparison
 

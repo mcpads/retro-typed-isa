@@ -12,7 +12,9 @@ use arm7tdmi::{
 #[cfg(feature = "arm946e-s")]
 use arm946e_s::{Arm946EsArm, Arm946EsThumb, ArmInstruction as ArmV5, ThumbInstruction as V5};
 use std::collections::BTreeMap;
-use typed_isa_core::{AccessOccurrence, ProfileSemantics, ReferenceKind, StaticReference};
+use typed_isa_core::{
+    AccessOccurrence, LocationAccess, ProfileSemantics, ReferenceKind, StaticReference,
+};
 
 fn tracked(l: &Location) -> bool {
     use RegisterLocation::*;
@@ -116,6 +118,11 @@ pub(crate) fn immediate_shift(
         RotateRight(n) => shift(value, ShiftKind::RotateRight, n),
         RotateRightExtended => Unknown,
     }
+}
+
+// A5.1 and A5.2. Only use RRX when the incoming carry is established.
+pub(crate) fn rrx(value: u32, carry: bool) -> u32 {
+    (u32::from(carry) << 31) | (value >> 1)
 }
 
 pub(crate) fn shifted_operand(
@@ -226,30 +233,71 @@ fn fold_arm(
     }
 }
 
-// Apply an update only to the physical base. A loaded register has no
-// known value here. Conditional writes keep both possible origins and
-// lose their constant in the common transfer rule.
+// Apply an update only to the physical base on the executing path. An
+// offset load to Rn or an LDM without write-back may overwrite that
+// register with unknown memory contents.
+pub(crate) fn block_delta(i: &A, at: &AnalysisPoint, dest: &Location) -> Option<i32> {
+    use arm7tdmi::BlockAddressing::*;
+    let A::BlockTransfer {
+        addressing,
+        base,
+        write_back: true,
+        registers,
+        ..
+    } = *i
+    else {
+        return None;
+    };
+    let size = 4 * registers.bits().count_ones() as i32;
+    (*dest == Location::Register(at.register_location(base))).then_some(match addressing {
+        IncrementAfter | IncrementBefore => size,
+        DecrementAfter | DecrementBefore => -size,
+    })
+}
+
+pub(crate) fn indexed_write_back(
+    accesses: &[LocationAccess<Location>],
+    dest: &Location,
+    carry: Option<bool>,
+    read: impl Fn(&Location) -> Option<u32>,
+) -> Option<u32> {
+    use crate::alignment::arm::{Rule, scalar_address_with_carry};
+    use arm7tdmi::MemoryAddress::{ArmMode2, ArmMode3};
+    accesses.iter().find_map(|a| {
+        let Location::Memory(m) = a.location else {
+            return None;
+        };
+        let (ArmMode2 { base, index, .. } | ArmMode3 { base, index, .. }) = m.address else {
+            return None;
+        };
+        if index == IndexMode::Offset || *dest != Location::Register(base) {
+            return None;
+        }
+        scalar_address_with_carry(
+            m.address,
+            Rule::WriteBack,
+            |r| read(&Location::Register(r)),
+            || carry,
+        )
+        .ok()
+    })
+}
+
+// Conditional writes keep both possible origins and lose their constant
+// in the common transfer rule.
 fn fold_arm7(
     i: &A,
     at: &AnalysisPoint,
     dest: &Location,
     read: impl Fn(&Location) -> RegisterValue<Location>,
 ) -> RegisterValue<Location> {
-    use arm7tdmi::{AddressingMode2, AddressingMode3, BlockAddressing::*};
+    use arm7tdmi::{AddressingMode2, AddressingMode3};
     let base = match *i {
         A::BlockTransfer {
             condition: Condition::Always,
-            addressing,
-            base,
-            write_back: true,
-            registers,
             ..
-        } if *dest == Location::Register(at.register_location(base)) => {
-            let size = 4 * registers.bits().count_ones() as i32;
-            return read(dest).add_signed(match addressing {
-                IncrementAfter | IncrementBefore => size,
-                DecrementAfter | DecrementBefore => -size,
-            });
+        } => {
+            return block_delta(i, at, dest).map_or(Unknown, |delta| read(dest).add_signed(delta));
         }
         A::SingleTransfer {
             condition: Condition::Always,
@@ -295,7 +343,6 @@ fn indexed_base<
     dest: &Location,
     read: impl Fn(&Location) -> RegisterValue<Location>,
 ) -> RegisterValue<Location> {
-    use crate::alignment::arm::{Rule, scalar_address};
     if *dest != Location::Register(at.register_location(base)) {
         return Unknown;
     }
@@ -304,19 +351,7 @@ fn indexed_base<
     let Ok(facts) = S::semantics(i, at) else {
         return Unknown;
     };
-    facts
-        .location_accesses
-        .iter()
-        .find_map(|a| {
-            let Location::Memory(m) = a.location else {
-                return None;
-            };
-            scalar_address(m.address, Rule::WriteBack, |r| {
-                read(&Location::Register(r)).constant()
-            })
-            .ok()
-        })
-        .into()
+    indexed_write_back(&facts.location_accesses, dest, None, |r| read(r).constant()).into()
 }
 
 fn fold_thumb(

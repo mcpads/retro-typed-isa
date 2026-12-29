@@ -159,7 +159,7 @@ check_kani() (
                 "${run[@]}" --manifest-path "$manifest" -p program-analysis --features huc6280 \
                     --harness choices::proofs:: --harness proofs::operands:: \
                     --harness proofs::lanes:: --harness proofs::flow:: --harness proofs::conditions:: \
-                    --harness memory:: --harness frames::
+                    --harness memory:: --harness frames:: --harness guarded::
                 ;;
             hooks)
                 "${run[@]}" --manifest-path "$manifest" -p checked-replacement -p checked-trampoline --harness proofs::

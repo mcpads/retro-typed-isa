@@ -65,6 +65,14 @@ pub mod dispatch;
     feature = "z80"
 ))]
 pub mod frames;
+#[cfg(any(
+    feature = "arm7tdmi",
+    feature = "sh2",
+    feature = "sh4",
+    feature = "rp2a03",
+    feature = "w65c816"
+))]
+pub mod guarded;
 pub mod memory;
 mod paths;
 mod profiles;
@@ -236,6 +244,32 @@ impl Overlap {
     }
 }
 
+// Transfer a possibly written location from one incoming assignment.
+// The caller keeps disjoint locations unchanged and owns conditional execution.
+#[cfg(any(
+    feature = "arm7tdmi",
+    feature = "sh2",
+    feature = "sh4",
+    feature = "rp2a03",
+    feature = "w65c816"
+))]
+fn written_constant<S: RegisterProfile>(
+    ins: &S::Instruction,
+    point: &S::AnalysisPoint,
+    facts: &ProfileSemantics<S>,
+    location: &S::Location,
+    read: impl Fn(&S::Location) -> Option<u32>,
+) -> Option<u32> {
+    let changes = writes::<S>(facts, location);
+    if let Some(overlap) = changes.overlap {
+        overlap.constant::<S>(ins, point, location, facts, read)
+    } else if changes.exact && !changes.possible {
+        S::constant(ins, point, location, read)
+    } else {
+        None
+    }
+}
+
 fn writes<S: RegisterProfile>(facts: &ProfileSemantics<S>, l: &S::Location) -> Writes {
     let mut result = Writes::default();
     for (i, access) in facts.location_accesses.iter().enumerate() {
@@ -349,6 +383,8 @@ pub struct RegisterAnalysis<S: RegisterProfile> {
     graph: FlowGraph<S>,
     instructions: Vec<S::Instruction>,
     locations: Vec<S::Location>,
+    // Keep the independent entry separate from arrivals on backedges.
+    entry: Vec<Option<u32>>,
     before: Vec<Vec<Tracked>>,
     after: Vec<Vec<Tracked>>,
     delayed: Vec<Option<S::Location>>,
@@ -485,6 +521,7 @@ where
                 })
             })
             .collect();
+        let entry = seed.iter().map(|t| t.value.constant).collect();
         let mut incoming = vec![None; items.len()];
         incoming[0] = Some(State {
             visible: seed.clone(),
@@ -608,6 +645,7 @@ where
             graph,
             instructions,
             locations: locations.to_vec(),
+            entry,
             before: incoming
                 .into_iter()
                 .map(|s| s.expect("reachable node").visible)
@@ -621,6 +659,14 @@ where
     /// Reachability and control successors, including composed slots.
     pub fn graph(&self) -> &FlowGraph<S> {
         &self.graph
+    }
+
+    /// Constant at the independent entry, before joining any backedges.
+    /// Includes architectural constants. An unknown or untracked location
+    /// returns `None`. Use [Self::before] for facts on every arrival.
+    pub fn entry_constant(&self, location: &S::Location) -> Option<u32> {
+        let j = self.locations.iter().position(|l| l == location)?;
+        self.entry[j]
     }
 
     /// Original instruction in graph order, when the profile opts into

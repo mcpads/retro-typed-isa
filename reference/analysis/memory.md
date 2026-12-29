@@ -226,3 +226,4 @@ Both outgoing edges receive the same flag possibilities. A false guard
 does not refine registers, write-back, successors or later addresses.
 Analyze each opaque resume separately and establish its entry values.
 See the [ARM guard proofs and tests](../../verification/arm-guard.md).
+For conditional write-back and later addresses use [guarded propagation](guarded.md).

@@ -16,3 +16,4 @@ def main : IO Unit := do
   repeats
   SlotPaths.cases
   ArmCarry.cases
+  GuardedPaths.cases

@@ -1,7 +1,7 @@
 //! ARM DDI 0100I A4 data processing and A5.1. Separate the carry
 //! produced by the shifter from the C consumed by arithmetic.
 use super::{Change, Effect};
-use crate::profiles::arm::shifted_operand;
+use crate::profiles::arm::{rrx, shifted_operand};
 use arm7tdmi::{ArmInstruction, DataOperation, ImmediateShift, Operand2, Register, ShiftKind};
 
 fn shifted_carry(source: Option<u32>, kind: ShiftKind, amount: u8) -> Change {
@@ -35,7 +35,7 @@ fn operand(second: Operand2, reg: impl Fn(Register) -> Option<u32>) -> Option<([
                 ImmediateShift::RotateRight(n) => (ShiftKind::RotateRight, n),
                 ImmediateShift::RotateRightExtended => {
                     let x = source?;
-                    return Some(([x >> 1, (x >> 1) | 0x8000_0000], Change::Set(x & 1 != 0)));
+                    return Some(([rrx(x, false), rrx(x, true)], Change::Set(x & 1 != 0)));
                 }
             };
             shifted_carry(source, kind, amount)
@@ -51,28 +51,51 @@ fn operand(second: Operand2, reg: impl Fn(Register) -> Option<u32>) -> Option<([
 }
 
 impl Effect {
-    fn sum(a: u32, b: u32, carry: bool) -> Self {
+    fn sum(a: u32, b: u32, carry: bool) -> (u32, Self) {
         let (partial, high) = a.overflowing_add(b);
         let (word, extra) = partial.overflowing_add(u32::from(carry));
         // Only equal-sign addends can overflow. The low bit input
         // participates in the final sign, including at INT_MAX.
         let changed = (word ^ a) & (word ^ b);
-        Self {
-            n: Change::Set(word >> 31 != 0),
-            z: Change::Set(word == 0),
-            c: Change::Set(high || extra),
-            v: Change::Set(changed >> 31 != 0),
-        }
+        (
+            word,
+            Self {
+                n: Change::Set(word >> 31 != 0),
+                z: Change::Set(word == 0),
+                c: Change::Set(high || extra),
+                v: Change::Set(changed >> 31 != 0),
+            },
+        )
     }
 
     pub(super) fn data(
         i: ArmInstruction,
         read: impl Fn(Register) -> Option<u32>,
     ) -> Option<[Self; 2]> {
-        use DataOperation::*;
         let ArmInstruction::DataProcessing {
             operation,
             set_flags,
+            ..
+        } = i
+        else {
+            return None;
+        };
+        if !operation.is_test() && !set_flags {
+            return None;
+        }
+        Some(Self::results(i, read)?.map(|(_, effect)| effect))
+    }
+
+    // One ALU result and its candidate flags for each possible incoming
+    // C. Only a flag-setting producer commits the latter. Tests have no
+    // register destination even though they compute an arithmetic result.
+    pub(super) fn results(
+        i: ArmInstruction,
+        read: impl Fn(Register) -> Option<u32>,
+    ) -> Option<[(u32, Self); 2]> {
+        use DataOperation::*;
+        let ArmInstruction::DataProcessing {
+            operation,
             destination,
             first,
             second,
@@ -83,7 +106,7 @@ impl Effect {
         };
         // S and Rd=PC can restore the SPSR. The PC as a source depends
         // on the instruction and shift form.
-        if !operation.is_test() && (!set_flags || destination == Register::PC) {
+        if !operation.is_test() && destination == Register::PC {
             return None;
         }
         let reg = |r| if r == Register::PC { None } else { read(r) };
@@ -93,13 +116,18 @@ impl Effect {
         } else {
             reg(first)?
         };
-        let logical = |word: u32| Self {
-            n: Change::Set(word >> 31 != 0),
-            z: Change::Set(word == 0),
-            c: shifter,
-            v: Change::Keep,
+        let logical = |word: u32| {
+            (
+                word,
+                Self {
+                    n: Change::Set(word >> 31 != 0),
+                    z: Change::Set(word == 0),
+                    c: shifter,
+                    v: Change::Keep,
+                },
+            )
         };
-        let flags = |b: u32, carry| match operation {
+        let result = |b: u32, carry| match operation {
             Compare | Subtract => Self::sum(a, !b, true),
             ReverseSubtract => Self::sum(b, !a, true),
             CompareNegative | Add => Self::sum(a, b, false),
@@ -113,6 +141,6 @@ impl Effect {
             BitClear => logical(a & !b),
             MoveNot => logical(!b),
         };
-        Some([flags(clear, false), flags(set, true)])
+        Some([result(clear, false), result(set, true)])
     }
 }

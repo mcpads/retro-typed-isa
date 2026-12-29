@@ -1,0 +1,134 @@
+//! MOS MCS6500 §§4.1–4.2, W65C816 table 5-5 and SH-2 §6 / SH-4 §9.
+//! Control flags have separate assignments even when they are omitted
+//! from the user's register list. An aliasing status write without a
+//! recognized result gives both values for every flag it may replace.
+
+use super::Guard;
+use crate::profiles::compare_flags;
+use typed_isa_core::ProfileSemantics;
+
+fn status<S: Guard>(
+    ins: &S::Instruction,
+    point: &S::AnalysisPoint,
+    facts: &ProfileSemantics<S>,
+    flags: u8,
+    read: impl Fn(&S::Location) -> Option<u32> + Copy,
+    bits: &[(S::Location, u8)],
+) -> u16 {
+    let mut defined = 0;
+    let mut ones = 0;
+    for (location, bit) in bits {
+        let result = if facts.may_write::<S>(location) {
+            S::written(ins, point, facts, flags, location, read)
+        } else {
+            S::flag_value(flags, location)
+        };
+        if let Some(known @ 0..=1) = result {
+            defined |= bit;
+            if known == 1 {
+                ones |= bit;
+            }
+        }
+    }
+    matching(S::ENTRY, defined, ones)
+}
+
+pub(super) fn matching(domain: u16, defined: u8, ones: u8) -> u16 {
+    let mut set = 0;
+    for n in super::assignments(domain) {
+        if n & defined == ones {
+            set |= 1 << n;
+        }
+    }
+    set
+}
+
+#[cfg(any(feature = "sh2", feature = "sh4"))]
+macro_rules! superh {
+    ($isa:ident, $test:ident, $($cpu:ident),+) => {$(
+        impl Guard for $isa::$cpu {
+            const ENTRY: u16 = 0b11;
+
+            fn flag_value(flags: u8, location: &Self::Location) -> Option<u32> {
+                (*location == $isa::Location::SrField($isa::SrField::T)).then_some(u32::from(flags))
+            }
+
+            fn taken(ins: &Self::Instruction, flags: u8) -> Option<bool> {
+                compare_flags::$test(ins, Some(u32::from(flags)))
+            }
+
+            fn next_flags(
+                ins: &Self::Instruction,
+                point: &Self::AnalysisPoint,
+                facts: &ProfileSemantics<Self>,
+                flags: u8,
+                read: impl Fn(&Self::Location) -> Option<u32> + Copy,
+            ) -> u16 {
+                status::<Self>(ins, point, facts, flags, read, &[($isa::Location::SrField($isa::SrField::T), 1)])
+            }
+        }
+    )+};
+}
+
+#[cfg(feature = "sh2")]
+superh!(sh2, sh2_taken, Sh2);
+#[cfg(feature = "sh4")]
+superh!(sh4, sh4_taken, Sh4Pr0Sz0, Sh4Pr0Sz1, Sh4Pr1Sz0, Sh4Pr1Sz1);
+
+#[cfg(any(feature = "rp2a03", feature = "w65c816"))]
+macro_rules! mos {
+    ($isa:ident, $test:ident, $mnemonic:expr, $($cpu:ident),+) => {$(
+        impl Guard for $isa::$cpu {
+            fn flag_value(flags: u8, location: &Self::Location) -> Option<u32> {
+                use $isa::StatusLocation::*;
+                let $isa::Location::Status(flag) = location else { return None };
+                let bit = match flag {
+                    Negative => 8,
+                    Zero => 4,
+                    Carry => 2,
+                    Overflow => 1,
+                    _ => return None,
+                };
+                Some(u32::from(flags & bit != 0))
+            }
+
+            fn taken(ins: &Self::Instruction, flags: u8) -> Option<bool> {
+                compare_flags::$test($mnemonic(ins), |flag| Self::flag_value(flags, &$isa::Location::Status(flag)))
+            }
+
+            fn next_flags(
+                ins: &Self::Instruction,
+                point: &Self::AnalysisPoint,
+                facts: &ProfileSemantics<Self>,
+                flags: u8,
+                read: impl Fn(&Self::Location) -> Option<u32> + Copy,
+            ) -> u16 {
+                use $isa::{Location::Status, StatusLocation::*};
+                status::<Self>(ins, point, facts, flags, read, &[
+                    (Status(Negative), 8),
+                    (Status(Zero), 4),
+                    (Status(Carry), 2),
+                    (Status(Overflow), 1),
+                ])
+            }
+        }
+    )+};
+}
+
+#[cfg(feature = "rp2a03")]
+mos!(
+    rp2a03,
+    rp_taken,
+    |i: &rp2a03::Instruction| i.mnemonic(),
+    Rp2A03
+);
+#[cfg(feature = "w65c816")]
+mos!(
+    w65c816,
+    wdc_taken,
+    |i: &w65c816::Instruction| i.mnemonic,
+    W65C816M8X8,
+    W65C816M8X16,
+    W65C816M16X8,
+    W65C816M16X16
+);

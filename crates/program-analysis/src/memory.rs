@@ -18,7 +18,7 @@ pub use arm::arm7;
 #[cfg(feature = "arm946e-s")]
 pub use arm::arm946;
 #[cfg(feature = "arm7tdmi")]
-mod arm_guard;
+pub(crate) mod arm_guard;
 #[cfg(feature = "arm7tdmi")]
 pub use arm_guard::ArmPredicates;
 #[cfg(any(feature = "z80", feature = "w65c816", feature = "huc6280"))]

@@ -1,6 +1,6 @@
 //! Authorize data accesses independently of ISA facts and address mapping.
 
-use super::MemoryProfile;
+use super::{MemoryProfile, Operand};
 use crate::{
     ByteSpan, RegisterAnalysis,
     alignment::{Access, Error},
@@ -80,6 +80,31 @@ pub struct StridedViolation {
 }
 
 impl Policy<'_> {
+    // Apply the same failure ordering and source indices to one assignment
+    // of operands in both structural and refined graph checks.
+    pub(crate) fn check_operands<L, E: From<Violation>>(
+        &self,
+        input: usize,
+        operands: &[Operand<'_, L>],
+        mut check_write: impl FnMut(usize, usize, ByteSpan) -> Result<(), E>,
+    ) -> Result<(), E> {
+        for (operand, op) in operands.iter().enumerate() {
+            let kind = op.source.kind;
+            let violation = |reason| Violation::Operand {
+                input,
+                operand,
+                kind,
+                reason,
+            };
+            let bytes = op.bytes.map_err(|err| violation(Reason::Address(err)))?;
+            self.check(Access { kind, bytes }).map_err(violation)?;
+            if kind == AccessKind::Write {
+                check_write(input, operand, bytes)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Apply [Self::check] to all selected transfers, skipping gaps.
     /// Work depends on the permission ranges, independent of the number
     /// of transfers. Return the first violation in ascending index order.
@@ -188,20 +213,7 @@ where
             return Ok(());
         }
         for operands in cases.alternatives() {
-            for (operand, op) in operands.iter().enumerate() {
-                let kind = op.source.kind;
-                let violation = |reason| Violation::Operand {
-                    input,
-                    operand,
-                    kind,
-                    reason,
-                };
-                let bytes = op.bytes.map_err(|err| violation(Reason::Address(err)))?;
-                policy.check(Access { kind, bytes }).map_err(violation)?;
-                if kind == AccessKind::Write {
-                    check_write(input, operand, bytes)?;
-                }
-            }
+            policy.check_operands(input, operands, &mut check_write)?;
         }
         Ok(())
     }

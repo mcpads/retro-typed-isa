@@ -7,7 +7,7 @@ use crate::{
     ByteSpan, RegisterAnalysis,
     alignment::{
         self, Access,
-        arm::{Rule, input, scalar_address},
+        arm::{Rule, input, scalar_address_with_carry},
     },
 };
 use arm7tdmi::{
@@ -129,6 +129,17 @@ impl<'a> Instruction<'a> {
         kind: AccessKind,
         read: impl Fn(RegisterLocation) -> Option<u32>,
     ) -> Result<Transfer, Error> {
+        self.resolve_with_carry(at, memory, kind, read, || None)
+    }
+
+    fn resolve_with_carry(
+        self,
+        at: AnalysisPoint,
+        memory: MemoryLocation,
+        kind: AccessKind,
+        read: impl Fn(RegisterLocation) -> Option<u32>,
+        carry: impl FnOnce() -> Option<bool>,
+    ) -> Result<Transfer, Error> {
         use MemoryAddress::*;
         let MemoryWidth::Known(len) = memory.width else {
             return Err(Error::Unsupported);
@@ -143,7 +154,7 @@ impl<'a> Instruction<'a> {
             | ArmMode3 { .. }
             | ThumbRegisterOffset { .. }
             | ThumbImmediateOffset { .. } => {
-                scalar_address(memory.address, Rule::Transfer(at), read)?
+                scalar_address_with_carry(memory.address, Rule::Transfer(at), read, carry)?
             }
             Coprocessor { .. } => return Err(Error::Unsupported),
         };
@@ -269,6 +280,13 @@ macro_rules! profile {
             ) -> Option<Vec<crate::memory::Operand<'a, Self::Location>>> {
                 let item = a.graph().facts().instructions().get(index)?;
                 let op = Instruction::$variant(a.retained_instruction(index)?);
+                // Ask only for an RRX address. Ordinary register analyses
+                // have no tracked C. A guarded assignment supplies 0 or 1.
+                let carry = || match read(&Location::Flag(arm7tdmi::Flag::Carry)) {
+                    Some(0) => Some(false),
+                    Some(1) => Some(true),
+                    _ => None,
+                };
                 let read = |r| read(&Location::Register(r));
                 Some(crate::memory::collect(
                     &item.semantics.location_accesses,
@@ -277,7 +295,7 @@ macro_rules! profile {
                             return None;
                         };
                         Some(
-                            op.resolve(item.point, m, source.kind, read)
+                            op.resolve_with_carry(item.point, m, source.kind, read, carry)
                                 .map(|t| (t.bytes, None)),
                         )
                     },

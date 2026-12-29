@@ -164,6 +164,14 @@ cargo run --locked -p program-analysis --no-default-features --features m68000 -
 cargo run --locked -p program-analysis --no-default-features --features z80 --example checked_z80_memory
 ```
 
+### Follow conditional addresses
+
+Run [checked_guarded](../crates/program-analysis/examples/checked_guarded.rs)
+with `cargo run --locked -p program-analysis --example checked_guarded`.
+The IRQ example checks a post-indexed store and the next load for a
+known zero and an unknown input. See [guarded facts](../reference/analysis/guarded.md)
+for SH and MOS branches and the query limits.
+
 ### ARM7TDMI conditional accesses
 
 For a placed instruction, pass the original instruction, its
