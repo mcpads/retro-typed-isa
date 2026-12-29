@@ -184,3 +184,59 @@ fn tst_immediate() {
     let expected = if taken(cc, old) { new } else { old };
     assert_eq!(step.after(), 1 << expected);
 }
+
+// For the remaining arithmetic producers, compare with a 33-bit unsigned
+// sum (or biased difference) and the exact signed mathematical result.
+#[kani::proof]
+fn arithmetic_flags() {
+    let a: u32 = kani::any();
+    let b: u32 = kani::any();
+    let old = kani::any::<u8>() & 15;
+    let cc = condition();
+    let (operation, x, y, add, dest) = match kani::any::<u8>() & 3 {
+        0 => (DataOperation::Subtract, a, b, false, 3),
+        1 => (DataOperation::ReverseSubtract, b, a, false, 3),
+        2 => (DataOperation::Add, a, b, true, 3),
+        _ => (DataOperation::CompareNegative, a, b, true, 0),
+    };
+    let first = Register::new(0).unwrap();
+    let second = Register::new(2).unwrap();
+    let instruction = ArmInstruction::DataProcessing {
+        condition: cc,
+        operation,
+        set_flags: true,
+        destination: Register::new(dest).unwrap(),
+        first,
+        second: Operand2::Register {
+            register: second,
+            shift: ImmediateShift::LogicalLeft(0),
+        },
+    };
+    let read = |r| {
+        if r == first {
+            Some(a)
+        } else if r == second {
+            Some(b)
+        } else {
+            None
+        }
+    };
+    let mut step = Step::new(instruction.condition(), Some(instruction), read, |_| true);
+    step.before = 1 << old;
+    let wide = u64::from(x)
+        + if add {
+            u64::from(y)
+        } else {
+            (1 << 32) - u64::from(y)
+        };
+    let word = wide % (1 << 32);
+    let rhs = i64::from(y as i32);
+    let exact = i64::from(x as i32) + if add { rhs } else { -rhs };
+    let overflow = exact < -(1 << 31) || exact >= (1 << 31);
+    let new = 8 * u8::from(word >= 1 << 31)
+        + 4 * u8::from(word == 0)
+        + 2 * u8::from(wide >= 1 << 32)
+        + u8::from(overflow);
+    let expected = if taken(cc, old) { new } else { old };
+    assert_eq!(step.after(), 1 << expected);
+}

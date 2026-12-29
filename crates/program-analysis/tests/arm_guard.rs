@@ -240,3 +240,87 @@ fn arm946_pair_is_predicated_and_unconditional_extension_is_not_nv() {
     assert_eq!(g.executes(2), Some(true));
     g.verify_memory(&Policy::default()).unwrap();
 }
+
+#[test]
+fn shifted_compare_needs_the_architectural_operand() {
+    // CMP r0,r2,LSL #1 / CMP r0,r2,LSL r3 / CMP r0,r2,RRX.
+    // The register count is the low byte. RRX needs incoming C.
+    for (word, expected) in [
+        (0xe150_0082, Some(false)),
+        (0xe150_0312, Some(true)),
+        (0xe150_0062, None),
+    ] {
+        let f = facts(
+            &[word, STR_NE],
+            &[(reg(0), 2), (reg(2), 1), (reg(3), 0x120)],
+        );
+        assert_eq!(f.arm_predicates().executes(1), expected);
+    }
+}
+
+#[test]
+fn guard_preserves_address_alternatives_and_both_sides_of_swap() {
+    let p = Policy {
+        writable: &[ByteSpan::new(RAM, 16).unwrap()],
+        protected: &[ByteSpan::new(RAM + 15, 1).unwrap()],
+        ..Policy::default()
+    };
+    for value in [0, 1] {
+        let r0 = reg(0);
+        let r1 = reg(1);
+        // AND r2,r2,#3 / CMP r0,#0 / STRNE r0,[r1,r2,LSL #2]
+        let code: Vec<_> = [0xe202_2003, CMP_ZERO, 0x1781_0102]
+            .into_iter()
+            .enumerate()
+            .map(|(i, word)| {
+                (
+                    IRQ.location + 4 * i as u32,
+                    decode_arm_bytes(&word.to_le_bytes()).unwrap(),
+                )
+            })
+            .collect();
+        let f = RegisterAnalysis::<Arm7TdmiArm>::analyze_with_inputs(
+            &code,
+            IRQ,
+            &[r0, r1, reg(2)],
+            &[(r0, value), (r1, RAM)],
+        )
+        .unwrap();
+        assert_eq!(f.memory_cases(2).unwrap().alternatives().len(), 4);
+        let deny = Err(Violation::Operand {
+            input: 2,
+            operand: 0,
+            kind: Write,
+            reason: Reason::Protected {
+                region: 0,
+                address: RAM + 15,
+            },
+        });
+        assert_eq!(f.verify_memory(&p), deny);
+        assert_eq!(
+            f.arm_predicates().verify_memory(&p),
+            if value == 0 { Ok(()) } else { deny }
+        );
+
+        // SWPNE r0,r2,[r1]. A readable word alone cannot authorize the write.
+        let f = facts(&[CMP_ZERO, 0x1101_0092], &[(r0, value), (r1, RAM)]);
+        let policy = Policy {
+            readable: p.writable,
+            ..Policy::default()
+        };
+        let g = f.arm_predicates();
+        if value == 0 {
+            g.verify_memory(&policy).unwrap();
+        } else {
+            assert!(matches!(
+                g.verify_memory(&policy),
+                Err(Violation::Operand {
+                    input: 1,
+                    operand: 1,
+                    kind: Write,
+                    reason: Reason::Outside { .. }
+                })
+            ));
+        }
+    }
+}

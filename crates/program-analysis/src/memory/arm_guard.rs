@@ -257,13 +257,18 @@ where
         // over-approximation. Opaque exits have no implicit return edge.
         steps[0].before = u16::MAX;
         let mut work = VecDeque::from([0]);
+        let mut queued = vec![false; steps.len()];
         while let Some(i) = work.pop_front() {
+            queued[i] = false;
             let outgoing = steps[i].after();
             for &next in graph.successors(i).expect("graph instruction") {
                 let incoming = &mut steps[next].before;
                 if outgoing & !*incoming != 0 {
                     *incoming |= outgoing;
-                    work.push_back(next);
+                    if !queued[next] {
+                        queued[next] = true;
+                        work.push_back(next);
+                    }
                 }
             }
         }
