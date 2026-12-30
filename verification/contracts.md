@@ -1,7 +1,7 @@
 # Checking register, call and write contracts
 
 Run `verification/check.sh contracts` from the repository root. It checks
-[the proofs](lean/Proofs.lean), then pipes [44,373 cases](lean/ContractCases.lean)
+[the proofs](lean/Proofs.lean), then pipes [46,669 cases](lean/ContractCases.lean)
 to the [Rust comparison](compare/contracts/main.rs). Rust independently
 enumerates the inputs in order. The [receiver](compare/rows.rs) checks
 the tag, arguments, result and end of input. Each row counts once even
@@ -25,6 +25,7 @@ when several profiles or input permutations are checked. See the
 | [MC68000 dispatch](dispatch-calls.md#mc68000) | [M68kDispatch](lean/ContractInputs/M68kDispatch.lean) | [Selections and storage](compare/contracts/m68k_dispatch.rs) | 201 |
 | [PS1 calls](dispatch-calls.md#ps1) | [PsxCallPaths](lean/ContractInputs/PsxCallPaths.lean) | [Call and return slots](compare/contracts/psx_call_paths.rs) | 79 |
 | [SuperH dispatch](dispatch-calls.md#superh) | [SuperHDispatch](lean/ContractInputs/SuperHDispatch.lean) | [Slots and calls](compare/contracts/superh_dispatch.rs) | 320 |
+| [VR4300 and R5900 calls](wide-calls.md) | [WideCalls](lean/ContractInputs/WideCalls.lean) | [Register halves and stack bytes](compare/contracts/wide_calls.rs) | 2,296 |
 
 ## Register facts
 

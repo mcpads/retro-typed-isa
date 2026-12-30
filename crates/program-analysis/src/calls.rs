@@ -42,6 +42,8 @@ pub mod storage;
 #[cfg(feature = "sh4")]
 mod superh4;
 mod transfer;
+#[cfg(any(feature = "vr4300", feature = "r5900"))]
+pub mod wide;
 pub mod word_writes;
 mod words;
 

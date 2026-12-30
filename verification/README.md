@@ -100,7 +100,7 @@ operand ranges that complement the public byte comparisons.
 | `assembly` | [Local control targets and incoming states](assembly.md), [path worklist](paths.md) |
 | `effects` | [Register lists, stack transfers and SH-4 conversions](effects.md) |
 | `analysis` | [Register choices, CPU memory operands, slots, frames and translation windows](analysis-kani.md#analysis) |
-| `profiles` | [V810, TLCS-900/H, VR4300, R5900, Gekko, 750CL and 80386 address models](operand-profiles.md#symbolic-domains) and [branch conditions](branch-conditions.md) |
+| `profiles` | [V810, TLCS-900/H, VR4300, R5900, Gekko, 750CL and 80386 address models](operand-profiles.md#symbolic-domains), [branch conditions](branch-conditions.md) and [VR4300 and R5900 calls](wide-calls.md) |
 | `tables` | [First common byte for equal and mixed strides](analysis-kani.md#tables) |
 | `contracts` | [Register facts, required writes, calls, dispatch and image ownership](contracts-kani.md), [loop bounds](loops.md) |
 | `hooks` | [Replacement, relocation and hook linkage](hooks.md) |

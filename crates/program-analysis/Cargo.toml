@@ -279,7 +279,15 @@ name = "checked_vr4300_memory"
 required-features = ["vr4300"]
 
 [[example]]
+name = "checked_vr4300_calls"
+required-features = ["vr4300"]
+
+[[example]]
 name = "checked_r5900_memory"
+required-features = ["r5900"]
+
+[[example]]
+name = "checked_r5900_calls"
 required-features = ["r5900"]
 
 [[example]]
@@ -773,3 +781,11 @@ required-features = ["z80"]
 [[test]]
 name = "power_guards"
 required-features = ["powerpc-gekko-750cl"]
+
+[[test]]
+name = "vr4300_calls"
+required-features = ["vr4300"]
+
+[[test]]
+name = "r5900_calls"
+required-features = ["r5900"]

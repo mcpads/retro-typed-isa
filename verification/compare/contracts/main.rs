@@ -15,6 +15,7 @@ mod routes;
 mod rows;
 mod store_profiles;
 mod superh_dispatch;
+mod wide_calls;
 mod word_writes;
 use rows::Rows;
 
@@ -36,5 +37,6 @@ fn main() {
     m68k_dispatch::compare(&mut rows);
     psx_call_paths::compare(&mut rows);
     superh_dispatch::compare(&mut rows);
+    wide_calls::compare(&mut rows);
     rows.finish("contract");
 }

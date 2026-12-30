@@ -13,3 +13,4 @@ import ContractInputs.StoreProfiles
 import ContractInputs.M68kDispatch
 import ContractInputs.PsxCallPaths
 import ContractInputs.SuperHDispatch
+import ContractInputs.WideCalls

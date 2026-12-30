@@ -6,7 +6,8 @@
 
 For a complete PSX, Allegrex or SuperH routine, check the function and its callees
 together. Use a [caller region](#follow-a-register-through-a-call) for
-a fragment with a known continuation. SM83 has a separate [frame check](#check-an-sm83-restart-frame).
+a fragment with a known continuation. For [VR4300 and R5900](#vr4300-and-r5900),
+use the wide GPR interfaces. SM83 has a separate [frame check](#check-an-sm83-restart-frame).
 
 To [check a set of functions](../reference/analysis/calls.md#function-contracts-across-calls),
 declare the inputs, preserved registers, results and writable argument
@@ -27,6 +28,24 @@ In `program_analysis::calls`, use `Function::new` to check a body and
 can still have an unknown bound on nested stack use. The store callback
 grants access outside the verified stack. Start with `|_| false` and
 allow only the writes you can show are separate from protected memory.
+
+### VR4300 and R5900
+
+Enable `vr4300` or `r5900` and import `program_analysis::calls::wide`.
+Use its `Contract` and `Function` types with the CPU's `GeneralRegister`.
+Declare the exact target of each JALR and prove the address from the
+incoming values. After verification, check `proof.stack(entry)?.bound()`
+when you need a closed bound. See the [register and stack rules](../reference/analysis/wide-calls.md).
+
+The [VR4300 example](../crates/program-analysis/examples/checked_vr4300_calls.rs)
+returns a call-slot argument through a child and rejects a target with the
+wrong upper bits. The [R5900 example](../crates/program-analysis/examples/checked_r5900_calls.rs)
+checks a packed register across an external call with a writable argument area.
+
+```sh
+cargo run --locked -p program-analysis --no-default-features --features vr4300 --example checked_vr4300_calls
+cargo run --locked -p program-analysis --no-default-features --features r5900 --example checked_r5900_calls
+```
 
 ### Check a stack budget and write sites
 

@@ -19,3 +19,4 @@ def main : IO Unit := do
   m68kDispatch
   psxCallPaths
   superHDispatch
+  wideCalls

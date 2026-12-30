@@ -35,6 +35,7 @@ The [API guide](API.md) pairs common tasks with runnable examples.
 
 | Scope | Rules |
 | --- | --- |
+| VR4300 and R5900 calls | [64-bit scalar and 128-bit packed preservation](reference/analysis/wide-calls.md) · [Checked assumptions](verification/wide-calls.md) |
 | SM83 routines | <a name="sm83-call-frames"></a>[Call frames](reference/analysis/sm83.md#sm83-call-frames) · <a name="sm83-conditional-outputs"></a>[Conditional outputs](reference/analysis/sm83.md#sm83-conditional-outputs) · <a name="sm83-byte-routes"></a>[Byte routes](reference/analysis/sm83.md#sm83-byte-routes) |
 | SM83 loops | <a name="sm83-counted-byte-copies"></a>[Counted copies](reference/analysis/sm83.md#sm83-counted-byte-copies) · <a name="sm83-mapped-copies-and-padded-prefixes"></a>[Mappings and padded prefixes](reference/analysis/sm83.md#sm83-mapped-copies-and-padded-prefixes) · <a name="sm83-word-routes-and-padded-word-scans"></a>[Word routes and scans](reference/analysis/sm83.md#sm83-word-routes-and-padded-word-scans) |
 | SM83 writes | <a name="sm83-counted-byte-fills"></a>[Fills](reference/analysis/sm83.md#sm83-counted-byte-fills) · <a name="sm83-packed-words"></a>[Packed words](reference/analysis/sm83.md#sm83-packed-words) · <a name="sm83-counted-stores"></a>[Counted stores](reference/analysis/sm83.md#sm83-counted-stores) |

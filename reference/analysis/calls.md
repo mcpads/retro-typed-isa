@@ -15,6 +15,9 @@ For a chosen definition, reachability includes the entry, its transitive
 callees and the assumptions they use. It stops at each external entry.
 Other supplied definitions and unused assumptions cannot inflate this scope.
 
+See [VR4300 and R5900](wide-calls.md) for `calls::wide`. The word-oriented
+rules below apply to the PSX, Allegrex and SuperH interfaces.
+
 ### Calling conventions and literal words
 
 The PSX and Allegrex conventions use R29 as SP, JAL or JALR linking R31 and JR through

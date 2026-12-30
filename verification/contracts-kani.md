@@ -6,6 +6,9 @@ then three in `expected-write`. These checks exercise Rust implementation
 functions. The [Lean comparisons](contracts.md) cover separate end-to-end
 examples. Each bound below is part of the corresponding claim.
 
+The optional [VR4300 and R5900 call checks](wide-calls.md#symbolic-rust-checks)
+run with `verification/check.sh kani profiles`.
+
 ## Register facts
 
 - [Register projections](../crates/program-analysis/src/proofs/registers.rs)

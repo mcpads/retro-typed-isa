@@ -15,7 +15,8 @@ comparisons exercise the collections and graph traversal.
 ## Profiles
 
 The [17 operand harnesses](operand-profiles.md#symbolic-domains) and
-15 [branch checks](branch-conditions.md) use only
+15 [branch checks](branch-conditions.md) share this group with the
+[11 wide MIPS call checks](wide-calls.md#symbolic-rust-checks). The group enables only
 `i386`, `powerpc-gekko-750cl`, `r5900`, `tlcs900h`, `v810` and `vr4300`.
 
 ## Analysis

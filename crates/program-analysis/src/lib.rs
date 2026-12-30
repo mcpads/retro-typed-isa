@@ -40,7 +40,7 @@ use choices::Tracked;
 ))]
 pub mod calls;
 #[cfg(all(
-    feature = "sm83",
+    any(feature = "sm83", feature = "vr4300", feature = "r5900"),
     not(any(
         feature = "allegrex",
         feature = "psx-r3000a",
@@ -48,9 +48,14 @@ pub mod calls;
         feature = "sh4"
     ))
 ))]
-/// SM83 call and return checks.
+/// Profile-specific call and return checks.
 pub mod calls {
+    #[cfg(any(feature = "vr4300", feature = "r5900"))]
+    mod dependencies;
+    #[cfg(feature = "sm83")]
     pub mod sm83;
+    #[cfg(any(feature = "vr4300", feature = "r5900"))]
+    pub mod wide;
 }
 #[cfg(any(
     feature = "m68000",
