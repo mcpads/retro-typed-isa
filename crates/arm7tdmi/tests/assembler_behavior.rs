@@ -55,6 +55,13 @@ fn thumb_labels_use_the_architectural_pc_plus_four_base() {
         program.bytes(),
         [0x01, 0x20, 0xfd, 0xd1, 0xff, 0xf7, 0xfc, 0xff]
     );
+    let [mov, bne, bl] = program.instruction_spans() else {
+        panic!("MOV, BNE and the BL pair each occupy one instruction span");
+    };
+    assert_eq!([mov.offset, bne.offset, bl.offset], [0, 2, 4]);
+    assert_eq!(mov.bytes.as_slice(), [0x01, 0x20]);
+    assert_eq!(bne.bytes.as_slice(), [0xfd, 0xd1]);
+    assert_eq!(bl.bytes.as_slice(), [0xff, 0xf7, 0xfc, 0xff]);
 }
 
 #[test]

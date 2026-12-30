@@ -401,8 +401,8 @@ impl ThumbAssembler {
         origin: crate::CodeLocation,
     ) -> Result<ThumbProgram, ThumbAssemblerError> {
         require_origin(origin, 2).map_err(|_| ThumbAssemblerError::UnalignedOrigin { origin })?;
-        let mut resolved_labels = Vec::new();
         let (labels, byte_len) = collect_thumb_labels(&self.nodes, origin)?;
+        let mut resolved_labels = Vec::with_capacity(labels.len());
         let mut bytes = Vec::with_capacity(byte_len);
         let mut spans = Vec::new();
 
@@ -412,7 +412,7 @@ impl ThumbAssembler {
                     resolved_labels.push(typed_isa_core::ResolvedLabel {
                         name: label.clone(),
                         offset: bytes.len(),
-                        location: labels[label],
+                        location: labels[label.as_str()],
                     });
                     continue;
                 }
@@ -469,15 +469,14 @@ impl ThumbAssembler {
             }
             let address = placed_thumb_address(origin, bytes.len())?;
             let encoded = encode_thumb_bytes(&instruction)?;
-            let encoded_bytes =
-                InstructionBytes::new(encoded.clone()).expect("Thumb instruction is non-empty");
+            let offset = bytes.len();
+            bytes.extend_from_slice(&encoded);
             spans.push(InstructionSpan {
-                offset: bytes.len(),
+                offset,
                 location: address,
-                bytes: encoded_bytes,
+                bytes: InstructionBytes::new(encoded).expect("Thumb instruction is non-empty"),
                 instruction,
             });
-            bytes.extend_from_slice(&encoded);
         }
         verify_thumb_spans(&bytes, &spans)?;
         resolved_labels.sort_by(|left, right| left.name.cmp(&right.name));
@@ -534,13 +533,13 @@ impl ThumbAssembler {
 fn collect_thumb_labels(
     nodes: &[ThumbNode],
     origin: u32,
-) -> Result<(BTreeMap<String, u32>, usize), ThumbAssemblerError> {
+) -> Result<(BTreeMap<&str, u32>, usize), ThumbAssemblerError> {
     let mut labels = BTreeMap::new();
     let mut offset = 0usize;
     for node in nodes {
         if let ThumbNode::Label(label) = node {
             let address = placed_thumb_address(origin, offset)?;
-            if labels.insert(label.clone(), address).is_some() {
+            if labels.insert(label.as_str(), address).is_some() {
                 return Err(ThumbAssemblerError::DuplicateLabel {
                     label: label.clone(),
                 });
@@ -573,7 +572,9 @@ fn verify_thumb_spans(
             },
         )?;
         let decoded = decode_thumb_bytes(source)?;
-        if decoded != span.instruction || encode_thumb_bytes(&decoded)? != source {
+        if decoded != span.instruction
+            || !crate::codec::with_thumb_bytes(&decoded, |bytes| bytes == source)?
+        {
             return Err(ThumbAssemblerError::VerificationFailed {
                 offset: span.offset,
             });
@@ -725,7 +726,7 @@ fn placed_thumb_address(origin: u32, offset: usize) -> Result<u32, ThumbAssemble
 }
 
 fn label_location_thumb(
-    labels: &BTreeMap<String, u32>,
+    labels: &BTreeMap<&str, u32>,
     label: &str,
 ) -> Result<u32, ThumbAssemblerError> {
     labels

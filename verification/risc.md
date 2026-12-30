@@ -37,6 +37,31 @@ re-encoding for both FR settings and every displacement or index. On EE
 it checks lowering for every 32-bit target, including invalid ones. The
 bound of 48 covers the form lookup for these instructions.
 
+## ARM7TDMI Thumb encoding
+
+The [typed-input harnesses](kani/risc/thumb_encode.rs) start with operands
+chosen independently of the decoder. They check `form`, `encode_thumb_bytes`
+and `encode_one` against the [Thumb formats in ARM DDI 0100I](https://www.scs.stanford.edu/~zyedidia/docs/arm/armv6.pdf#page=530)
+and the [placement rules](../reference/profiles/arm.md#arm7tdmi).
+The PC ranges over all unsigned 32-bit values.
+
+- A7.1.42, .10, .26, .48 and .45 cover MOV immediate with every low
+  register and byte, and AND, EOR, ORR and MUL with every low-register
+  pair. Cases include [pre-v6 MUL conflicts](arm-multiply.md) and the final
+  halfword, where a sequential successor would cross the address space.
+- [A7.1.19](https://www.scs.stanford.edu/~zyedidia/docs/arm/armv6.pdf#page=549)
+  covers all 16 BX sources. Only BX PC needs word alignment. BX has no
+  sequential edge.
+- [A7.1.17](https://www.scs.stanford.edu/~zyedidia/docs/arm/armv6.pdf#page=542)
+  covers BL with every signed 32-bit byte displacement. The check reads
+  both tags, recovers the distance using the [signed high and unsigned low fields](lean/Proofs/ThumbLink.lean)
+  and requires both the pair and its destination to fit.
+
+The error order is a profile contract. Check PC alignment first for
+placed encoding, then displacement alignment, operand range or register
+conflict, then placement extent and target. The harnesses check error
+variants and numeric payloads, excluding diagnostic strings.
+
 ## ARM946E-S
 
 [ARM BLX](https://wydawnictwo.btc.pl/wp-content/uploads/2024/11/arm_architecture_reference_manual.pdf#page=166)

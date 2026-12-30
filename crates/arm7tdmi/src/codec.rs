@@ -146,8 +146,7 @@ impl TypedIsa for Arm7TdmiThumb {
     type EncodeError = EncodeError;
 
     fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError> {
-        encode_thumb_bytes(instruction)?;
-        Ok(instruction.form())
+        with_thumb_bytes(instruction, |_| instruction.form())
     }
 
     fn decode_one(
@@ -1250,16 +1249,31 @@ pub fn decode_thumb_bytes(source: &[u8]) -> Result<ThumbInstruction, DecodeError
 /// Encodes one typed Thumb instruction as two or four little-endian bytes.
 pub fn encode_thumb_bytes(instruction: &ThumbInstruction) -> Result<Vec<u8>, EncodeError> {
     if let ThumbInstruction::BranchLink { displacement } = *instruction {
-        check_signed_aligned("Thumb BL displacement", displacement, 23, 2)?;
-        let encoded = displacement as u32 & 0x007f_fffe;
-        let first = 0xf000 | ((encoded >> 12) as u16 & 0x07ff);
-        let second = 0xf800 | ((encoded >> 1) as u16 & 0x07ff);
-        let mut bytes = Vec::with_capacity(4);
-        bytes.extend_from_slice(&first.to_le_bytes());
-        bytes.extend_from_slice(&second.to_le_bytes());
-        return Ok(bytes);
+        return Ok(encode_thumb_bl(displacement)?.to_vec());
     }
     Ok(encode_thumb_halfword(instruction)?.to_le_bytes().to_vec())
+}
+
+// Share both encoders with the owned path. Form and semantic checks can
+// discard the bytes, and assembly verification only needs a borrowed slice.
+pub(crate) fn with_thumb_bytes<T>(
+    instruction: &ThumbInstruction,
+    consume: impl FnOnce(&[u8]) -> T,
+) -> Result<T, EncodeError> {
+    if let ThumbInstruction::BranchLink { displacement } = *instruction {
+        return Ok(consume(&encode_thumb_bl(displacement)?));
+    }
+    Ok(consume(&encode_thumb_halfword(instruction)?.to_le_bytes()))
+}
+
+fn encode_thumb_bl(displacement: i32) -> Result<[u8; 4], EncodeError> {
+    check_signed_aligned("Thumb BL displacement", displacement, 23, 2)?;
+    let encoded = displacement as u32 & 0x007f_fffe;
+    let first = 0xf000 | ((encoded >> 12) as u16 & 0x07ff);
+    let second = 0xf800 | ((encoded >> 1) as u16 & 0x07ff);
+    let [a, b] = first.to_le_bytes();
+    let [c, d] = second.to_le_bytes();
+    Ok([a, b, c, d])
 }
 
 fn decode_thumb_halfword(word: u16) -> Result<ThumbInstruction, DecodeError> {

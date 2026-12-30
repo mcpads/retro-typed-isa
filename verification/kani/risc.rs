@@ -3,4 +3,5 @@ mod arm;
 mod identity;
 mod mips;
 mod power;
+mod thumb_encode;
 mod v810;

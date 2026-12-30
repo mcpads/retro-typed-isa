@@ -550,7 +550,7 @@ pub(crate) fn thumb_semantics(
             actual: at.state,
         });
     }
-    crate::encode_thumb_bytes(instruction)?;
+    crate::codec::with_thumb_bytes(instruction, |_| ())?;
     let alignment = crate::codec::thumb_alignment(instruction);
     if !at.location.is_multiple_of(u32::from(alignment)) {
         return Err(SemanticError::Encode(EncodeError::UnalignedAddress {
