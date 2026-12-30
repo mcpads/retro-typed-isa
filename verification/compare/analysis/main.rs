@@ -33,6 +33,7 @@ mod segment_strings;
 mod segmented;
 mod slot_paths;
 mod stack_storage;
+mod string_certificates;
 mod string_flags;
 mod string_paths;
 mod thumb_evidence;
@@ -86,6 +87,7 @@ fn main() {
     string_paths::compare(&mut rows);
     string_flags::compare(&mut rows);
     dispatch_paths::compare(&mut rows);
+    string_certificates::compare(&mut rows);
     rows.finish("analysis");
 }
 

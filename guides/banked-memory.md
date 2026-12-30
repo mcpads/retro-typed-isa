@@ -52,7 +52,13 @@ covers mapped writes, multiple entries and exit checks.
 ```sh
 cargo run --locked -p program-analysis --no-default-features --features v30 --example checked_v30_strings
 cargo run --locked -p program-analysis --no-default-features --features v30 --example checked_v30_string_graph
+cargo run --locked -p program-analysis --no-default-features --features v30 --example checked_v30_string_certificate
 ```
+
+[The certificate example](../crates/program-analysis/examples/checked_v30_string_certificate.rs)
+uses two rows to cover REP MOVSB and the following store. The verifier
+checks both DS reads around the offset wrap. Changing the proposed CX
+or leaving DF unspecified on the checking side invalidates that proposal.
 
 ## HuC6280
 

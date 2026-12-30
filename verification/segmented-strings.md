@@ -48,3 +48,26 @@ writer. It does not model a full instruction decoder or a running machine.
   a partial-word dependency, count widening, a full counter, image
   protection and mirrored writes. The graph worklist and arbitrary board
   mappings remain outside the symbolic proofs.
+- [Row inclusion](../crates/program-analysis/src/memory/strings/graph/certificate.rs)
+  checks both directions with arbitrary DF, independently optional ZF
+  and CF and two optional u32 cells. A rejected inclusion has a concrete
+  assignment outside the offered row.
+
+## Arrival certificates
+
+[StringCertificates](lean/Proofs/StringCertificates.lean) defines reachable
+states separately from the proposed invariant. Its inputs are a direction
+contract, an initial count and a fixed program. It covers reentry through
+an ordinary JMP, a conditional store following JCXZ and a path through
+JNE and JNC. Under arbitrary comparison data, both conditional branches
+can fall through together only from the corresponding zero-count entry.
+The 256-length precision limit is a separate analysis convention.
+
+The [167 rows](lean/AnalysisInputs/StringCertificates.lean) exercise
+17 permissions each through the [public checker](compare/analysis/string_certificates.rs),
+a prepared image and a mapped image on V30 and V30MZ. For each CPU the
+first two paths each accept 681 of 2,839 pairs. A code alias cuts the
+mapped count to 446. Distinct controls drop an early exit, change a paired
+flag, truncate a 257-byte read or widen at 256 instead of 257.
+These comparisons cover byte strings on a fixed map and uninterrupted
+normal paths. They do not establish the temporal order of device reads.

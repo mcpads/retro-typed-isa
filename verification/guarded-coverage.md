@@ -7,7 +7,7 @@
 | ARM7TDMI and ARM946E-S, each in ARM and Thumb state | Conditional register and memory facts, insertion checks and certificates. See [ARM results](arm-results.md). |
 | SH-2, four SH-4 PR/SZ profiles, RP2A03, four W65C816 widths, MC68000, Z80 and SM83 | The same interfaces with profile-specific producers and [branch rules](../reference/analysis/guarded.md#propagation). |
 | Allegrex and PSX R3000A | [Register facts](../reference/analysis/registers.md) and [memory operands](../reference/analysis/memory.md). [Integer guards](mips-guards.md) include likely slots on PSP and load delays on PS1. |
-| V30 and V30MZ | Structural register facts and [segmented memory](banked-memory.md). No flag-based path pruning. |
+| V30 and V30MZ | [Segmented memory](banked-memory.md) and a separate [string graph](segmented-strings.md) with DF, ZF, CF, CX and certificates. The generic `guarded()` interface is unavailable. |
 | HuC6280 | Structural register facts, [per-page fetches and operands](banked-memory.md) and separate block plans. No flag-based path pruning. |
 
 Z80 and W65C816 also support [whole repeats with control flags](guarded-repeats.md).

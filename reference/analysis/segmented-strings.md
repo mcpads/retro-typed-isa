@@ -68,3 +68,28 @@ direction per entry. `verify_string_complete` requires coverage and exit
 declarations on the original structural graphs. Instruction encoding,
 entry state, image placement and interrupt-state compatibility still
 apply. Assume uninterrupted execution, stable code and a fixed map.
+
+## Arrival certificates
+
+Build a [StringCertificate](../../crates/program-analysis/src/memory/strings/graph/certificate.rs)
+by hand or call `analysis.with_strings(direction)?.certificate()`.
+Each graph point has a list of alternatives. Each `StringState` has a
+concrete direction, optional ZF and CF, and optional u32 cells in the
+original tracked order. Each unknown cell covers all values of its type.
+A tracked flag must agree with its field even when both are unknown.
+
+- `cert.check(&analysis, direction, &policy)` requires every admitted
+  entry and every internal successor. A single row must contain the
+  entire outcome. The checker recomputes all repeat accesses and every
+  possible exit or widened result. It checks ordinary instructions too.
+- `image.check_string_certificate(&entry, direction, &cert, &policy)`
+  reconstructs the original graph and protects the image. A mapped image
+  already has a policy, so omit the last argument.
+- `image.check_string_certified_complete(&entries, &certs, &policy, &contract)`
+  also checks structural coverage and exits. Each entry is an
+  `(ImageEntry, Option<Direction>)` pair. On a mapped image omit `&policy`.
+
+The checker never consumes a proposed plan, edge or length. It shares
+single-instruction expressions and repeat definitions with the solver.
+[The independent model](../../verification/segmented-strings.md#arrival-certificates)
+tests those shared assumptions on three programs.

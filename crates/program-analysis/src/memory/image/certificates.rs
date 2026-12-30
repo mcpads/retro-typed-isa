@@ -90,16 +90,16 @@ pub enum CertificateBatchError<E: Error + 'static, L> {
     Complete(#[from] CompletionError<CertificateError<E>, L>),
 }
 
-type One<S, E> = Result<RegisterAnalysis<S>, CertificateError<E>>;
-type Batch<S, E> =
+pub(super) type One<S, E> = Result<RegisterAnalysis<S>, CertificateError<E>>;
+pub(super) type Batch<S, E> =
     Result<EntryReport<S>, CertificateBatchError<E, <S as StaticSemantics>::Location>>;
 
-fn complete<S: MemoryProfile, C, E: Error + 'static>(
+pub(super) fn complete<S: MemoryProfile, C, E: Error + 'static>(
     count: usize,
     entries: &[ImageEntry<'_, S>],
     proposals: &[C],
     contract: &ImageContract<'_, S>,
-    check: impl Fn(&ImageEntry<'_, S>, &C) -> One<S, E>,
+    check: impl Fn(usize, &ImageEntry<'_, S>, &C) -> One<S, E>,
     external: impl Fn(ByteSpan) -> bool,
 ) -> Batch<S, E>
 where
@@ -112,7 +112,7 @@ where
             certificates: proposals.len(),
         });
     }
-    let report = EntryReport::check(count, entries, |i, e| check(e, &proposals[i]))
+    let report = EntryReport::check(count, entries, |i, e| check(i, e, &proposals[i]))
         .map_err(CompletionError::Entries)?;
     Ok(report.complete(contract, external)?)
 }
@@ -165,7 +165,7 @@ where
             entries,
             certificates,
             contract,
-            |e, c| self.check_certificate(e, c, policy),
+            |_, e, c| self.check_certificate(e, c, policy),
             |byte| self.fixed(byte).is_none(),
         )
     }
@@ -204,7 +204,7 @@ where
             entries,
             certificates,
             contract,
-            |e, c| self.check_certificate(e, c),
+            |_, e, c| self.check_certificate(e, c),
             |byte| self.external(byte),
         )
     }

@@ -7,24 +7,31 @@ use super::{
 use crate::memory::strings::{Direction, StringAnalysis, StringProfile};
 use v30::{AnalysisPoint, Location};
 
+mod certificates;
+
 type StringEntries<S, E> = Result<EntryReport<S, StringAnalysis<S>>, EntryErrors<E>>;
 
 // Keep the direction with its own declaration. Only copy the descriptors
 // needed by the common entry checker, never their register slices.
-fn check_entries<S: StringProfile, E>(
-    count: usize,
-    entries: &[(ImageEntry<'_, S>, Option<Direction>)],
-    verify: impl Fn(&ImageEntry<'_, S>, Option<Direction>) -> Result<StringAnalysis<S>, E>,
-) -> StringEntries<S, E> {
-    let starts = entries
+fn starts<'a, S: StringProfile>(
+    entries: &[(ImageEntry<'a, S>, Option<Direction>)],
+) -> Vec<ImageEntry<'a, S>> {
+    entries
         .iter()
         .map(|(e, _)| ImageEntry {
             point: e.point,
             locations: e.locations,
             inputs: e.inputs,
         })
-        .collect::<Vec<_>>();
-    EntryReport::check(count, &starts, |i, e| verify(e, entries[i].1))
+        .collect()
+}
+
+fn check_entries<S: StringProfile, E>(
+    count: usize,
+    entries: &[(ImageEntry<'_, S>, Option<Direction>)],
+    verify: impl Fn(&ImageEntry<'_, S>, Option<Direction>) -> Result<StringAnalysis<S>, E>,
+) -> StringEntries<S, E> {
+    EntryReport::check(count, &starts(entries), |i, e| verify(e, entries[i].1))
 }
 
 impl<S: StringProfile> PreparedImage<'_, S> {

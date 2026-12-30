@@ -15,7 +15,7 @@
 //! confirm destination-first reads for repeated CMPS.
 
 mod graph;
-pub use graph::{Direction, StringAnalysis, StringProfile};
+pub use graph::{Direction, StringAnalysis, StringCertificate, StringProfile, StringState};
 mod inputs;
 use inputs::{is_repeat, plan};
 mod trace;

@@ -87,6 +87,7 @@ import Proofs.SlotFacts
 import Proofs.StackEffects
 import Proofs.StackStorage
 import Proofs.StoreProfiles
+import Proofs.StringCertificates
 import Proofs.StringFlags
 import Proofs.StringPaths
 import Proofs.SuperHEffects

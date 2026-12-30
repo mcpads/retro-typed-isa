@@ -11,6 +11,8 @@ use crate::{
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use typed_isa_core::AccessKind;
 use v30::{AnalysisPoint, CodeLocation, Instruction as I, Location as L};
+mod certificate;
+pub use certificate::{StringCertificate, StringState};
 mod transfer;
 use transfer::{Status, Transfer, directions};
 
@@ -148,7 +150,12 @@ impl<S: StringProfile> RegisterAnalysis<S> {
             } else {
                 None
             };
-            let taken = step.decision(&mut points[i].branches);
+            let taken = step.decision();
+            if let Some(direction) = taken {
+                points[i].branches[usize::from(direction)] = true;
+            } else {
+                points[i].branches = [true; 2];
+            }
             step.propagate(repeat, |out, next| {
                 points[i].after.entry(out).or_default().add(next.clone());
                 for &dest in graph.successors(i).expect("structural point") {

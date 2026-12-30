@@ -22,9 +22,9 @@ pub(super) fn directions(known: Option<Direction>) -> impl Iterator<Item = Direc
 // inventory. Preserve known comparison outcomes together with their count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Status {
-    dir: Direction,
-    zero: Option<bool>,
-    carry: Option<bool>,
+    pub(super) dir: Direction,
+    pub(super) zero: Option<bool>,
+    pub(super) carry: Option<bool>,
 }
 
 impl Status {
@@ -36,7 +36,7 @@ impl Status {
         }
     }
 
-    fn flag(self, l: &L) -> Option<u32> {
+    pub(super) fn flag(self, l: &L) -> Option<u32> {
         match l {
             L::Flag(Flag::Direction) => Some(u32::from(self.dir == Direction::Backward)),
             L::Flag(Flag::Zero) => self.zero.map(u32::from),
@@ -107,7 +107,7 @@ fn counter(cx: u16, l: &L) -> Option<u32> {
     }))
 }
 
-fn project(end: Exit, l: &L) -> Option<u32> {
+pub(super) fn project(end: Exit, l: &L) -> Option<u32> {
     match l {
         L::Register16(W::SI) => end.si.map(u32::from),
         L::Register16(W::DI) => end.di.map(u32::from),
@@ -152,18 +152,12 @@ impl<S: StringProfile> Transfer<'_, S> {
             .or_else(|| self.row[self.locations.iter().position(|r| r == l)?])
     }
 
-    pub(super) fn decision(&self, branches: &mut [bool; 2]) -> Option<bool> {
+    pub(super) fn decision(&self) -> Option<bool> {
         let op = bare(S::as_series(self.instruction));
         if !matches!(op, I::Jcc { .. } | I::Loop { .. }) {
             return None;
         }
-        let taken = self.status.branch(op, word(W::CX, |l| self.read(l)));
-        if let Some(direction) = taken {
-            branches[usize::from(direction)] = true;
-        } else {
-            *branches = [true; 2];
-        }
-        taken
+        self.status.branch(op, word(W::CX, |l| self.read(l)))
     }
 
     pub(super) fn follows(&self, taken: Option<bool>, dest: CodeLocation) -> bool {
@@ -180,7 +174,7 @@ impl<S: StringProfile> Transfer<'_, S> {
         direct == sequential || direct == take
     }
 
-    fn scalar(&self, mut emit: impl FnMut(Status, Row)) {
+    pub(super) fn scalar(&self, mut emit: impl FnMut(Status, Row)) {
         let op = bare(S::as_series(self.instruction));
         let read = |l: &L| self.read(l);
         let writes = |flag| self.facts.may_write::<S>(&L::Flag(flag));

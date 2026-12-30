@@ -231,6 +231,10 @@ name = "checked_v30_strings"
 required-features = ["v30"]
 
 [[example]]
+name = "checked_v30_string_certificate"
+required-features = ["v30"]
+
+[[example]]
 name = "checked_v30_string_graph"
 required-features = ["v30"]
 
@@ -608,6 +612,10 @@ required-features = ["v30"]
 
 [[test]]
 name = "v30_strings"
+required-features = ["v30"]
+
+[[test]]
+name = "v30_string_certificates"
 required-features = ["v30"]
 
 [[test]]

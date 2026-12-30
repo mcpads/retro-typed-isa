@@ -12,15 +12,20 @@ no authority to choose the inputs or grant an access.
 | `analysis.guarded().certificate()` | `cert.check(&analysis, &policy)?` | [ARM conditional store](../crates/program-analysis/examples/checked_guarded.rs) |
 | `repeats.certificate()` | `cert.check(repeats.ordinary(), &policy)?` | [Z80 copy and final store](../crates/program-analysis/examples/checked_repeat.rs) |
 | `let r = analysis.with_guarded_repeats()?;` then `r.certificate()` | `cert.check(r.ordinary(), &policy)?` | [Z80 early search exit](../crates/program-analysis/examples/checked_guarded_repeat.rs) |
+| `let s = analysis.with_strings(direction)?;` then `s.certificate()` | `cert.check(s.ordinary(), direction, &policy)?` | [V30 copy across an offset wrap](../crates/program-analysis/examples/checked_v30_string_certificate.rs) |
 | `verify_calls(&routines)?.certificate()` | `cert.check(&routines)?` returns checked `StackBounds` | [Z80 nested call](../crates/program-analysis/examples/checked_nested.rs) |
 
-The three graph checks use logical permissions. They derive local
+The four graph checks use logical permissions. They derive local
 obligations from the structural graph and the proposed arrivals without
 running the specialized solver. The [guarded](../reference/analysis/guarded.md#check-the-arrival-states-independently),
 [repeat](../reference/analysis/repeats.md#check-a-proposed-invariant)
 and [guarded repeat](../reference/analysis/guarded-repeats.md) formats
 permit conservative supersets. The [call checker](../reference/analysis/frames.md#check-a-proposed-bound)
 requires an exact structural maximum, including the cost of every suspended call.
+
+For [V30 and V30MZ](../reference/analysis/segmented-strings.md#arrival-certificates)
+pass the trusted direction separately to `check_string_certificate` or
+`check_string_certified_complete`. A proposal cannot restrict an unknown DF.
 
 For HuC6280, [page certificates](banked-memory.md#blocks-and-page-certificates)
 are checked directly against a prepared image, independent entry values,
