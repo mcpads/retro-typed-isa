@@ -15,3 +15,4 @@ def main : IO Unit := do
   wordWrites
   callStorage
   callAliases
+  storeProfiles

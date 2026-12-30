@@ -519,3 +519,6 @@ fn merge_store_lanes() {
         selected(0) || selected(1) || selected(2) || selected(3)
     );
 }
+
+#[cfg(kani)]
+mod proofs;

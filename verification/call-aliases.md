@@ -37,3 +37,27 @@ A loop that enlarges the store's upper bound tests whether a later
 observation can be lost. Kani compares [word merge lanes](../crates/program-analysis/src/calls/architecture.rs)
 with the selected bytes and [overlapping observations](../crates/program-analysis/src/calls/aliases.rs)
 with membership in the union for an arbitrary probe.
+
+## Stores in SuperH and Allegrex slots
+
+[StoreProfiles](lean/Proofs/StoreProfiles.lean) defines the individual
+bytes selected by a decoded store. A pre-decrement ends below the old
+register. A paired FMOV covers two words. Little-endian SWL and SWR select
+opposite sides of the aligned word. The sources are the
+[SH-2 instruction descriptions](https://www.renesas.com/en/document/mas/sh-1sh-2sh-dsp-software-manual#page=212),
+[SH-4 FMOV](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=305)
+and [MIPS32 volume II, pp. 211–214](https://courses.cs.washington.edu/courses/cse378/resources/mips32v2.pdf#page=219).
+
+The [input model](lean/ContractInputs/StoreProfiles.lean) connects that
+relation to the graph and protection rule. The [Rust comparison](compare/contracts/store_profiles.rs)
+takes 8 SH-2 forms, 10/10/10/8 SH-4 forms in PR/SZ order 00/01/10/11
+and 11 Allegrex forms. PR=SZ=1 excludes floating transfers. Each form
+appears in a return slot, in a callee, in a call slot and in a detached
+function. For each of the 228 rows, compare the owner, PC and byte range
+when present. Redirect each of 26 byte positions in six ways, including
+an unmapped byte and an equal offset in another space. Of 35,568 storage
+checks, 2,366 fail. The other space never conflicts.
+
+The fixture assumes aligned arguments and normal completion in the
+declared banks. It examines address and ownership. It does not establish
+register payloads, binary decoding or behavior on a hardware exception.

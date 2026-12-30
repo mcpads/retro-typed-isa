@@ -1,7 +1,7 @@
 # Symbolic checks of register and write contracts
 
 Run `verification/check.sh kani contracts` after [setup](README.md#run-the-checks).
-The command runs 33 harnesses in `program-analysis` with default profiles,
+The command runs 37 harnesses in `program-analysis` with default profiles,
 then three in `expected-write`. These checks exercise Rust implementation
 functions. The [Lean comparisons](contracts.md) cover separate end-to-end
 examples. Each bound below is part of the corresponding claim.
@@ -27,6 +27,11 @@ examples. Each bound below is part of the corresponding claim.
 
 - [Store aliases](call-aliases.md) checks word merge lanes and union
   membership for two observations at a store site.
+- [Index and lane checks](../crates/program-analysis/src/calls/architecture/proofs.rs)
+  exercise a byte from any two bounded u32 addends, including a wrapped
+  sum, SH-2 and SH-4 pre-decrement from an arbitrary base and both Allegrex
+  partial-word stores. The indexed check requires containment. A wrapping
+  interval may widen to the whole space.
 See [stack and word contracts](call-obligations.md#symbolic-rust-checks)
 for repeated calls, stack reservations, overlapping word grants and the
 SH-4 callback predicate.

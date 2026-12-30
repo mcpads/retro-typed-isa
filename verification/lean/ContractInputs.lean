@@ -9,3 +9,4 @@ import ContractInputs.CallLimits
 import ContractInputs.WordWrites
 import ContractInputs.CallStorage
 import ContractInputs.CallAliases
+import ContractInputs.StoreProfiles

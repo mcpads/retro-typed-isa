@@ -11,6 +11,7 @@ mod registers;
 mod routes;
 #[path = "../rows.rs"]
 mod rows;
+mod store_profiles;
 mod word_writes;
 use rows::Rows;
 
@@ -28,5 +29,6 @@ fn main() {
     word_writes::compare(&mut rows);
     call_storage::compare(&mut rows);
     call_aliases::compare(&mut rows);
+    store_profiles::compare(&mut rows);
     rows.finish("contract");
 }
