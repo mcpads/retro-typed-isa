@@ -41,7 +41,7 @@ where
         Route {
             flags: S::next_flags(ins, &item.point, &item.semantics, flags, incoming),
             taken: if conditional {
-                S::branch(ins, flags, incoming)
+                S::branch_at(ins, &item.point, flags, incoming)
             } else {
                 None
             },

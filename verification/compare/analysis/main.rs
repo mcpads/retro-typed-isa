@@ -46,6 +46,7 @@ mod string_certificates;
 mod string_flags;
 mod string_paths;
 mod thumb_evidence;
+mod tlcs_guards;
 mod tlcs_operands;
 mod transfers;
 mod v810_guards;
@@ -113,6 +114,7 @@ fn main() {
     i386_guards::compare(&mut rows);
     nec_guards::compare(&mut rows);
     v810_guards::compare(&mut rows);
+    tlcs_guards::compare(&mut rows);
     rows.finish("analysis");
 }
 

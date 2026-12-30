@@ -15,7 +15,7 @@ comparisons exercise the collections and graph traversal.
 ## Profiles
 
 The [17 operand harnesses](operand-profiles.md#symbolic-domains) and
-[branch checks](branch-conditions.md) use only
+15 [branch checks](branch-conditions.md) use only
 `i386`, `powerpc-gekko-750cl`, `r5900`, `tlcs900h`, `v810` and `vr4300`.
 
 ## Analysis
@@ -25,6 +25,7 @@ The [ten segment and page harnesses](banked-memory.md) use `v30mz` and
 register widths, page selection and a two-predecessor fetch.
 Five more cover [HuC6280 block and certificate rules](page-transfers.md).
 Seven cover [V30 string addresses, outcomes, branches and row inclusion](segmented-strings.md#symbolic-rust-checks).
+Three cover [NEC Jcc, counters and byte arithmetic](branch-conditions.md#v30-and-v30mz).
 
 See [guarded paths](guarded-paths.md) for status masks, SH slot selection and ARM carry-dependent addresses.
 See [Thumb branches and ARM arithmetic](arm-results.md#symbolic-rust-checks) for four harnesses and the restricted long multiplier domain.

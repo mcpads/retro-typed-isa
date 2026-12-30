@@ -50,3 +50,4 @@ import AnalysisInputs.WideBranches
 import AnalysisInputs.I386Guards
 import AnalysisInputs.NecGuards
 import AnalysisInputs.V810Guards
+import AnalysisInputs.TlcsGuards

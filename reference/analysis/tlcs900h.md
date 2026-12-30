@@ -56,6 +56,29 @@ all its inputs and an unambiguous write. Ordinary loads from memory leave
 the loaded value unknown. Use `before` and `after` for a single constant
 and `values_before` or `values_after` for bounded alternatives.
 
+## Conditional paths
+
+Call [`analysis.guarded()`](guarded.md) for JR, JRL, JP and DJNZ.
+SCC stores 0 or 1 in the selected byte or word. The condition uses
+[the current S, Z, C and P/V](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=5).
+You can bind `Location::CarryFlag` to 0 or 1 in addition to the long
+register inputs. The four bits cannot recover F or SR. POP F can replace
+all four. The guard for DJNZ uses the selected byte or word at the
+instruction's RFP. Unknown banks can leave both branches possible.
+
+Register comparisons, arithmetic with known operands, logical operations
+and carry instructions can determine subsequent conditions. A byte or
+word logical result supplies even parity over its entire width. Both
+values of [P/V on a long](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00123.pdf?did=7763&prodName=TMP95C061BDFG#page=39)
+remain possible. ZCF copies the complement of Z to C.
+
+For a conditional CALL or RET, `executes(i)` describes the selected
+transfer. A miss preserves XSP and has no stack operand. An unknown
+condition still requires permission for a possible four-byte access.
+An opaque exit remains a boundary, even when its stack access is ruled
+out. Check structural coverage separately before relying on the result
+for a whole image. See [worked verification cases](../../verification/branch-conditions.md#tlcs-900h).
+
 ## Addresses and effects
 
 `memory_operands` retains the source, direction and occurrence of each

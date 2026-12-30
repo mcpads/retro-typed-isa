@@ -209,7 +209,7 @@ impl GuardedCertificate {
             let get = |l: &S::Location| S::flag_value(row.flags, l).or_else(|| read(l));
             let out = S::next_flags(ins, &items[i].point, &items[i].semantics, row.flags, get);
             let taken = if conditional {
-                S::branch(ins, row.flags, get)
+                S::branch_at(ins, &items[i].point, row.flags, get)
             } else {
                 None
             };

@@ -130,3 +130,28 @@ use PSW bit positions, widened subtraction and an extra shift bit.
 Temporary changes to PSW layout, LE, CMP order, immediate extension, SETF
 and store width failed the comparison. Changing the model's carry source,
 retaining the ignored bit or omitting the final byte broke theorems.
+
+## TLCS-900/H
+
+[Toshiba CPU900H-44, -61/62 and -77](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=5)
+give the predicates, CP order and DJNZ. [JR and JRL](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00121.pdf?did=7761&prodName=TMP95C061BDFG#page=5)
+test the incoming flags. [SCC, XOR and ZCF](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00123.pdf?did=7763&prodName=TMP95C061BDFG#page=24)
+determine the materialized value, parity and inverted zero input to carry.
+The [model](lean/Proofs/TlcsGuards.lean) proves comparison order, upper
+register preservation, counter wrap and the two possible long parity
+outcomes. [Three symbolic checks](../crates/program-analysis/src/guarded/tlcs900h/proofs.rs)
+cover condition fields, parity and the previous bank's counter.
+
+The [816 cases](lean/AnalysisInputs/TlcsGuards.lean) include 768 CP,
+SCC and relative branch combinations, 22 XOR results, 20 DJNZ examples
+and six conditional CALL or RET operations crossing the 24-bit bus end.
+The [receiver](compare/analysis/tlcs_guards.rs) uses an initial RFP of 3,
+both long and short branches and a bank change to 0.
+[Additional tests](../crates/program-analysis/tests/tlcs900h/guards.rs)
+include JP, unknown banks, POP F and incoming carry contracts.
+
+Swapping CP operands, inverting SCC, using low-byte parity, fixing long
+parity, selecting the current bank, testing the old count, copying Z
+directly or omitting the low bus span each failed in a temporary copy.
+The Lean checks rejected a saturating counter, a single long parity
+outcome and a non-inverting ZCF.

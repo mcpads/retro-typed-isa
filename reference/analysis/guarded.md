@@ -13,20 +13,36 @@ and coverage. A graph index is distinct from the original input index.
 | Query | Result |
 | --- | --- |
 | `reachable(i)` | A possible arrival. A skipped ARM instruction still has an arrival. Invalid indices return false. |
-| `flags_before(i)` | Possible assignments as a bit mask. Bit number is T for SH or 8N + 4Z + 2C + V for ARM, Thumb, MOS, HuC6280 and MC68000. [V810](v810.md#conditional-paths) uses S and OV for N and V. Z80 uses S and P/V for N and V. SM83 uses 4Z + 2C. All MIPS profiles use bit 0 for the single integer state. [PowerPC](powerpc.md#branch-conditions) uses the CR0 nibble. Zero means unreachable. None means an invalid index. |
-| `assignments_before(i)` | Complete 32-bit mask. [80386](i386.md#conditional-paths), V30 and V30MZ use `16*PF + 8*SF + 4*ZF + 2*CF + OF`. For profiles with separate parity, `flags_before(i)` combines both parity choices. |
+| `flags_before(i)` | A 16-bit mask of possible [assignments](#assignment-numbers). It combines both parity choices on profiles with a separate parity bit. Zero means unreachable. None means an invalid index. |
+| `assignments_before(i)` | The full mask as a `u32`. Bit number `k` denotes assignment `k`. |
 | `executes(i)` | Whether all arrivals execute or all skip. None for mixed, unreachable or invalid inputs. |
-| `branch_taken(i)` | Shared direction of a supported conditional direct branch. Includes conditional MIPS links. None for disagreement, a slot or a missing decision. |
+| `branch_taken(i)` | Shared direction of a supported conditional branch, including conditional MIPS links. A direction alone supplies no target or continuation. None for disagreement, a slot or a missing decision. |
 | `values_before(i, &location)`, `values_after(i, &location)` | Sorted values for an explicitly tracked location. None if unavailable or beyond the finite limit. |
 | `memory_cases(i)` | One operand list per distinct executing alternative. An empty outer list means no execution. An empty inner list means no operands. Unresolved accesses retain their errors. |
 | `verify_memory(&policy)` | Check every executing alternative. Errors identify the original input and operand. |
+
+## Assignment numbers
+
+The number also identifies a row in a [certificate](#check-the-arrival-states-independently).
+A number of zero is a possible assignment. Its singleton mask is 1.
+
+| Profiles | Assignment number |
+| --- | --- |
+| ARM, Thumb, RP2A03, W65C816, HuC6280, MC68000 | `8*N + 4*Z + 2*C + V` |
+| [V810](v810.md#conditional-paths) | `8*S + 4*Z + 2*CY + OV` |
+| Z80 and [TLCS-900/H](tlcs900h.md#conditional-paths) | `8*S + 4*Z + 2*C + PV`, where PV is the shared parity or overflow flag |
+| [80386](i386.md#conditional-paths), V30 and V30MZ | `16*PF + 8*SF + 4*ZF + 2*CF + OF` |
+| SM83 | `4*Z + 2*C` |
+| SH-2 and SH-4 | T |
+| [Gekko and 750CL](powerpc.md#branch-conditions) | CR0, with LT, GT, EQ and SO from high to low |
+| MIPS profiles | 0 for the integer state |
 
 ## Propagation
 
 Use physical locations selected at the entry. Supply all source registers
 needed by a comparison. The analysis follows the incoming flags even when
-they are omitted from the location list. It seeds every flag assignment
-and the independent entry constants, then joins revisits by assignment.
+they are omitted from the location list. It seeds assignments consistent with
+explicit entry constants, then joins revisits by assignment.
 A producer may split a bounded set of register values again. When a
 product exceeds [the limit](registers.md#finite-alternatives), fall back
 to the unsplit transfer. Unknown producers forget flags they may replace.

@@ -17,6 +17,7 @@ mod entries;
     feature = "i386",
     feature = "v30",
     feature = "v810",
+    feature = "tlcs900h",
     feature = "allegrex",
     feature = "arm7tdmi",
     feature = "psx-r3000a",

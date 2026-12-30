@@ -15,7 +15,12 @@ use crate::{MAX_ALTERNATIVES, RegisterAnalysis, Tracked, Value, memory::MemoryPr
 use std::{collections::VecDeque, hash::Hash};
 use typed_isa_core::{DirectControlKind, LocatedPoint};
 
-#[cfg(any(feature = "i386", feature = "v30", feature = "v810"))]
+#[cfg(any(
+    feature = "i386",
+    feature = "v30",
+    feature = "v810",
+    feature = "tlcs900h"
+))]
 mod alu;
 #[cfg(feature = "arm7tdmi")]
 mod arm;
@@ -23,6 +28,8 @@ mod certificate;
 mod edge;
 #[cfg(feature = "i386")]
 mod i386;
+#[cfg(feature = "tlcs900h")]
+mod tlcs900h;
 #[cfg(feature = "v30")]
 mod v30;
 #[cfg(feature = "v810")]
@@ -45,6 +52,7 @@ mod powerpc;
 #[cfg(feature = "sm83")]
 mod sm83;
 #[cfg(any(
+    feature = "tlcs900h",
     feature = "v810",
     feature = "v30",
     feature = "i386",
@@ -320,7 +328,8 @@ where
 
     /// Bitset of possible incoming assignments, including backedges.
     /// ARM, Thumb, MC68000, MOS and HuC6280 use bit `8*N + 4*Z + 2*C + V`. SuperH uses
-    /// bit `T`. V810 uses S and OV for N and V. Z80 uses S and P/V for N and V. SM83 uses
+    /// bit `T`. V810 uses S and OV in place of N and V. Z80 and TLCS-900/H
+    /// use S and P/V in the same positions. SM83 uses
     /// only Z and C in the same positions. MIPS profiles use bit zero
     /// for the single integer state, with no implied coprocessor flags.
     /// Gekko and 750CL use CR0 in LT, GT, EQ, SO order (weights 8, 4, 2, 1).

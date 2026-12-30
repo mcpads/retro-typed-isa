@@ -9,7 +9,7 @@ use ::tlcs900h::{
 };
 mod transfer;
 mod view;
-use view::{SP, View};
+pub(crate) use view::{SP, View};
 
 type Value = Option<u32>;
 pub(crate) const LAST_BYTE: u32 = 0xff_ffff;
@@ -33,8 +33,8 @@ impl RegisterProfile for Tlcs900H {
             )
     }
 
-    fn accepts_input(entry: &AnalysisPoint, l: &L, _: u32) -> bool {
-        View::input(entry.current_bank, l)
+    fn accepts_input(entry: &AnalysisPoint, l: &L, n: u32) -> bool {
+        View::input(entry.current_bank, l) || (*l == L::CarryFlag && n <= 1)
     }
 
     fn constant(ins: &I, at: &AnalysisPoint, l: &L, read: impl Fn(&L) -> Value) -> Value {

@@ -56,6 +56,16 @@ pub trait Guard: MemoryProfile {
         Self::taken(ins, flags)
     }
 
+    // A relative register name can depend on the bank at this point.
+    fn branch_at(
+        ins: &Self::Instruction,
+        _point: &Self::AnalysisPoint,
+        flags: u8,
+        read: impl Fn(&Self::Location) -> Option<u32>,
+    ) -> Option<bool> {
+        Self::branch(ins, flags, read)
+    }
+
     fn next_flags(
         ins: &Self::Instruction,
         point: &Self::AnalysisPoint,

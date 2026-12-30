@@ -56,3 +56,4 @@ def main : IO Unit := do
   I386Guards.cases
   NecGuards.cases
   V810Guards.cases
+  TlcsGuards.cases

@@ -2,6 +2,10 @@
 
 [Guarded API](../reference/analysis/guarded.md) · [Structural slot checks](paths.md) · [Independent checker](guard-certificates.md)
 
+All 31 register profiles across the 20 CPU crates implement `GuardedProfile`.
+Each row describes the supported conditions. Opaque exits and unresolved
+operands keep the limits of the underlying graph and memory profile.
+
 | Profiles in program-analysis | Available checks |
 | --- | --- |
 | ARM7TDMI and ARM946E-S, each in ARM and Thumb state | Conditional register and memory facts, insertion checks and certificates. See [ARM results](arm-results.md). |
@@ -13,7 +17,7 @@
 | VR4300 FR=0 and FR=1, R5900 | [Doubleword integer predicates](branch-conditions.md#vr4300-and-r5900) and delayed links. Both coprocessor outcomes remain possible. |
 | 80386 Code16 and Code32 | [Jcc, SETcc and count branches](../reference/analysis/i386.md#conditional-paths). Supply the current segment caches for linear operands and images. |
 | V810 | [PSW and Bcond](../reference/analysis/v810.md#conditional-paths), both forms of SETF, and memory grants on the selected paths. |
-| TLCS-900/H | [Register views, memory and images](operand-profiles.md). No generic `guarded()` for this profile. |
+| TLCS-900/H | [SCC, JR, JRL, JP, DJNZ and conditional stack accesses](../reference/analysis/tlcs900h.md#conditional-paths). RFP comes from the placed instruction. |
 
 Z80 and W65C816 also support [whole repeats with control flags](guarded-repeats.md).
 Each proof and comparison covers its specified observations only.

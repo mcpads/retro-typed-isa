@@ -12,18 +12,18 @@ use ::tlcs900h::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct View {
+pub(crate) struct View {
     code: u8,
     size: Size,
 }
 
-pub(super) const SP: View = View {
+pub(crate) const SP: View = View {
     code: 0xfc,
     size: Long,
 };
 
 impl View {
-    pub(super) fn fixed(l: &L) -> Option<Self> {
+    pub(crate) fn fixed(l: &L) -> Option<Self> {
         match *l {
             L::Register(Current {
                 bank,
@@ -36,7 +36,7 @@ impl View {
         }
     }
 
-    pub(super) fn current(bank: CurrentBank, r: CurrentRegister, size: Size) -> Option<Self> {
+    pub(crate) fn current(bank: CurrentBank, r: CurrentRegister, size: Size) -> Option<Self> {
         let index = r.index();
         let offset = match size {
             Byte => 4 * (index / 2) + (1 - index % 2),
@@ -64,7 +64,7 @@ impl View {
         Some(Self { code, size })
     }
 
-    pub(super) fn selected(bank: CurrentBank, r: Encoding, size: Size) -> Option<Self> {
+    pub(crate) fn selected(bank: CurrentBank, r: Encoding, size: Size) -> Option<Self> {
         match r {
             Encoding::Current(r) => Self::current(bank, r, size),
             Encoding::Extended(r) => Self::extended(bank, r, size),
@@ -102,7 +102,7 @@ impl View {
         Self::current(bank, r, size).map_or(self.code < 0x40, |v| self.same_parent(v))
     }
 
-    pub(super) fn mask(self) -> u32 {
+    pub(crate) fn mask(self) -> u32 {
         match self.size {
             Byte => 0xff,
             Word => 0xffff,
@@ -151,7 +151,7 @@ impl View {
         }
     }
 
-    pub(super) fn read(self, read: &impl Fn(&L) -> Option<u32>) -> Option<u32> {
+    pub(crate) fn read(self, read: &impl Fn(&L) -> Option<u32>) -> Option<u32> {
         if let Some(n) = self.exact(read) {
             return (n <= self.mask()).then_some(n);
         }
@@ -173,7 +173,7 @@ impl View {
 
     // Natural alignment makes overlapping views nested. A narrow write
     // still needs the incoming bits of every untouched byte.
-    pub(super) fn merge(
+    pub(crate) fn merge(
         self,
         write: Self,
         value: u32,

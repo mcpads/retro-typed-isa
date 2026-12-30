@@ -677,3 +677,6 @@ fn a_join_requires_permission_for_both_possible_store_addresses() {
         })
     );
 }
+
+#[path = "tlcs900h/guards.rs"]
+mod guards;
