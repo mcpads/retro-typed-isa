@@ -77,24 +77,48 @@ fn guarded_delayed_branch_paths() {
     feature = "rp2a03",
     feature = "w65c816",
     feature = "sh2",
-    feature = "sh4"
+    feature = "sh4",
+    feature = "v30",
+    feature = "i386"
 ))]
 #[kani::proof]
-#[kani::unwind(18)]
+#[kani::unwind(34)]
 fn guarded_partial_status_membership() {
-    // Each retained bit imposes one independent equality on a candidate.
-    let sh: bool = kani::any();
-    let retained = kani::any::<u8>() & if sh { 1 } else { 15 };
-    let value: u8 = kani::any();
-    let candidate = kani::any::<u8>() & 15;
-    let compatible = |bit: u8| retained & bit == 0 || candidate & bit == value & bit;
-    let expected = if sh {
-        candidate < 2 && compatible(1)
-    } else {
-        compatible(8) && compatible(4) && compatible(2) && compatible(1)
+    // State the permitted assignments by the independent bits in each
+    // profile, then require equality only at retained positions.
+    let candidate = kani::any::<u8>() & 31;
+    let (domain, allowed) = match kani::any::<u8>() {
+        0 => (0x1, candidate == 0),                      // MIPS
+        1 => (0x3, candidate < 2),                       // SH T
+        2 => (0x55, matches!(candidate, 0 | 2 | 4 | 6)), // SM83 Z and C
+        3 => (0xffff, candidate < 16),
+        _ => (u32::MAX, true), // including separate parity
     };
-    let set = super::status::matching(if sh { 3 } else { 65535 }, retained, retained & value);
+    let retained = kani::any::<u8>() & 31;
+    let value: u8 = kani::any();
+    let compatible = |bit: u8| retained & bit == 0 || candidate & bit == value & bit;
+    let expected = allowed
+        && compatible(16)
+        && compatible(8)
+        && compatible(4)
+        && compatible(2)
+        && compatible(1);
+    let set = super::status::matching(domain, retained, retained & value);
     assert_eq!(set & (1 << candidate) != 0, expected);
+}
+
+#[kani::proof]
+fn parity_projection() {
+    // Arbitrary sets include the empty set, the top bit by itself,
+    // and unions of states which differ in parity alone.
+    let set: u32 = kani::any();
+    let index = kani::any::<u8>() % 16;
+    let present = |i| set & (1u32 << i) != 0;
+    let projected = super::without_parity(set);
+    assert_eq!(
+        projected & (1 << index) != 0,
+        present(index) || present(index + 16)
+    );
 }
 
 // A concrete execution is either a transfer (with an opaque destination

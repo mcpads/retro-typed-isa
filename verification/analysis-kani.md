@@ -27,7 +27,16 @@ Five more cover [HuC6280 block and certificate rules](page-transfers.md).
 Seven cover [V30 string addresses, outcomes, branches and row inclusion](segmented-strings.md#symbolic-rust-checks).
 Three cover [NEC Jcc, counters and byte arithmetic](branch-conditions.md#v30-and-v30mz).
 
-See [guarded paths](guarded-paths.md) for status masks, SH slot selection and ARM carry-dependent addresses.
+[Entry masks](../crates/program-analysis/src/guarded/proofs.rs) cover
+all five [assignment domains](guarded-coverage.md#entry-assignments).
+For any retained subset of the five bits, compare a candidate with
+the individual field requirements. A second check covers arbitrary
+32-bit sets and each of the 16 positions of the compatibility query.
+In a temporary build, ignoring parity in the retained bits and
+discarding the upper half of the set each produced a counterexample.
+Both checks succeeded again with those changes removed.
+
+See [guarded paths](guarded-paths.md) for SH slot selection and ARM carry-dependent addresses.
 See [Thumb branches and ARM arithmetic](arm-results.md#symbolic-rust-checks) for four harnesses and the restricted long multiplier domain.
 See [MIPS guards](mips-guards.md#symbolic-rust-checks) for predicates, slots, links and delayed destinations.
 See [guarded repeats](guarded-repeats.md#symbolic-rust-checks) for exit flags and certificate widths.

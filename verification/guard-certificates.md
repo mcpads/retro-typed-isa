@@ -13,6 +13,8 @@ A link to the same address still has an opaque calling arm.
 
 ## Challenges specified from the instruction sequences
 
+* [All 31 profiles](guarded-coverage.md#entry-assignments) use externally
+  supplied arrivals. Remove the highest key only at the successor.
 * [Thumb MULS and BCS](arm-results.md) require both carry outcomes on
   ARM7TDMI. A proposal omitting the store may pass on ARM946E-S when
   the preceding comparison sets C.

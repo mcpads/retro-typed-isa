@@ -14,6 +14,7 @@ mod entry_checks;
 mod flow;
 mod graph_certificates;
 mod guard_certificates;
+mod guard_domains;
 mod guarded_image;
 mod guarded_pages;
 mod guarded_paths;
@@ -115,6 +116,7 @@ fn main() {
     nec_guards::compare(&mut rows);
     v810_guards::compare(&mut rows);
     tlcs_guards::compare(&mut rows);
+    guard_domains::compare(&mut rows);
     rows.finish("analysis");
 }
 

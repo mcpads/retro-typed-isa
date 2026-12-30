@@ -57,3 +57,4 @@ def main : IO Unit := do
   NecGuards.cases
   V810Guards.cases
   TlcsGuards.cases
+  GuardDomains.cases

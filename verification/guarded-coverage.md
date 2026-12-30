@@ -22,6 +22,37 @@ operands keep the limits of the underlying graph and memory profile.
 Z80 and W65C816 also support [whole repeats with control flags](guarded-repeats.md).
 Each proof and comparison covers its specified observations only.
 
+## Entry assignments
+
+Run `verification/check.sh analysis`. The [profile list](lean/AnalysisInputs/GuardDomains.lean)
+uses the public `PROFILE_ID` strings. Each case places two ordinary
+instructions that preserve the condition fields. There are no incoming
+register constants, declared memory grants or slot decisions.
+
+| Independently variable fields | Profiles | Assignments per entry | Total |
+| --- | ---: | ---: | ---: |
+| None, MIPS integer state | 5 | 1 | 5 |
+| SH T | 5 | 2 | 10 |
+| SM83 Z and C | 1 | 4 | 4 |
+| Four, including CR0 or a shared P/V | 16 | 16 | 256 |
+| Five, including separate parity | 4 | 32 | 128 |
+| **All** | **31** | | **403** |
+
+[Lean](lean/Proofs/GuardDomains.lean) constructs the assignments from
+independent bits, proves distinctness and bounds, and proves that
+forgetting separate parity accepts exactly either choice of that bit.
+The [Rust receiver](compare/analysis/guard_domains.rs) builds a complete
+certificate from those assignments, independently checks the solver's
+table, then drops the highest key from the second instruction. The
+checker must accept the first proposal and reject the second on every
+profile. These cases measure entry and successor coverage. They say
+nothing about the proportion of opcodes with precise flag results.
+
+In temporary copies, restricting just the solver or just the checker
+to the low 16 entry keys failed the comparison. So did returning only
+the upper half in the compatibility query. Giving both SM83 flags
+the same weight or projecting modulo eight broke the Lean proofs.
+
 ## Allegrex and a store in a taken-only slot
 
 Place `50800001 aca80000 00000000` at 0, 4, 8 with inactive VFPU

@@ -284,6 +284,12 @@ where
     }
 }
 
+// The original 16-bit API reports whether either parity is possible.
+// Keep the full key for propagation and for certificate inclusion.
+fn without_parity(mask: u32) -> u16 {
+    (mask | (mask >> 16)) as u16
+}
+
 pub(crate) fn assignments(mut set: u32) -> impl Iterator<Item = u8> {
     std::iter::from_fn(move || {
         if set == 0 {
@@ -338,8 +344,7 @@ where
     /// here. Use [Self::assignments_before] for all five bits.
     /// An unreachable instruction has zero bits. An invalid index has none.
     pub fn flags_before(&self, index: usize) -> Option<u16> {
-        let mask = self.assignments_before(index)?;
-        Some((mask | (mask >> 16)) as u16)
+        self.assignments_before(index).map(without_parity)
     }
 
     /// Complete incoming assignment mask. Parity has weight 16 where
