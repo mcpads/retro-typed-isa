@@ -14,7 +14,12 @@ use super::Guard;
 use crate::profiles::compare_flags;
 use typed_isa_core::ProfileSemantics;
 
-#[cfg(any(feature = "m68000", feature = "z80", feature = "sm83"))]
+#[cfg(any(
+    feature = "m68000",
+    feature = "z80",
+    feature = "sm83",
+    feature = "i386"
+))]
 pub(super) fn bit<L: PartialEq>(bits: &[(L, u8)], flags: u8, l: &L) -> Option<u32> {
     bits.iter()
         .find(|(r, _)| r == l)
@@ -28,7 +33,7 @@ pub(super) fn status<S: Guard>(
     flags: u8,
     read: impl Fn(&S::Location) -> Option<u32> + Copy,
     bits: &[(S::Location, u8)],
-) -> u16 {
+) -> u32 {
     let mut defined = 0;
     let mut ones = 0;
     for (location, bit) in bits {
@@ -47,7 +52,7 @@ pub(super) fn status<S: Guard>(
     matching(S::ENTRY, defined, ones)
 }
 
-pub(super) fn matching(domain: u16, defined: u8, ones: u8) -> u16 {
+pub(super) fn matching(domain: u32, defined: u8, ones: u8) -> u32 {
     let mut set = 0;
     for n in super::assignments(domain) {
         if n & defined == ones {
@@ -61,7 +66,7 @@ pub(super) fn matching(domain: u16, defined: u8, ones: u8) -> u16 {
 macro_rules! superh {
     ($isa:ident, $reg:ident, $test:ident, $($cpu:ident),+) => {$(
         impl Guard for $isa::$cpu {
-            const ENTRY: u16 = 0b11;
+            const ENTRY: u32 = 0b11;
 
             fn scratch_location(location: &Self::Location) -> bool {
                 // SR and FPSCR can change the banks of subsequent instructions.
@@ -83,7 +88,7 @@ macro_rules! superh {
                 facts: &ProfileSemantics<Self>,
                 flags: u8,
                 read: impl Fn(&Self::Location) -> Option<u32> + Copy,
-            ) -> u16 {
+            ) -> u32 {
                 status::<Self>(ins, point, facts, flags, read, &[($isa::Location::SrField($isa::SrField::T), 1)])
             }
         }
@@ -187,7 +192,7 @@ macro_rules! mos {
                 facts: &ProfileSemantics<Self>,
                 flags: u8,
                 read: impl Fn(&Self::Location) -> Option<u32> + Copy,
-            ) -> u16 {
+            ) -> u32 {
                 use $isa::{Location::Status, StatusLocation::*};
                 status::<Self>(ins, point, facts, flags, read, &[
                     (Status(Negative), 8),

@@ -65,7 +65,7 @@ impl GuardedRepeatState {
     }
 }
 
-fn assignments(domain: u16) -> impl Iterator<Item = u8> {
+fn assignments(domain: u32) -> impl Iterator<Item = u8> {
     (0..16).filter(move |flags| domain & (1 << flags) != 0)
 }
 
@@ -100,7 +100,7 @@ fn widened(plan: Block) -> bool {
 fn check_stops<E>(
     plan: Block,
     before: u8,
-    mut require: impl FnMut(u16, Option<Exit>) -> Result<(), E>,
+    mut require: impl FnMut(u32, Option<Exit>) -> Result<(), E>,
 ) -> Result<(), E> {
     let mut check = |length| {
         let domain = (0..16)
@@ -213,7 +213,7 @@ impl GuardedRepeatCertificate {
                     }
                     _ => None,
                 };
-                let require = |domain: u16, exit: Option<Exit>| {
+                let require = |domain: u32, exit: Option<Exit>| {
                     if domain == 0 || domain & !S::ENTRY != 0 {
                         return Err(InvalidState { input, state });
                     }

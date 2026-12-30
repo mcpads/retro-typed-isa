@@ -116,3 +116,4 @@ import Proofs.Worklist
 import Proofs.WriteTrace
 import Proofs.PowerGuards
 import Proofs.WideBranches
+import Proofs.I386Guards

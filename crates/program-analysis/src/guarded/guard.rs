@@ -5,7 +5,8 @@ use typed_isa_core::ProfileSemantics;
 // implementation. A delayed result becomes unknown after the next read.
 // Neither memory contents nor opaque resumptions are assumed.
 pub trait Guard: MemoryProfile {
-    const ENTRY: u16 = u16::MAX;
+    // A set of assignment numbers. Four flags are the default.
+    const ENTRY: u32 = u16::MAX as u32;
 
     fn flag_value(flags: u8, location: &Self::Location) -> Option<u32>;
 
@@ -61,7 +62,7 @@ pub trait Guard: MemoryProfile {
         facts: &ProfileSemantics<Self>,
         flags: u8,
         read: impl Fn(&Self::Location) -> Option<u32> + Copy,
-    ) -> u16;
+    ) -> u32;
 
     // Called only on executing paths, for locations with a possible write.
     fn written(

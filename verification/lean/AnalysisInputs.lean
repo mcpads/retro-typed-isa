@@ -47,3 +47,4 @@ import AnalysisInputs.I386Operands
 import AnalysisInputs.SegmentImage
 import AnalysisInputs.PowerGuards
 import AnalysisInputs.WideBranches
+import AnalysisInputs.I386Guards

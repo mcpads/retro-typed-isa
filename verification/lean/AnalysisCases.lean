@@ -53,3 +53,4 @@ def main : IO Unit := do
   SegmentImage.cases
   PowerGuards.cases
   WideBranches.cases
+  I386Guards.cases

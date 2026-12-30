@@ -11,7 +11,8 @@
 | HuC6280 | NZCV branch decisions and [correlated page checks](page-transfers.md#guarded-pages) for fetches, scalar operands and all five block transfers. |
 | Gekko and PowerPC 750CL | [CR0 assignments, other CR bits and CTR](../reference/analysis/powerpc.md#branch-conditions). Linked and indirect exits remain opaque. |
 | VR4300 FR=0 and FR=1, R5900 | [Doubleword integer predicates](branch-conditions.md#vr4300-and-r5900) and delayed links. Both coprocessor outcomes remain possible. |
-| V810, TLCS-900/H and 80386 | [Register views, memory and images](operand-profiles.md). No generic `guarded()` for these profiles. |
+| 80386 Code16 and Code32 | [Jcc, SETcc and count branches](../reference/analysis/i386.md#conditional-paths). Supply the current segment caches for linear operands and images. |
+| V810 and TLCS-900/H | [Register views, memory and images](operand-profiles.md). No generic `guarded()` for these profiles. |
 
 Z80 and W65C816 also support [whole repeats with control flags](guarded-repeats.md).
 Each proof and comparison covers its specified observations only.

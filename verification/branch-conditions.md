@@ -58,3 +58,34 @@ In isolated controls the model rejected low-only equality and a changed
 slot rule. The receiver caught an inclusive VR BGTZ, low-only EE equality,
 a sign read from bit 31, a PC+4 link and execution of an annulled slot.
 Restoring the sources recovered all 352 matches.
+
+## 80386
+
+[Intel Table 3-2](https://www.scs.stanford.edu/05au-cs240c/lab/i386/s03_05.htm)
+and [Appendices C and D](https://www.read.seas.harvard.edu/~kohler/class/aosref/i386.pdf#page=419)
+give the status bits and conditional tests. The JLE entry in the
+[short opcode table](https://www.scs.stanford.edu/05au-cs240c/lab/i386/Jcc.htm)
+uses a conjunction. Table 3-2, JNG and the complement of JG agree on
+`ZF || (SF != OF)`. Include both equality and strict less-than cases.
+
+The [Lean definitions](lean/Proofs/I386Guards.lean) specialize signed
+and unsigned order to CMP and check the sixteen selectors on arbitrary
+flags. The [LOOP](https://www.scs.stanford.edu/05au-cs240c/lab/i386/LOOP.htm)
+proof relates the old count to a modular decrement and preserves all
+bits outside the selected count. The [1,088 cases](lean/AnalysisInputs/I386Guards.lean)
+comprise 768 CMP / SETcc BH / Jcc sequences and 320 LOOP variants or
+counter-zero tests. The [receiver](compare/analysis/i386_guards.rs) uses
+different CS, DS and FS bases and opposite CS.D and SS.B. It checks
+both masks, partial register updates, decisions, reachability, and a
+store with and without its last byte, including certificate replay.
+
+[Two symbolic checks](../crates/program-analysis/src/guarded/i386/proofs.rs)
+cover widened sums and differences with carry at three widths, low-byte
+parity and high-byte replacement for every selector. The placement checks
+and model assume stable descriptors. They make no claim about exceptions,
+page permission hardware or the values returned by loads.
+
+In temporary copies the JLE conjunction and testing the original LOOP
+count both broke Lean proofs. The receiver detected those two errors
+in Rust as well as full-width parity, ignoring 67h, writing BL for BH
+and using DS for FS. The unchanged build matched all 1,088 cases again.

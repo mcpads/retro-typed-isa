@@ -11,18 +11,20 @@
 //! Only normally completing instructions are covered. A missing successor
 //! at a call, exception or other opaque transfer is never reconstructed.
 
-use crate::{
-    ByteSpan, MAX_ALTERNATIVES, RegisterAnalysis, Tracked, Value, choices,
-    memory::{MemoryProfile, Operand, Policy, Violation},
-};
+use crate::{MAX_ALTERNATIVES, RegisterAnalysis, Tracked, Value, memory::MemoryProfile};
 use std::{collections::VecDeque, hash::Hash};
 use typed_isa_core::{DirectControlKind, LocatedPoint};
 
+#[cfg(feature = "i386")]
+mod alu;
 #[cfg(feature = "arm7tdmi")]
 mod arm;
 mod certificate;
 mod edge;
+#[cfg(feature = "i386")]
+mod i386;
 use edge::Edge;
+pub(crate) mod memory;
 mod scratch;
 pub use scratch::ScratchError;
 #[cfg(feature = "m68000")]
@@ -39,6 +41,7 @@ mod powerpc;
 #[cfg(feature = "sm83")]
 mod sm83;
 #[cfg(any(
+    feature = "i386",
     feature = "powerpc-gekko-750cl",
     feature = "huc6280",
     feature = "rp2a03",
@@ -88,8 +91,8 @@ struct Arrival {
 struct Point {
     before: Vec<Arrival>,
     after: Option<Vec<Tracked>>,
-    flags: u16,
-    executing: u16,
+    flags: u32,
+    executing: u32,
     branches: [bool; 2],
 }
 
@@ -267,7 +270,7 @@ where
     }
 }
 
-pub(crate) fn assignments(mut set: u16) -> impl Iterator<Item = u8> {
+pub(crate) fn assignments(mut set: u32) -> impl Iterator<Item = u8> {
     std::iter::from_fn(move || {
         if set == 0 {
             return None;
@@ -292,7 +295,7 @@ fn tracked(constant: Option<u32>) -> Tracked {
 /// execution. Joins may lose correlations between different registers.
 #[derive(Debug)]
 pub struct GuardedAnalysis<'a, S: MemoryProfile> {
-    base: &'a RegisterAnalysis<S>,
+    pub(crate) base: &'a RegisterAnalysis<S>,
     points: Vec<Point>,
     flag_value: fn(u8, &S::Location) -> Option<u32>,
 }
@@ -305,7 +308,8 @@ where
     /// Does the graph index have at least one possible arrival? A skipped
     /// ARM instruction still has an arrival. Invalid indices return false.
     pub fn reachable(&self, index: usize) -> bool {
-        self.flags_before(index).is_some_and(|flags| flags != 0)
+        self.assignments_before(index)
+            .is_some_and(|flags| flags != 0)
     }
 
     /// Bitset of possible incoming assignments, including backedges.
@@ -315,8 +319,18 @@ where
     /// for the single integer state, with no implied coprocessor flags.
     /// Gekko and 750CL use CR0 in LT, GT, EQ, SO order (weights 8, 4, 2, 1).
     /// Track other PowerPC condition bits explicitly with `ConditionBit`.
+    /// Profiles with a separate parity flag combine both parity choices
+    /// here. Use [Self::assignments_before] for all five bits.
     /// An unreachable instruction has zero bits. An invalid index has none.
     pub fn flags_before(&self, index: usize) -> Option<u16> {
+        let mask = self.assignments_before(index)?;
+        Some((mask | (mask >> 16)) as u16)
+    }
+
+    /// Complete incoming assignment mask. Parity has weight 16 where
+    /// separately tracked. The other weights match [Self::flags_before].
+    /// Bit n represents assignment n, including in a certificate.
+    pub fn assignments_before(&self, index: usize) -> Option<u32> {
         Some(self.points.get(index)?.flags)
     }
 
@@ -369,71 +383,6 @@ where
                 .numbers()?
                 .to_vec(),
         )
-    }
-
-    /// Distinct lists of memory operands on executing paths. Outer emptiness
-    /// means there is no executing path. An empty inner list means an
-    /// executing instruction with no memory accesses. None indicates a
-    /// missing inventory or index. Unknown addresses remain explicit.
-    /// [MAX_ALTERNATIVES] limits each incoming assignment separately.
-    /// The combined inventory retains all their alternatives.
-    pub fn memory_cases(&self, index: usize) -> Option<Vec<Vec<Operand<'_, S::Location>>>> {
-        let point = self.points.get(index)?;
-        let mut cases = Vec::new();
-        for row in &point.before {
-            let flags = row.key.flags;
-            if point.executing & (1 << flags) == 0 {
-                continue;
-            }
-            let resolve = |read: &dyn Fn(&S::Location) -> Option<u32>| {
-                S::operands_with(self.base, index, |l| {
-                    (self.flag_value)(flags, l).or_else(|| read(l))
-                })
-            };
-            let operands =
-                choices::cases(&self.base.locations, |j| row.values[j].numbers(), resolve)
-                    .unwrap_or_else(|| {
-                        vec![resolve(&|l| {
-                            let j = self.base.locations.iter().position(|x| x == l)?;
-                            row.values[j].value.constant
-                        })]
-                    });
-            for candidate in operands {
-                let list = candidate?;
-                if !cases.contains(&list) {
-                    cases.push(list);
-                }
-            }
-        }
-        Some(cases)
-    }
-
-    /// Apply the ordinary operand permissions to every executing alternative.
-    /// Opaque exits, aliases, memory contents and devices require separate
-    /// evidence, as for [RegisterAnalysis::verify_memory].
-    pub fn verify_memory(&self, policy: &Policy<'_>) -> Result<(), Violation> {
-        self.verify_memory_with(policy, |_, _, _| Ok(()))
-    }
-
-    pub(crate) fn verify_memory_with<E: From<Violation>>(
-        &self,
-        policy: &Policy<'_>,
-        mut check_write: impl FnMut(usize, usize, ByteSpan) -> Result<(), E>,
-    ) -> Result<(), E> {
-        for index in 0..self.points.len() {
-            let input = self
-                .base
-                .graph()
-                .input_index(index)
-                .expect("graph instruction");
-            for list in self
-                .memory_cases(index)
-                .ok_or(Violation::Missing { input })?
-            {
-                policy.check_operands(input, &list, &mut check_write)?;
-            }
-        }
-        Ok(())
     }
 }
 

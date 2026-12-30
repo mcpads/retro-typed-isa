@@ -16,6 +16,7 @@ use ::i386::{
     Operation as Op, UnaryOperation,
 };
 
+mod guarded;
 mod operands;
 #[cfg(kani)]
 mod proofs;

@@ -58,7 +58,7 @@ impl Guard for Mc68000 {
         facts: &ProfileSemantics<Self>,
         flags: u8,
         read: impl Fn(&L) -> Option<u32> + Copy,
-    ) -> u16 {
+    ) -> u32 {
         status::<Self>(ins, point, facts, flags, read, &BITS)
     }
 

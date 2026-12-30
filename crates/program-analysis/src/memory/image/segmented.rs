@@ -4,7 +4,11 @@ use super::{
     Image, ImageError, MappedError, MappedImage, MemoryProfile, OutputError, Policy, PreparedImage,
     RegisterAnalysis, StorageError, StorageWindow,
 };
-use crate::memory::i386::Segments;
+use super::{ImageEntry, certificates::One};
+use crate::{
+    guarded::{GuardedCertificate, GuardedProfile},
+    memory::i386::Segments,
+};
 use ::i386::{AnalysisPoint, I386Profile, Location};
 
 /// A complete 80386 inventory in linear byte coordinates. Creation checks
@@ -103,6 +107,90 @@ where
         let facts = image.analyze_entry(entry, locations, inputs)?;
         self.segments.verify_memory_with(
             &facts,
+            &self.mapped.policy,
+            image.protect_writes(|i, op, b| self.mapped.check_alias(i, op, b)),
+        )?;
+        Ok(facts)
+    }
+}
+
+impl<S> SegmentedImage<'_, S>
+where
+    S: I386Profile + GuardedProfile<Location = Location, AnalysisPoint = AnalysisPoint>,
+{
+    /// Verify guarded linear accesses under the bound descriptors, protecting
+    /// the entire inventory, including code on untaken paths.
+    pub fn verify_guarded(
+        &self,
+        entry: AnalysisPoint,
+        locations: &[Location],
+        inputs: &[(Location, u32)],
+        policy: &Policy<'_>,
+    ) -> Result<RegisterAnalysis<S>, ImageError<S::SemanticError>> {
+        let facts = self.image.analyze_entry(entry, locations, inputs)?;
+        self.segments.verify_guarded_with(
+            &facts.guarded(),
+            policy,
+            self.image.protect_writes::<ImageError<_>>(|_, _, _| Ok(())),
+        )?;
+        Ok(facts)
+    }
+
+    /// Check a proposed invariant under the bound descriptors and protect
+    /// the same bytes as [Self::verify_guarded].
+    pub fn check_certificate(
+        &self,
+        entry: &ImageEntry<'_, S>,
+        cert: &GuardedCertificate,
+        policy: &Policy<'_>,
+    ) -> One<S, ImageError<S::SemanticError>> {
+        let facts = self
+            .image
+            .analyze_entry(entry.point, entry.locations, entry.inputs)?;
+        self.segments.check_guarded_with(
+            &facts,
+            cert,
+            policy,
+            self.image.protect_writes::<ImageError<_>>(|_, _, _| Ok(())),
+        )?;
+        Ok(facts)
+    }
+}
+
+impl<S> MappedSegmentedImage<'_, S>
+where
+    S: I386Profile + GuardedProfile<Location = Location, AnalysisPoint = AnalysisPoint>,
+{
+    /// Include aliases of protected linear bytes in guarded verification.
+    pub fn verify_guarded(
+        &self,
+        entry: AnalysisPoint,
+        locations: &[Location],
+        inputs: &[(Location, u32)],
+    ) -> Result<RegisterAnalysis<S>, MappedError<S::SemanticError>> {
+        let image = self.mapped.image;
+        let facts = image.analyze_entry(entry, locations, inputs)?;
+        self.segments.verify_guarded_with(
+            &facts.guarded(),
+            &self.mapped.policy,
+            image.protect_writes(|i, op, b| self.mapped.check_alias(i, op, b)),
+        )?;
+        Ok(facts)
+    }
+
+    /// Check both the proposed arrivals and aliases of all protected bytes.
+    pub fn check_certificate(
+        &self,
+        entry: &ImageEntry<'_, S>,
+        cert: &GuardedCertificate,
+    ) -> One<S, MappedError<S::SemanticError>> {
+        let image = self.mapped.image;
+        let facts = image
+            .analyze_entry(entry.point, entry.locations, entry.inputs)
+            .map_err(MappedError::from)?;
+        self.segments.check_guarded_with(
+            &facts,
+            cert,
             &self.mapped.policy,
             image.protect_writes(|i, op, b| self.mapped.check_alias(i, op, b)),
         )?;

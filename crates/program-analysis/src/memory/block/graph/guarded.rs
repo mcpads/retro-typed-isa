@@ -145,7 +145,7 @@ where
 
             for_each_exit(plan, |exit: Option<Exit>| {
                 let domain = if plan.is_some() {
-                    S::exit_flags(ins, flags, exit)
+                    u32::from(S::exit_flags(ins, flags, exit))
                 } else if execute {
                     S::next_flags(ins, &item.point, &item.semantics, flags, read)
                 } else {

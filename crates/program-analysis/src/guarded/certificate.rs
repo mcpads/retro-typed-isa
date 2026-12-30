@@ -12,7 +12,7 @@ mod values;
 /// A product of register alternatives under one arrival key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuardedState {
-    /// Assignment number, as in [GuardedAnalysis::flags_before], not a mask.
+    /// Assignment number, as in [GuardedAnalysis::assignments_before], not a mask.
     pub flags: u8,
     /// A branch decision taken before a delay slot. Only slots may carry it.
     pub pending: Option<bool>,
@@ -56,8 +56,8 @@ impl<S: MemoryProfile> GuardedAnalysis<'_, S> {
     }
 }
 
-fn assignments(domain: u16) -> impl Iterator<Item = u8> {
-    (0..16).filter(move |f| domain & (1u16 << f) != 0)
+fn assignments(domain: u32) -> impl Iterator<Item = u8> {
+    (0..32).filter(move |f| domain & (1u32 << f) != 0)
 }
 
 impl GuardedCertificate {
@@ -80,6 +80,20 @@ impl GuardedCertificate {
     pub(crate) fn check_with<S: GuardedProfile, E: From<Violation>>(
         &self,
         base: &RegisterAnalysis<S>,
+        policy: &Policy<'_>,
+        write: impl FnMut(usize, usize, ByteSpan) -> Result<(), E>,
+    ) -> Result<(), CertificateError<E>>
+    where
+        S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
+        S::CodeLocation: Hash,
+    {
+        self.check_in(base, super::memory::Logical, policy, write)
+    }
+
+    pub(crate) fn check_in<S: GuardedProfile, E: From<Violation>>(
+        &self,
+        base: &RegisterAnalysis<S>,
+        context: impl super::memory::Resolve<S>,
         policy: &Policy<'_>,
         mut write: impl FnMut(usize, usize, ByteSpan) -> Result<(), E>,
     ) -> Result<(), CertificateError<E>>
@@ -133,9 +147,8 @@ impl GuardedCertificate {
                 let execute = S::executes(&base.instructions[i], row.flags);
                 if execute {
                     let resolve = |read: &dyn Fn(&S::Location) -> Option<u32>| {
-                        S::operands_with(base, i, |l| {
-                            S::flag_value(row.flags, l).or_else(|| read(l))
-                        })
+                        context
+                            .operands(base, i, |l| S::flag_value(row.flags, l).or_else(|| read(l)))
                     };
                     let all =
                         choices::cases(&base.locations, |j| row.values[j].as_deref(), resolve)
@@ -303,7 +316,7 @@ impl GuardedState {
         Some(*v)
     }
     fn valid<S: GuardedProfile>(&self, locations: &[S::Location], slot: bool) -> bool {
-        self.flags < 16
+        self.flags < 32
             && S::ENTRY & (1 << self.flags) != 0
             && (slot || self.pending.is_none())
             && self.values.len() == locations.len()

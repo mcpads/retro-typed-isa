@@ -18,6 +18,7 @@ mod guarded_image;
 mod guarded_pages;
 mod guarded_paths;
 mod guarded_repeat;
+mod i386_guards;
 mod i386_operands;
 mod installation;
 mod lanes;
@@ -107,6 +108,7 @@ fn main() {
     segment_image::compare(&mut rows);
     power_guards::compare(&mut rows);
     wide_branches::compare(&mut rows);
+    i386_guards::compare(&mut rows);
     rows.finish("analysis");
 }
 

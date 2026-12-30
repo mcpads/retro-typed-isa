@@ -51,7 +51,7 @@ impl Guard for Sm83 {
     }
 
     // Only Z and C participate. Bit numbers are 0, 2, 4 and 6.
-    const ENTRY: u16 = 0x55;
+    const ENTRY: u32 = 0x55;
 
     fn flag_value(flags: u8, l: &L) -> Option<u32> {
         super::status::bit(&BITS, flags, l)
@@ -77,7 +77,7 @@ impl Guard for Sm83 {
         facts: &ProfileSemantics<Self>,
         flags: u8,
         read: impl Fn(&L) -> Option<u32> + Copy,
-    ) -> u16 {
+    ) -> u32 {
         status::<Self>(ins, point, facts, flags, read, &BITS)
     }
 

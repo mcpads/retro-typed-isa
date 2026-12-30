@@ -28,7 +28,7 @@ fn equal<R: Eq>(left: R, right: R, reg: impl Fn(R) -> Option<u32>) -> Option<boo
 
 macro_rules! integer_state {
     ($gpr:path) => {
-        const ENTRY: u16 = 1;
+        const ENTRY: u32 = 1;
 
         fn flag_value(_: u8, _: &Self::Location) -> Option<u32> {
             None
@@ -40,7 +40,7 @@ macro_rules! integer_state {
             _: &ProfileSemantics<Self>,
             _: u8,
             _: impl Fn(&Self::Location) -> Option<u32> + Copy,
-        ) -> u16 {
+        ) -> u32 {
             Self::ENTRY
         }
 

@@ -26,13 +26,14 @@ macro_rules! thumb {
                 facts: &ProfileSemantics<Self>,
                 flags: u8,
                 read: impl Fn(&Location) -> Option<u32> + Copy,
-            ) -> u16 {
+            ) -> u32 {
                 thumb::flags(
                     $shared(*ins),
                     flags,
                     |r| read(&Location::Register(point.register_location(r))),
                     |f| facts.may_write::<Self>(&Location::Flag(f)),
                 )
+                .into()
             }
 
             fn written(

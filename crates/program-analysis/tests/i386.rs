@@ -497,3 +497,6 @@ fn selector_and_ss_descriptor_must_agree_even_without_any_data_access() {
         Err(Violation::Missing { input: 0 })
     );
 }
+
+#[path = "i386/guarded.rs"]
+mod guarded;

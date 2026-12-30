@@ -13,7 +13,7 @@ use L::GeneralRegister as Gpr;
 
 type Value = Option<u32>;
 
-fn view(r: G) -> (u8, u32, u32) {
+pub(crate) fn view(r: G) -> (u8, u32, u32) {
     match r {
         Byte(b) => (b.index() % 4, u32::from(b.index() / 4) * 8, 0xff),
         Word(w) => (w.index(), 0, 0xffff),
@@ -94,7 +94,7 @@ pub(crate) fn effective(address: EffectiveAddress, read: impl Fn(&L) -> Value) -
     Some(truncate(address.address_size(), offset))
 }
 
-fn source(op: &O, read: impl Fn(&L) -> Value) -> Value {
+pub(crate) fn source(op: &O, read: impl Fn(&L) -> Value) -> Value {
     Some(match *op {
         O::GeneralRegister(r) => register(r, read)?,
         O::Immediate(Immediate::Byte(n)) => n.into(),
@@ -203,19 +203,13 @@ fn fold(i: &Instruction, at: &AnalysisPoint, r: G, read: impl Fn(&L) -> Value) -
     Some(n & view(r).2)
 }
 
-fn update(
-    i: &Instruction,
-    at: &AnalysisPoint,
-    target: G,
-    written: G,
-    read: impl Fn(&L) -> Value,
-) -> Value {
+pub(crate) fn replace(target: G, written: G, value: u32, read: impl Fn(&L) -> Value) -> Value {
     let (wanted, shift, mask) = view(target);
     let (changed, pos, bits) = view(written);
     if wanted != changed {
         return None;
     }
-    let replacement = fold(i, at, written, &read)? << pos;
+    let replacement = (value & bits) << pos;
     let keep = (mask << shift) & !(bits << pos);
     let retained = if keep == 0 {
         0
@@ -236,6 +230,21 @@ macro_rules! profile {
 
             fn entry_base(l: &L) -> bool {
                 matches!(l, Gpr(Doubleword(_)))
+            }
+
+            fn accepts_input(_: &AnalysisPoint, location: &L, value: u32) -> bool {
+                Self::entry_base(location)
+                    || (value <= 1
+                        && matches!(
+                            location,
+                            L::Flag(
+                                Flag::Parity
+                                    | Flag::Sign
+                                    | Flag::Zero
+                                    | Flag::Carry
+                                    | Flag::Overflow
+                            )
+                        ))
             }
 
             fn constant(
@@ -265,7 +274,7 @@ macro_rules! profile {
                 let (Gpr(target), Gpr(changed)) = (*l, *written) else {
                     return None;
                 };
-                update(i, at, target, changed, read)
+                replace(target, changed, fold(i, at, changed, &read)?, read)
             }
         }
     };

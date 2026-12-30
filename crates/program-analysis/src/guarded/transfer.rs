@@ -5,7 +5,7 @@ use typed_isa_core::LocatedPoint;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Route {
-    pub(super) flags: u16,
+    pub(super) flags: u32,
     pub(super) taken: Option<bool>,
 }
 

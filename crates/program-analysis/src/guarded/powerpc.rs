@@ -199,7 +199,7 @@ macro_rules! guard {
                 facts: &ProfileSemantics<Self>,
                 flags: u8,
                 read: impl Fn(&L) -> Option<u32> + Copy,
-            ) -> u16 {
+            ) -> u32 {
                 let bits = [(cr(0), 8), (cr(1), 4), (cr(2), 2), (cr(3), 1)];
                 let produced = status::<Self>(i, point, facts, flags, read, &bits);
                 // Even an unknown integer comparison sets exactly one
@@ -210,7 +210,7 @@ macro_rules! guard {
                     {
                         (3 << 2) | (3 << 4) | (3 << 8)
                     }
-                    _ => u16::MAX,
+                    _ => Self::ENTRY,
                 };
                 produced & domain
             }
