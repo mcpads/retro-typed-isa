@@ -40,7 +40,7 @@ where
     /// means there is no executing path. An empty inner list means an
     /// executing instruction with no memory accesses. None indicates a
     /// missing inventory or index. Unknown addresses remain explicit.
-    /// [MAX_ALTERNATIVES] limits each incoming assignment separately.
+    /// [`MAX_ALTERNATIVES`](crate::MAX_ALTERNATIVES) limits each incoming assignment separately.
     /// The combined inventory retains all their alternatives.
     pub fn memory_cases(&self, index: usize) -> Option<Vec<Vec<Operand<'_, S::Location>>>> {
         self.cases_in(index, Logical)

@@ -123,6 +123,14 @@ the selected CPU features determine which implementations of
 [`RegisterProfile`](../crates/program-analysis/src/lib.rs) appear.
 Add `--all-features` to see the full list.
 
+CI asks Rustdoc to resolve links between items in the analysis API with
+all profiles enabled. A broken link fails this command. The check covers
+item names and paths, leaving the meaning of the prose to review.
+
+```sh
+RUSTDOCFLAGS="-D rustdoc::broken_intra_doc_links" cargo doc --locked --no-deps --all-features -p program-analysis
+```
+
 Most examples check a valid input first, then deliberately change it.
 A diagnostic printed by an example can be the expected rejection. The
 example exits successfully only if its assertions hold.
