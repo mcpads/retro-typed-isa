@@ -61,4 +61,50 @@ theorem projection (xs : List Nat) (bound : ∀ n ∈ xs, n < 32)
     · exact ⟨i,h,by omega⟩
     · exact ⟨i+16,h,by omega⟩
 
+-- A caller can name C alone on TLCS-900/H, the four individual bits
+-- of CR0 or the V810 PSW, or all five arithmetic flags on Intel and NEC.
+inductive Inputs where
+  | carry | four | five
+
+def domain : Inputs → Domain
+  | .five => .five
+  | _ => .four
+
+def exposed : Inputs → List Nat
+  | .carry => [2]
+  | .four => [8,4,2,1]
+  | .five => [16,8,4,2,1]
+
+-- Each pair gives the weight of a field and its required value.
+abbrev Bindings := List (Nat × Nat)
+
+def examples (g : Inputs) : List Bindings :=
+  ((exposed g).flatMap fun w => [[(w,0)],[(w,1)]]) ++
+  match g with
+  | .carry => []
+  | .four => [[(8,0),(1,1)],[(8,1),(1,0)]]
+  | .five => [[(16,0),(1,1)],[(16,1),(1,0)]]
+
+-- Construct the possible sums using only the free fields. Pinned ones
+-- contribute a fixed offset. No state from the worklist is an input.
+def constrained (g : Inputs) (bs : Bindings) : List Nat :=
+  let free := (weights (domain g)).filter fun w => !(bs.any (·.1 == w))
+  let offset := (bs.map fun (w,v) => w*v).sum
+  (settings free).map (· + offset)
+
+def field (k w : Nat) := (k / w) % 2
+
+-- Independently filter the unconstrained assignments by reading their
+-- individual fields. The two descriptions must select exactly the same
+-- rows, with a witness lost when the last successor is removed.
+theorem constraints (g : Inputs) :
+    ((examples g).all fun bs =>
+      let required := (keys (domain g)).filter fun k =>
+        bs.all fun (w,v) => field k w == v
+      let proposed := constrained g bs
+      proposed == required &&
+        proposed.length == 2^((weights (domain g)).length - bs.length) &&
+        !(required.all proposed.dropLast.contains)) = true := by
+  cases g <;> decide
+
 end GuardDomains

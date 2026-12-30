@@ -1,11 +1,13 @@
 //! Two consecutive instructions preserving the profile's condition fields.
 //! The wire forms are the neutral fillers from the assembly placements.
-//! No flags, registers or memory grants come from the caller.
+//! Check both the unconstrained entry and explicit partial bindings.
+mod inputs;
+
 use super::{Rows, operand_policy::decode};
 use program_analysis::{
     RegisterAnalysis,
     guarded::{GuardedCertificate, GuardedProfile, GuardedState},
-    memory::Policy,
+    memory::{CertificateError, Policy},
 };
 use std::hash::Hash;
 use typed_isa_core::LocatedPoint;
@@ -24,19 +26,27 @@ fn check<S: GuardedProfile>(
         decode::<S>(next, bytes),
     ];
     let base = RegisterAnalysis::<S>::analyze(&code, at, &[]).unwrap();
+    let id = S::PROFILE_ID.bytes().map(u32::from).collect::<Vec<_>>();
+    verify(base, 0, &rows.expected("guard-profile", &id));
+}
+
+fn verify<S: GuardedProfile>(base: RegisterAnalysis<S>, fields: usize, expected: &[u32])
+where
+    S::CodeLocation: Hash,
+    S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
+{
     let g = base.guarded();
     assert_eq!(base.graph().input_index(1), Some(1), "{}", S::PROFILE_ID);
     assert_eq!(g.executes(0), Some(true), "{}", S::PROFILE_ID);
-    let id = S::PROFILE_ID.bytes().map(u32::from).collect::<Vec<_>>();
-    let expected = rows.expected("guard-profile", &id);
     let (observations, keys) = expected.split_at(6);
     // Build the proposed arrivals solely from the independent assignments.
+    assert_eq!(keys.len() % (fields + 1), 0);
     let arrivals = keys
-        .iter()
-        .map(|&n| GuardedState {
-            flags: u8::try_from(n).unwrap(),
+        .chunks_exact(fields + 1)
+        .map(|row| GuardedState {
+            flags: u8::try_from(row[0]).unwrap(),
             pending: None,
-            values: vec![],
+            values: row[1..].iter().map(|&v| Some(vec![v])).collect(),
         })
         .collect::<Vec<_>>();
     let mut proposal = GuardedCertificate {
@@ -49,15 +59,30 @@ fn check<S: GuardedProfile>(
         point.sort_by_key(|s| s.flags);
     }
     assert_eq!(solved, proposal, "{}", S::PROFILE_ID);
+    // Keep every successor while dropping a required entry. Then restore
+    // it and break only the edge obligation at the second instruction.
+    let last = proposal.states[0].pop().unwrap();
+    assert_eq!(
+        proposal.check(&base, &policy),
+        Err(CertificateError::MissingEntry)
+    );
+    proposal.states[0].push(last);
     proposal.states[1].pop().unwrap();
-    let incomplete = proposal.check(&base, &policy).is_ok();
+    let incomplete = proposal.check(&base, &policy);
+    assert_eq!(
+        incomplete,
+        Err(CertificateError::MissingSuccessor {
+            input: 0,
+            successor: 1
+        })
+    );
     let actual = [
         g.assignments_before(0).unwrap(),
         g.flags_before(0).unwrap().into(),
         g.assignments_before(1).unwrap(),
         g.flags_before(1).unwrap().into(),
         u32::from(complete),
-        u32::from(incomplete),
+        u32::from(incomplete.is_ok()),
     ];
     assert_eq!(actual, observations, "{}", S::PROFILE_ID);
 }
@@ -156,4 +181,5 @@ pub(super) fn compare(rows: &mut Rows) {
     native(rows);
     check::<z80::Z80>(rows, 0x1000, 0x1001, &[0]);
     segmented(rows);
+    inputs::compare(rows);
 }

@@ -26,8 +26,8 @@ Each proof and comparison covers its specified observations only.
 
 Run `verification/check.sh analysis`. The [profile list](lean/AnalysisInputs/GuardDomains.lean)
 uses the public `PROFILE_ID` strings. Each case places two ordinary
-instructions that preserve the condition fields. There are no incoming
-register constants, declared memory grants or slot decisions.
+instructions that preserve the condition fields. The first 31 cases
+have no incoming register constants, memory grants or slot decisions.
 
 | Independently variable fields | Profiles | Assignments per entry | Total |
 | --- | ---: | ---: | ---: |
@@ -42,16 +42,47 @@ register constants, declared memory grants or slot decisions.
 independent bits, proves distinctness and bounds, and proves that
 forgetting separate parity accepts exactly either choice of that bit.
 The [Rust receiver](compare/analysis/guard_domains.rs) builds a complete
-certificate from those assignments, independently checks the solver's
-table, then drops the highest key from the second instruction. The
-checker must accept the first proposal and reject the second on every
-profile. These cases measure entry and successor coverage. They say
-nothing about the proportion of opcodes with precise flag results.
+certificate from those assignments and independently checks the solver's
+table. The checker must accept the intact proposal. Removing the highest
+key only at the entry must give `MissingEntry`. Removing it only at the
+next instruction must give `MissingSuccessor` for the edge from 0 to 1.
+These cases measure entry and successor coverage. They say nothing
+about the proportion of opcodes with precise flag results.
 
 In temporary copies, restricting just the solver or just the checker
 to the low 16 entry keys failed the comparison. So did returning only
 the upper half in the compatibility query. Giving both SM83 flags
 the same weight or projecting modulo eight broke the Lean proofs.
+
+### Partial flag inputs
+
+The solver and checker share an entry filter. To challenge both, Lean
+sets aside the pinned bits, enumerates the free bits and adds the
+contribution of the pinned ones. It proves that the resulting keys match
+an independent test of each field on the unconstrained assignments.
+The [receiver](compare/analysis/guard_domains/inputs.rs) checks both
+masks and every offered flag cell at both instructions. It separately
+checks that an input of 2 fails at construction for every listed field.
+
+| Profiles | Fields available to the fixture | Single-field cases | Two-field cases |
+| --- | --- | ---: | ---: |
+| TLCS-900/H | C | 2 | 0 |
+| Gekko and 750CL | LT, GT, EQ, SO in CR0 | 16 | 4 |
+| V810 | S, Z, CY, OV | 8 | 2 |
+| 80386 Code16 and Code32, V30 and V30MZ | PF, SF, ZF, CF, OF | 40 | 8 |
+
+The 80 cases bind each field to 0 and 1 separately. The pairs bind the
+first and last listed fields to opposite values in both orders. These
+partial assignments apply to the initial arrival. A [loop test](../crates/program-analysis/tests/power_guards.rs)
+allows a backedge to bring a different value to that same point.
+
+In temporary copies the comparison caught a shared entry filter that
+ignored a bound zero or dropped the last of two inputs. Reading Z for C
+on TLCS-900/H failed too. Skipping key 31 in the checker's bound entry
+loop let an incomplete proposal through and failed the missing-entry
+assertion. Reversing the pinned bits or halving their contribution in
+Lean broke the constraints theorem. Restoring the sources recovered all
+111 matches.
 
 ## Allegrex and a store in a taken-only slot
 
