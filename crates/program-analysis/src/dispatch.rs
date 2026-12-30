@@ -1,5 +1,9 @@
-//! Check PSX jump tables, SH-2 choices, Z80 routes and MC68000 lookups without adding
-//! edges to ordinary control flow. Code and immutable bytes are separate inputs.
+//! Check PSX, SuperH and MC68000 tables and Z80 routes without adding
+//! edges to ordinary control flow. Supply typed code and immutable bytes
+//! separately. Closed dispatch checks also verify the selected functions.
+
+#[cfg(any(feature = "psx-r3000a", feature = "sh2", feature = "sh4"))]
+pub use crate::calls::arms::{Arm, ArmContract, ArmError, VerifiedArms};
 
 #[cfg(feature = "sh2")]
 mod choice;
@@ -7,14 +11,25 @@ mod choice;
 mod mc68000;
 #[cfg(feature = "psx-r3000a")]
 mod paths;
+#[cfg(any(feature = "sh2", feature = "sh4"))]
+mod superh;
+#[cfg(feature = "sh2")]
+pub use superh::verify_sh2_calls;
+#[cfg(feature = "sh4")]
+pub use superh::verify_sh4_calls;
+#[cfg(any(feature = "sh2", feature = "sh4"))]
+pub use superh::{SuperhCalls, SuperhError, SuperhTable};
 #[cfg(feature = "z80")]
 mod z80;
 #[cfg(feature = "sh2")]
 pub use choice::{Sh2ChoiceError, Sh2LongwordChoice};
 #[cfg(feature = "m68000")]
-pub use mc68000::{M68000TableError, M68000WordTable};
+pub use mc68000::{
+    M68000Dispatch, M68000DispatchContract, M68000DispatchError, M68000Routine, M68000TableError,
+    M68000WordTable,
+};
 #[cfg(feature = "psx-r3000a")]
-pub use paths::{PsxPathContract, PsxPathError, PsxPaths, PsxTable};
+pub use paths::{PsxCallError, PsxCalls, PsxPathContract, PsxPathError, PsxPaths, PsxTable};
 #[cfg(feature = "z80")]
 pub use z80::{Z80ByteRoutes, Z80RouteError, Z80RouteExit};
 

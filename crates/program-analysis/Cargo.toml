@@ -111,6 +111,10 @@ name = "checked_field_routes"
 required-features = ["sh4"]
 
 [[example]]
+name = "checked_psx_dispatch_calls"
+required-features = ["psx-r3000a"]
+
+[[example]]
 name = "checked_psx_paths"
 required-features = ["psx-r3000a"]
 
@@ -124,6 +128,10 @@ required-features = ["m68000"]
 
 [[example]]
 name = "checked_m68000_movem"
+required-features = ["m68000"]
+
+[[example]]
+name = "checked_m68000_dispatch_calls"
 required-features = ["m68000"]
 
 [[example]]
@@ -177,6 +185,10 @@ required-features = ["psx-r3000a"]
 [[example]]
 name = "checked_repeat"
 required-features = ["z80"]
+
+[[example]]
+name = "checked_superh_dispatch_calls"
+required-features = ["sh2", "sh4"]
 
 [[example]]
 name = "checked_sh2_choice"
@@ -363,6 +375,10 @@ name = "dataflow"
 required-features = ["psx-r3000a", "sh2", "v30", "w65c816"]
 
 [[test]]
+name = "psx_dispatch_calls"
+required-features = ["psx-r3000a"]
+
+[[test]]
 name = "dispatch_paths"
 required-features = ["psx-r3000a"]
 
@@ -463,6 +479,10 @@ name = "link_slots"
 required-features = ["allegrex", "psx-r3000a"]
 
 [[test]]
+name = "m68000_dispatch_calls"
+required-features = ["m68000"]
+
+[[test]]
 name = "m68000"
 required-features = ["m68000"]
 
@@ -521,6 +541,10 @@ required-features = ["rp2a03"]
 [[test]]
 name = "rp2a03_memory"
 required-features = ["rp2a03"]
+
+[[test]]
+name = "superh_dispatch_calls"
+required-features = ["sh2", "sh4"]
 
 [[test]]
 name = "sh2_choice"

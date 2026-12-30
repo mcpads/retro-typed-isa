@@ -1,7 +1,7 @@
 # Symbolic checks of register and write contracts
 
 Run `verification/check.sh kani contracts` after [setup](README.md#run-the-checks).
-The command runs 37 harnesses in `program-analysis` with default profiles,
+The command runs 42 harnesses in `program-analysis` with default profiles,
 then three in `expected-write`. These checks exercise Rust implementation
 functions. The [Lean comparisons](contracts.md) cover separate end-to-end
 examples. Each bound below is part of the corresponding claim.
@@ -70,6 +70,14 @@ XORI, opaque resume and explicit summary checks.
   all table bases and counts against the signed word index and the
   remaining room in one 24-bit address window. It also checks the
   displacement and final byte of any admitted ID.
+- [Closed dispatch](dispatch-calls.md) adds five checks. With two
+  arbitrary argument facts, require a unique known value in the requested
+  interval. Compare two MC68000 register effects against forward reads
+  before overwrites, and every smaller private depth against the same
+  incoming four-byte return record. For SuperH check the last byte for
+  arbitrary table bases and lengths. For PS1 compare demand through
+  two continuations and an optional external return against forward
+  observations of one selected GPR.
 - [Expected writes](../crates/expected-write/src/proofs.rs) covers the
   checked end of a nonempty write over all host-sized offsets and
   lengths, and input overlap on any prefix of five arbitrary bytes.

@@ -19,7 +19,7 @@ use sh2 as h;
         reason = "only SuperH produces Restore, Push and Pop for the shared stack checker"
     )
 )]
-pub(super) enum Action<L> {
+pub(crate) enum Action<L> {
     Adjust(i32),
     Restore(L),
     Push(L),
@@ -29,13 +29,13 @@ pub(super) enum Action<L> {
     Part,
 }
 
-pub(super) enum Address {
+pub(crate) enum Address {
     Stack { displacement: i32, width: u8 },
     Alias,
     Other,
 }
 
-pub(super) trait Machine:
+pub(crate) trait Machine:
     RegisterProfile<
         CodeLocation = u32,
         AnalysisPoint: typed_isa_core::LocatedPoint<CodeLocation = u32> + Copy,

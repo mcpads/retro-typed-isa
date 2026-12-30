@@ -50,6 +50,7 @@ import Proofs.Interrupts
 import Proofs.Lanes
 import Proofs.Literal
 import Proofs.LocalControl
+import Proofs.M68kDispatch
 import Proofs.Machine
 import Proofs.MappedTransfers
 import Proofs.MipsControl
@@ -69,6 +70,7 @@ import Proofs.Paths
 import Proofs.Policy
 import Proofs.PowerBranch
 import Proofs.Primary
+import Proofs.PsxCallPaths
 import Proofs.PsxDelay
 import Proofs.RegisterFacts
 import Proofs.RelativePc
@@ -91,6 +93,7 @@ import Proofs.StoreProfiles
 import Proofs.StringCertificates
 import Proofs.StringFlags
 import Proofs.StringPaths
+import Proofs.SuperHDispatch
 import Proofs.SuperHEffects
 import Proofs.ThumbCertificate
 import Proofs.ThumbControl

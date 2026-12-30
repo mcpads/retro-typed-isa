@@ -65,6 +65,25 @@ to check each ID in a word-indexed table.
 cargo run --locked -p program-analysis --example checked_m68000_table
 ```
 
+## Dispatch into functions
+
+Use these checks when the jump enters a returning routine. Declare the
+table contents and expected targets separately. Supply every body and its
+direct callees, the incoming stack, a stable storage map and the required
+facts at return. A successful proof applies to that inventory.
+
+| Entry | What to establish first | Example |
+| --- | --- | --- |
+| [PS1 `PsxTable::verify_calls`](../reference/analysis/dispatch.md#psx-calls) | Enter the guard with no pending load. The default is another root. | [Save RA, call, restore RA](../crates/program-analysis/examples/checked_psx_dispatch_calls.rs) |
+| [MC68000 `M68000WordTable::verify_calls`](../reference/analysis/m68000-dispatch.md) | Bound the low-word selector and supply the existing RTS record. | [Nested BSR and live D2](../crates/program-analysis/examples/checked_m68000_dispatch_calls.rs) |
+| [`verify_sh2_calls`, `verify_sh4_calls`](../reference/analysis/superh-dispatch.md) | Establish the R0 range and base register. Set the SH-4 mode explicitly. | [Table, JMP slot and arguments](../crates/program-analysis/examples/checked_superh_dispatch_calls.rs) |
+
+```sh
+cargo run --locked -p program-analysis --example checked_psx_dispatch_calls
+cargo run --locked -p program-analysis --example checked_m68000_dispatch_calls
+cargo run --locked -p program-analysis --example checked_superh_dispatch_calls
+```
+
 ## Z80 byte routes
 
 For [forward-only Z80 fragments](../reference/analysis/dispatch.md#z80-byte-routes) use

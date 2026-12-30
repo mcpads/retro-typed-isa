@@ -75,7 +75,7 @@ use RouteError::Invalid;
     )
 )]
 #[derive(Clone, Copy)]
-pub(super) enum Relation {
+pub(crate) enum Relation {
     Eq,
     Ge,
     Gt,
@@ -87,7 +87,7 @@ pub(super) enum Relation {
     not(any(feature = "sh2", feature = "sh4")),
     expect(dead_code, reason = "the PSX route decoder always yields Other")
 )]
-pub(super) enum Op<L> {
+pub(crate) enum Op<L> {
     Load(u8, L),
     Immediate(Relation, L, u32),
     Pair(Relation, L, L),

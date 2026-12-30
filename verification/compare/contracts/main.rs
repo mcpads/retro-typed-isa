@@ -6,12 +6,15 @@ mod counted;
 mod cursor;
 mod image;
 mod interfaces;
+mod m68k_dispatch;
 mod outputs;
+mod psx_call_paths;
 mod registers;
 mod routes;
 #[path = "../rows.rs"]
 mod rows;
 mod store_profiles;
+mod superh_dispatch;
 mod word_writes;
 use rows::Rows;
 
@@ -30,5 +33,8 @@ fn main() {
     call_storage::compare(&mut rows);
     call_aliases::compare(&mut rows);
     store_profiles::compare(&mut rows);
+    m68k_dispatch::compare(&mut rows);
+    psx_call_paths::compare(&mut rows);
+    superh_dispatch::compare(&mut rows);
     rows.finish("contract");
 }

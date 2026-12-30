@@ -55,6 +55,7 @@ pub mod calls {
     feature = "m68000",
     feature = "psx-r3000a",
     feature = "sh2",
+    feature = "sh4",
     feature = "z80"
 ))]
 pub mod dispatch;

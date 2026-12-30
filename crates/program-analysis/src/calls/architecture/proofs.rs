@@ -1,6 +1,8 @@
 //! Independent checks at the boundary between a symbolic memory operand
 //! and the footprint submitted for storage translation.
-use super::{ByteSpan, Machine, RegisterValue, RegisterValues};
+use super::RegisterValue;
+#[cfg(any(feature = "allegrex", feature = "sh2", feature = "sh4"))]
+use super::{ByteSpan, Machine, RegisterValues};
 
 // For every choice of inputs and every written byte, the 32-bit address
 // must survive the interval approximation. A split at zero may widen it.

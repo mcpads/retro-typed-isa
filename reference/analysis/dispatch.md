@@ -2,6 +2,11 @@
 
 [Static semantics](../../SEMANTICS.md) · [Dispatch guide](../../guides/dispatch.md#callbacks-and-jump-tables) · [Guarded callbacks](calls.md#writable-words-and-guarded-callbacks)
 
+To follow an explicit table into a closed set of returning functions, see
+[MC68000](m68000-dispatch.md), [PS1](#psx-calls) or
+[SH-2 and SH-4](superh-dispatch.md). These checks keep table selection
+and function contracts local to the supplied inventory.
+
 ## Z80 byte routes
 
 `dispatch::Z80ByteRoutes::from_bytes` accepts canonical contiguous code at
@@ -92,3 +97,33 @@ An out-of-range selector stays unknown on the default path.
 The result belongs to this inventory only. Loops with exits are possible.
 Termination, exception handling, outside writers and secondary entries
 remain caller obligations. See the [slot and path models](../../verification/dispatch-paths.md).
+
+## PSX calls
+
+[`PsxTable::verify_calls`](../../crates/program-analysis/src/dispatch/paths/calls.rs)
+uses the same guard and slot rules as the leaf path check. Pass distinct
+constant inputs other than zero, SP, RA and the selector. SP comes from
+`ArmContract::placement`. RA carries the external return address. No load
+may be pending on entry. Check the [example](../../crates/program-analysis/examples/checked_psx_dispatch_calls.rs)
+for a helper whose argument becomes available in the JAL slot.
+
+- Give each root and direct callee one `Arm` with a complete function
+  body and a [call contract](calls.md). Verify input bounds separately on
+  every row and the default, including repeated targets. Declare common
+  return constants and preserved registers at every root. The prefix must
+  leave preserved registers unwritten. No incoming stack arguments or
+  stack outputs are admitted at roots.
+- Grant the prefix's table reads and any guard-slot store. Private frames
+  use the stack placement. Other body stores must pass both the data
+  policy and the storage checks. Non-stack body reads, external or indirect
+  calls, unused definitions and recursive call cycles are unsupported.
+- `arms().peak()` bounds additional stack depth across all roots. A JAL
+  slot transfers to the callee. The safety checks use that call's own
+  continuation at the JAL PC plus eight. For conservative register demand,
+  `paths().successors(pc)` unions all internal continuations of a shared
+  return slot. `paths().returns_to_caller(pc)` records the independent
+  external exit, even if the same function also has internal callers.
+
+Establish the installed bytes, the fixed mapping, normal completion,
+exclusive entry and absence of outside writers. The proof does not bound
+iterations. See [independent checks](../../verification/dispatch-calls.md).

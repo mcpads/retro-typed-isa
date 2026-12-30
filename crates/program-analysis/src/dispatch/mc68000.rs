@@ -6,6 +6,9 @@ use m68000::{
 };
 use typed_isa_core::AccessKind;
 
+mod calls;
+pub use calls::{M68000Dispatch, M68000DispatchContract, M68000DispatchError, M68000Routine};
+
 /// A consecutive longword table selected by an unsigned ID in the low
 /// word of a data register. The address and entry count come from the
 /// independent data layout, never from the instruction's shift count.

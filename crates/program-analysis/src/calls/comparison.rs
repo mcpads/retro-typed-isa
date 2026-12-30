@@ -5,7 +5,7 @@ use super::{Machine, RegisterValue, RegisterValues};
 use typed_isa_core::{ControlAction, ControlTarget, LocatedPoint, PathStep};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Comparison<L> {
+pub(crate) struct Comparison<L> {
     pub(super) source: L,
     pub(super) flag: L,
     pub(super) limit: u32,

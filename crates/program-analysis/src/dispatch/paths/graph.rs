@@ -8,6 +8,9 @@ use typed_isa_core::AccessOccurrence;
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Node {
     owner: Option<u32>,
+    // A function can be both a root and a callee. Such a return slot
+    // has internal successors and can also return to the outside.
+    pub(super) returns: bool,
     pub(super) next: Vec<u32>,
     predecessors: Vec<u32>,
     reads: u32,
@@ -22,22 +25,39 @@ impl Node {
     ) -> Result<Self, Fail> {
         let steps = graph.facts().instructions();
         let pc = steps[i].point;
-        if !pc.is_multiple_of(4) {
-            return Err(Fail::Target(pc));
-        }
-        let mut node = Self {
-            owner: graph.slot_owner(i).map(|j| steps[j].point),
-            next: graph
+        Self::from_facts(
+            pc,
+            graph.slot_owner(i).map(|j| steps[j].point),
+            graph
                 .successors(i)
                 .unwrap()
                 .iter()
                 .map(|&j| steps[j].point)
                 .collect(),
+            &steps[i].semantics,
+            |r| matches!(r, R::SP | R::RA) || contract.preserves.contains(&r),
+        )
+    }
+
+    pub(super) fn from_facts(
+        pc: u32,
+        owner: Option<u32>,
+        next: Vec<u32>,
+        facts: &typed_isa_core::ProfileSemantics<Cpu>,
+        protected: impl Fn(R) -> bool,
+    ) -> Result<Self, Fail> {
+        if !pc.is_multiple_of(4) {
+            return Err(Fail::Target(pc));
+        }
+        let mut node = Self {
+            owner,
+            next,
+            returns: false,
             predecessors: Vec::new(),
             reads: 0,
             kills: 0,
         };
-        for access in &steps[i].semantics.location_accesses {
+        for access in &facts.location_accesses {
             let Gpr(register) = access.location else {
                 continue;
             };
@@ -45,7 +65,7 @@ impl Node {
             match access.kind {
                 AccessKind::Read => node.reads |= bit,
                 AccessKind::Write => {
-                    if matches!(register, R::SP | R::RA) || contract.preserves.contains(&register) {
+                    if protected(register) {
                         return Err(Fail::Clobber { pc, register });
                     }
                     if access.occurrence == AccessOccurrence::Always {
@@ -55,6 +75,15 @@ impl Node {
             }
         }
         Ok(node)
+    }
+
+    fn demanded(&self, bit: u32, caller: bool, successor: bool) -> bool {
+        needed(
+            self.reads,
+            self.kills,
+            bit,
+            successor || (self.returns && caller),
+        )
     }
 
     pub(super) fn sort(&mut self) {
@@ -86,6 +115,7 @@ impl PsxPaths {
             }
             let mut node = Node::checked(graph, i, contract)?;
             if opaque.next_if_eq(&i).is_some() {
+                node.returns = true;
                 let owner = graph.slot_owner(i).and_then(|j| graph.input_index(j));
                 if !node.next.is_empty()
                     || !owner.is_some_and(|j| matches!(code[j].1, I::Jr { rs: R::RA }))
@@ -169,12 +199,7 @@ impl PsxPaths {
         let mut live = BTreeSet::new();
         let mut work = Vec::new();
         for (&pc, node) in &self.nodes {
-            if needed(
-                node.reads,
-                node.kills,
-                bit,
-                node.next.is_empty() && live_out,
-            ) {
+            if node.demanded(bit, live_out, false) {
                 live.insert(pc);
                 work.push(pc);
             }
@@ -182,7 +207,7 @@ impl PsxPaths {
         while let Some(pc) = work.pop() {
             for &p in &self.nodes[&pc].predecessors {
                 let node = &self.nodes[&p];
-                if needed(node.reads, node.kills, bit, true) && live.insert(p) {
+                if node.demanded(bit, live_out, true) && live.insert(p) {
                     work.push(p);
                 }
             }
@@ -226,5 +251,48 @@ fn two_slot_paths() {
     assert_eq!(
         live,
         observed(&[guard, fallback]) || observed(&[guard, jump, arm])
+    );
+}
+
+// A return slot may also be reached by dispatch directly. On the
+// forward side, observe the selected GPR along each permitted route
+// until it is read or replaced. The other side propagates demand from
+// both continuations and the external caller through the actual nodes.
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(5)]
+fn shared_return_paths() {
+    let reg = kani::any::<u8>() % 32;
+    let bit = 1u32 << reg;
+    let root: bool = kani::any();
+    let caller: bool = kani::any();
+    let [entry, slot, first, second]: [(u32, u32); 4] = kani::any();
+    let node = |(reads, kills), returns| Node {
+        reads,
+        kills,
+        returns,
+        owner: None,
+        next: Vec::new(),
+        predecessors: Vec::new(),
+    };
+    let through = |step| node(step, true).demanded(bit, caller, false);
+    let returns = node(slot, root).demanded(bit, caller, through(first) || through(second));
+    let live = node(entry, false).demanded(bit, caller, returns);
+    let observe = |path: &[(u32, u32)]| {
+        for &(reads, kills) in path {
+            if reads >> reg & 1 != 0 {
+                return true;
+            }
+            if kills >> reg & 1 != 0 {
+                return false;
+            }
+        }
+        caller
+    };
+    assert_eq!(
+        live,
+        (root && observe(&[entry, slot]))
+            || observe(&[entry, slot, first])
+            || observe(&[entry, slot, second])
     );
 }

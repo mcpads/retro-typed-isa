@@ -11,6 +11,8 @@ use psx_r3000a::SemanticError;
 use std::collections::{BTreeMap, BTreeSet};
 use typed_isa_core::{AccessKind, FlowGraph};
 
+mod calls;
+pub use calls::{PsxCallError, PsxCalls};
 mod graph;
 mod prefix;
 use graph::Node;
@@ -144,14 +146,50 @@ impl PsxTable<'_> {
         tails: &[(u32, I)],
         contract: &PsxPathContract<'_>,
     ) -> Result<PsxPaths, PsxPathError> {
+        let targets = tails.iter().map(|&(pc, _)| pc).collect::<BTreeSet<_>>();
+        let code = [self.code, tails].concat();
+        let (paths, ()) = self.with_prefix(
+            &code,
+            contract,
+            |paths, prefix, mapped| -> Result<_, PsxPathError> {
+                let gprs = (0..32).map(|i| Gpr(R::new(i).unwrap())).collect::<Vec<_>>();
+                for row in (0..self.expected.len()).map(Some).chain([None]) {
+                    let target = row.map_or(self.fallback, |n| self.expected[n]);
+                    if !targets.contains(&target) {
+                        return Err(PsxPathError::Target(target));
+                    }
+                    let regs = prefix.registers(self.code, row, target)?;
+                    let inputs = gprs
+                        .iter()
+                        .enumerate()
+                        .skip(1)
+                        .filter_map(|(i, &gpr)| regs[i].map(|v| (gpr, v)))
+                        .collect::<Vec<_>>();
+                    let facts = mapped.verify(target, &gprs, &inputs)?;
+                    paths.add_arm(self.code.len(), &code, &facts, contract)?;
+                }
+                Ok(())
+            },
+        )?;
+        Ok(paths)
+    }
+
+    // Both APIs check the exact same instruction, literal and mapping
+    // inventory before assigning any contract to a destination.
+    fn with_prefix<T, E: From<PsxPathError>>(
+        &self,
+        code: &[(u32, I)],
+        contract: &PsxPathContract<'_>,
+        visit: impl FnOnce(&mut PsxPaths, &prefix::Prefix, &MappedImage<'_, Cpu>) -> Result<T, E>,
+    ) -> Result<(PsxPaths, T), E> {
         let dispatch = verify_psx(
             self.code,
             self.base,
             self.bytes,
             self.expected,
             self.fallback,
-        )?;
-        let code = [self.code, tails].concat();
+        )
+        .map_err(PsxPathError::from)?;
         let words = self
             .bytes
             .as_chunks::<4>()
@@ -160,37 +198,26 @@ impl PsxTable<'_> {
             .enumerate()
             .map(|(i, &word)| (self.base + 4 * i as u32, word))
             .collect::<Vec<_>>();
-        let image = Image::<Cpu>::new(&code).with_literals(&words).prepare()?;
+        let image = Image::<Cpu>::new(code)
+            .with_literals(&words)
+            .prepare()
+            .map_err(PsxPathError::from)?;
         let flat = [StorageWindow {
             logical: ByteSpan::ALL,
             space: 0,
             offset: 0,
         }];
-        let mapped = image.map_storage(contract.windows.unwrap_or(&flat), &contract.memory)?;
-        let targets = tails.iter().map(|&(pc, _)| pc).collect::<BTreeSet<_>>();
+        let mapped = image
+            .map_storage(contract.windows.unwrap_or(&flat), &contract.memory)
+            .map_err(PsxPathError::from)?;
         let mut paths = PsxPaths {
             dispatch,
             nodes: BTreeMap::new(),
         };
         let prefix = prefix::Prefix::new(self, &mapped, &words, contract, &mut paths)?;
-        let gprs = (0..32).map(|i| Gpr(R::new(i).unwrap())).collect::<Vec<_>>();
-        for row in (0..self.expected.len()).map(Some).chain([None]) {
-            let target = row.map_or(self.fallback, |n| self.expected[n]);
-            if !targets.contains(&target) {
-                return Err(PsxPathError::Target(target));
-            }
-            let regs = prefix.registers(self.code, row, target)?;
-            let inputs = gprs
-                .iter()
-                .enumerate()
-                .skip(1)
-                .filter_map(|(i, &gpr)| regs[i].map(|v| (gpr, v)))
-                .collect::<Vec<_>>();
-            let facts = mapped.verify(target, &gprs, &inputs)?;
-            paths.add_arm(self.code.len(), &code, &facts, contract)?;
-        }
-        paths.finish(&code, self.code.len())?;
-        Ok(paths)
+        let result = visit(&mut paths, &prefix, &mapped)?;
+        paths.finish(code, self.code.len())?;
+        Ok((paths, result))
     }
 }
 
@@ -200,10 +227,18 @@ impl PsxPaths {
         &self.dispatch
     }
 
-    /// Sorted distinct successors, an empty slice at each return slot,
-    /// or None if the PC is outside this proof.
+    /// Sorted distinct internal successors, or None outside the proof.
+    /// A shared callee can have several continuation PCs. A root can
+    /// also return to its external caller (see [Self::returns_to_caller]).
     pub fn successors(&self, pc: u32) -> Option<&[u32]> {
         self.nodes.get(&pc).map(|n| n.next.as_slice())
+    }
+
+    /// Whether this slot can return directly to the external caller.
+    /// A function used as both a table destination and a callee may
+    /// have internal successors as well. None means an unknown PC.
+    pub fn returns_to_caller(&self, pc: u32) -> Option<bool> {
+        self.nodes.get(&pc).map(|n| n.returns)
     }
 
     /// PCs where this GPR may be needed on entry. Include the caller's

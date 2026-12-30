@@ -20,6 +20,8 @@ mod allegrex;
 #[cfg(feature = "allegrex")]
 pub use allegrex::{verify_allegrex, verify_allegrex_with_words};
 mod architecture;
+#[cfg(any(feature = "psx-r3000a", feature = "sh2", feature = "sh4"))]
+pub(crate) mod arms;
 mod comparison;
 mod contract;
 mod cursor;
