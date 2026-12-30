@@ -1,6 +1,6 @@
 use thiserror::Error;
 use typed_isa_core::{
-    DecodedInstruction as ProtocolDecodedInstruction, InstructionBytes, TypedIsa,
+    DecodedInstruction as ProtocolDecodedInstruction, InlineEncode, InstructionBytes, TypedIsa,
 };
 
 use crate::instruction::*;
@@ -638,6 +638,16 @@ impl TypedIsa for Allegrex {
             InstructionBytes::new(bytes.to_vec())
                 .expect("Allegrex instruction bytes are non-empty"),
         )
+    }
+}
+
+impl InlineEncode for Allegrex {
+    fn with_encoded<R>(
+        instruction: &Self::Instruction,
+        at: &Self::CodeLocation,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, Self::EncodeError> {
+        Ok(consume(&encode_bytes(instruction, *at)?))
     }
 }
 

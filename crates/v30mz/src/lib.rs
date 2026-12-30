@@ -37,7 +37,8 @@
 #![deny(missing_docs)]
 
 use typed_isa_core::{
-    DecodedInstruction as ProtocolDecodedInstruction, InstructionBytes, TypedIsa,
+    DecodedInstruction as ProtocolDecodedInstruction, InlineEncode, InstructionBytes, TypedIsa,
+    UnplacedEncode,
 };
 
 mod assembler;
@@ -73,8 +74,7 @@ impl Instruction {
     /// Instructions whose canonical encoding uses a V30HL-only or otherwise
     /// undefined V30MZ primary opcode are rejected.
     pub fn new(instruction: VSeriesInstruction) -> Result<Self, EncodeError> {
-        let bytes = v30::encode_bytes(&instruction).map_err(EncodeError::BaseProfile)?;
-        validate_v30mz_encoding(&bytes)?;
+        with_mz_encoding(&instruction, |_| ())?;
         Ok(Self(instruction))
     }
 
@@ -267,14 +267,23 @@ fn base_decode_error(error: v30::DecodeError) -> DecodeError {
 
 /// Lower a typed V30MZ instruction to canonical bytes.
 pub fn encode_bytes(instruction: &Instruction) -> Result<Vec<u8>, EncodeError> {
-    let bytes = v30::encode_bytes(instruction.as_v_series()).map_err(EncodeError::BaseProfile)?;
-    validate_v30mz_encoding(&bytes)?;
-    Ok(bytes)
+    V30Mz::with_unplaced(instruction, <[u8]>::to_vec)
 }
 
 /// Format one V30MZ instruction using the common canonical V-series syntax.
 pub fn format_instruction(instruction: &Instruction) -> String {
     v30::format_instruction(instruction.as_v_series())
+}
+
+fn with_mz_encoding<R>(
+    instruction: &VSeriesInstruction,
+    consume: impl FnOnce(&[u8]) -> R,
+) -> Result<R, EncodeError> {
+    v30::V30::with_unplaced(instruction, |bytes| {
+        validate_v30mz_encoding(bytes)?;
+        Ok(consume(bytes))
+    })
+    .map_err(EncodeError::BaseProfile)?
 }
 
 fn validate_v30mz_encoding(bytes: &[u8]) -> Result<(), EncodeError> {
@@ -351,6 +360,25 @@ impl TypedIsa for V30Mz {
     ) -> Result<InstructionBytes, Self::EncodeError> {
         let bytes = encode_bytes(instruction)?;
         Ok(InstructionBytes::new(bytes).expect("encoded V30MZ instructions are non-empty"))
+    }
+}
+
+impl InlineEncode for V30Mz {
+    fn with_encoded<R>(
+        instruction: &Instruction,
+        _at: &CodeLocation,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, EncodeError> {
+        Self::with_unplaced(instruction, consume)
+    }
+}
+
+impl UnplacedEncode for V30Mz {
+    fn with_unplaced<R>(
+        instruction: &Instruction,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, EncodeError> {
+        with_mz_encoding(instruction.as_v_series(), consume)
     }
 }
 

@@ -1,6 +1,7 @@
 use thiserror::Error;
 use typed_isa_core::{
-    DecodedInstruction as ProtocolDecodedInstruction, InstructionBytes, TypedIsa,
+    DecodedInstruction as ProtocolDecodedInstruction, InlineEncode, InstructionBytes, TypedIsa,
+    UnplacedEncode,
 };
 
 use crate::{
@@ -802,7 +803,17 @@ fn validate_source_memory(
 
 /// Encodes one typed instruction into its variable-length byte sequence.
 pub fn encode_bytes(instruction: &Instruction) -> Result<Vec<u8>, EncodeError> {
-    let mut bytes = Vec::new();
+    Ok(encoded_bytes(instruction)?.to_vec())
+}
+
+// Main opcodes take at most six bytes (LDX). Extended registers use a
+// two-byte prefix, a secondary opcode and at most four immediate bytes.
+// Memory forms use up to four address bytes, one opcode and a word.
+// validate_source_memory rejects immediate arithmetic on long operands.
+type EncodedBytes = arrayvec::ArrayVec<u8, 7>;
+
+pub(super) fn encoded_bytes(instruction: &Instruction) -> Result<EncodedBytes, EncodeError> {
+    let mut bytes = EncodedBytes::new();
     match *instruction {
         Instruction::Main(main) => encode_main(main, &mut bytes)?,
         Instruction::Register(operation) => encode_register(operation, &mut bytes)?,
@@ -814,7 +825,7 @@ pub fn encode_bytes(instruction: &Instruction) -> Result<Vec<u8>, EncodeError> {
     Ok(bytes)
 }
 
-fn encode_main(instruction: MainInstruction, bytes: &mut Vec<u8>) -> Result<(), EncodeError> {
+fn encode_main(instruction: MainInstruction, bytes: &mut EncodedBytes) -> Result<(), EncodeError> {
     use MainInstruction as M;
     match instruction {
         M::Nop => bytes.push(0x00),
@@ -943,13 +954,16 @@ fn encode_main(instruction: MainInstruction, bytes: &mut Vec<u8>) -> Result<(), 
     Ok(())
 }
 
-fn encode_register(operation: RegisterOperation, bytes: &mut Vec<u8>) -> Result<(), EncodeError> {
+fn encode_register(
+    operation: RegisterOperation,
+    bytes: &mut EncodedBytes,
+) -> Result<(), EncodeError> {
     validate_register_operation(operation.size, operation.register, operation.instruction)?;
     encode_register_prefix(operation.size, operation.register, bytes);
     encode_register_secondary(operation.size, operation.instruction, bytes)
 }
 
-fn encode_register_prefix(size: OperandSize, register: RegisterEncoding, bytes: &mut Vec<u8>) {
+fn encode_register_prefix(size: OperandSize, register: RegisterEncoding, bytes: &mut EncodedBytes) {
     let (extension, compact) = match size {
         OperandSize::Byte => (0xc7, 0xc8),
         OperandSize::Word => (0xd7, 0xd8),
@@ -964,7 +978,7 @@ fn encode_register_prefix(size: OperandSize, register: RegisterEncoding, bytes: 
 fn encode_register_secondary(
     size: OperandSize,
     instruction: RegisterInstruction,
-    bytes: &mut Vec<u8>,
+    bytes: &mut EncodedBytes,
 ) -> Result<(), EncodeError> {
     use RegisterInstruction as R;
     match instruction {
@@ -1049,7 +1063,7 @@ fn encode_register_secondary(
 
 fn encode_source_memory(
     operation: SourceMemoryOperation,
-    bytes: &mut Vec<u8>,
+    bytes: &mut EncodedBytes,
 ) -> Result<(), EncodeError> {
     validate_source_memory(operation.size, operation.source, operation.instruction)?;
     encode_source_address(operation.size, operation.source, bytes)?;
@@ -1105,7 +1119,7 @@ fn encode_source_memory(
 
 fn encode_destination_memory(
     operation: DestinationMemoryOperation,
-    bytes: &mut Vec<u8>,
+    bytes: &mut EncodedBytes,
 ) -> Result<(), EncodeError> {
     use DestinationMemoryInstruction as D;
     match (operation.instruction, operation.destination) {
@@ -1164,7 +1178,7 @@ fn encode_destination_memory(
 fn encode_source_address(
     size: OperandSize,
     address: MemoryAddress,
-    bytes: &mut Vec<u8>,
+    bytes: &mut EncodedBytes,
 ) -> Result<(), EncodeError> {
     let (compact, displaced, generic) = match size {
         OperandSize::Byte => (0x80, 0x88, 0xc0),
@@ -1183,7 +1197,7 @@ fn encode_source_address(
 
 fn encode_destination_address(
     address: MemoryAddress,
-    bytes: &mut Vec<u8>,
+    bytes: &mut EncodedBytes,
 ) -> Result<(), EncodeError> {
     match address {
         MemoryAddress::CurrentIndirect(register) => bytes.push(0xb0 + register.index()),
@@ -1198,7 +1212,7 @@ fn encode_destination_address(
 fn encode_generic_address(
     base: u8,
     address: MemoryAddress,
-    bytes: &mut Vec<u8>,
+    bytes: &mut EncodedBytes,
 ) -> Result<(), EncodeError> {
     match address {
         MemoryAddress::Direct8(address) => bytes.extend([base, address]),
@@ -1520,7 +1534,11 @@ const fn encode_one_to_sixteen(value: u8) -> u8 {
     value & 15
 }
 
-fn push_immediate(bytes: &mut Vec<u8>, size: OperandSize, value: u32) -> Result<(), EncodeError> {
+fn push_immediate(
+    bytes: &mut EncodedBytes,
+    size: OperandSize,
+    value: u32,
+) -> Result<(), EncodeError> {
     match size {
         OperandSize::Byte => {
             let value = u8::try_from(value).map_err(|_| EncodeError::ValueOutOfRange {
@@ -1555,19 +1573,19 @@ fn require_u24(field: &'static str, value: u32) -> Result<(), EncodeError> {
     }
 }
 
-fn push_u16(bytes: &mut Vec<u8>, value: u16) {
+fn push_u16(bytes: &mut EncodedBytes, value: u16) {
     bytes.extend(value.to_le_bytes());
 }
 
-fn push_i16(bytes: &mut Vec<u8>, value: i16) {
+fn push_i16(bytes: &mut EncodedBytes, value: i16) {
     bytes.extend(value.to_le_bytes());
 }
 
-fn push_u24(bytes: &mut Vec<u8>, value: u32) {
+fn push_u24(bytes: &mut EncodedBytes, value: u32) {
     bytes.extend([value as u8, (value >> 8) as u8, (value >> 16) as u8]);
 }
 
-fn push_u32(bytes: &mut Vec<u8>, value: u32) {
+fn push_u32(bytes: &mut EncodedBytes, value: u32) {
     bytes.extend(value.to_le_bytes());
 }
 
@@ -1734,8 +1752,7 @@ impl TypedIsa for Tlcs900H {
     type EncodeError = EncodeError;
 
     fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError> {
-        encode_bytes(instruction)?;
-        Ok(instruction.form())
+        Self::with_unplaced(instruction, |_| instruction.form())
     }
 
     fn decode_one(
@@ -1753,9 +1770,29 @@ impl TypedIsa for Tlcs900H {
 
     fn encode_one(
         instruction: &Self::Instruction,
-        _at: &Self::CodeLocation,
+        at: &Self::CodeLocation,
     ) -> Result<InstructionBytes, Self::EncodeError> {
-        Ok(InstructionBytes::new(encode_bytes(instruction)?)
-            .expect("encoded instruction is non-empty"))
+        Self::with_encoded(instruction, at, |bytes| {
+            InstructionBytes::new(bytes).expect("encoded instruction is non-empty")
+        })
+    }
+}
+
+impl UnplacedEncode for Tlcs900H {
+    fn with_unplaced<R>(
+        instruction: &Instruction,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, EncodeError> {
+        Ok(consume(&encoded_bytes(instruction)?))
+    }
+}
+
+impl InlineEncode for Tlcs900H {
+    fn with_encoded<R>(
+        instruction: &Instruction,
+        _at: &Self::CodeLocation,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, EncodeError> {
+        Self::with_unplaced(instruction, consume)
     }
 }

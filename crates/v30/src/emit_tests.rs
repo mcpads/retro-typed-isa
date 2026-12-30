@@ -1,5 +1,5 @@
 use super::decode::decode;
-use super::emit::*;
+use super::encode_bytes as emit;
 use super::instruction::*;
 
 #[test]
@@ -8,10 +8,11 @@ fn emit_nop() {
 }
 
 #[test]
-fn emit_unknown_returns_raw() {
-    let raw = vec![0xDE, 0xAD, 0xBE, 0xEF];
-    let r = emit(&InstructionKind::Unknown { raw: raw.clone() }).unwrap();
-    assert_eq!(r, raw);
+fn raw_source_survives_import_without_becoming_executable() {
+    let raw = [0xDE, 0xAD, 0xBE, 0xEF].repeat(8);
+    let kind = InstructionKind::Unknown { raw: raw.clone() };
+    assert_eq!(super::unknown_raw(&kind), Some(raw.as_slice()));
+    assert_eq!(emit(&kind), Err(super::EncodeError::RawBytesNotExecutable));
 }
 
 #[test]

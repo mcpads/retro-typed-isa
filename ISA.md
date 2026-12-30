@@ -125,6 +125,13 @@ proves that the typed instruction is executable at the supplied architectural
 location and yields its exact serialized bytes; it does not prove source
 preconditions or authorize a write.
 
+### Encode without allocation
+
+[Borrow the result or write into caller storage](reference/encoding.md)
+with `InlineEncode`. Use `UnplacedEncode` only for profiles that can
+determine the entire encoding without a PC. Both capabilities keep the
+owned interfaces available.
+
 ### Analyze source bytes
 
 `StaticSemantics::decode_with_semantics(source, at)` returns the first decoded

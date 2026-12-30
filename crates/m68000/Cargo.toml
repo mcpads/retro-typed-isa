@@ -8,6 +8,7 @@ publish = false
 description = "Typed MC68000 instruction model, static analysis, and placement-aware assembler"
 
 [dependencies]
+arrayvec.workspace = true
 thiserror.workspace = true
 typed-isa-core = { path = "../typed-isa-core" }
 

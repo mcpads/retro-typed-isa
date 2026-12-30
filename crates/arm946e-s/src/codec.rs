@@ -3,7 +3,9 @@ use arm7tdmi::{
     CoprocessorRegister, HalfwordOffset, ImmediateShift, IndexMode, Register, ShiftKind,
 };
 use thiserror::Error;
-use typed_isa_core::{DecodedInstruction, InstructionBytes, TypedIsa};
+use typed_isa_core::{
+    DecodedInstruction, InlineEncode, InstructionBytes, TypedIsa, UnplacedEncode,
+};
 
 use crate::{
     ArmInstruction, ArmInstructionForm, HalfwordSelection, SaturatingOperation, ThumbInstruction,
@@ -134,15 +136,33 @@ impl TypedIsa for Arm946EsArm {
         instruction: &Self::Instruction,
         at: &Self::CodeLocation,
     ) -> Result<InstructionBytes, Self::EncodeError> {
+        Self::with_encoded(instruction, at, |bytes| {
+            InstructionBytes::new(bytes).expect("instruction is non-empty")
+        })
+    }
+}
+
+impl InlineEncode for Arm946EsArm {
+    fn with_encoded<R>(
+        instruction: &ArmInstruction,
+        at: &u32,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, EncodeError> {
         require_encode_alignment(*at, 4)?;
         if let ArmInstruction::Armv4T(base) = instruction {
-            return Ok(arm7tdmi::Arm7TdmiArm::encode_one(base, at)?);
+            return Ok(arm7tdmi::Arm7TdmiArm::with_encoded(base, at, consume)?);
         }
         validate_arm_placement(instruction, *at)?;
-        Ok(
-            InstructionBytes::new(encode_arm_bytes(instruction)?.to_vec())
-                .expect("four bytes are non-empty"),
-        )
+        Self::with_unplaced(instruction, consume)
+    }
+}
+
+impl UnplacedEncode for Arm946EsArm {
+    fn with_unplaced<R>(
+        instruction: &ArmInstruction,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, EncodeError> {
+        Ok(consume(&encode_arm_bytes(instruction)?))
     }
 }
 
@@ -156,8 +176,7 @@ impl TypedIsa for Arm946EsThumb {
     type EncodeError = EncodeError;
 
     fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError> {
-        encode_thumb_bytes(instruction)?;
-        Ok(instruction.form())
+        Self::with_unplaced(instruction, |_| instruction.form())
     }
 
     fn decode_one(
@@ -186,13 +205,24 @@ impl TypedIsa for Arm946EsThumb {
         instruction: &Self::Instruction,
         at: &Self::CodeLocation,
     ) -> Result<InstructionBytes, Self::EncodeError> {
+        Self::with_encoded(instruction, at, |bytes| {
+            InstructionBytes::new(bytes).expect("instruction is non-empty")
+        })
+    }
+}
+
+impl InlineEncode for Arm946EsThumb {
+    fn with_encoded<R>(
+        instruction: &ThumbInstruction,
+        at: &u32,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, EncodeError> {
         require_encode_alignment(*at, 2)?;
         if let ThumbInstruction::Armv4T(base) = instruction {
-            return Ok(arm7tdmi::Arm7TdmiThumb::encode_one(base, at)?);
+            return Ok(arm7tdmi::Arm7TdmiThumb::with_encoded(base, at, consume)?);
         }
         validate_thumb_placement(instruction, *at)?;
-        Ok(InstructionBytes::new(encode_thumb_bytes(instruction)?)
-            .expect("instruction is non-empty"))
+        Self::with_unplaced(instruction, consume)
     }
 }
 
@@ -1048,30 +1078,37 @@ fn decode_thumb(source: &[u8], pc: Option<u32>) -> Result<ThumbInstruction, Deco
 
 /// Lower one typed Thumb-state instruction to two or four little-endian bytes.
 pub fn encode_thumb_bytes(instruction: &ThumbInstruction) -> Result<Vec<u8>, EncodeError> {
-    match *instruction {
-        ThumbInstruction::Armv4T(instruction) => {
-            arm7tdmi::encode_thumb_bytes(&instruction).map_err(EncodeError::Armv4T)
-        }
-        ThumbInstruction::Breakpoint { comment } => {
-            Ok((0xbe00 | u16::from(comment)).to_le_bytes().to_vec())
-        }
-        ThumbInstruction::BranchLinkExchangeRegister { target } => {
-            if target == Register::PC {
-                return invalid("Thumb BLX register target cannot use PC");
+    Arm946EsThumb::with_unplaced(instruction, <[u8]>::to_vec)
+}
+
+impl UnplacedEncode for Arm946EsThumb {
+    fn with_unplaced<R>(
+        instruction: &ThumbInstruction,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, EncodeError> {
+        match *instruction {
+            ThumbInstruction::Armv4T(ref base) => {
+                Ok(arm7tdmi::Arm7TdmiThumb::with_unplaced(base, consume)?)
             }
-            Ok((0x4780 | (u16::from(target.index()) << 3))
-                .to_le_bytes()
-                .to_vec())
-        }
-        ThumbInstruction::BranchLinkExchangeImmediate { displacement } => {
-            check_signed_aligned("Thumb BLX displacement", displacement, 23, 4)?;
-            let encoded = displacement as u32 & 0x007f_fffc;
-            let first = 0xf000 | ((encoded >> 12) as u16 & 0x7ff);
-            let second = 0xe800 | ((encoded >> 1) as u16 & 0x7fe);
-            let mut bytes = Vec::with_capacity(4);
-            bytes.extend_from_slice(&first.to_le_bytes());
-            bytes.extend_from_slice(&second.to_le_bytes());
-            Ok(bytes)
+            ThumbInstruction::Breakpoint { comment } => {
+                Ok(consume(&(0xbe00 | u16::from(comment)).to_le_bytes()))
+            }
+            ThumbInstruction::BranchLinkExchangeRegister { target } => {
+                if target == Register::PC {
+                    return invalid("Thumb BLX register target cannot use PC");
+                }
+                let word = 0x4780 | (u16::from(target.index()) << 3);
+                Ok(consume(&word.to_le_bytes()))
+            }
+            ThumbInstruction::BranchLinkExchangeImmediate { displacement } => {
+                check_signed_aligned("Thumb BLX displacement", displacement, 23, 4)?;
+                let encoded = displacement as u32 & 0x007f_fffc;
+                let first = 0xf000 | ((encoded >> 12) as u16 & 0x7ff);
+                let second = 0xe800 | ((encoded >> 1) as u16 & 0x7fe);
+                let [a, b] = first.to_le_bytes();
+                let [c, d] = second.to_le_bytes();
+                Ok(consume(&[a, b, c, d]))
+            }
         }
     }
 }

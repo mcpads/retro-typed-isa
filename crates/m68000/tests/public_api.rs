@@ -83,3 +83,55 @@ fn profile_and_common_names_are_stable() {
         m68000::CodeLocation::new(0x1002),
     );
 }
+
+// M68000PRM MOVE.L, mode 111 register 001 for both absolute long
+// addresses. The source extension precedes the destination extension.
+#[test]
+fn inline_encoding_keeps_both_long_extensions_and_checks_alignment_first() {
+    use m68000::{CodeLocation, EffectiveAddress as Ea, EncodeError, Immediate, OperandSize};
+    use typed_isa_core::{EncodeIntoError, InlineEncode, UnplacedEncode};
+
+    let mov = |source| Instruction::Move {
+        size: OperandSize::Long,
+        source,
+        destination: Ea::AbsoluteLong(0x90ab_cdef),
+    };
+    let valid = mov(Ea::AbsoluteLong(0x1234_5678));
+    let expected = [0x23, 0xf9, 0x12, 0x34, 0x56, 0x78, 0x90, 0xab, 0xcd, 0xef];
+    let even = CodeLocation::new(0xab00_1000);
+    let odd = CodeLocation::new(0xab00_1001);
+    let invalid = mov(Ea::Immediate(Immediate::Word(0x1234)));
+    let misaligned = EncodeError::UnalignedCodeLocation {
+        location: 0xab00_1001,
+    };
+    let mismatch = EncodeError::ImmediateSizeMismatch {
+        expected: OperandSize::Long,
+        actual: OperandSize::Word,
+    };
+    assert_eq!(encode_bytes(&valid).unwrap(), expected);
+    assert_eq!(
+        Mc68000::encode_one(&valid, &even).unwrap().as_slice(),
+        expected
+    );
+    assert_eq!(encode_bytes(&invalid), Err(mismatch.clone()));
+    assert_eq!(Mc68000::encode_one(&invalid, &odd), Err(misaligned.clone()));
+
+    Mc68000::with_encoded(&valid, &even, |bytes| assert_eq!(bytes, expected)).unwrap();
+    let mut short = [0xaa; 9];
+    assert_eq!(
+        Mc68000::encode_unplaced_into(&valid, &mut short),
+        Err(EncodeIntoError::BufferTooSmall {
+            needed: 10,
+            available: 9
+        })
+    );
+    assert_eq!(
+        Mc68000::with_unplaced(&invalid, |_| unreachable!()),
+        Err(mismatch)
+    );
+    assert_eq!(
+        Mc68000::encode_into(&invalid, &odd, &mut short),
+        Err(EncodeIntoError::Encode(misaligned))
+    );
+    assert_eq!(short, [0xaa; 9]);
+}

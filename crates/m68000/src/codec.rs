@@ -1,6 +1,7 @@
 #[cfg(kani)]
 mod effects;
 
+use arrayvec::ArrayVec;
 use thiserror::Error;
 
 use crate::instruction::*;
@@ -146,7 +147,7 @@ pub fn decode_bytes(bytes: &[u8]) -> Result<DecodedInstruction, DecodeError> {
     let mut reader = Reader::new(bytes);
     let word = reader.word()?;
     let instruction = decode_word(word, &mut reader)?;
-    if encode_bytes(&instruction).is_err() {
+    if encoded_bytes(&instruction).is_err() {
         return Err(DecodeError::ReservedOpcode { word });
     }
     Ok(DecodedInstruction {
@@ -920,19 +921,30 @@ fn decode_shift(word: u16, reader: &mut Reader<'_>) -> Result<Instruction, Decod
     })
 }
 
+// On the MC68000 each EA has at most two extension words. MOVE
+// can carry two such EAs, or a long immediate can precede one EA.
+type EncodedBytes = ArrayVec<u8, { 2 + 4 + 4 }>;
+
 struct EncodedEffectiveAddress {
     field: u16,
-    extensions: Vec<u8>,
+    extensions: ArrayVec<u8, 4>,
 }
 
 /// Lower one typed instruction to its canonical big-endian MC68000 bytes.
 pub fn encode_bytes(instruction: &Instruction) -> Result<Vec<u8>, EncodeError> {
-    let mut bytes = Vec::new();
+    Ok(encoded_bytes(instruction)?.to_vec())
+}
+
+pub(super) fn encoded_bytes(instruction: &Instruction) -> Result<EncodedBytes, EncodeError> {
+    let mut bytes = EncodedBytes::new();
     encode_instruction(instruction, &mut bytes)?;
     Ok(bytes)
 }
 
-fn encode_instruction(instruction: &Instruction, bytes: &mut Vec<u8>) -> Result<(), EncodeError> {
+fn encode_instruction(
+    instruction: &Instruction,
+    bytes: &mut EncodedBytes,
+) -> Result<(), EncodeError> {
     match instruction {
         Instruction::AddDecimal { operands } => {
             push_word(bytes, 0xc100 | encode_pair(*operands));
@@ -1186,7 +1198,7 @@ fn encode_instruction(instruction: &Instruction, bytes: &mut Vec<u8>) -> Result<
                     | (direction_bit(*direction) << 8)
                     | ea.field,
             );
-            bytes.extend_from_slice(&ea.extensions);
+            append_bytes(bytes, &ea.extensions);
         }
         Instruction::Branch { kind, displacement } => {
             let condition = match kind {
@@ -1249,7 +1261,7 @@ fn encode_instruction(instruction: &Instruction, bytes: &mut Vec<u8>) -> Result<
                     push_word(bytes, u16::from(*value));
                 }
             }
-            bytes.extend_from_slice(&ea.extensions);
+            append_bytes(bytes, &ea.extensions);
         }
         Instruction::Check {
             source,
@@ -1587,12 +1599,18 @@ fn encode_instruction(instruction: &Instruction, bytes: &mut Vec<u8>) -> Result<
     Ok(())
 }
 
-fn push_word(bytes: &mut Vec<u8>, word: u16) {
-    bytes.extend_from_slice(&word.to_be_bytes());
+fn append_bytes<const N: usize>(bytes: &mut ArrayVec<u8, N>, part: &[u8]) {
+    bytes
+        .try_extend_from_slice(part)
+        .expect("MC68000 opcode and extension widths are bounded");
 }
 
-fn push_long(bytes: &mut Vec<u8>, value: u32) {
-    bytes.extend_from_slice(&value.to_be_bytes());
+fn push_word<const N: usize>(bytes: &mut ArrayVec<u8, N>, word: u16) {
+    append_bytes(bytes, &word.to_be_bytes());
+}
+
+fn push_long<const N: usize>(bytes: &mut ArrayVec<u8, N>, value: u32) {
+    append_bytes(bytes, &value.to_be_bytes());
 }
 
 fn size_bits(size: OperandSize) -> u16 {
@@ -1746,7 +1764,7 @@ fn encode_effective_address(
     ea: EffectiveAddress,
     size: OperandSize,
 ) -> Result<EncodedEffectiveAddress, EncodeError> {
-    let mut extensions = Vec::new();
+    let mut extensions = ArrayVec::new();
     let field = match ea {
         EffectiveAddress::DataRegister(register) => register.bits(),
         EffectiveAddress::AddressRegister(register) => 0x08 | register.bits(),
@@ -1807,8 +1825,8 @@ fn encode_index(index: IndexRegister, displacement: i8) -> u16 {
     register_class | (register << 12) | size | u16::from(displacement as u8)
 }
 
-fn encode_immediate(
-    bytes: &mut Vec<u8>,
+fn encode_immediate<const N: usize>(
+    bytes: &mut ArrayVec<u8, N>,
     immediate: Immediate,
     expected: OperandSize,
 ) -> Result<(), EncodeError> {
@@ -1827,7 +1845,7 @@ fn encode_immediate(
 }
 
 fn encode_word_ea(
-    bytes: &mut Vec<u8>,
+    bytes: &mut EncodedBytes,
     base: u16,
     mnemonic: Mnemonic,
     ea: EffectiveAddress,
@@ -1837,12 +1855,12 @@ fn encode_word_ea(
     require_ea(mnemonic, ea, predicate)?;
     let ea = encode_effective_address(ea, size)?;
     push_word(bytes, base | ea.field);
-    bytes.extend_from_slice(&ea.extensions);
+    append_bytes(bytes, &ea.extensions);
     Ok(())
 }
 
 fn encode_unary(
-    bytes: &mut Vec<u8>,
+    bytes: &mut EncodedBytes,
     base: u16,
     mnemonic: Mnemonic,
     size: OperandSize,
@@ -1860,7 +1878,7 @@ fn encode_unary(
 }
 
 fn encode_data_binary(
-    bytes: &mut Vec<u8>,
+    bytes: &mut EncodedBytes,
     base: u16,
     mnemonic: Mnemonic,
     size: OperandSize,
@@ -1896,7 +1914,7 @@ fn encode_data_binary(
 }
 
 fn encode_address_binary(
-    bytes: &mut Vec<u8>,
+    bytes: &mut EncodedBytes,
     base: u16,
     size: AddressSize,
     source: EffectiveAddress,
@@ -1911,13 +1929,13 @@ fn encode_address_binary(
         bytes,
         base | (destination.bits() << 9) | size_bit | ea.field,
     );
-    bytes.extend_from_slice(&ea.extensions);
+    append_bytes(bytes, &ea.extensions);
     // All twelve effective-address field forms are legal sources here.
     Ok(())
 }
 
 fn encode_immediate_operation(
-    bytes: &mut Vec<u8>,
+    bytes: &mut EncodedBytes,
     base: u16,
     mnemonic: Mnemonic,
     size: OperandSize,
@@ -1928,12 +1946,12 @@ fn encode_immediate_operation(
     let ea = encode_effective_address(destination, size)?;
     push_word(bytes, base | (size_bits(size) << 6) | ea.field);
     encode_immediate(bytes, immediate, size)?;
-    bytes.extend_from_slice(&ea.extensions);
+    append_bytes(bytes, &ea.extensions);
     Ok(())
 }
 
 fn encode_quick(
-    bytes: &mut Vec<u8>,
+    bytes: &mut EncodedBytes,
     base: u16,
     mnemonic: Mnemonic,
     size: OperandSize,
@@ -1949,12 +1967,12 @@ fn encode_quick(
         bytes,
         base | (encode_quick_value(mnemonic, immediate)? << 9) | (size_bits(size) << 6) | ea.field,
     );
-    bytes.extend_from_slice(&ea.extensions);
+    append_bytes(bytes, &ea.extensions);
     Ok(())
 }
 
 fn encode_move(
-    bytes: &mut Vec<u8>,
+    bytes: &mut EncodedBytes,
     size: OperandSize,
     source: EffectiveAddress,
     destination: EffectiveAddress,
@@ -1979,13 +1997,13 @@ fn encode_move(
         bytes,
         base | (destination_register << 9) | (destination_mode << 6) | source.field,
     );
-    bytes.extend_from_slice(&source.extensions);
-    bytes.extend_from_slice(&destination.extensions);
+    append_bytes(bytes, &source.extensions);
+    append_bytes(bytes, &destination.extensions);
     Ok(())
 }
 
 fn encode_move_address(
-    bytes: &mut Vec<u8>,
+    bytes: &mut EncodedBytes,
     size: AddressSize,
     source: EffectiveAddress,
     destination: AddressRegister,
@@ -1997,12 +2015,12 @@ fn encode_move_address(
         AddressSize::Long => 0x2040,
     };
     push_word(bytes, base | (destination.bits() << 9) | source.field);
-    bytes.extend_from_slice(&source.extensions);
+    append_bytes(bytes, &source.extensions);
     Ok(())
 }
 
 fn encode_movem(
-    bytes: &mut Vec<u8>,
+    bytes: &mut EncodedBytes,
     size: AddressSize,
     direction: MoveMultipleDirection,
     registers: RegisterMask,
@@ -2049,6 +2067,6 @@ fn encode_movem(
         mask = mask.reverse_bits();
     }
     push_word(bytes, mask);
-    bytes.extend_from_slice(&ea.extensions);
+    append_bytes(bytes, &ea.extensions);
     Ok(())
 }

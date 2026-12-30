@@ -6,6 +6,8 @@
 
 #![deny(missing_docs)]
 
+use typed_isa_core::{InlineEncode, UnplacedEncode};
+
 /// Stable identifier for the CPU profile implemented by this crate.
 pub const PROFILE_ID: &str = env!("CARGO_PKG_NAME");
 
@@ -64,14 +66,33 @@ impl typed_isa_core::TypedIsa for Sh2 {
         instruction: &Self::Instruction,
         at: &Self::CodeLocation,
     ) -> Result<typed_isa_core::InstructionBytes, Self::EncodeError> {
+        Self::with_encoded(instruction, at, |bytes| {
+            typed_isa_core::InstructionBytes::new(bytes)
+                .expect("encoded SH-2 instructions are non-empty")
+        })
+    }
+}
+
+impl InlineEncode for Sh2 {
+    fn with_encoded<R>(
+        instruction: &Self::Instruction,
+        at: &Self::CodeLocation,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, Self::EncodeError> {
         let location = *at;
         if location & 1 != 0 {
             return Err(EncodeError::UnalignedCodeLocation { location });
         }
-        Ok(
-            typed_isa_core::InstructionBytes::new(encode_bytes(instruction)?.to_vec())
-                .expect("encoded SH-2 instructions are non-empty"),
-        )
+        Self::with_unplaced(instruction, consume)
+    }
+}
+
+impl UnplacedEncode for Sh2 {
+    fn with_unplaced<R>(
+        instruction: &Self::Instruction,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, Self::EncodeError> {
+        Ok(consume(&encode_bytes(instruction)?))
     }
 }
 

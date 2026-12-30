@@ -8,6 +8,8 @@
 
 #![deny(missing_docs)]
 
+use typed_isa_core::{InlineEncode, UnplacedEncode};
+
 mod assembler;
 mod codec;
 mod instruction;
@@ -72,8 +74,7 @@ impl typed_isa_core::TypedIsa for Mc68000 {
     type EncodeError = EncodeError;
 
     fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError> {
-        encode_bytes(instruction)?;
-        Ok(instruction.form())
+        Self::with_unplaced(instruction, |_| instruction.form())
     }
 
     fn decode_one(
@@ -97,14 +98,33 @@ impl typed_isa_core::TypedIsa for Mc68000 {
         instruction: &Self::Instruction,
         at: &Self::CodeLocation,
     ) -> Result<typed_isa_core::InstructionBytes, Self::EncodeError> {
+        Self::with_encoded(instruction, at, |bytes| {
+            typed_isa_core::InstructionBytes::new(bytes)
+                .expect("encoded MC68000 instructions are non-empty")
+        })
+    }
+}
+
+impl UnplacedEncode for Mc68000 {
+    fn with_unplaced<R>(
+        instruction: &Instruction,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, EncodeError> {
+        Ok(consume(&codec::encoded_bytes(instruction)?))
+    }
+}
+
+impl InlineEncode for Mc68000 {
+    fn with_encoded<R>(
+        instruction: &Instruction,
+        at: &CodeLocation,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, EncodeError> {
         let location = at.logical_address();
         if location & 1 != 0 {
             return Err(EncodeError::UnalignedCodeLocation { location });
         }
-        Ok(
-            typed_isa_core::InstructionBytes::new(encode_bytes(instruction)?)
-                .expect("encoded MC68000 instructions are non-empty"),
-        )
+        Self::with_unplaced(instruction, consume)
     }
 }
 

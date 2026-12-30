@@ -1,7 +1,9 @@
 //! NEC 16-Bit V Series BR, CALL and BRK, pp. 41–44 and 49–51.
 //! The next PC follows the entire source instruction. NEC V30MZ hardware
 //! manual p. 15 allows up to seven prefixes, including duplicates.
-use typed_isa_core::{ControlAction, ControlBoundary, ControlTarget, StaticSemantics, TypedIsa};
+use typed_isa_core::{
+    ControlAction, ControlBoundary, ControlTarget, InlineEncode, StaticSemantics, TypedIsa,
+};
 use v30::{AnalysisPoint, CodeLocation, InterruptState, V30};
 use v30mz::V30Mz;
 
@@ -26,6 +28,9 @@ fn a_displacement_byte_belongs_to_the_source_even_when_zero() {
             // The generated program must still be canonical.
             let encoded = <$cpu>::encode_one(decoded.instruction(), &at.location).unwrap();
             assert_eq!(encoded.as_slice(), [0xff, 0x17]);
+            let mut exact = [0; 2];
+            <$cpu>::encode_into(decoded.instruction(), &at.location, &mut exact).unwrap();
+            assert_eq!(exact, [0xff, 0x17]);
         }};
     }
     check!(V30);

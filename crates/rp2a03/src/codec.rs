@@ -179,16 +179,25 @@ pub fn decode_bytes(bytes: &[u8]) -> Result<Instruction, DecodeError> {
 
 /// Lower one typed instruction to its exact RP2A03 byte sequence.
 pub fn encode_bytes(instruction: &Instruction) -> Result<Vec<u8>, EncodeError> {
+    with_bytes(instruction, <[u8]>::to_vec)
+}
+
+pub(crate) fn with_bytes<R>(
+    instruction: &Instruction,
+    consume: impl FnOnce(&[u8]) -> R,
+) -> Result<R, EncodeError> {
     validate_operand(instruction)?;
-    let mut bytes = Vec::with_capacity(instruction.encoded_len());
-    bytes.push(instruction.opcode);
-    match instruction.operand {
-        Operand::None => {}
-        Operand::Byte(value) => bytes.push(value),
-        Operand::Word(value) => bytes.extend_from_slice(&value.to_le_bytes()),
-        Operand::Relative(displacement) => bytes.push(displacement as u8),
-    }
-    Ok(bytes)
+    let opcode = instruction.opcode;
+    let bytes: &[u8] = match instruction.operand {
+        Operand::None => &[opcode],
+        Operand::Byte(value) => &[opcode, value],
+        Operand::Word(value) => {
+            let [lo, hi] = value.to_le_bytes();
+            &[opcode, lo, hi]
+        }
+        Operand::Relative(displacement) => &[opcode, displacement as u8],
+    };
+    Ok(consume(bytes))
 }
 
 fn decode_operand(mode: AddressingMode, bytes: &[u8]) -> Operand {

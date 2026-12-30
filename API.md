@@ -9,6 +9,7 @@ See the [protocols](README.md#documentation) for the exact scope of each check.
 | Guide | Go directly to |
 | --- | --- |
 | <a name="use-the-crates-in-another-project"></a>[Use the crates in another project](guides/setup.md#use-the-crates-in-another-project) | <a name="local-checkout"></a>[Local checkout](guides/setup.md#local-checkout) · <a name="git-revision"></a>[Git revision](guides/setup.md#git-revision) · <a name="select-cpu-profiles-for-program-analysis"></a>[Select CPU features](guides/setup.md#select-cpu-profiles-for-program-analysis) |
+| [Encode into caller storage](guides/encoding.md) | [Append to a batch](guides/encoding.md#append-to-a-batch) · [Encode without a position](guides/encoding.md#encode-without-a-position) · [Profile support](reference/encoding.md) |
 | [Recheck analysis certificates](guides/certificates.md) | [One image entry](guides/certificates.md#check-one-image-entry) · [Complete coverage](guides/certificates.md#require-complete-coverage) · [Call bounds](reference/analysis/frames.md#check-a-proposed-bound) |
 | [Check MIPS slots and load delays](reference/analysis/mips-guards.md) | [PSP store](crates/program-analysis/examples/checked_allegrex_slot.rs) · [PS1 insertion](crates/program-analysis/examples/checked_psx_insertion.rs) |
 | [Select an address model](guides/operand-profiles.md) | [V810 and TLCS-900/H](guides/operand-profiles.md#address-inputs) · [VR4300 and R5900](guides/operand-profiles.md#wide-registers) · [PowerPC](reference/analysis/powerpc.md) · [80386 images](reference/analysis/i386.md#protect-a-segmented-image) |

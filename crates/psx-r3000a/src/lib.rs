@@ -70,6 +70,16 @@ impl typed_isa_core::TypedIsa for PsxR3000A {
     }
 }
 
+impl typed_isa_core::InlineEncode for PsxR3000A {
+    fn with_encoded<R>(
+        instruction: &Self::Instruction,
+        at: &Self::CodeLocation,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, Self::EncodeError> {
+        Ok(consume(&encode_bytes(instruction, *at)?))
+    }
+}
+
 impl typed_isa_core::StaticSemantics for PsxR3000A {
     type AnalysisPoint = CodeLocation;
     type IndirectTarget = IndirectTarget;

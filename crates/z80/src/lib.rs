@@ -58,8 +58,7 @@ impl typed_isa_core::TypedIsa for Z80 {
     type EncodeError = EncodeError;
 
     fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError> {
-        encode_bytes(instruction)?;
-        Ok(instruction.form())
+        encoder::with_bytes(instruction, |_| instruction.form())
     }
 
     fn decode_one(
@@ -83,6 +82,25 @@ impl typed_isa_core::TypedIsa for Z80 {
             typed_isa_core::InstructionBytes::new(encode_bytes(instruction)?)
                 .expect("encoded Z80 instructions are non-empty"),
         )
+    }
+}
+
+impl typed_isa_core::InlineEncode for Z80 {
+    fn with_encoded<R>(
+        instruction: &Self::Instruction,
+        _at: &Self::CodeLocation,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, Self::EncodeError> {
+        encoder::with_bytes(instruction, consume)
+    }
+}
+
+impl typed_isa_core::UnplacedEncode for Z80 {
+    fn with_unplaced<R>(
+        instruction: &Self::Instruction,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, Self::EncodeError> {
+        encoder::with_bytes(instruction, consume)
     }
 }
 

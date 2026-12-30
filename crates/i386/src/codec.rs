@@ -1966,10 +1966,20 @@ fn prefixes_are_valid(
 
 /// Encodes one validated instruction, preserving its selected exact form.
 pub fn encode_bytes(instruction: &Instruction) -> Result<Vec<u8>, EncodeError> {
+    Ok(encoded_bytes(instruction)?.to_vec())
+}
+
+// Scratch space includes even an overlong combination of fields. This
+// keeps OperandMismatch ahead of the final 15-byte check. PrefixSequence
+// holds at most 14 bytes, followed by up to two opcode bytes, ModR/M, SIB,
+// a dword displacement and at most two dword values in the tail.
+type EncodedBytes = arrayvec::ArrayVec<u8, { 14 + 2 + 1 + 1 + 4 + 8 }>;
+
+pub(super) fn encoded_bytes(instruction: &Instruction) -> Result<EncodedBytes, EncodeError> {
     let prefixes = &instruction.prefixes;
     let size = prefixes.effective_operand_size(instruction.code_mode);
     let len = prefixes.as_slice().len() + instruction.encoding.byte_len(size);
-    let mut bytes = Vec::with_capacity(len);
+    let mut bytes = EncodedBytes::new();
     bytes.extend(prefixes.as_slice().iter().copied().map(prefix_byte));
     match instruction.encoding.opcode {
         OpcodeEncoding::Primary(opcode) => bytes.push(opcode),
@@ -3905,7 +3915,7 @@ fn read_relative(
 fn encode_tail(
     tail: &TailEncoding,
     operands: &[Operand],
-    bytes: &mut Vec<u8>,
+    bytes: &mut EncodedBytes,
 ) -> Result<(), EncodeError> {
     match *tail {
         TailEncoding::None => Ok(()),
@@ -3971,7 +3981,7 @@ fn encode_operand_value(
     operand: Option<&Operand>,
     width: ValueWidth,
     index: usize,
-    bytes: &mut Vec<u8>,
+    bytes: &mut EncodedBytes,
 ) -> Result<(), EncodeError> {
     let value = match operand {
         Some(Operand::Immediate(Immediate::Byte(value))) if width == ValueWidth::Byte => {
@@ -4007,12 +4017,12 @@ fn encode_operand_value(
     Ok(())
 }
 
-fn encode_unsigned(value: u32, width: ValueWidth, bytes: &mut Vec<u8>) {
+fn encode_unsigned(value: u32, width: ValueWidth, bytes: &mut EncodedBytes) {
     let encoded = value.to_le_bytes();
-    bytes.extend(&encoded[..width.byte_len()]);
+    bytes.extend(encoded[..width.byte_len()].iter().copied());
 }
 
-fn encode_modrm(modrm: &ModRmEncoding, bytes: &mut Vec<u8>) {
+fn encode_modrm(modrm: &ModRmEncoding, bytes: &mut EncodedBytes) {
     bytes.push(modrm.byte);
     if let Some(sib) = modrm.sib {
         bytes.push(sib);

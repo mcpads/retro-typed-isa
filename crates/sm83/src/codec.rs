@@ -269,105 +269,99 @@ pub enum EncodeError {
 
 /// Lower one validated SM83 instruction to canonical machine code.
 pub fn encode_bytes(instruction: &Instruction) -> Result<Vec<u8>, EncodeError> {
+    with_bytes(instruction, <[u8]>::to_vec)
+}
+
+pub(crate) fn with_bytes<R>(
+    instruction: &Instruction,
+    consume: impl FnOnce(&[u8]) -> R,
+) -> Result<R, EncodeError> {
     instruction.form()?;
-    let mut bytes = Vec::with_capacity(instruction.encoded_len());
-    match *instruction {
-        Instruction::Nop => bytes.push(0x00),
+    let bytes: &[u8] = match *instruction {
+        Instruction::Nop => &[0x00],
         Instruction::Load16Immediate(register, value) => {
-            bytes.push(0x01 | register.field() << 4);
-            bytes.extend_from_slice(&value.to_le_bytes());
+            let [lo, hi] = value.to_le_bytes();
+            &[0x01 | register.field() << 4, lo, hi]
         }
-        Instruction::LoadIndirectFromA(address) => bytes.push(0x02 | address.field() << 4),
-        Instruction::LoadAFromIndirect(address) => bytes.push(0x0a | address.field() << 4),
-        Instruction::Increment16(register) => bytes.push(0x03 | register.field() << 4),
-        Instruction::Decrement16(register) => bytes.push(0x0b | register.field() << 4),
-        Instruction::Increment8(operand) => bytes.push(0x04 | operand.field() << 3),
-        Instruction::Decrement8(operand) => bytes.push(0x05 | operand.field() << 3),
-        Instruction::Load8Immediate(operand, value) => {
-            bytes.extend([0x06 | operand.field() << 3, value]);
-        }
+        Instruction::LoadIndirectFromA(address) => &[0x02 | address.field() << 4],
+        Instruction::LoadAFromIndirect(address) => &[0x0a | address.field() << 4],
+        Instruction::Increment16(register) => &[0x03 | register.field() << 4],
+        Instruction::Decrement16(register) => &[0x0b | register.field() << 4],
+        Instruction::Increment8(operand) => &[0x04 | operand.field() << 3],
+        Instruction::Decrement8(operand) => &[0x05 | operand.field() << 3],
+        Instruction::Load8Immediate(operand, value) => &[0x06 | operand.field() << 3, value],
         Instruction::Load8(destination, source) => {
-            bytes.push(0x40 | destination.field() << 3 | source.field());
+            &[0x40 | destination.field() << 3 | source.field()]
         }
         Instruction::LoadAddressFromSp(address) => {
-            bytes.push(0x08);
-            bytes.extend_from_slice(&address.to_le_bytes());
+            let [lo, hi] = address.to_le_bytes();
+            &[0x08, lo, hi]
         }
-        Instruction::AddHl(register) => bytes.push(0x09 | register.field() << 4),
-        Instruction::RotateLeftCircularA => bytes.push(0x07),
-        Instruction::RotateRightCircularA => bytes.push(0x0f),
-        Instruction::RotateLeftA => bytes.push(0x17),
-        Instruction::RotateRightA => bytes.push(0x1f),
-        Instruction::Stop => bytes.extend([0x10, 0x00]),
-        Instruction::JumpRelative(displacement) => bytes.extend([0x18, displacement as u8]),
+        Instruction::AddHl(register) => &[0x09 | register.field() << 4],
+        Instruction::RotateLeftCircularA => &[0x07],
+        Instruction::RotateRightCircularA => &[0x0f],
+        Instruction::RotateLeftA => &[0x17],
+        Instruction::RotateRightA => &[0x1f],
+        Instruction::Stop => &[0x10, 0x00],
+        Instruction::JumpRelative(displacement) => &[0x18, displacement as u8],
         Instruction::JumpRelativeIf(condition, displacement) => {
-            bytes.extend([0x20 | condition.field() << 3, displacement as u8]);
+            &[0x20 | condition.field() << 3, displacement as u8]
         }
-        Instruction::DecimalAdjustA => bytes.push(0x27),
-        Instruction::ComplementA => bytes.push(0x2f),
-        Instruction::SetCarryFlag => bytes.push(0x37),
-        Instruction::ComplementCarryFlag => bytes.push(0x3f),
-        Instruction::Halt => bytes.push(0x76),
-        Instruction::Alu8(operation, operand) => {
-            bytes.push(0x80 | operation.field() << 3 | operand.field());
-        }
-        Instruction::ReturnIf(condition) => bytes.push(0xc0 | condition.field() << 3),
-        Instruction::Pop(register) => bytes.push(0xc1 | register.field() << 4),
+        Instruction::DecimalAdjustA => &[0x27],
+        Instruction::ComplementA => &[0x2f],
+        Instruction::SetCarryFlag => &[0x37],
+        Instruction::ComplementCarryFlag => &[0x3f],
+        Instruction::Halt => &[0x76],
+        Instruction::Alu8(operation, operand) => &[0x80 | operation.field() << 3 | operand.field()],
+        Instruction::ReturnIf(condition) => &[0xc0 | condition.field() << 3],
+        Instruction::Pop(register) => &[0xc1 | register.field() << 4],
         Instruction::JumpIf(condition, address) => {
-            bytes.push(0xc2 | condition.field() << 3);
-            bytes.extend_from_slice(&address.to_le_bytes());
+            let [lo, hi] = address.to_le_bytes();
+            &[0xc2 | condition.field() << 3, lo, hi]
         }
         Instruction::Jump(address) => {
-            bytes.push(0xc3);
-            bytes.extend_from_slice(&address.to_le_bytes());
+            let [lo, hi] = address.to_le_bytes();
+            &[0xc3, lo, hi]
         }
         Instruction::CallIf(condition, address) => {
-            bytes.push(0xc4 | condition.field() << 3);
-            bytes.extend_from_slice(&address.to_le_bytes());
+            let [lo, hi] = address.to_le_bytes();
+            &[0xc4 | condition.field() << 3, lo, hi]
         }
-        Instruction::Push(register) => bytes.push(0xc5 | register.field() << 4),
-        Instruction::AluImmediate(operation, value) => {
-            bytes.extend([0xc6 | operation.field() << 3, value]);
-        }
-        Instruction::Restart(vector) => bytes.push(0xc7 | vector.field() << 3),
-        Instruction::Return => bytes.push(0xc9),
-        Instruction::ReturnFromInterrupt => bytes.push(0xd9),
+        Instruction::Push(register) => &[0xc5 | register.field() << 4],
+        Instruction::AluImmediate(operation, value) => &[0xc6 | operation.field() << 3, value],
+        Instruction::Restart(vector) => &[0xc7 | vector.field() << 3],
+        Instruction::Return => &[0xc9],
+        Instruction::ReturnFromInterrupt => &[0xd9],
         Instruction::Call(address) => {
-            bytes.push(0xcd);
-            bytes.extend_from_slice(&address.to_le_bytes());
+            let [lo, hi] = address.to_le_bytes();
+            &[0xcd, lo, hi]
         }
-        Instruction::LoadHighAddressFromA(offset) => bytes.extend([0xe0, offset]),
-        Instruction::LoadHighAddressCFromA => bytes.push(0xe2),
-        Instruction::AddSp(displacement) => bytes.extend([0xe8, displacement as u8]),
-        Instruction::JumpHl => bytes.push(0xe9),
+        Instruction::LoadHighAddressFromA(offset) => &[0xe0, offset],
+        Instruction::LoadHighAddressCFromA => &[0xe2],
+        Instruction::AddSp(displacement) => &[0xe8, displacement as u8],
+        Instruction::JumpHl => &[0xe9],
         Instruction::LoadAddressFromA(address) => {
-            bytes.push(0xea);
-            bytes.extend_from_slice(&address.to_le_bytes());
+            let [lo, hi] = address.to_le_bytes();
+            &[0xea, lo, hi]
         }
-        Instruction::LoadAFromHighAddress(offset) => bytes.extend([0xf0, offset]),
-        Instruction::LoadAFromHighAddressC => bytes.push(0xf2),
-        Instruction::DisableInterrupts => bytes.push(0xf3),
-        Instruction::LoadHlFromSpPlus(displacement) => bytes.extend([0xf8, displacement as u8]),
-        Instruction::LoadSpFromHl => bytes.push(0xf9),
+        Instruction::LoadAFromHighAddress(offset) => &[0xf0, offset],
+        Instruction::LoadAFromHighAddressC => &[0xf2],
+        Instruction::DisableInterrupts => &[0xf3],
+        Instruction::LoadHlFromSpPlus(displacement) => &[0xf8, displacement as u8],
+        Instruction::LoadSpFromHl => &[0xf9],
         Instruction::LoadAFromAddress(address) => {
-            bytes.push(0xfa);
-            bytes.extend_from_slice(&address.to_le_bytes());
+            let [lo, hi] = address.to_le_bytes();
+            &[0xfa, lo, hi]
         }
-        Instruction::EnableInterrupts => bytes.push(0xfb),
+        Instruction::EnableInterrupts => &[0xfb],
         Instruction::RotateShift(operation, operand) => {
-            bytes.extend([0xcb, operation.field() << 3 | operand.field()]);
+            &[0xcb, operation.field() << 3 | operand.field()]
         }
-        Instruction::Bit(bit, operand) => {
-            bytes.extend([0xcb, 0x40 | bit.value() << 3 | operand.field()]);
-        }
-        Instruction::ResetBit(bit, operand) => {
-            bytes.extend([0xcb, 0x80 | bit.value() << 3 | operand.field()]);
-        }
-        Instruction::SetBit(bit, operand) => {
-            bytes.extend([0xcb, 0xc0 | bit.value() << 3 | operand.field()]);
-        }
-    }
-    Ok(bytes)
+        Instruction::Bit(bit, operand) => &[0xcb, 0x40 | bit.value() << 3 | operand.field()],
+        Instruction::ResetBit(bit, operand) => &[0xcb, 0x80 | bit.value() << 3 | operand.field()],
+        Instruction::SetBit(bit, operand) => &[0xcb, 0xc0 | bit.value() << 3 | operand.field()],
+    };
+    Ok(consume(bytes))
 }
 
 /// One representative typed instruction and its canonical exact bytes.

@@ -5,7 +5,7 @@ use arm7tdmi::{
     ThumbImmediateOperation as Imm, ThumbInstruction as Op, ThumbInstructionForm as Form,
     encode_thumb_bytes,
 };
-use typed_isa_core::TypedIsa;
+use typed_isa_core::{InlineEncode, TypedIsa, UnplacedEncode};
 
 fn unaligned(error: Error, pc: u32, required: u8) {
     assert!(matches!(
@@ -15,19 +15,34 @@ fn unaligned(error: Error, pc: u32, required: u8) {
     ));
 }
 
+// Apply the specification to each result separately. A shared encoder
+// could give both interfaces the same incorrect bytes.
+fn unplaced(i: &Op, check: impl Fn(Result<&[u8], Error>)) {
+    match encode_thumb_bytes(i) {
+        Ok(bytes) => check(Ok(&bytes)),
+        Err(error) => check(Err(error)),
+    }
+    if let Err(error) = Thumb::with_unplaced(i, |bytes| check(Ok(bytes))) {
+        check(Err(error));
+    }
+}
+
 fn placed(i: &Op, pc: u32, check: impl Fn(Result<&[u8], Error>)) {
     match Thumb::encode_one(i, &pc) {
         Ok(bytes) => check(Ok(bytes.as_slice())),
         Err(error) => check(Err(error)),
     }
+    if let Err(error) = Thumb::with_encoded(i, &pc, |bytes| check(Ok(bytes))) {
+        check(Err(error));
+    }
 }
 
-// A2.7. Sequential execution must stay in the address space. BX has
-// no sequential edge, including at the last halfword.
+// A2.7 and A6.1. Sequential execution advances by two in Thumb state
+// and must stay in the address space. BX has no sequential edge.
 fn short(i: Op, form: Form, word: u16, pc: u32, alignment: u8, sequential: bool) {
     let bytes = word.to_le_bytes();
     assert_eq!(Thumb::form(&i).unwrap(), form);
-    assert_eq!(encode_thumb_bytes(&i).unwrap().as_slice(), &bytes);
+    unplaced(&i, |result| assert_eq!(result.unwrap(), &bytes));
     placed(&i, pc, |result| {
         if pc % u32::from(alignment) != 0 {
             unaligned(result.unwrap_err(), pc, alignment);
@@ -76,10 +91,9 @@ fn alu() {
     // a pre-v6 MUL operand conflict only for the placed operation.
     if operation == Alu::Multiply && d == m {
         assert!(matches!(Thumb::form(&i), Err(Error::InvalidOperand { .. })));
-        assert!(matches!(
-            encode_thumb_bytes(&i),
-            Err(Error::InvalidOperand { .. })
-        ));
+        unplaced(&i, |result| {
+            assert!(matches!(result, Err(Error::InvalidOperand { .. })))
+        });
         placed(&i, pc, |result| {
             if pc % 2 != 0 {
                 unaligned(result.unwrap_err(), pc, 2);
@@ -142,11 +156,16 @@ fn bl() {
     let encodable = d % 2 == 0 && (-4_194_304..=4_194_302).contains(&d);
     if encodable {
         assert_eq!(Thumb::form(&i).unwrap(), Form::BranchLink);
-        check_pair(&encode_thumb_bytes(&i).unwrap(), d);
     } else {
         bad_offset(Thumb::form(&i).unwrap_err(), d);
-        bad_offset(encode_thumb_bytes(&i).unwrap_err(), d);
     }
+    unplaced(&i, |result| {
+        if encodable {
+            check_pair(result.unwrap(), d);
+        } else {
+            bad_offset(result.unwrap_err(), d);
+        }
+    });
     let last = i64::from(pc) + 3;
     let target = i64::from(pc) + 4 + i64::from(d);
     placed(&i, pc, |result| {
@@ -160,4 +179,66 @@ fn bl() {
             check_pair(result.unwrap(), d);
         }
     });
+}
+
+// The buffer is a sub-slice surrounded by arbitrary bytes. Check the
+// complete observation, including both guards and any unused suffix.
+fn destination(i: &Op, pc: Option<u32>, width: usize, valid: bool, check: impl FnOnce(&[u8])) {
+    use typed_isa_core::EncodeIntoError::{BufferTooSmall, Encode};
+
+    let original = kani::any::<[u8; 7]>();
+    let mut actual = original;
+    let available = usize::from(kani::any::<u8>() % 6);
+    let buffer = &mut actual[1..1 + available];
+    let result = match pc {
+        Some(pc) => Thumb::encode_into(i, &pc, buffer),
+        None => Thumb::encode_unplaced_into(i, buffer),
+    };
+    if !valid {
+        assert!(matches!(result, Err(Encode(_))));
+        assert_eq!(actual, original);
+    } else if available < width {
+        assert_eq!(
+            result,
+            Err(BufferTooSmall {
+                needed: width,
+                available
+            })
+        );
+        assert_eq!(actual, original);
+    } else {
+        assert_eq!(result.unwrap().get(), width);
+        check(&actual[1..1 + width]);
+        assert_eq!(actual[0], original[0]);
+        for index in 1 + width..7 {
+            assert_eq!(actual[index], original[index]);
+        }
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(9)]
+fn bx_destination() {
+    let m = kani::any::<u8>() % 16;
+    let i = Op::BranchExchange {
+        source: Register::new(m).unwrap(),
+    };
+    let pc = kani::any::<Option<u32>>();
+    let valid = pc.is_none_or(|a| a % 2 == 0 && (m != 15 || a % 4 == 0));
+    destination(&i, pc, 2, valid, |b| assert_eq!(b, &[8 * m, 0x47]));
+}
+
+#[kani::proof]
+#[kani::unwind(9)]
+fn bl_destination() {
+    let d: i32 = kani::any();
+    let pc = kani::any::<Option<u32>>();
+    let i = Op::BranchLink { displacement: d };
+    let valid = d % 2 == 0
+        && (-4_194_304..=4_194_302).contains(&d)
+        && pc.is_none_or(|a| {
+            let base = i64::from(a) + 4;
+            a % 2 == 0 && base <= 1 << 32 && (0..1 << 32).contains(&(base + i64::from(d)))
+        });
+    destination(&i, pc, 4, valid, |b| check_pair(b, d));
 }

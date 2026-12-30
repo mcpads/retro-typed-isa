@@ -8,6 +8,7 @@ publish = false
 description = "Typed Intel 80386 instruction model and static analysis"
 
 [dependencies]
+arrayvec.workspace = true
 expected-write = { path = "../expected-write" }
 thiserror.workspace = true
 typed-isa-core = { path = "../typed-isa-core" }

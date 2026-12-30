@@ -1,8 +1,37 @@
-use typed_isa_core::TypedIsa;
+use typed_isa_core::{InlineEncode, TypedIsa, UnplacedEncode};
 use v810::{FloatingOperation, Instruction, Register, V810, decode_bytes, encode_bytes};
 
 fn register(index: u8) -> Register {
     Register::new(index).unwrap()
+}
+
+#[test]
+fn inline_encoding_exposes_only_complete_little_endian_halfwords() {
+    let add = Instruction::AddImmediate {
+        immediate: -4,
+        source: register(1),
+        destination: register(2),
+    };
+    let mut out = [0x55; 5];
+    assert_eq!(V810::encode_into(&add, &2, &mut out).unwrap().get(), 4);
+    assert_eq!(out, [0x41, 0xa4, 0xfc, 0xff, 0x55]);
+    assert_eq!(
+        V810::encode_unplaced_into(&Instruction::Nop, &mut out)
+            .unwrap()
+            .get(),
+        2
+    );
+    assert_eq!(out, [0, 0x9a, 0xfc, 0xff, 0x55]);
+
+    let odd = Instruction::JumpRelative(1);
+    assert_eq!(
+        V810::with_encoded(&odd, &3, |_| panic!("odd placement")),
+        Err(v810::EncodeError::UnalignedCodeLocation { location: 3 })
+    );
+    assert_eq!(
+        V810::with_unplaced(&odd, |_| panic!("odd displacement")),
+        Err(v810::EncodeError::JumpDisplacementOutOfRange { value: 1 })
+    );
 }
 
 #[test]

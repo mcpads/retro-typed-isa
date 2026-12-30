@@ -137,6 +137,25 @@ macro_rules! implement_profile {
             }
         }
 
+        impl typed_isa_core::InlineEncode for $profile {
+            fn with_encoded<R>(
+                instruction: &Self::Instruction,
+                _at: &Self::CodeLocation,
+                consume: impl FnOnce(&[u8]) -> R,
+            ) -> Result<R, Self::EncodeError> {
+                codec::with_bytes(instruction, $widths, consume)
+            }
+        }
+
+        impl typed_isa_core::UnplacedEncode for $profile {
+            fn with_unplaced<R>(
+                instruction: &Self::Instruction,
+                consume: impl FnOnce(&[u8]) -> R,
+            ) -> Result<R, Self::EncodeError> {
+                codec::with_bytes(instruction, $widths, consume)
+            }
+        }
+
         impl W65C816Profile for $profile {
             const WIDTHS: WidthState = $widths;
         }

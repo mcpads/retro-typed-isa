@@ -70,11 +70,7 @@ impl Instruction {
 
     /// Return the complete encoded length under an explicit width state.
     pub fn encoded_len(&self, widths: WidthState) -> Result<usize, EncodeError> {
-        let opcode = opcode_for(self.mnemonic, self.mode).ok_or(EncodeError::UnknownEncoding {
-            mnemonic: self.mnemonic,
-            mode: self.mode,
-        })?;
-        validate_operand(self, widths)?;
+        let opcode = checked_opcode(self, widths)?;
         Ok(1 + OPCODE_TABLE[usize::from(opcode)].operand_len(widths))
     }
 }
@@ -194,30 +190,37 @@ pub fn decode_bytes(bytes: &[u8], widths: WidthState) -> Result<DecodedInstructi
 
 /// Encode one instruction in W65C816 byte order.
 pub fn encode_bytes(instruction: &Instruction, widths: WidthState) -> Result<Vec<u8>, EncodeError> {
-    let opcode =
-        opcode_for(instruction.mnemonic, instruction.mode).ok_or(EncodeError::UnknownEncoding {
-            mnemonic: instruction.mnemonic,
-            mode: instruction.mode,
-        })?;
-    validate_operand(instruction, widths)?;
+    with_bytes(instruction, widths, <[u8]>::to_vec)
+}
 
-    let mut output = Vec::with_capacity(1 + OPCODE_TABLE[usize::from(opcode)].operand_len(widths));
-    output.push(opcode);
-    match instruction.operand {
-        Operand::None => {}
-        Operand::Byte(value) => output.push(value),
-        Operand::Word(value) => output.extend_from_slice(&value.to_le_bytes()),
-        Operand::Long(value) => {
-            output.extend_from_slice(&[value as u8, (value >> 8) as u8, (value >> 16) as u8]);
+pub(crate) fn with_bytes<R>(
+    instruction: &Instruction,
+    widths: WidthState,
+    consume: impl FnOnce(&[u8]) -> R,
+) -> Result<R, EncodeError> {
+    let opcode = checked_opcode(instruction, widths)?;
+    let bytes: &[u8] = match instruction.operand {
+        Operand::None => &[opcode],
+        Operand::Byte(value) => &[opcode, value],
+        Operand::Word(value) => {
+            let [lo, hi] = value.to_le_bytes();
+            &[opcode, lo, hi]
         }
-        Operand::Relative8(value) => output.push(value as u8),
-        Operand::Relative16(value) => output.extend_from_slice(&value.to_le_bytes()),
+        Operand::Long(value) => {
+            let [lo, hi, bank, _] = value.to_le_bytes();
+            &[opcode, lo, hi, bank]
+        }
+        Operand::Relative8(value) => &[opcode, value as u8],
+        Operand::Relative16(value) => {
+            let [lo, hi] = value.to_le_bytes();
+            &[opcode, lo, hi]
+        }
         Operand::BlockMove {
             destination_bank,
             source_bank,
-        } => output.extend_from_slice(&[destination_bank, source_bank]),
-    }
-    Ok(output)
+        } => &[opcode, destination_bank, source_bank],
+    };
+    Ok(consume(bytes))
 }
 
 // Compatibility names for the existing consumer. New code uses the explicit
@@ -269,14 +272,14 @@ fn decode_operand(mode: AddressingMode, operand_len: usize, raw: &[u8]) -> Opera
     }
 }
 
-fn validate_operand(instruction: &Instruction, widths: WidthState) -> Result<(), EncodeError> {
+fn checked_opcode(instruction: &Instruction, widths: WidthState) -> Result<u8, EncodeError> {
     use AddressingMode::*;
-    let expected_len = opcode_for(instruction.mnemonic, instruction.mode)
-        .map(|opcode| OPCODE_TABLE[usize::from(opcode)].operand_len(widths))
-        .ok_or(EncodeError::UnknownEncoding {
+    let opcode =
+        opcode_for(instruction.mnemonic, instruction.mode).ok_or(EncodeError::UnknownEncoding {
             mnemonic: instruction.mnemonic,
             mode: instruction.mode,
         })?;
+    let expected_len = OPCODE_TABLE[usize::from(opcode)].operand_len(widths);
 
     let valid = match instruction.mode {
         Implied | Accumulator => matches!(instruction.operand, Operand::None),
@@ -318,7 +321,7 @@ fn validate_operand(instruction: &Instruction, widths: WidthState) -> Result<(),
     {
         return Err(EncodeError::LongOperandOutOfRange(value));
     }
-    Ok(())
+    Ok(opcode)
 }
 
 fn expected_operand_kind(mode: AddressingMode, operand_len: usize) -> &'static str {

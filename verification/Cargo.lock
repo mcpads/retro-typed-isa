@@ -29,6 +29,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "arrayvec"
+version = "0.7.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
+
+[[package]]
 name = "checked-replacement"
 version = "0.1.0"
 dependencies = [
@@ -71,6 +77,7 @@ dependencies = [
 name = "i386"
 version = "0.1.0"
 dependencies = [
+ "arrayvec",
  "expected-write",
  "thiserror",
  "typed-isa-core",
@@ -111,6 +118,7 @@ dependencies = [
 name = "m68000"
 version = "0.1.0"
 dependencies = [
+ "arrayvec",
  "thiserror",
  "typed-isa-core",
 ]
@@ -253,6 +261,7 @@ dependencies = [
 name = "tlcs900h"
 version = "0.1.0"
 dependencies = [
+ "arrayvec",
  "thiserror",
  "typed-isa-core",
 ]
@@ -271,6 +280,7 @@ checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
 name = "v30"
 version = "0.1.0"
 dependencies = [
+ "arrayvec",
  "expected-write",
  "thiserror",
  "typed-isa-core",

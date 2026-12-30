@@ -1,6 +1,7 @@
 use thiserror::Error;
 use typed_isa_core::{
-    DecodedInstruction as ProtocolDecodedInstruction, InstructionBytes, TypedIsa,
+    DecodedInstruction as ProtocolDecodedInstruction, InlineEncode, InstructionBytes, TypedIsa,
+    UnplacedEncode,
 };
 
 use crate::{
@@ -529,13 +530,7 @@ fn encode_long_jump(opcode: u8, displacement: i32) -> Result<(u16, Option<u16>),
 
 /// Lower one typed instruction to little-endian halfword bytes.
 pub fn encode_bytes(instruction: &Instruction) -> Result<Vec<u8>, EncodeError> {
-    let (first, second) = encode_halfwords(instruction)?;
-    let mut bytes = Vec::with_capacity(instruction.encoded_len());
-    bytes.extend_from_slice(&first.to_le_bytes());
-    if let Some(second) = second {
-        bytes.extend_from_slice(&second.to_le_bytes());
-    }
-    Ok(bytes)
+    V810::with_unplaced(instruction, <[u8]>::to_vec)
 }
 
 impl TypedIsa for V810 {
@@ -573,11 +568,38 @@ impl TypedIsa for V810 {
         instruction: &Self::Instruction,
         at: &Self::CodeLocation,
     ) -> Result<InstructionBytes, Self::EncodeError> {
+        Self::with_encoded(instruction, at, |bytes| {
+            InstructionBytes::new(bytes).expect("encoded V810 instructions are non-empty")
+        })
+    }
+}
+
+impl InlineEncode for V810 {
+    fn with_encoded<R>(
+        instruction: &Self::Instruction,
+        at: &Self::CodeLocation,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, Self::EncodeError> {
         let location = *at;
         if location & 1 != 0 {
             return Err(EncodeError::UnalignedCodeLocation { location });
         }
-        Ok(InstructionBytes::new(encode_bytes(instruction)?)
-            .expect("encoded V810 instructions are non-empty"))
+        Self::with_unplaced(instruction, consume)
+    }
+}
+
+impl UnplacedEncode for V810 {
+    fn with_unplaced<R>(
+        instruction: &Self::Instruction,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, Self::EncodeError> {
+        let (first, second) = encode_halfwords(instruction)?;
+        let [a, b] = first.to_le_bytes();
+        if let Some(second) = second {
+            let [c, d] = second.to_le_bytes();
+            Ok(consume(&[a, b, c, d]))
+        } else {
+            Ok(consume(&[a, b]))
+        }
     }
 }

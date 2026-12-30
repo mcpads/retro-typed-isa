@@ -334,7 +334,7 @@ fn verify_instruction_spans(bytes: &[u8], spans: &[InstructionSpan]) -> Result<(
         let decoded = decode_bytes(source)?;
         if source != span.bytes.as_slice()
             || decoded.into_instruction() != span.instruction
-            || encode_bytes(&span.instruction).as_deref() != Ok(source)
+            || crate::codec::with_bytes(&span.instruction, |bytes| bytes == source) != Ok(true)
         {
             return Err(AssemblerError::SemanticRoundTripMismatch {
                 offset: span.offset,

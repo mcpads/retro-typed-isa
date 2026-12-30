@@ -103,3 +103,48 @@ fn indexed_add_names_the_selected_pair() {
         "ADD HL, HL"
     );
 }
+
+// Zilog UM0080, indexed BIT and RES put the signed offset before the
+// bit selector. ED-prefixed LD (nn),DE puts the address after the selector.
+#[test]
+fn inline_prefixed_encodings_include_the_last_field_only_on_success() {
+    use typed_isa_core::{EncodeIntoError, InlineEncode, UnplacedEncode};
+    use z80::{Register16, Z80};
+
+    for (op, expected) in [
+        (
+            Instruction::BitIxDisp(7, IndexRegister::Iy, -128),
+            [0xfd, 0xcb, 0x80, 0x7e],
+        ),
+        (
+            Instruction::ResIxDisp(0, IndexRegister::Ix, 127),
+            [0xdd, 0xcb, 0x7f, 0x86],
+        ),
+        (
+            Instruction::LdAddrRR(0x1234, Register16::De),
+            [0xed, 0x53, 0x34, 0x12],
+        ),
+    ] {
+        assert_eq!(encode_bytes(&op).unwrap(), expected);
+        Z80::with_unplaced(&op, |bytes| assert_eq!(bytes, expected)).unwrap();
+        let mut output = [0; 4];
+        assert_eq!(
+            Z80::encode_into(&op, &0xffff, &mut output).unwrap().get(),
+            4
+        );
+        assert_eq!(output, expected);
+    }
+
+    let bad = Instruction::BitIxDisp(8, IndexRegister::Iy, -128);
+    let error = EncodeError::BitIndexOutOfRange { bit: 8 };
+    assert_eq!(
+        Z80::with_encoded(&bad, &0, |_| panic!("invalid BIT reached the consumer")),
+        Err::<(), _>(error.clone())
+    );
+    let mut short = [0xaa; 3];
+    assert_eq!(
+        Z80::encode_unplaced_into(&bad, &mut short),
+        Err(EncodeIntoError::Encode(error))
+    );
+    assert_eq!(short, [0xaa; 3]);
+}

@@ -1,6 +1,6 @@
 use thiserror::Error;
 use typed_isa_core::{
-    DecodedInstruction as ProtocolDecodedInstruction, InstructionBytes, TypedIsa,
+    DecodedInstruction as ProtocolDecodedInstruction, InlineEncode, InstructionBytes, TypedIsa,
 };
 
 use crate::{
@@ -645,6 +645,16 @@ impl TypedIsa for R5900 {
             InstructionBytes::new(encode_bytes(instruction, *at)?.to_vec())
                 .expect("R5900 instruction bytes are non-empty"),
         )
+    }
+}
+
+impl InlineEncode for R5900 {
+    fn with_encoded<R>(
+        instruction: &Self::Instruction,
+        at: &Self::CodeLocation,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, Self::EncodeError> {
+        Ok(consume(&encode_bytes(instruction, *at)?))
     }
 }
 

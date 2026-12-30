@@ -260,3 +260,43 @@ fn z80_port_lines() {
     assert!(block == (i32::from(bc) - 256) as u16);
     assert!(block != bc);
 }
+
+// UM0080, BIT b,(IX+d) and BIT b,(IY+d). Supply the manual's bytes
+// separately to both sides. An invalid selector is not a masked bit number.
+#[kani::proof]
+#[kani::unwind(8)]
+fn z80_indexed_bit() {
+    use typed_isa_core::{EncodeIntoError, InlineEncode, TypedIsa, UnplacedEncode};
+    use z80::{EncodeError, IndexRegister, Instruction, Z80};
+    let bit: u8 = kani::any();
+    let d: i8 = kani::any();
+    let pc: u16 = kani::any();
+    let (index, prefix) = if kani::any() {
+        (IndexRegister::Ix, 0xdd)
+    } else {
+        (IndexRegister::Iy, 0xfd)
+    };
+    let op = Instruction::BitIxDisp(bit, index, d);
+    let mut output = [0xa5; 4];
+    let owned = z80::encode_bytes(&op);
+    let placed = Z80::encode_one(&op, &pc);
+    let written = Z80::encode_into(&op, &pc, &mut output);
+    let lent = Z80::with_unplaced(&op, |bytes| <[u8; 4]>::try_from(bytes).unwrap());
+    if bit < 8 {
+        let fields = [0x46, 0x4e, 0x56, 0x5e, 0x66, 0x6e, 0x76, 0x7e];
+        let reference = [prefix, 0xcb, d as u8, fields[usize::from(bit)]];
+        assert_eq!(z80::decode_bytes(&reference).unwrap().instruction(), &op);
+        assert_eq!(owned.unwrap().as_slice(), reference);
+        assert_eq!(placed.unwrap().as_slice(), reference);
+        assert_eq!(written.unwrap().get(), 4);
+        assert_eq!(output, reference);
+        assert_eq!(lent.unwrap(), reference);
+    } else {
+        let err = EncodeError::BitIndexOutOfRange { bit };
+        assert_eq!(owned.unwrap_err(), err);
+        assert_eq!(placed.unwrap_err(), err);
+        assert_eq!(lent.unwrap_err(), err);
+        assert_eq!(written, Err(EncodeIntoError::Encode(err)));
+        assert_eq!(output, [0xa5; 4]);
+    }
+}

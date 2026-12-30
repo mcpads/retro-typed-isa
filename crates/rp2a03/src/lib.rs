@@ -71,6 +71,25 @@ impl typed_isa_core::TypedIsa for Rp2A03 {
     }
 }
 
+impl typed_isa_core::InlineEncode for Rp2A03 {
+    fn with_encoded<R>(
+        instruction: &Self::Instruction,
+        _at: &Self::CodeLocation,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, Self::EncodeError> {
+        codec::with_bytes(instruction, consume)
+    }
+}
+
+impl typed_isa_core::UnplacedEncode for Rp2A03 {
+    fn with_unplaced<R>(
+        instruction: &Self::Instruction,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, Self::EncodeError> {
+        codec::with_bytes(instruction, consume)
+    }
+}
+
 impl typed_isa_core::StaticSemantics for Rp2A03 {
     type AnalysisPoint = CodeLocation;
     type IndirectTarget = IndirectTarget;

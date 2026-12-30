@@ -6,6 +6,8 @@
 
 #![deny(missing_docs)]
 
+use typed_isa_core::{InlineEncode, UnplacedEncode};
+
 mod analysis;
 mod assembler;
 mod decode;
@@ -163,7 +165,8 @@ pub fn decode_bytes(bytes: &[u8]) -> Result<DecodedInstruction, DecodeError> {
         let opcode = raw.first().copied().unwrap_or(bytes[0]);
         return Err(DecodeError::ReservedSelector { opcode });
     }
-    let canonical_bytes = encode_bytes(&decoded.kind).map_err(|_| DecodeError::InvalidEncoding)?;
+    let canonical_bytes =
+        canonical_encoding(&decoded.kind).map_err(|_| DecodeError::InvalidEncoding)?;
     let parsed_prefixes = parse_prefixes(&decoded.bytes);
     if let Some(effective_repeat) = parsed_prefixes.iter().rev().copied().find(|prefix| {
         matches!(
@@ -214,18 +217,22 @@ fn instruction_has_prefix(instruction: &Instruction, prefix: Prefix) -> bool {
     }
 }
 
-fn unknown_raw(instruction: &Instruction) -> Option<&[u8]> {
-    match instruction {
-        Instruction::Unknown { raw } => Some(raw),
-        Instruction::Rep(inner)
-        | Instruction::Repne(inner)
-        | Instruction::Repc(inner)
-        | Instruction::Repnc(inner)
-        | Instruction::BusLock(inner)
-        | Instruction::SegmentOverride {
-            instruction: inner, ..
-        } => unknown_raw(inner),
-        _ => None,
+fn unknown_raw(mut instruction: &Instruction) -> Option<&[u8]> {
+    // A rejected prefix chain may be arbitrarily deep. Check for raw
+    // payloads first, without recursing through unvalidated wrappers.
+    loop {
+        instruction = match instruction {
+            Instruction::Unknown { raw } => return Some(raw),
+            Instruction::Rep(inner)
+            | Instruction::Repne(inner)
+            | Instruction::Repc(inner)
+            | Instruction::Repnc(inner)
+            | Instruction::BusLock(inner)
+            | Instruction::SegmentOverride {
+                instruction: inner, ..
+            } => inner,
+            _ => return None,
+        };
     }
 }
 
@@ -276,19 +283,23 @@ fn inferred_truncated_len(bytes: &[u8]) -> Option<usize> {
     if unknown_raw(&decoded.kind).is_some() || decoded.bytes.len() <= bytes.len() {
         return None;
     }
-    encode_bytes(&decoded.kind).ok()?;
+    canonical_encoding(&decoded.kind).ok()?;
     Some(decoded.bytes.len())
 }
 
 /// Lower a typed native-mode instruction to canonical bytes.
 pub fn encode_bytes(instruction: &Instruction) -> Result<Vec<u8>, EncodeError> {
+    V30::with_unplaced(instruction, <[u8]>::to_vec)
+}
+
+fn canonical_encoding(instruction: &Instruction) -> Result<emit::Bytes, EncodeError> {
     if unknown_raw(instruction).is_some() {
         return Err(EncodeError::RawBytesNotExecutable);
     }
     if !has_canonical_prefix_structure(instruction, 0) {
         return Err(EncodeError::InvalidInstruction);
     }
-    emit::emit(instruction).map_err(|_| EncodeError::InvalidInstruction)
+    emit::canonical(instruction).map_err(|_| EncodeError::InvalidInstruction)
 }
 
 fn has_canonical_prefix_structure(instruction: &Instruction, minimum_rank: u8) -> bool {
@@ -345,6 +356,25 @@ impl typed_isa_core::TypedIsa for V30 {
             typed_isa_core::InstructionBytes::new(encode_bytes(instruction)?)
                 .expect("encoded V30 instructions are non-empty"),
         )
+    }
+}
+
+impl InlineEncode for V30 {
+    fn with_encoded<R>(
+        instruction: &Instruction,
+        _at: &CodeLocation,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, EncodeError> {
+        Self::with_unplaced(instruction, consume)
+    }
+}
+
+impl UnplacedEncode for V30 {
+    fn with_unplaced<R>(
+        instruction: &Instruction,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, EncodeError> {
+        Ok(consume(&canonical_encoding(instruction)?))
     }
 }
 

@@ -48,18 +48,27 @@ pub enum EmitError {
     Invalid,
 }
 
-/// Encodes one internal typed instruction as executable bytes.
-pub fn emit(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
-    // If a memory operand has a segment override, prepend its prefix and recurse on a clone
-    // with the segment removed. Encoding branches therefore do not handle prefixes themselves.
-    // REP/REPNE wrappers recurse on their inner instruction and naturally follow this path.
-    if let Some((s, stripped)) = strip_seg_override(kind) {
-        let inner = emit(&stripped)?;
-        let mut out = vec![seg_override_prefix(s)];
-        out.extend(inner);
-        return Ok(out);
+// Canonical generation admits at most three ordered prefix wrappers.
+// Even allowing one extra memory segment, two opcodes, ModR/M, disp16
+// and imm16 together takes at most eleven bytes. Imported raw source
+// and redundant prefixes are outside this bound.
+pub(super) type Bytes = arrayvec::ArrayVec<u8, 11>;
+
+macro_rules! bytes {
+    ($($byte:expr),+ $(,)?) => {
+        Bytes::from_iter([$($byte),+])
+    };
+}
+
+// The caller has already checked the order and uniqueness of wrappers.
+// Operand emitters use only the base and displacement. A memory override
+// contributes a prefix exactly once, immediately before the opcode.
+pub(super) fn canonical(kind: &InstructionKind) -> Result<Bytes, EmitError> {
+    let mut out = emit_inner(kind)?;
+    if let Some(segment) = find_mem_seg(kind) {
+        out.insert(0, seg_override_prefix(segment));
     }
-    emit_inner(kind)
+    Ok(out)
 }
 
 // The opcode has one width bit for both operands. A ModR/M register
@@ -83,53 +92,53 @@ fn require_same_width(a: &Operand, b: &Operand) -> Result<(), EmitError> {
 
 // Fixed word forms also use the word address tag for far pointers,
 // address calculation and external operations, regardless of transfer size.
-fn emit_word_mem_rm(mem: &Mem, reg_field: u8) -> Result<Vec<u8>, EmitError> {
+fn emit_word_mem_rm(mem: &Mem, reg_field: u8) -> Result<Bytes, EmitError> {
     if mem.size != OpSize::Word {
         return Err(EmitError::Invalid);
     }
     emit_mem_rm(mem, reg_field)
 }
 
-fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
+fn emit_inner(kind: &InstructionKind) -> Result<Bytes, EmitError> {
     match kind {
-        InstructionKind::Nop => Ok(vec![0x90]),
-        InstructionKind::Hlt => Ok(vec![0xF4]),
-        InstructionKind::Xlat => Ok(vec![0xD7]),
-        InstructionKind::Iret => Ok(vec![0xCF]),
-        InstructionKind::Into => Ok(vec![0xCE]),
-        InstructionKind::Int { vector: 3 } => Ok(vec![0xCC]),
-        InstructionKind::Int { vector } => Ok(vec![0xCD, *vector]),
+        InstructionKind::Nop => Ok(bytes![0x90]),
+        InstructionKind::Hlt => Ok(bytes![0xF4]),
+        InstructionKind::Xlat => Ok(bytes![0xD7]),
+        InstructionKind::Iret => Ok(bytes![0xCF]),
+        InstructionKind::Into => Ok(bytes![0xCE]),
+        InstructionKind::Int { vector: 3 } => Ok(bytes![0xCC]),
+        InstructionKind::Int { vector } => Ok(bytes![0xCD, *vector]),
 
         // Flag and sign-extension instructions are all single-byte forms (Intel SDM Vol. 2A, Appendix B).
-        InstructionKind::Wait => Ok(vec![0x9B]),
-        InstructionKind::Pushf => Ok(vec![0x9C]),
-        InstructionKind::Popf => Ok(vec![0x9D]),
-        InstructionKind::Sahf => Ok(vec![0x9E]),
-        InstructionKind::Lahf => Ok(vec![0x9F]),
-        InstructionKind::Cmc => Ok(vec![0xF5]),
-        InstructionKind::Clc => Ok(vec![0xF8]),
-        InstructionKind::Stc => Ok(vec![0xF9]),
-        InstructionKind::Cli => Ok(vec![0xFA]),
-        InstructionKind::Sti => Ok(vec![0xFB]),
-        InstructionKind::Cld => Ok(vec![0xFC]),
-        InstructionKind::Std => Ok(vec![0xFD]),
-        InstructionKind::Cbw => Ok(vec![0x98]),
-        InstructionKind::Cwd => Ok(vec![0x99]),
-        InstructionKind::Aaa => Ok(vec![0x37]),
-        InstructionKind::Aas => Ok(vec![0x3F]),
-        InstructionKind::Daa => Ok(vec![0x27]),
-        InstructionKind::Das => Ok(vec![0x2F]),
-        InstructionKind::Aam { base } => Ok(vec![0xD4, *base]),
-        InstructionKind::Aad { base } => Ok(vec![0xD5, *base]),
+        InstructionKind::Wait => Ok(bytes![0x9B]),
+        InstructionKind::Pushf => Ok(bytes![0x9C]),
+        InstructionKind::Popf => Ok(bytes![0x9D]),
+        InstructionKind::Sahf => Ok(bytes![0x9E]),
+        InstructionKind::Lahf => Ok(bytes![0x9F]),
+        InstructionKind::Cmc => Ok(bytes![0xF5]),
+        InstructionKind::Clc => Ok(bytes![0xF8]),
+        InstructionKind::Stc => Ok(bytes![0xF9]),
+        InstructionKind::Cli => Ok(bytes![0xFA]),
+        InstructionKind::Sti => Ok(bytes![0xFB]),
+        InstructionKind::Cld => Ok(bytes![0xFC]),
+        InstructionKind::Std => Ok(bytes![0xFD]),
+        InstructionKind::Cbw => Ok(bytes![0x98]),
+        InstructionKind::Cwd => Ok(bytes![0x99]),
+        InstructionKind::Aaa => Ok(bytes![0x37]),
+        InstructionKind::Aas => Ok(bytes![0x3F]),
+        InstructionKind::Daa => Ok(bytes![0x27]),
+        InstructionKind::Das => Ok(bytes![0x2F]),
+        InstructionKind::Aam { base } => Ok(bytes![0xD4, *base]),
+        InstructionKind::Aad { base } => Ok(bytes![0xD5, *base]),
 
         // Jcc
         InstructionKind::Jcc {
             cond: Cond::Cxz,
             target,
-        } => Ok(vec![0xE3, *target as u8]),
+        } => Ok(bytes![0xE3, *target as u8]),
         InstructionKind::Jcc { cond, target } => {
             let i = cond.to_jcc_index().ok_or(EmitError::Invalid)?;
-            Ok(vec![0x70 + i, *target as u8])
+            Ok(bytes![0x70 + i, *target as u8])
         }
         InstructionKind::Loop { condition, target } => {
             let opcode = match condition {
@@ -137,24 +146,24 @@ fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
                 LoopCondition::Equal => 0xE1,
                 LoopCondition::Always => 0xE2,
             };
-            Ok(vec![opcode, *target as u8])
+            Ok(bytes![opcode, *target as u8])
         }
 
         // Unconditional branches.
         InstructionKind::Jmp { target } => match target {
-            JmpTarget::Rel8(r) => Ok(vec![0xEB, *r as u8]),
+            JmpTarget::Rel8(r) => Ok(bytes![0xEB, *r as u8]),
             JmpTarget::Rel16(r) => {
                 let b = r.to_le_bytes();
-                Ok(vec![0xE9, b[0], b[1]])
+                Ok(bytes![0xE9, b[0], b[1]])
             }
             JmpTarget::Far { seg, off } => {
                 let o = off.to_le_bytes();
                 let s = seg.to_le_bytes();
-                Ok(vec![0xEA, o[0], o[1], s[0], s[1]])
+                Ok(bytes![0xEA, o[0], o[1], s[0], s[1]])
             }
             JmpTarget::IndirectNear(op) => {
                 // Group 5 0xFF /4 = indirect near JMP r/m16.
-                let mut out = vec![0xFF];
+                let mut out = bytes![0xFF];
                 match op {
                     Operand::Reg16(_) => out.extend(emit_reg_rm(op, 4)?),
                     Operand::Mem(m) => out.extend(emit_word_mem_rm(m, 4)?),
@@ -164,7 +173,7 @@ fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
             }
             JmpTarget::IndirectFar(m) => {
                 // Group 5 0xFF /5 = indirect far JMP m16:16; memory only.
-                let mut out = vec![0xFF];
+                let mut out = bytes![0xFF];
                 out.extend(emit_word_mem_rm(m, 5)?);
                 Ok(out)
             }
@@ -172,16 +181,16 @@ fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
         InstructionKind::Call { target } => match target {
             CallTarget::Rel16(r) => {
                 let b = r.to_le_bytes();
-                Ok(vec![0xE8, b[0], b[1]])
+                Ok(bytes![0xE8, b[0], b[1]])
             }
             CallTarget::Far { seg, off } => {
                 let o = off.to_le_bytes();
                 let s = seg.to_le_bytes();
-                Ok(vec![0x9A, o[0], o[1], s[0], s[1]])
+                Ok(bytes![0x9A, o[0], o[1], s[0], s[1]])
             }
             CallTarget::IndirectNear(op) => {
                 // Group 5 0xFF /2 = indirect near CALL r/m16.
-                let mut out = vec![0xFF];
+                let mut out = bytes![0xFF];
                 match op {
                     Operand::Reg16(_) => out.extend(emit_reg_rm(op, 2)?),
                     Operand::Mem(m) => out.extend(emit_word_mem_rm(m, 2)?),
@@ -191,32 +200,32 @@ fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
             }
             CallTarget::IndirectFar(m) => {
                 // Group 5 0xFF /3 = indirect far CALL m16:16; memory only.
-                let mut out = vec![0xFF];
+                let mut out = bytes![0xFF];
                 out.extend(emit_word_mem_rm(m, 3)?);
                 Ok(out)
             }
         },
-        InstructionKind::Ret { pop: 0 } => Ok(vec![0xC3]),
+        InstructionKind::Ret { pop: 0 } => Ok(bytes![0xC3]),
         InstructionKind::Ret { pop } => {
             let b = pop.to_le_bytes();
-            Ok(vec![0xC2, b[0], b[1]])
+            Ok(bytes![0xC2, b[0], b[1]])
         }
-        InstructionKind::Retf { pop: 0 } => Ok(vec![0xCB]),
+        InstructionKind::Retf { pop: 0 } => Ok(bytes![0xCB]),
         InstructionKind::Retf { pop } => {
             let b = pop.to_le_bytes();
-            Ok(vec![0xCA, b[0], b[1]])
+            Ok(bytes![0xCA, b[0], b[1]])
         }
 
         // Prefer PUSH/POP short forms.
         InstructionKind::Push {
             src: Operand::Reg16(r),
-        } => Ok(vec![0x50 + r.0]),
+        } => Ok(bytes![0x50 + r.0]),
         InstructionKind::Pop {
             dest: Operand::Reg16(r),
-        } => Ok(vec![0x58 + r.0]),
+        } => Ok(bytes![0x58 + r.0]),
         InstructionKind::Push {
             src: Operand::Sreg(s),
-        } => Ok(vec![match s {
+        } => Ok(bytes![match s {
             Sreg::ES => 0x06,
             Sreg::CS => 0x0E,
             Sreg::SS => 0x16,
@@ -224,7 +233,7 @@ fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
         }]),
         InstructionKind::Pop {
             dest: Operand::Sreg(s),
-        } => Ok(vec![match s {
+        } => Ok(bytes![match s {
             Sreg::ES => 0x07,
             Sreg::SS => 0x17,
             Sreg::DS => 0x1F,
@@ -233,33 +242,33 @@ fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
         InstructionKind::Push {
             src: Operand::Mem(m),
         } => {
-            let mut out = vec![0xFF];
+            let mut out = bytes![0xFF];
             out.extend(emit_word_mem_rm(m, 6)?);
             Ok(out)
         }
         InstructionKind::Pop {
             dest: Operand::Mem(m),
         } => {
-            let mut out = vec![0x8F];
+            let mut out = bytes![0x8F];
             out.extend(emit_word_mem_rm(m, 0)?);
             Ok(out)
         }
         InstructionKind::Push {
             src: Operand::Imm8(value),
-        } => Ok(vec![0x6A, *value]),
+        } => Ok(bytes![0x6A, *value]),
         InstructionKind::Push {
             src: Operand::Imm16(value),
         } => {
             let value = value.to_le_bytes();
-            Ok(vec![0x68, value[0], value[1]])
+            Ok(bytes![0x68, value[0], value[1]])
         }
-        InstructionKind::Pusha => Ok(vec![0x60]),
-        InstructionKind::Popa => Ok(vec![0x61]),
+        InstructionKind::Pusha => Ok(bytes![0x60]),
+        InstructionKind::Popa => Ok(bytes![0x61]),
         InstructionKind::Bound { index, bounds } => {
             if bounds.size != OpSize::Word {
                 return Err(EmitError::Invalid);
             }
-            let mut out = vec![0x62];
+            let mut out = bytes![0x62];
             out.extend(emit_mem_rm(bounds, index.0)?);
             Ok(out)
         }
@@ -283,10 +292,10 @@ fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
         // Canonical INC/DEC reg16 short forms (0x40+r / 0x48+r).
         InstructionKind::Inc {
             dest: Operand::Reg16(r),
-        } => Ok(vec![0x40 + r.0]),
+        } => Ok(bytes![0x40 + r.0]),
         InstructionKind::Dec {
             dest: Operand::Reg16(r),
-        } => Ok(vec![0x48 + r.0]),
+        } => Ok(bytes![0x48 + r.0]),
 
         // INC/DEC r/m (Group 4 0xFE: r/m8, Group 5 0xFF /0,/1: r/m16)
         InstructionKind::Inc { dest } => emit_inc_dec(dest, /*reg_field=*/ 0),
@@ -318,38 +327,38 @@ fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
         // I/O — imm8 form (0xE4-0xE7) + DX form (0xEC-0xEF)
         InstructionKind::InAl {
             port: PortAddr::Imm8(p),
-        } => Ok(vec![0xE4, *p]),
+        } => Ok(bytes![0xE4, *p]),
         InstructionKind::InAx {
             port: PortAddr::Imm8(p),
-        } => Ok(vec![0xE5, *p]),
+        } => Ok(bytes![0xE5, *p]),
         InstructionKind::OutAl {
             port: PortAddr::Imm8(p),
-        } => Ok(vec![0xE6, *p]),
+        } => Ok(bytes![0xE6, *p]),
         InstructionKind::OutAx {
             port: PortAddr::Imm8(p),
-        } => Ok(vec![0xE7, *p]),
-        InstructionKind::InAl { port: PortAddr::Dx } => Ok(vec![0xEC]),
-        InstructionKind::InAx { port: PortAddr::Dx } => Ok(vec![0xED]),
-        InstructionKind::OutAl { port: PortAddr::Dx } => Ok(vec![0xEE]),
-        InstructionKind::OutAx { port: PortAddr::Dx } => Ok(vec![0xEF]),
-        InstructionKind::Insb => Ok(vec![0x6C]),
-        InstructionKind::Insw => Ok(vec![0x6D]),
-        InstructionKind::Outsb => Ok(vec![0x6E]),
-        InstructionKind::Outsw => Ok(vec![0x6F]),
+        } => Ok(bytes![0xE7, *p]),
+        InstructionKind::InAl { port: PortAddr::Dx } => Ok(bytes![0xEC]),
+        InstructionKind::InAx { port: PortAddr::Dx } => Ok(bytes![0xED]),
+        InstructionKind::OutAl { port: PortAddr::Dx } => Ok(bytes![0xEE]),
+        InstructionKind::OutAx { port: PortAddr::Dx } => Ok(bytes![0xEF]),
+        InstructionKind::Insb => Ok(bytes![0x6C]),
+        InstructionKind::Insw => Ok(bytes![0x6D]),
+        InstructionKind::Outsb => Ok(bytes![0x6E]),
+        InstructionKind::Outsw => Ok(bytes![0x6F]),
 
         // LEA r16, m (0x8D /r)
         InstructionKind::Lea { dest, src } => {
-            let mut out = vec![0x8D];
+            let mut out = bytes![0x8D];
             out.extend(emit_word_mem_rm(src, dest.0)?);
             Ok(out)
         }
         InstructionKind::Les { dest, src } => {
-            let mut out = vec![0xC4];
+            let mut out = bytes![0xC4];
             out.extend(emit_word_mem_rm(src, dest.0)?);
             Ok(out)
         }
         InstructionKind::Lds { dest, src } => {
-            let mut out = vec![0xC5];
+            let mut out = bytes![0xC5];
             out.extend(emit_word_mem_rm(src, dest.0)?);
             Ok(out)
         }
@@ -358,45 +367,45 @@ fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
         InstructionKind::Xchg { a, b } => emit_xchg(a, b),
 
         // Single-byte string instructions. REP/REPNE use wrapper variants.
-        InstructionKind::Movsb => Ok(vec![0xA4]),
-        InstructionKind::Movsw => Ok(vec![0xA5]),
-        InstructionKind::Cmpsb => Ok(vec![0xA6]),
-        InstructionKind::Cmpsw => Ok(vec![0xA7]),
-        InstructionKind::Stosb => Ok(vec![0xAA]),
-        InstructionKind::Stosw => Ok(vec![0xAB]),
-        InstructionKind::Lodsb => Ok(vec![0xAC]),
-        InstructionKind::Lodsw => Ok(vec![0xAD]),
-        InstructionKind::Scasb => Ok(vec![0xAE]),
-        InstructionKind::Scasw => Ok(vec![0xAF]),
+        InstructionKind::Movsb => Ok(bytes![0xA4]),
+        InstructionKind::Movsw => Ok(bytes![0xA5]),
+        InstructionKind::Cmpsb => Ok(bytes![0xA6]),
+        InstructionKind::Cmpsw => Ok(bytes![0xA7]),
+        InstructionKind::Stosb => Ok(bytes![0xAA]),
+        InstructionKind::Stosw => Ok(bytes![0xAB]),
+        InstructionKind::Lodsb => Ok(bytes![0xAC]),
+        InstructionKind::Lodsw => Ok(bytes![0xAD]),
+        InstructionKind::Scasb => Ok(bytes![0xAE]),
+        InstructionKind::Scasw => Ok(bytes![0xAF]),
 
         // REP/REPNE wrappers prepend 0xF3/0xF2 to the emitted inner instruction.
         InstructionKind::Rep(inner) => {
             require_repeatable(inner)?;
-            let mut out = vec![0xF3];
-            out.extend(emit(inner)?);
+            let mut out = bytes![0xF3];
+            out.extend(canonical(inner)?);
             Ok(out)
         }
         InstructionKind::Repne(inner) => {
             require_comparison_repeatable(inner)?;
-            let mut out = vec![0xF2];
-            out.extend(emit(inner)?);
+            let mut out = bytes![0xF2];
+            out.extend(canonical(inner)?);
             Ok(out)
         }
         InstructionKind::Repc(inner) => {
             require_comparison_repeatable(inner)?;
-            let mut out = vec![0x65];
-            out.extend(emit(inner)?);
+            let mut out = bytes![0x65];
+            out.extend(canonical(inner)?);
             Ok(out)
         }
         InstructionKind::Repnc(inner) => {
             require_comparison_repeatable(inner)?;
-            let mut out = vec![0x64];
-            out.extend(emit(inner)?);
+            let mut out = bytes![0x64];
+            out.extend(canonical(inner)?);
             Ok(out)
         }
         InstructionKind::BusLock(inner) => {
-            let mut out = vec![0xF0];
-            out.extend(emit(inner)?);
+            let mut out = bytes![0xF0];
+            out.extend(canonical(inner)?);
             Ok(out)
         }
         InstructionKind::SegmentOverride {
@@ -406,8 +415,8 @@ fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
             if !has_implicit_segment_source(instruction) {
                 return Err(EmitError::Invalid);
             }
-            let mut out = vec![seg_override_prefix(*segment)];
-            out.extend(emit(instruction)?);
+            let mut out = bytes![seg_override_prefix(*segment)];
+            out.extend(canonical(instruction)?);
             Ok(out)
         }
 
@@ -416,9 +425,9 @@ fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
             nesting_level,
         } => {
             let frame_size = frame_size.to_le_bytes();
-            Ok(vec![0xC8, frame_size[0], frame_size[1], *nesting_level])
+            Ok(bytes![0xC8, frame_size[0], frame_size[1], *nesting_level])
         }
-        InstructionKind::Leave => Ok(vec![0xC9]),
+        InstructionKind::Leave => Ok(bytes![0xC9]),
         InstructionKind::Esc { operation, operand } => {
             emit_external_operation(0xD8, operation.value(), operand)
         }
@@ -428,28 +437,28 @@ fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
 
         // Canonical V30 (NEC uPD70116) 0x0F secondary-opcode extensions.
         // Source: NEC uPD70116 data sheet, section 3.
-        InstructionKind::Add4s => Ok(vec![0x0F, 0x20]),
-        InstructionKind::Sub4s => Ok(vec![0x0F, 0x22]),
-        InstructionKind::Cmp4s => Ok(vec![0x0F, 0x26]),
+        InstructionKind::Add4s => Ok(bytes![0x0F, 0x20]),
+        InstructionKind::Sub4s => Ok(bytes![0x0F, 0x22]),
+        InstructionKind::Cmp4s => Ok(bytes![0x0F, 0x26]),
         InstructionKind::Rol4 { rm } => emit_v30_rm8(0x28, rm, 0),
         InstructionKind::Ror4 { rm } => emit_v30_rm8(0x2A, rm, 0),
-        InstructionKind::Ins { bit_offset, length } => Ok(vec![
+        InstructionKind::Ins { bit_offset, length } => Ok(bytes![
             0x0F,
             0x31,
             modrm_byte(3, length.index(), bit_offset.index()),
         ]),
-        InstructionKind::Ext { bit_offset, length } => Ok(vec![
+        InstructionKind::Ext { bit_offset, length } => Ok(bytes![
             0x0F,
             0x33,
             modrm_byte(3, length.index(), bit_offset.index()),
         ]),
-        InstructionKind::InsImm { bit_offset, length } => Ok(vec![
+        InstructionKind::InsImm { bit_offset, length } => Ok(bytes![
             0x0F,
             0x39,
             modrm_byte(3, 0, bit_offset.index()),
             length.selector(),
         ]),
-        InstructionKind::ExtImm { bit_offset, length } => Ok(vec![
+        InstructionKind::ExtImm { bit_offset, length } => Ok(bytes![
             0x0F,
             0x3B,
             modrm_byte(3, 0, bit_offset.index()),
@@ -459,9 +468,8 @@ fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
         InstructionKind::Clr1 { target, bit } => emit_v30_bit(0x12, target, *bit),
         InstructionKind::Set1 { target, bit } => emit_v30_bit(0x14, target, *bit),
         InstructionKind::Not1 { target, bit } => emit_v30_bit(0x16, target, *bit),
-        InstructionKind::Brkem { vector } => Ok(vec![0x0F, 0xFF, *vector]),
+        InstructionKind::Brkem { vector } => Ok(bytes![0x0F, 0xFF, *vector]),
 
-        InstructionKind::Unknown { raw } => Ok(raw.clone()),
         _ => Err(EmitError::Invalid),
     }
 }
@@ -470,8 +478,8 @@ fn emit_inner(kind: &InstructionKind) -> Result<Vec<u8>, EmitError> {
 /// `secondary` is the second opcode byte, such as 0x28 for ROL4.
 /// `rm` is a byte operand (`Reg8` or `Mem` with byte size).
 /// `reg_field`: ModR/M reg field. ROL4/ROR4 reserve it as zero.
-fn emit_v30_rm8(secondary: u8, rm: &Operand, reg_field: u8) -> Result<Vec<u8>, EmitError> {
-    let mut out = vec![0x0F, secondary];
+fn emit_v30_rm8(secondary: u8, rm: &Operand, reg_field: u8) -> Result<Bytes, EmitError> {
+    let mut out = bytes![0x0F, secondary];
     match rm {
         Operand::Reg8(_) => out.extend(emit_reg_rm(rm, reg_field)?),
         Operand::Mem(m) if m.size == OpSize::Byte => out.extend(emit_mem_rm(m, reg_field)?),
@@ -480,7 +488,7 @@ fn emit_v30_rm8(secondary: u8, rm: &Operand, reg_field: u8) -> Result<Vec<u8>, E
     Ok(out)
 }
 
-fn emit_v30_bit(base: u8, target: &Operand, bit: BitIndex) -> Result<Vec<u8>, EmitError> {
+fn emit_v30_bit(base: u8, target: &Operand, bit: BitIndex) -> Result<Bytes, EmitError> {
     let word = match target {
         Operand::Reg8(_) => false,
         Operand::Reg16(_) => true,
@@ -491,7 +499,7 @@ fn emit_v30_bit(base: u8, target: &Operand, bit: BitIndex) -> Result<Vec<u8>, Em
         _ => return Err(EmitError::Invalid),
     };
     let immediate = matches!(bit, BitIndex::Immediate(_));
-    let mut out = vec![
+    let mut out = bytes![
         0x0F,
         base | u8::from(word) | if immediate { 0x08 } else { 0 },
     ];
@@ -514,8 +522,8 @@ fn emit_imul_immediate(
     dest: Reg16,
     src: &Operand,
     immediate: SignedImmediate,
-) -> Result<Vec<u8>, EmitError> {
-    let mut out = vec![match immediate {
+) -> Result<Bytes, EmitError> {
+    let mut out = bytes![match immediate {
         SignedImmediate::Byte(_) => 0x6B,
         SignedImmediate::Word(_) => 0x69,
     }];
@@ -537,8 +545,8 @@ fn emit_external_operation(
     opcode_base: u8,
     operation: u8,
     operand: &FloatingPointOperand,
-) -> Result<Vec<u8>, EmitError> {
-    let mut out = vec![opcode_base + (operation >> 3)];
+) -> Result<Bytes, EmitError> {
+    let mut out = bytes![opcode_base + (operation >> 3)];
     let function = operation & 7;
     match operand {
         FloatingPointOperand::Register(register) => {
@@ -605,9 +613,8 @@ enum MemMode {
 /// The caller supplies `reg_field`.
 ///
 /// **The return value does not include a segment override prefix.** A prefix precedes the
-/// opcode, while this helper only sees ModR/M and displacement bytes. The public `emit`
-/// entry point strips the segment and places its prefix before the opcode.
-fn emit_mem_rm(mem: &Mem, reg_field: u8) -> Result<Vec<u8>, EmitError> {
+/// opcode, while this helper only sees ModR/M and displacement bytes.
+fn emit_mem_rm(mem: &Mem, reg_field: u8) -> Result<Bytes, EmitError> {
     let (rm, mode_disp) = match mem.base {
         MemBase::BxSi => (0b000, MemMode::ZeroOrDisp),
         MemBase::BxDi => (0b001, MemMode::ZeroOrDisp),
@@ -620,28 +627,14 @@ fn emit_mem_rm(mem: &Mem, reg_field: u8) -> Result<Vec<u8>, EmitError> {
         MemBase::Direct => (0b110, MemMode::Mod00Disp16),
     };
 
-    let (mode, disp_bytes) = match mode_disp {
-        MemMode::Mod00Disp16 => (0b00u8, mem.disp.to_le_bytes().to_vec()),
-        MemMode::ZeroOrDisp => {
-            if mem.disp == 0 {
-                (0b00, vec![])
-            } else if (-128..=127).contains(&(mem.disp as i32)) {
-                (0b01, vec![mem.disp as i8 as u8])
-            } else {
-                (0b10, mem.disp.to_le_bytes().to_vec())
-            }
-        }
-        MemMode::ForceDisp => {
-            if (-128..=127).contains(&(mem.disp as i32)) {
-                (0b01, vec![mem.disp as i8 as u8])
-            } else {
-                (0b10, mem.disp.to_le_bytes().to_vec())
-            }
-        }
+    let (mode, len) = match mode_disp {
+        MemMode::Mod00Disp16 => (0, 2),
+        MemMode::ZeroOrDisp if mem.disp == 0 => (0, 0),
+        _ if i8::try_from(mem.disp).is_ok() => (1, 1),
+        _ => (2, 2),
     };
-
-    let mut out = vec![modrm_byte(mode, reg_field, rm)];
-    out.extend_from_slice(&disp_bytes);
+    let mut out = bytes![modrm_byte(mode, reg_field, rm)];
+    out.extend(mem.disp.to_le_bytes().into_iter().take(len));
     Ok(out)
 }
 
@@ -655,21 +648,10 @@ fn seg_override_prefix(s: Sreg) -> u8 {
     }
 }
 
-/// Returns the segment register and a cloned kind with segment overrides removed.
-/// Returns `None` when no memory operand has an override. The caller prepends the prefix.
-///
-/// The 8086 has no encoding with two simultaneous memory operands. For completeness, if a
-/// kind contains multiple memory operands, this applies and removes the same segment on all.
-fn strip_seg_override(kind: &InstructionKind) -> Option<(Sreg, InstructionKind)> {
-    let seg = find_mem_seg(kind)?;
-    let stripped = strip_mem_seg(kind);
-    Some((seg, stripped))
-}
-
 /// Finds the first segment override among an instruction's memory operands.
 ///
-/// **When adding a memory-bearing `InstructionKind` variant, update all three sites:**
-/// `decode.rs::inject_seg_override`, `emit.rs::find_mem_seg`, `emit.rs::strip_mem_seg`.
+/// **When adding a memory-bearing `InstructionKind` variant, update both sites:**
+/// `decode.rs::inject_seg_override` and `emit.rs::find_mem_seg`.
 fn find_mem_seg(kind: &InstructionKind) -> Option<Sreg> {
     let from_op = |op: &Operand| -> Option<Sreg> {
         if let Operand::Mem(m) = op {
@@ -741,217 +723,14 @@ fn find_mem_seg(kind: &InstructionKind) -> Option<Sreg> {
     }
 }
 
-/// Clones an instruction while setting every memory operand's segment to `None`.
-///
-/// **When adding a memory-bearing `InstructionKind` variant, update all three sites:**
-/// `decode.rs::inject_seg_override`, `emit.rs::find_mem_seg`, `emit.rs::strip_mem_seg`.
-fn strip_mem_seg(kind: &InstructionKind) -> InstructionKind {
-    let strip = |op: &Operand| -> Operand {
-        match op {
-            Operand::Mem(m) => {
-                let mut nm = *m;
-                nm.seg = None;
-                Operand::Mem(nm)
-            }
-            other => other.clone(),
-        }
-    };
-    match kind {
-        InstructionKind::Mov { dest, src } => InstructionKind::Mov {
-            dest: strip(dest),
-            src: strip(src),
-        },
-        InstructionKind::Lea { dest, src } => {
-            let mut ns = *src;
-            ns.seg = None;
-            InstructionKind::Lea {
-                dest: *dest,
-                src: ns,
-            }
-        }
-        InstructionKind::Les { dest, src } => {
-            let mut src = *src;
-            src.seg = None;
-            InstructionKind::Les { dest: *dest, src }
-        }
-        InstructionKind::Lds { dest, src } => {
-            let mut src = *src;
-            src.seg = None;
-            InstructionKind::Lds { dest: *dest, src }
-        }
-        InstructionKind::Add { dest, src } => InstructionKind::Add {
-            dest: strip(dest),
-            src: strip(src),
-        },
-        InstructionKind::Adc { dest, src } => InstructionKind::Adc {
-            dest: strip(dest),
-            src: strip(src),
-        },
-        InstructionKind::Sbb { dest, src } => InstructionKind::Sbb {
-            dest: strip(dest),
-            src: strip(src),
-        },
-        InstructionKind::Sub { dest, src } => InstructionKind::Sub {
-            dest: strip(dest),
-            src: strip(src),
-        },
-        InstructionKind::And { dest, src } => InstructionKind::And {
-            dest: strip(dest),
-            src: strip(src),
-        },
-        InstructionKind::Or { dest, src } => InstructionKind::Or {
-            dest: strip(dest),
-            src: strip(src),
-        },
-        InstructionKind::Xor { dest, src } => InstructionKind::Xor {
-            dest: strip(dest),
-            src: strip(src),
-        },
-        InstructionKind::Cmp { a, b } => InstructionKind::Cmp {
-            a: strip(a),
-            b: strip(b),
-        },
-        InstructionKind::Test { a, b } => InstructionKind::Test {
-            a: strip(a),
-            b: strip(b),
-        },
-        InstructionKind::Xchg { a, b } => InstructionKind::Xchg {
-            a: strip(a),
-            b: strip(b),
-        },
-        InstructionKind::Push { src } => InstructionKind::Push { src: strip(src) },
-        InstructionKind::Bound { index, bounds } => {
-            let mut bounds = *bounds;
-            bounds.seg = None;
-            InstructionKind::Bound {
-                index: *index,
-                bounds,
-            }
-        }
-        InstructionKind::Pop { dest } => InstructionKind::Pop { dest: strip(dest) },
-        InstructionKind::Inc { dest } => InstructionKind::Inc { dest: strip(dest) },
-        InstructionKind::Dec { dest } => InstructionKind::Dec { dest: strip(dest) },
-        InstructionKind::Neg { dest } => InstructionKind::Neg { dest: strip(dest) },
-        InstructionKind::Not { dest } => InstructionKind::Not { dest: strip(dest) },
-        InstructionKind::Mul { src } => InstructionKind::Mul { src: strip(src) },
-        InstructionKind::Imul { src } => InstructionKind::Imul { src: strip(src) },
-        InstructionKind::ImulImmediate {
-            dest,
-            src,
-            immediate,
-        } => InstructionKind::ImulImmediate {
-            dest: *dest,
-            src: strip(src),
-            immediate: *immediate,
-        },
-        InstructionKind::Div { src } => InstructionKind::Div { src: strip(src) },
-        InstructionKind::Idiv { src } => InstructionKind::Idiv { src: strip(src) },
-        InstructionKind::Rol { dest, count } => InstructionKind::Rol {
-            dest: strip(dest),
-            count: *count,
-        },
-        InstructionKind::Ror { dest, count } => InstructionKind::Ror {
-            dest: strip(dest),
-            count: *count,
-        },
-        InstructionKind::Rcl { dest, count } => InstructionKind::Rcl {
-            dest: strip(dest),
-            count: *count,
-        },
-        InstructionKind::Rcr { dest, count } => InstructionKind::Rcr {
-            dest: strip(dest),
-            count: *count,
-        },
-        InstructionKind::Shl { dest, count } => InstructionKind::Shl {
-            dest: strip(dest),
-            count: *count,
-        },
-        InstructionKind::Shr { dest, count } => InstructionKind::Shr {
-            dest: strip(dest),
-            count: *count,
-        },
-        InstructionKind::Sar { dest, count } => InstructionKind::Sar {
-            dest: strip(dest),
-            count: *count,
-        },
-        // Remove segment overrides from V30 0x0F extension memory operands.
-        InstructionKind::Rol4 { rm } => InstructionKind::Rol4 { rm: strip(rm) },
-        InstructionKind::Ror4 { rm } => InstructionKind::Ror4 { rm: strip(rm) },
-        InstructionKind::Test1 { target, bit } => InstructionKind::Test1 {
-            target: strip(target),
-            bit: *bit,
-        },
-        InstructionKind::Clr1 { target, bit } => InstructionKind::Clr1 {
-            target: strip(target),
-            bit: *bit,
-        },
-        InstructionKind::Set1 { target, bit } => InstructionKind::Set1 {
-            target: strip(target),
-            bit: *bit,
-        },
-        InstructionKind::Not1 { target, bit } => InstructionKind::Not1 {
-            target: strip(target),
-            bit: *bit,
-        },
-        InstructionKind::Esc { operation, operand } => InstructionKind::Esc {
-            operation: *operation,
-            operand: strip_floating_point_operand(operand),
-        },
-        InstructionKind::Fpo2 { operation, operand } => InstructionKind::Fpo2 {
-            operation: *operation,
-            operand: strip_floating_point_operand(operand),
-        },
-        InstructionKind::Jmp {
-            target: JmpTarget::IndirectNear(operand),
-        } => InstructionKind::Jmp {
-            target: JmpTarget::IndirectNear(strip(operand)),
-        },
-        InstructionKind::Jmp {
-            target: JmpTarget::IndirectFar(memory),
-        } => {
-            let mut memory = *memory;
-            memory.seg = None;
-            InstructionKind::Jmp {
-                target: JmpTarget::IndirectFar(memory),
-            }
-        }
-        InstructionKind::Call {
-            target: CallTarget::IndirectNear(operand),
-        } => InstructionKind::Call {
-            target: CallTarget::IndirectNear(strip(operand)),
-        },
-        InstructionKind::Call {
-            target: CallTarget::IndirectFar(memory),
-        } => {
-            let mut memory = *memory;
-            memory.seg = None;
-            InstructionKind::Call {
-                target: CallTarget::IndirectFar(memory),
-            }
-        }
-        other => other.clone(),
-    }
-}
-
-fn strip_floating_point_operand(operand: &FloatingPointOperand) -> FloatingPointOperand {
-    match operand {
-        FloatingPointOperand::Register(register) => FloatingPointOperand::Register(*register),
-        FloatingPointOperand::Memory(memory) => {
-            let mut memory = *memory;
-            memory.seg = None;
-            FloatingPointOperand::Memory(memory)
-        }
-    }
-}
-
 /// Encodes a register operand as a ModR/M r/m field with mod=11.
-fn emit_reg_rm(op: &Operand, reg_field: u8) -> Result<Vec<u8>, EmitError> {
+fn emit_reg_rm(op: &Operand, reg_field: u8) -> Result<Bytes, EmitError> {
     let rm = match op {
         Operand::Reg8(r) => r.0,
         Operand::Reg16(r) => r.0,
         _ => return Err(EmitError::Invalid),
     };
-    Ok(vec![modrm_byte(0b11, reg_field, rm)])
+    Ok(bytes![modrm_byte(0b11, reg_field, rm)])
 }
 
 /// Encodes MOV forms in this priority order:
@@ -960,7 +739,7 @@ fn emit_reg_rm(op: &Operand, reg_field: u8) -> Result<Vec<u8>, EmitError> {
 /// 3. r/m8 ← imm8 / r/m16 ← imm16 → 0xC6 /0 ib / 0xC7 /0 iw
 /// 4. sreg ↔ r/m16 → 0x8C / 0x8E
 /// 5. r ↔ r/m → 0x88-0x8B
-fn emit_mov(dest: &Operand, src: &Operand) -> Result<Vec<u8>, EmitError> {
+fn emit_mov(dest: &Operand, src: &Operand) -> Result<Bytes, EmitError> {
     require_same_width(dest, src)?;
     // 1. AL/AX <-> [moffs16] (Disp16); prepend a segment override when present.
     match (dest, src) {
@@ -982,11 +761,11 @@ fn emit_mov(dest: &Operand, src: &Operand) -> Result<Vec<u8>, EmitError> {
     // 2. r <- imm short form.
     match (dest, src) {
         (Operand::Reg8(r), Operand::Imm8(v)) => {
-            return Ok(vec![0xB0 + r.0, *v]);
+            return Ok(bytes![0xB0 + r.0, *v]);
         }
         (Operand::Reg16(r), Operand::Imm16(v)) => {
             let b = v.to_le_bytes();
-            return Ok(vec![0xB8 + r.0, b[0], b[1]]);
+            return Ok(bytes![0xB8 + r.0, b[0], b[1]]);
         }
         _ => {}
     }
@@ -994,15 +773,15 @@ fn emit_mov(dest: &Operand, src: &Operand) -> Result<Vec<u8>, EmitError> {
     // 3. r/m <- imm (memory or a register without a short form).
     match (dest, src) {
         (Operand::Mem(m), Operand::Imm8(v)) => {
-            let mut out = vec![0xC6];
+            let mut out = bytes![0xC6];
             out.extend(emit_mem_rm(m, 0)?);
             out.push(*v);
             return Ok(out);
         }
         (Operand::Mem(m), Operand::Imm16(v)) => {
-            let mut out = vec![0xC7];
+            let mut out = bytes![0xC7];
             out.extend(emit_mem_rm(m, 0)?);
-            out.extend_from_slice(&v.to_le_bytes());
+            out.extend(v.to_le_bytes());
             return Ok(out);
         }
         _ => {}
@@ -1015,7 +794,7 @@ fn emit_mov(dest: &Operand, src: &Operand) -> Result<Vec<u8>, EmitError> {
             if *s == Sreg::CS {
                 return Err(EmitError::Invalid);
             }
-            let mut out = vec![0x8E];
+            let mut out = bytes![0x8E];
             match src_op {
                 Operand::Reg16(r) => out.extend(emit_reg_rm(&Operand::Reg16(*r), s.to_index())?),
                 Operand::Mem(m) => out.extend(emit_mem_rm(m, s.to_index())?),
@@ -1025,7 +804,7 @@ fn emit_mov(dest: &Operand, src: &Operand) -> Result<Vec<u8>, EmitError> {
         }
         (dest_op, Operand::Sreg(s)) => {
             // MOV r/m16, sreg → 0x8C /reg
-            let mut out = vec![0x8C];
+            let mut out = bytes![0x8C];
             match dest_op {
                 Operand::Reg16(r) => out.extend(emit_reg_rm(&Operand::Reg16(*r), s.to_index())?),
                 Operand::Mem(m) => out.extend(emit_mem_rm(m, s.to_index())?),
@@ -1047,7 +826,7 @@ fn emit_mov(dest: &Operand, src: &Operand) -> Result<Vec<u8>, EmitError> {
         _ => return Err(EmitError::Invalid),
     };
 
-    let mut out = vec![opcode];
+    let mut out = bytes![opcode];
     match rm_op {
         Operand::Reg8(_) | Operand::Reg16(_) => out.extend(emit_reg_rm(rm_op, reg_field)?),
         Operand::Mem(m) => out.extend(emit_mem_rm(m, reg_field)?),
@@ -1096,18 +875,18 @@ impl EmitAluOp {
 ///    byte immediates use 0x80.
 /// 3. Direct r <-> r/m forms: a register source prefers r/m <- r (`base+0/1`),
 ///    otherwise a register destination uses r <- r/m (`base+2/3`).
-fn emit_alu(op: EmitAluOp, dest: &Operand, src: &Operand) -> Result<Vec<u8>, EmitError> {
+fn emit_alu(op: EmitAluOp, dest: &Operand, src: &Operand) -> Result<Bytes, EmitError> {
     require_same_width(dest, src)?;
     let base = op.base_opcode();
 
     // 1. AL/AX <-> imm short form, the shortest encoding.
     match (dest, src) {
         (Operand::Reg8(Reg8(0)), Operand::Imm8(v)) => {
-            return Ok(vec![base + 4, *v]);
+            return Ok(bytes![base + 4, *v]);
         }
         (Operand::Reg16(Reg16(0)), Operand::Imm16(v)) => {
             let b = v.to_le_bytes();
-            return Ok(vec![base + 5, b[0], b[1]]);
+            return Ok(bytes![base + 5, b[0], b[1]]);
         }
         _ => {}
     }
@@ -1116,7 +895,7 @@ fn emit_alu(op: EmitAluOp, dest: &Operand, src: &Operand) -> Result<Vec<u8>, Emi
     match (dest, src) {
         (rm_op, Operand::Imm8(v)) => {
             // byte form: 0x80 /reg ib
-            let mut out = vec![0x80];
+            let mut out = bytes![0x80];
             match rm_op {
                 Operand::Reg8(_) => out.extend(emit_reg_rm(rm_op, op.group1_reg())?),
                 Operand::Mem(m) if m.size == OpSize::Byte => {
@@ -1135,7 +914,7 @@ fn emit_alu(op: EmitAluOp, dest: &Operand, src: &Operand) -> Result<Vec<u8>, Emi
             } else {
                 0x81
             };
-            let mut out = vec![opcode];
+            let mut out = bytes![opcode];
             match rm_op {
                 Operand::Reg16(_) => out.extend(emit_reg_rm(rm_op, op.group1_reg())?),
                 Operand::Mem(m) if m.size == OpSize::Word => {
@@ -1146,7 +925,7 @@ fn emit_alu(op: EmitAluOp, dest: &Operand, src: &Operand) -> Result<Vec<u8>, Emi
             if opcode == 0x83 {
                 out.push((signed as i8) as u8);
             } else {
-                out.extend_from_slice(&v.to_le_bytes());
+                out.extend(v.to_le_bytes());
             }
             return Ok(out);
         }
@@ -1161,7 +940,7 @@ fn emit_alu(op: EmitAluOp, dest: &Operand, src: &Operand) -> Result<Vec<u8>, Emi
         (Operand::Reg16(r), other) => (base + 3, r.0, other),
         _ => return Err(EmitError::Invalid),
     };
-    let mut out = vec![opcode];
+    let mut out = bytes![opcode];
     match rm_op {
         Operand::Reg8(_) | Operand::Reg16(_) => out.extend(emit_reg_rm(rm_op, reg_field)?),
         Operand::Mem(m) => out.extend(emit_mem_rm(m, reg_field)?),
@@ -1174,21 +953,21 @@ fn emit_alu(op: EmitAluOp, dest: &Operand, src: &Operand) -> Result<Vec<u8>, Emi
 /// 1. AL/AX <-> imm short forms (0xA8/0xA9).
 /// 2. r/m <-> imm (Group 3 0xF6/0xF7 /0), with no sign-extended alternative.
 /// 3. Direct r <-> r/m (0x84/0x85).
-fn emit_test(a: &Operand, b: &Operand) -> Result<Vec<u8>, EmitError> {
+fn emit_test(a: &Operand, b: &Operand) -> Result<Bytes, EmitError> {
     require_same_width(a, b)?;
     // 1. AL/AX <-> imm short form (0xA8/0xA9).
     match (a, b) {
-        (Operand::Reg8(Reg8(0)), Operand::Imm8(v)) => return Ok(vec![0xA8, *v]),
+        (Operand::Reg8(Reg8(0)), Operand::Imm8(v)) => return Ok(bytes![0xA8, *v]),
         (Operand::Reg16(Reg16(0)), Operand::Imm16(v)) => {
             let bytes = v.to_le_bytes();
-            return Ok(vec![0xA9, bytes[0], bytes[1]]);
+            return Ok(bytes![0xA9, bytes[0], bytes[1]]);
         }
         _ => {}
     }
     // 2. r/m <- imm (0xF6 /0 / 0xF7 /0), without sign extension.
     match (a, b) {
         (rm_op, Operand::Imm8(v)) => {
-            let mut out = vec![0xF6];
+            let mut out = bytes![0xF6];
             match rm_op {
                 Operand::Reg8(_) => out.extend(emit_reg_rm(rm_op, 0)?),
                 Operand::Mem(m) if m.size == OpSize::Byte => out.extend(emit_mem_rm(m, 0)?),
@@ -1198,13 +977,13 @@ fn emit_test(a: &Operand, b: &Operand) -> Result<Vec<u8>, EmitError> {
             return Ok(out);
         }
         (rm_op, Operand::Imm16(v)) => {
-            let mut out = vec![0xF7];
+            let mut out = bytes![0xF7];
             match rm_op {
                 Operand::Reg16(_) => out.extend(emit_reg_rm(rm_op, 0)?),
                 Operand::Mem(m) if m.size == OpSize::Word => out.extend(emit_mem_rm(m, 0)?),
                 _ => return Err(EmitError::Invalid),
             }
-            out.extend_from_slice(&v.to_le_bytes());
+            out.extend(v.to_le_bytes());
             return Ok(out);
         }
         _ => {}
@@ -1218,7 +997,7 @@ fn emit_test(a: &Operand, b: &Operand) -> Result<Vec<u8>, EmitError> {
         (Operand::Reg16(r), other) => (0x85, r.0, other),
         _ => return Err(EmitError::Invalid),
     };
-    let mut out = vec![opcode];
+    let mut out = bytes![opcode];
     match rm_op {
         Operand::Reg8(_) | Operand::Reg16(_) => out.extend(emit_reg_rm(rm_op, reg_field)?),
         Operand::Mem(m) => out.extend(emit_mem_rm(m, reg_field)?),
@@ -1229,9 +1008,9 @@ fn emit_test(a: &Operand, b: &Operand) -> Result<Vec<u8>, EmitError> {
 
 /// Encodes INC/DEC r/m using Group 4 (0xFE) or Group 5 (0xFF) plus a reg field.
 /// `reg_field`: 0=INC, 1=DEC.
-/// The `emit` match handles reg16 short forms (0x40+r / 0x48+r) first, so this function
+/// The `emit_inner` match handles reg16 short forms (0x40+r / 0x48+r) first, so this function
 /// only accepts Reg8 and Mem.
-fn emit_inc_dec(dest: &Operand, reg_field: u8) -> Result<Vec<u8>, EmitError> {
+fn emit_inc_dec(dest: &Operand, reg_field: u8) -> Result<Bytes, EmitError> {
     let opcode = match dest {
         Operand::Reg8(_) => 0xFE,
         Operand::Mem(m) if m.size == OpSize::Byte => 0xFE,
@@ -1239,7 +1018,7 @@ fn emit_inc_dec(dest: &Operand, reg_field: u8) -> Result<Vec<u8>, EmitError> {
         // Reg16 is handled by the short-form arm; reaching this point is invalid.
         _ => return Err(EmitError::Invalid),
     };
-    let mut out = vec![opcode];
+    let mut out = bytes![opcode];
     match dest {
         Operand::Reg8(_) => out.extend(emit_reg_rm(dest, reg_field)?),
         Operand::Mem(m) => out.extend(emit_mem_rm(m, reg_field)?),
@@ -1249,7 +1028,7 @@ fn emit_inc_dec(dest: &Operand, reg_field: u8) -> Result<Vec<u8>, EmitError> {
 }
 
 /// Encodes Group 3 unary forms as 0xF6/0xF7 plus a reg field.
-fn emit_group_3_unary(operand: &Operand, reg_field: u8) -> Result<Vec<u8>, EmitError> {
+fn emit_group_3_unary(operand: &Operand, reg_field: u8) -> Result<Bytes, EmitError> {
     let opcode = match operand {
         Operand::Reg8(_) => 0xF6,
         Operand::Reg16(_) => 0xF7,
@@ -1257,7 +1036,7 @@ fn emit_group_3_unary(operand: &Operand, reg_field: u8) -> Result<Vec<u8>, EmitE
         Operand::Mem(m) if m.size == OpSize::Word => 0xF7,
         _ => return Err(EmitError::Invalid),
     };
-    let mut out = vec![opcode];
+    let mut out = bytes![opcode];
     match operand {
         Operand::Reg8(_) | Operand::Reg16(_) => out.extend(emit_reg_rm(operand, reg_field)?),
         Operand::Mem(m) => out.extend(emit_mem_rm(m, reg_field)?),
@@ -1270,7 +1049,7 @@ fn emit_group_3_unary(operand: &Operand, reg_field: u8) -> Result<Vec<u8>, EmitE
 /// `reg_field`: ROL=0, ROR=1, SHL/SAL=4, SHR=5, SAR=7.
 /// `One` selects 0xD0/0xD1 and `Cl` selects 0xD2/0xD3; the destination selects byte or word.
 /// `Imm8(_)` uses the V30/186+ 0xC0/0xC1 selector.
-fn emit_shift(reg_field: u8, dest: &Operand, count: ShiftCount) -> Result<Vec<u8>, EmitError> {
+fn emit_shift(reg_field: u8, dest: &Operand, count: ShiftCount) -> Result<Bytes, EmitError> {
     let base = match count {
         ShiftCount::One => 0xD0u8,
         ShiftCount::Cl => 0xD2u8,
@@ -1284,7 +1063,7 @@ fn emit_shift(reg_field: u8, dest: &Operand, count: ShiftCount) -> Result<Vec<u8
         Operand::Mem(m) if m.size == OpSize::Word => base | 1,
         _ => return Err(EmitError::Invalid),
     };
-    let mut out = vec![opcode];
+    let mut out = bytes![opcode];
     match dest {
         Operand::Reg8(_) | Operand::Reg16(_) => out.extend(emit_reg_rm(dest, reg_field)?),
         Operand::Mem(m) => out.extend(emit_mem_rm(m, reg_field)?),
@@ -1297,24 +1076,23 @@ fn emit_shift(reg_field: u8, dest: &Operand, count: ShiftCount) -> Result<Vec<u8
 }
 
 /// Encodes `MOV AL/AX <-> [moffs16]` short forms (0xA0/0xA1/0xA2/0xA3).
-/// These forms encode disp16 directly without ModR/M. The `emit` entry point strips and
-/// prepends segment overrides, so this helper does not handle prefixes.
-fn emit_mov_acc_moffs(opcode: u8, mem: &Mem) -> Result<Vec<u8>, EmitError> {
-    let mut out = vec![opcode];
-    out.extend_from_slice(&(mem.disp as u16).to_le_bytes());
+/// These forms encode disp16 directly without ModR/M. `canonical` handles the prefix.
+fn emit_mov_acc_moffs(opcode: u8, mem: &Mem) -> Result<Bytes, EmitError> {
+    let mut out = bytes![opcode];
+    out.extend(mem.disp.to_le_bytes());
     Ok(out)
 }
 
 /// Encodes XCHG canonically, preferring `XCHG AX, r16` short form (0x90+rw) when a=AX.
 /// The b=AX order uses the general form to preserve operand order; others use 0x86/0x87 /r.
-fn emit_xchg(a: &Operand, b: &Operand) -> Result<Vec<u8>, EmitError> {
+fn emit_xchg(a: &Operand, b: &Operand) -> Result<Bytes, EmitError> {
     require_same_width(a, b)?;
     // 1. `XCHG AX, r16` short form (0x90+rw) when a=AX and b is another 16-bit GPR.
     //    `XCHG r16, AX` (b=AX) uses the general r/m, r form (0x87 /r).
     if let (Operand::Reg16(Reg16(0)), Operand::Reg16(other)) = (a, b)
         && other.0 != 0
     {
-        return Ok(vec![0x90 + other.0]);
+        return Ok(bytes![0x90 + other.0]);
     }
 
     // 2. General 0x86 (byte) / 0x87 (word) /r requires one register operand.
@@ -1325,7 +1103,7 @@ fn emit_xchg(a: &Operand, b: &Operand) -> Result<Vec<u8>, EmitError> {
         (Operand::Reg16(r), other) => (0x87, r.0, other),
         _ => return Err(EmitError::Invalid),
     };
-    let mut out = vec![opcode];
+    let mut out = bytes![opcode];
     match rm_op {
         Operand::Reg8(_) | Operand::Reg16(_) => out.extend(emit_reg_rm(rm_op, reg_field)?),
         Operand::Mem(m) => out.extend(emit_mem_rm(m, reg_field)?),

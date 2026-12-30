@@ -177,3 +177,55 @@ fn bytes_do_not_inherit_word_alignment_and_stores_use_the_physical_word() {
         assert_eq!(facts.static_references[0].kind, kind);
     }
 }
+
+// A7.1.17. A BL is one instruction even when only its first half fits.
+#[test]
+fn thumb_inline_checks_the_entire_pair_before_publishing_any_bytes() {
+    use arm7tdmi::ThumbInstruction;
+    use typed_isa_core::{EncodeIntoError, InlineEncode, UnplacedEncode};
+
+    let instruction = ThumbInstruction::BranchLink { displacement: -4 };
+    for available in 0..4 {
+        let mut out = [0xa5; 5];
+        assert_eq!(
+            Thumb::encode_into(&instruction, &0, &mut out[..available]),
+            Err(EncodeIntoError::BufferTooSmall {
+                needed: 4,
+                available
+            })
+        );
+        assert_eq!(out, [0xa5; 5]);
+    }
+    let mut out = [0xa5; 5];
+    let pc = 0xffff_fffe;
+    assert!(matches!(
+        Thumb::encode_into(&instruction, &pc, &mut out[..2]),
+        Err(EncodeIntoError::Encode(EncodeError::InvalidOperand { .. }))
+    ));
+    assert_eq!(out, [0xa5; 5]);
+    assert_eq!(
+        Thumb::encode_unplaced_into(&instruction, &mut out)
+            .unwrap()
+            .get(),
+        4
+    );
+    assert_eq!(out, [0xff, 0xf7, 0xfe, 0xff, 0xa5]);
+    assert!(Thumb::with_encoded(&instruction, &pc, |_| panic!("pair crosses boundary")).is_err());
+
+    let invalid = ThumbInstruction::BranchLink { displacement: 1 };
+    assert!(matches!(
+        Thumb::encode_unplaced_into(&invalid, &mut out[..0]),
+        Err(EncodeIntoError::Encode(EncodeError::UnalignedField {
+            value: 1,
+            ..
+        }))
+    ));
+    assert!(matches!(
+        Thumb::encode_into(&invalid, &3, &mut out),
+        Err(EncodeIntoError::Encode(EncodeError::UnalignedAddress {
+            location: 3,
+            alignment: 2
+        }))
+    ));
+    assert_eq!(out, [0xff, 0xf7, 0xfe, 0xff, 0xa5]);
+}

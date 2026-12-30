@@ -1,4 +1,4 @@
-use typed_isa_core::TypedIsa;
+use typed_isa_core::{InlineEncode, TypedIsa};
 use vr4300::{
     DecodeError, EncodeError, FloatingBinaryOperation, FloatingFormat, FloatingRegister,
     GeneralRegister, ImmediateArithmeticOperation, Instruction, ShiftOperation, StatusFr,
@@ -142,6 +142,17 @@ fn status_fr_profiles_reject_or_accept_odd_logical_fprs() {
         Err(EncodeError::Fr0OddFloatingRegister { .. })
     ));
     let encoded = Vr4300Fr1::encode_one(&instruction, &0x8000_0000).unwrap();
+    // ADD.S f1, f2, f4. FR is checked even if the PC is also invalid.
+    Vr4300Fr1::with_encoded(&instruction, &0x8000_0000, |b| {
+        assert_eq!(b, [0x46, 4, 0x10, 0x40])
+    })
+    .unwrap();
+    assert_eq!(
+        Vr4300Fr0::with_encoded(&instruction, &3, |_| panic!("odd register in FR=0")),
+        Err(EncodeError::Fr0OddFloatingRegister {
+            register: FloatingRegister::new(1).unwrap()
+        })
+    );
     assert!(Vr4300Fr0::decode_one(encoded.as_slice(), &0x8000_0000).is_err());
     assert_eq!(
         Vr4300Fr1::decode_one(encoded.as_slice(), &0x8000_0000)

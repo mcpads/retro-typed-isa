@@ -301,7 +301,7 @@ pub(crate) fn semantics(
     if address & 1 != 0 {
         return Err(SemanticError::UnalignedLocation { location: address });
     }
-    let byte_len = u32::try_from(crate::encode_bytes(instruction)?.len())
+    let byte_len = u32::try_from(crate::codec::encoded_bytes(instruction)?.len())
         .expect("an MC68000 instruction length fits in u32");
     let privilege_fault = requires_supervisor(instruction)
         && match at.privilege {

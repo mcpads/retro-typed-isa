@@ -6,7 +6,10 @@ use sh4::{
     AnalysisPoint, DoubleRegister, FloatBank, FloatLaneBank, GeneralRegisterBank, Instruction,
     Location, Sh4Pr0Sz0, Sh4Pr0Sz1, Sh4Pr1Sz0, Sh4Pr1Sz1, Sh4Profile,
 };
-use typed_isa_core::{AccessKind, AccessOccurrence, LocationAccess, StaticSemantics, TypedIsa};
+use typed_isa_core::{
+    AccessKind, AccessOccurrence, InlineEncode, LocationAccess, StaticSemantics, TypedIsa,
+    UnplacedEncode,
+};
 
 #[test]
 fn decode_the_two_conversion_fields() {
@@ -43,11 +46,33 @@ fn encode_each_operand_direction_from_the_manual() {
             let bytes = [low, 0xf0 + n];
             assert_eq!(sh4::encode_word(&op).unwrap(), u16::from_le_bytes(bytes));
             assert_eq!(Sh4Pr1Sz0::encode_one(&op, &0).unwrap().as_slice(), bytes);
+            Sh4Pr1Sz0::with_unplaced(&op, |b| assert_eq!(b, bytes)).unwrap();
+            Sh4Pr1Sz0::with_encoded(&op, &2, |b| assert_eq!(b, bytes)).unwrap();
             assert!(Sh4Pr0Sz0::encode_one(&op, &0).is_err());
             assert!(Sh4Pr0Sz1::encode_one(&op, &0).is_err());
             assert!(Sh4Pr1Sz1::encode_one(&op, &0).is_err());
         }
     }
+}
+
+#[test]
+fn check_alignment_then_fpscr_before_exposing_conversion_bytes() {
+    let op = Instruction::Fcnvsd {
+        drn: DoubleRegister::new(0).unwrap(),
+    };
+    let rejected = |_: &[u8]| panic!("invalid conversion reached the consumer");
+    assert_eq!(
+        Sh4Pr0Sz0::with_encoded(&op, &1, rejected),
+        Err(sh4::EncodeError::UnalignedCodeLocation { location: 1 })
+    );
+    assert!(matches!(
+        Sh4Pr0Sz1::with_encoded(&op, &2, rejected),
+        Err(sh4::EncodeError::FpscrStateMismatch { .. })
+    ));
+    assert!(matches!(
+        Sh4Pr1Sz1::with_unplaced(&op, rejected),
+        Err(sh4::EncodeError::FpscrStateMismatch { .. })
+    ));
 }
 
 #[test]

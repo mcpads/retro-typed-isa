@@ -216,7 +216,7 @@ pub(crate) fn semantics(
     instruction: &Instruction,
     at: AnalysisPoint,
 ) -> Result<InstructionSemantics, SemanticError> {
-    let bytes = crate::encode_bytes(instruction)?;
+    let bytes = crate::codec::encoded_bytes(instruction)?;
     // The #4 field is valid for both sizes (CPU900H-163). The notes
     // for the carry operations distinguish an undefined result from
     // STCF's unchanged byte. Do not wrap the index modulo eight or

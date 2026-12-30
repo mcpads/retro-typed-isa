@@ -385,7 +385,7 @@ pub(crate) fn semantics<P: Sh4Profile>(
         Some(_) => {}
     }
     // Callers may supply a typed instruction decoded under a different FPSCR.
-    crate::validate_profile_instruction(instruction, P::FPSCR).map_err(|_| {
+    crate::encode_profile_bytes(instruction, P::FPSCR).map_err(|_| {
         SemanticError::InvalidInstruction {
             form: instruction.form(),
         }

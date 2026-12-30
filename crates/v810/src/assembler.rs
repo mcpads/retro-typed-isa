@@ -1,8 +1,7 @@
 use std::collections::BTreeMap;
-use typed_isa_core::StaticSemantics;
 
 use thiserror::Error;
-use typed_isa_core::InstructionBytes;
+use typed_isa_core::{InstructionBytes, StaticSemantics, UnplacedEncode};
 
 use crate::{Condition, DecodeError, EncodeError, Instruction, decode_bytes, encode_bytes};
 
@@ -238,7 +237,7 @@ fn verify_spans(bytes: &[u8], spans: &[InstructionSpan]) -> Result<(), Assembler
         let decoded = decode_bytes(source)?;
         if source != span.bytes.as_slice()
             || decoded.instruction() != &span.instruction
-            || encode_bytes(decoded.instruction())? != source
+            || !crate::V810::with_unplaced(decoded.instruction(), |bytes| bytes == source)?
         {
             return Err(AssemblerError::VerificationFailed {
                 offset: span.offset,

@@ -223,9 +223,8 @@ pub(crate) fn semantics(
     instruction: &Instruction,
     at: CodeLocation,
 ) -> Result<InstructionSemantics, SemanticError> {
-    let encoded_len = crate::encode_bytes(instruction)
-        .map_err(SemanticError::UnencodableInstruction)?
-        .len() as u16;
+    let encoded_len = crate::encoder::with_bytes(instruction, <[u8]>::len)
+        .map_err(SemanticError::UnencodableInstruction)? as u16;
     let next = at.wrapping_add(encoded_len);
     let mut location_accesses = Vec::new();
     let mut static_references = Vec::new();

@@ -14,6 +14,8 @@ use std::num::NonZeroUsize;
 mod assembly;
 mod bytes;
 pub use bytes::{ByteSelection, RelativeBytes};
+mod encoding;
+pub use encoding::{EncodeIntoError, InlineEncode, UnplacedEncode};
 mod flow;
 pub use flow::{
     FlowError, FlowGraph, HandlerExit, IndirectCall, PathAction, PathError, PathPolicy,

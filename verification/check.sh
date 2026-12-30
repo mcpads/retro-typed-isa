@@ -139,6 +139,7 @@ check_kani() (
         case "$group" in
             core)
                 "${run[@]}" --features codecs
+                "${run[@]}" --manifest-path "$manifest" -p typed-isa-core --harness encoding::proofs::
                 "${run[@]}" --manifest-path "$manifest" -p sh4 -p w65c816 --harness semantics::proofs::
                 ;;
             risc) "${run[@]}" --features risc --harness risc:: ;;

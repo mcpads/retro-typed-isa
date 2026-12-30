@@ -2,7 +2,9 @@
 mod effects;
 
 use thiserror::Error;
-use typed_isa_core::{DecodedInstruction, InstructionBytes, TypedIsa};
+use typed_isa_core::{
+    DecodedInstruction, InlineEncode, InstructionBytes, TypedIsa, UnplacedEncode,
+};
 
 use crate::{
     AddressOffset, AddressingMode2, AddressingMode3, ArmInstruction, ArmInstructionForm,
@@ -136,6 +138,25 @@ impl TypedIsa for Arm7TdmiArm {
     }
 }
 
+impl InlineEncode for Arm7TdmiArm {
+    fn with_encoded<R>(
+        instruction: &ArmInstruction,
+        at: &u32,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, EncodeError> {
+        Ok(consume(&encode_arm_at(instruction, *at)?))
+    }
+}
+
+impl UnplacedEncode for Arm7TdmiArm {
+    fn with_unplaced<R>(
+        instruction: &ArmInstruction,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, EncodeError> {
+        Ok(consume(&encode_arm_bytes(instruction)?))
+    }
+}
+
 impl TypedIsa for Arm7TdmiThumb {
     const PROFILE_ID: &'static str = "arm7tdmi-thumb-le";
 
@@ -157,11 +178,7 @@ impl TypedIsa for Arm7TdmiThumb {
         let instruction = decode_thumb_bytes(source)?;
         require_location_alignment(*at, thumb_alignment(&instruction))?;
         let len = instruction.encoded_len();
-        crate::semantics::thumb_control_flow(
-            &instruction,
-            crate::AnalysisPoint::thumb(*at, crate::ProcessorMode::Unknown),
-        )
-        .map_err(|_| {
+        validate_thumb_flow(&instruction, *at).map_err(|_| {
             if len == 4 {
                 DecodeError::UnpredictableEncoding {
                     width: 32,
@@ -182,11 +199,39 @@ impl TypedIsa for Arm7TdmiThumb {
     ) -> Result<InstructionBytes, Self::EncodeError> {
         require_encode_location_alignment(*at, thumb_alignment(instruction))?;
         let bytes = encode_thumb_bytes(instruction)?;
-        crate::semantics::thumb_control_flow(
-            instruction,
-            crate::AnalysisPoint::thumb(*at, crate::ProcessorMode::Unknown),
-        )?;
+        validate_thumb_flow(instruction, *at)?;
         Ok(InstructionBytes::new(bytes).expect("instruction is non-empty"))
+    }
+}
+
+fn validate_thumb_flow(instruction: &ThumbInstruction, pc: u32) -> Result<(), EncodeError> {
+    crate::semantics::thumb_control_flow(
+        instruction,
+        crate::AnalysisPoint::thumb(pc, crate::ProcessorMode::Unknown),
+    )?;
+    Ok(())
+}
+
+impl InlineEncode for Arm7TdmiThumb {
+    fn with_encoded<R>(
+        instruction: &ThumbInstruction,
+        at: &u32,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, EncodeError> {
+        require_encode_location_alignment(*at, thumb_alignment(instruction))?;
+        Self::with_unplaced(instruction, |bytes| {
+            validate_thumb_flow(instruction, *at)?;
+            Ok(consume(bytes))
+        })?
+    }
+}
+
+impl UnplacedEncode for Arm7TdmiThumb {
+    fn with_unplaced<R>(
+        instruction: &ThumbInstruction,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, EncodeError> {
+        with_thumb_bytes(instruction, consume)
     }
 }
 
@@ -1249,7 +1294,11 @@ pub fn decode_thumb_bytes(source: &[u8]) -> Result<ThumbInstruction, DecodeError
 /// Encodes one typed Thumb instruction as two or four little-endian bytes.
 pub fn encode_thumb_bytes(instruction: &ThumbInstruction) -> Result<Vec<u8>, EncodeError> {
     if let ThumbInstruction::BranchLink { displacement } = *instruction {
-        return Ok(encode_thumb_bl(displacement)?.to_vec());
+        let (first, second) = thumb_bl_halfwords(displacement)?;
+        let mut bytes = Vec::with_capacity(4);
+        bytes.extend_from_slice(&first.to_le_bytes());
+        bytes.extend_from_slice(&second.to_le_bytes());
+        return Ok(bytes);
     }
     Ok(encode_thumb_halfword(instruction)?.to_le_bytes().to_vec())
 }
@@ -1261,19 +1310,25 @@ pub(crate) fn with_thumb_bytes<T>(
     consume: impl FnOnce(&[u8]) -> T,
 ) -> Result<T, EncodeError> {
     if let ThumbInstruction::BranchLink { displacement } = *instruction {
-        return Ok(consume(&encode_thumb_bl(displacement)?));
+        let (first, second) = thumb_bl_halfwords(displacement)?;
+        let [a, b] = first.to_le_bytes();
+        let [c, d] = second.to_le_bytes();
+        return Ok(consume(&[a, b, c, d]));
     }
-    Ok(consume(&encode_thumb_halfword(instruction)?.to_le_bytes()))
+    Ok(consume(&thumb_halfword_bytes(instruction)?))
 }
 
-fn encode_thumb_bl(displacement: i32) -> Result<[u8; 4], EncodeError> {
+// Keep a single copy of the short encoder across the borrowed consumers.
+fn thumb_halfword_bytes(instruction: &ThumbInstruction) -> Result<[u8; 2], EncodeError> {
+    Ok(encode_thumb_halfword(instruction)?.to_le_bytes())
+}
+
+fn thumb_bl_halfwords(displacement: i32) -> Result<(u16, u16), EncodeError> {
     check_signed_aligned("Thumb BL displacement", displacement, 23, 2)?;
     let encoded = displacement as u32 & 0x007f_fffe;
     let first = 0xf000 | ((encoded >> 12) as u16 & 0x07ff);
     let second = 0xf800 | ((encoded >> 1) as u16 & 0x07ff);
-    let [a, b] = first.to_le_bytes();
-    let [c, d] = second.to_le_bytes();
-    Ok([a, b, c, d])
+    Ok((first, second))
 }
 
 fn decode_thumb_halfword(word: u16) -> Result<ThumbInstruction, DecodeError> {
@@ -1488,6 +1543,9 @@ fn decode_thumb_transfer_operation(word: u16) -> ThumbTransferOperation {
     }
 }
 
+// The owned encoder used to be the only caller. Keep its dispatch and
+// error handling in the same function as the Vec construction.
+#[inline(always)]
 fn encode_thumb_halfword(instruction: &ThumbInstruction) -> Result<u16, EncodeError> {
     validate_thumb_operands(instruction)?;
     Ok(match *instruction {

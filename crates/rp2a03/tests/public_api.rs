@@ -45,3 +45,33 @@ fn public_profile_builds_checked_famicom_code() {
         }
     );
 }
+
+// NESdev's NMOS unofficial opcode matrix (revision 23975) assigns several
+// different selectors to NOP absolute,X. Preserve each selected encoding.
+#[test]
+fn inline_lowering_retains_the_physical_selector() {
+    use rp2a03::Rp2A03;
+    use typed_isa_core::{InlineEncode, UnplacedEncode};
+
+    for opcode in [0x1c, 0x3c, 0xfc] {
+        let op = Instruction::from_opcode(opcode, Operand::Word(0x9280)).unwrap();
+        let expected = [opcode, 0x80, 0x92];
+        assert_eq!(encode_bytes(&op).unwrap(), expected);
+        Rp2A03::with_unplaced(&op, |bytes| assert_eq!(bytes, expected)).unwrap();
+        let mut output = [0x55; 4];
+        assert_eq!(
+            Rp2A03::encode_into(&op, &0xffff, &mut output)
+                .unwrap()
+                .get(),
+            3
+        );
+        assert_eq!(output, [opcode, 0x80, 0x92, 0x55]);
+    }
+    let branch = Instruction::new(
+        Mnemonic::Bne,
+        AddressingMode::Relative,
+        Operand::Relative(-128),
+    )
+    .unwrap();
+    Rp2A03::with_encoded(&branch, &0xffff, |bytes| assert_eq!(bytes, [0xd0, 0x80])).unwrap();
+}

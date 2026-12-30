@@ -2,12 +2,18 @@
 // DDI 0100E, Address Space: test the final PC+bias+offset in full precision.
 use arm7tdmi::{AnalysisPoint as P, Arm7TdmiArm as A4, Arm7TdmiThumb as T4, ProcessorMode::Irq};
 use arm946e_s::{Arm946EsArm as A5, Arm946EsThumb as T5};
-use typed_isa_core::StaticSemantics;
+use typed_isa_core::{StaticSemantics, UnplacedEncode};
 
 fn check<S>(bytes: &[u8], i: S::Instruction, p: P, valid: bool)
 where
-    S: StaticSemantics<AnalysisPoint = P, CodeLocation = u32>,
+    S: StaticSemantics<AnalysisPoint = P, CodeLocation = u32> + UnplacedEncode,
 {
+    S::with_unplaced(&i, |encoded| assert_eq!(encoded, bytes)).unwrap();
+    let placed = S::with_encoded(&i, &p.location, |encoded| {
+        assert!(valid, "invalid placement delivered bytes");
+        assert_eq!(encoded, bytes);
+    });
+    assert_eq!(placed.is_ok(), valid);
     assert_eq!(
         [
             S::decode_one(bytes, &p.location).is_ok(),
@@ -73,14 +79,15 @@ fn thumb_short_branches_pairs_and_exchange_check_the_final_target() {
         (0xd0fe, 0xffff_fffe, false),
     ] {
         let b = w.to_le_bytes();
+        let encoded = if w <= 0xffff { &b[..2] } else { &b[..] };
         check::<T4>(
-            &b,
+            encoded,
             arm7tdmi::decode_thumb_bytes(&b).unwrap(),
             P::thumb(pc, Irq),
             valid,
         );
         check::<T5>(
-            &b,
+            encoded,
             arm946e_s::decode_thumb_bytes(&b).unwrap(),
             P::thumb(pc, Irq),
             valid,

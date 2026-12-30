@@ -85,3 +85,76 @@ fn shared_protocol_consumes_only_the_leading_instruction() {
         decoded.source().as_slice()
     );
 }
+
+// CPU900H register and memory encoding tables. The four-byte literal
+// follows a two-byte register prefix. The direct 24-bit memory address
+// instead precedes the secondary opcode and a two-byte operand.
+#[test]
+fn inline_encoding_preserves_seven_byte_forms_and_rejects_invalid_tails() {
+    use tlcs900h::{EncodeError, GeneralRegister, SourceMemoryInstruction, SourceMemoryOperation};
+    use typed_isa_core::{EncodeIntoError, InlineEncode, UnplacedEncode};
+
+    let load = Instruction::Register(RegisterOperation {
+        size: OperandSize::Long,
+        register: RegisterEncoding::Extended(GeneralRegister::new(0xe0).unwrap()),
+        instruction: RegisterInstruction::LoadImmediate(0x1234_5678),
+    });
+    let store = Instruction::DestinationMemory(DestinationMemoryOperation {
+        destination: MemoryAddress::Direct24(0xab_cd01),
+        instruction: DestinationMemoryInstruction::LoadFromDirect16Byte(0x1234),
+    });
+    let add = |size, value| {
+        Instruction::SourceMemory(SourceMemoryOperation {
+            size,
+            source: MemoryAddress::Direct24(0xab_cd01),
+            instruction: SourceMemoryInstruction::ArithmeticImmediate {
+                operation: ArithmeticOperation::Add,
+                value,
+            },
+        })
+    };
+    for (op, expected) in [
+        (load, [0xe7, 0xe0, 0x03, 0x78, 0x56, 0x34, 0x12]),
+        (store, [0xf2, 0x01, 0xcd, 0xab, 0x14, 0x34, 0x12]),
+        (
+            add(OperandSize::Word, 0x5678),
+            [0xd2, 0x01, 0xcd, 0xab, 0x38, 0x78, 0x56],
+        ),
+    ] {
+        assert_eq!(encode_bytes(&op).unwrap(), expected);
+        assert_eq!(
+            Tlcs900H::encode_one(&op, &0xff_ffff).unwrap().as_slice(),
+            expected
+        );
+        Tlcs900H::with_encoded(&op, &0xff_ffff, |bytes| assert_eq!(bytes, expected)).unwrap();
+        Tlcs900H::with_unplaced(&op, |bytes| assert_eq!(bytes, expected)).unwrap();
+    }
+    let too_wide = add(OperandSize::Word, 0x1_0000);
+    let overflow = EncodeError::ValueOutOfRange {
+        field: "immediate",
+        value: 0x1_0000,
+        bits: 16,
+    };
+    assert_eq!(encode_bytes(&too_wide), Err(overflow.clone()));
+    let invalid = add(OperandSize::Long, 0);
+    let invalid_size = EncodeError::InvalidSize {
+        form: "arithmetic operation",
+        size: OperandSize::Long,
+    };
+    assert_eq!(encode_bytes(&invalid), Err(invalid_size.clone()));
+    assert_eq!(
+        Tlcs900H::with_unplaced(&invalid, |_| unreachable!()),
+        Err(invalid_size)
+    );
+
+    let mut storage = [0xaa; 6];
+    assert_eq!(
+        Tlcs900H::with_encoded(&too_wide, &0, |_| unreachable!()),
+        Err(overflow.clone())
+    );
+    assert_eq!(
+        Tlcs900H::encode_unplaced_into(&too_wide, &mut storage),
+        Err(EncodeIntoError::Encode(overflow))
+    );
+    assert_eq!(storage, [0xaa; 6]);
+}

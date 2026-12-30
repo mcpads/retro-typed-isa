@@ -2,13 +2,14 @@
 //! literals can bypass the address constructors. A typed instruction still
 //! has to have a legal encoding with the requested operands.
 use i386::{
-    Address16Base as A, BinaryOperation,
+    Address16Base as A, BinaryOperation, CodeLocation,
     CodeMode::{self, Code16, Code32},
-    Displacement as D, EffectiveAddress as Ea, GeneralRegister, Instruction, MemoryOperand,
-    MemoryWidth, Operand, Operation, Prefix, PrefixSequence, Register8,
+    Displacement as D, EffectiveAddress as Ea, GeneralRegister, I386Code32, Instruction,
+    MemoryOperand, MemoryWidth, Operand, Operation, Prefix, PrefixSequence, Register8,
     Register32::*,
     Scale, ScaledIndex, decode_bytes, encode_bytes,
 };
+use typed_isa_core::{EncodeIntoError, InlineEncode, TypedIsa, UnplacedEncode};
 
 fn add(
     mode: CodeMode,
@@ -115,6 +116,8 @@ fn instruction_limit_includes_sib_and_displacement() {
         if bytes.len() <= 15 {
             let instruction = constructed.unwrap();
             assert_eq!(encode_bytes(&instruction).unwrap(), bytes);
+            let last = CodeLocation::new(0x1234, u32::MAX - (bytes.len() as u32 - 1));
+            I386Code32::with_encoded(&instruction, &last, |raw| assert_eq!(raw, bytes)).unwrap();
             assert_eq!(decoded.unwrap().instruction(), &instruction);
         } else {
             assert!(decoded.is_err());
@@ -163,4 +166,84 @@ fn immediate_width_is_not_its_semantic_type() {
             }
         }
     }
+}
+
+// Intel 80386 PRM ch. 17, LOCK and ADD 81 /0 id. In a 16-bit code
+// segment both size overrides, FS and LOCK take four of the 15 bytes.
+#[test]
+fn inline_encoding_preserves_all_fifteen_bytes_and_the_d_bit() {
+    use i386::{EncodeError, I386Code16, Immediate, SegmentRegister::Fs};
+    let address = Ea::bits32(
+        Some(Ebp),
+        Some(ScaledIndex::new(Esi, Scale::Four).unwrap()),
+        D::Doubleword(0x1234_5678),
+        true,
+    )
+    .unwrap();
+    let add = Instruction::new(
+        Code16,
+        PrefixSequence::new(vec![
+            Prefix::Lock,
+            Prefix::Segment(Fs),
+            Prefix::AddressSizeOverride,
+            Prefix::OperandSizeOverride,
+        ])
+        .unwrap(),
+        Operation::Binary(BinaryOperation::Add),
+        vec![
+            Operand::Memory(MemoryOperand::new(
+                MemoryWidth::Doubleword,
+                Some(Fs),
+                address,
+            )),
+            Operand::Immediate(Immediate::Doubleword(0x90ab_cdef)),
+        ],
+    )
+    .unwrap();
+    let expected = [
+        0xf0, 0x64, 0x67, 0x66, 0x81, 0x84, 0xb5, 0x78, 0x56, 0x34, 0x12, 0xef, 0xcd, 0xab, 0x90,
+    ];
+    let last = CodeLocation::new(0x1234, 0xfff1);
+    let past = CodeLocation::new(0x1234, 0xfff2);
+    let overflow = EncodeError::LocationOverflow {
+        location: past,
+        mode: Code16,
+    };
+    let wrong_mode = EncodeError::CodeModeMismatch {
+        expected: Code32,
+        actual: Code16,
+    };
+    assert_eq!(encode_bytes(&add).unwrap(), expected);
+    assert_eq!(
+        I386Code16::encode_one(&add, &last).unwrap().as_slice(),
+        expected
+    );
+    assert_eq!(I386Code16::encode_one(&add, &past), Err(overflow.clone()));
+    assert_eq!(
+        I386Code32::encode_one(&add, &CodeLocation::new(0, u32::MAX)),
+        Err(wrong_mode.clone())
+    );
+
+    let mut output = [0xaa; 16];
+    assert_eq!(
+        I386Code16::encode_into(&add, &last, &mut output)
+            .unwrap()
+            .get(),
+        15
+    );
+    assert_eq!(&output[..15], expected);
+    assert_eq!(output[15], 0xaa);
+    I386Code16::with_unplaced(&add, |bytes| assert_eq!(bytes, expected)).unwrap();
+    assert_eq!(
+        I386Code16::with_encoded(&add, &past, |_| unreachable!()),
+        Err(overflow)
+    );
+    assert_eq!(
+        I386Code32::with_unplaced(&add, |_| unreachable!()),
+        Err(wrong_mode.clone())
+    );
+    assert_eq!(
+        I386Code32::encode_into(&add, &CodeLocation::new(0, u32::MAX), &mut []),
+        Err(EncodeIntoError::Encode(wrong_mode))
+    );
 }

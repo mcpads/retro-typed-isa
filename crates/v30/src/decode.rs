@@ -438,8 +438,8 @@ fn is_comparison_string_op(kind: &InstructionKind) -> bool {
 /// Applies a segment override prefix to an instruction's memory operands.
 /// Instructions without memory operands are returned unchanged.
 ///
-/// **When adding a memory-bearing `InstructionKind` variant, update all three sites:**
-/// `decode.rs::inject_seg_override`, `emit.rs::find_mem_seg`, `emit.rs::strip_mem_seg`.
+/// **When adding a memory-bearing `InstructionKind` variant, update both sites:**
+/// `decode.rs::inject_seg_override` and `emit.rs::find_mem_seg`.
 fn inject_seg_override(kind: InstructionKind, seg: Option<Sreg>) -> InstructionKind {
     let s = match seg {
         Some(s) => s,

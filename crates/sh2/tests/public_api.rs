@@ -1,5 +1,24 @@
 use sh2::{Boundary, Instruction, PROFILE_ID, Register, Sh2};
-use typed_isa_core::{ControlAction, ControlBoundary, ControlTarget, StaticSemantics, TypedIsa};
+use typed_isa_core::{
+    ControlAction, ControlBoundary, ControlTarget, InlineEncode, StaticSemantics, TypedIsa,
+    UnplacedEncode,
+};
+
+#[test]
+fn inline_bra_has_a_big_endian_signed_displacement() {
+    let branch = Instruction::Bra { disp: -2048 };
+    Sh2::with_unplaced(&branch, |b| assert_eq!(b, [0xa8, 0])).unwrap();
+    Sh2::with_encoded(&branch, &2, |b| assert_eq!(b, [0xa8, 0])).unwrap();
+    let invalid = Instruction::Bra { disp: 2048 };
+    assert_eq!(
+        Sh2::with_encoded(&invalid, &1, |_| panic!("odd location")),
+        Err(sh2::EncodeError::UnalignedCodeLocation { location: 1 })
+    );
+    assert_eq!(
+        Sh2::with_unplaced(&invalid, |_| panic!("invalid displacement")),
+        Err(sh2::EncodeError::TwelveBitDisplacementOutOfRange { displacement: 2048 })
+    );
+}
 
 #[test]
 fn protocol_decode_requires_an_even_location() {

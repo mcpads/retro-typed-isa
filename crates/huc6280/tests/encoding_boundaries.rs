@@ -171,3 +171,41 @@ fn display_uses_pceas_style_without_affecting_encoding() {
     assert_eq!(format_instruction(instruction, 0x8000), "BBS2 $42,$7FFF");
     assert_eq!(format_bytes(&[0xAF, 0x42, 0xFC], 7), "AF 42 FC            ");
 }
+
+// Hudson HuC6280 software manual, TII transfers three little-endian words.
+// A count of zero occupies the entire encoded count field.
+#[test]
+fn inline_block_transfer_never_exposes_a_partial_count() {
+    use typed_isa_core::{EncodeIntoError, InlineEncode, UnplacedEncode};
+
+    let transfer = Instruction::new(
+        Mnemonic::Tii,
+        AddressingMode::BlockTransfer,
+        Operand::BlockTransfer {
+            source: 0x1234,
+            destination: 0xabcd,
+            length: 0,
+        },
+    )
+    .unwrap();
+    let expected = [0x73, 0x34, 0x12, 0xcd, 0xab, 0, 0];
+    assert_eq!(encode_bytes(&transfer).unwrap(), expected);
+    HuC6280::with_unplaced(&transfer, |bytes| assert_eq!(bytes, expected)).unwrap();
+    let mut out = [0xa5; 8];
+    assert_eq!(
+        HuC6280::encode_into(&transfer, &0xffff, &mut out[..6]),
+        Err(EncodeIntoError::BufferTooSmall {
+            needed: 7,
+            available: 6
+        })
+    );
+    assert_eq!(out, [0xa5; 8]);
+    assert_eq!(
+        HuC6280::encode_into(&transfer, &0xffff, &mut out)
+            .unwrap()
+            .get(),
+        7
+    );
+    assert_eq!(out[..7], expected);
+    assert_eq!(out[7], 0xa5);
+}

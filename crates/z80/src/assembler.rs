@@ -122,17 +122,18 @@ impl Assembler {
             };
             let encoded = encode_bytes(&instruction).map_err(AssemblerError::Encode)?;
             let location = placed_address(origin, offset)?;
-            instruction_spans.push(InstructionSpan {
-                offset,
-                location,
-                bytes: InstructionBytes::new(encoded.clone())
-                    .expect("encoded Z80 instructions are non-empty"),
-                instruction,
-            });
-            offset = offset
+            let next = offset
                 .checked_add(encoded.len())
                 .ok_or(AssemblerError::AddressOverflow { origin, length })?;
             bytes.extend_from_slice(&encoded);
+            instruction_spans.push(InstructionSpan {
+                offset,
+                location,
+                bytes: InstructionBytes::new(encoded)
+                    .expect("encoded Z80 instructions are non-empty"),
+                instruction,
+            });
+            offset = next;
             instructions.push(instruction);
         }
 
@@ -194,9 +195,10 @@ impl Assembler {
                 continue;
             }
             let length = match node {
-                Node::Instruction(instruction) => encode_bytes(instruction)
-                    .map_err(AssemblerError::Encode)?
-                    .len(),
+                Node::Instruction(instruction) => {
+                    crate::encoder::with_bytes(instruction, <[u8]>::len)
+                        .map_err(AssemblerError::Encode)?
+                }
                 Node::Relative { .. } => 2,
                 Node::Absolute { .. } => 3,
                 Node::Label(_) => unreachable!(),

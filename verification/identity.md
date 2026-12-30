@@ -78,3 +78,26 @@ uses symbolic operands and explicit byte formulas with unwinding checks
 enabled. The [predicate names](predicates/vr.rs) are shared by the Rust
 comparison and Kani. The [independent COP1 tests](identity/mips_float.rs)
 also assign a literal function number to each name.
+
+## Caller storage
+
+[One independent typed fixture per profile](identity/inline.rs) checks the
+owned result and the [caller-storage methods](../reference/encoding.md)
+against explicit bytes. The check covers 31 placed profiles, including
+all four SH-4 modes, and 24 unplaced profiles. Each valid input must
+call the receiver exactly once and return its value. Destination capacities
+range from zero through one byte of extra room, with guard bytes on both
+sides. These are representative cases. The test does not observe the
+allocator or establish correctness of all encodings. See the
+[Thumb symbolic checks](risc.md#arm7tdmi-thumb-encoding) for arbitrary
+operands and placement on selected forms.
+
+```sh
+cargo test --locked --manifest-path verification/Cargo.toml --features profiles --test identity inline::
+```
+
+In `verification/check.sh kani core`, the [symbolic copy check](../crates/typed-isa-core/src/encoding/proofs.rs)
+uses every length from 1 to 15, including the 80386 maximum. It observes
+an arbitrary lane of the destination and two guards for any source and
+initial contents and each capacity from 0 to 16. This domain bounds the
+proof. The generic API itself imposes no 15-byte limit.

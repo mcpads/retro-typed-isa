@@ -85,3 +85,38 @@ fn the_indirect_pair_is_halt_only_on_every_load_entry_point() {
         }
     }
 }
+
+// Pan Docs CPU Instruction Set, blocks 0 and 1 and the CB prefix.
+#[test]
+fn inline_lowering_checks_operands_before_exposing_or_copying_bytes() {
+    use sm83::EncodeError::IndirectLoadPair;
+    use typed_isa_core::{EncodeIntoError, InlineEncode, UnplacedEncode};
+
+    let mut output = [0x55; 3];
+    let invalid = Instruction::Load8(ByteOperand::IndirectHl, ByteOperand::IndirectHl);
+    assert_eq!(
+        Sm83::with_unplaced(&invalid, |_| panic!("invalid LD reached the consumer")),
+        Err::<(), _>(IndirectLoadPair)
+    );
+    assert_eq!(
+        Sm83::encode_into(&invalid, &0xffff, &mut output),
+        Err(EncodeIntoError::Encode(IndirectLoadPair))
+    );
+    assert_eq!(output, [0x55; 3]);
+    for (op, bytes) in [
+        (Instruction::Stop, &[0x10, 0x00][..]),
+        (
+            Instruction::Bit(BitIndex::B7, ByteOperand::IndirectHl),
+            &[0xcb, 0x7e],
+        ),
+        (
+            Instruction::Load16Immediate(Register16::Hl, 0x83fe),
+            &[0x21, 0xfe, 0x83],
+        ),
+    ] {
+        assert_eq!(encode_bytes(&op).unwrap(), bytes);
+        Sm83::with_encoded(&op, &0xffff, |actual| assert_eq!(actual, bytes)).unwrap();
+        let used = Sm83::encode_unplaced_into(&op, &mut output).unwrap().get();
+        assert_eq!(&output[..used], bytes);
+    }
+}

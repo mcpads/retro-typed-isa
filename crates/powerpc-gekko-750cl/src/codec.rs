@@ -1,6 +1,6 @@
 use thiserror::Error;
 use typed_isa_core::{
-    DecodedInstruction as ProtocolDecodedInstruction, InstructionBytes, TypedIsa,
+    DecodedInstruction as ProtocolDecodedInstruction, InlineEncode, InstructionBytes, TypedIsa,
 };
 
 use crate::instruction::{
@@ -629,6 +629,16 @@ impl TypedIsa for PowerPc750Cl {
     }
 }
 
+impl InlineEncode for PowerPc750Cl {
+    fn with_encoded<R>(
+        instruction: &Self::Instruction,
+        at: &Self::CodeLocation,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, Self::EncodeError> {
+        Ok(consume(&encode_750cl_bytes(instruction, *at)?))
+    }
+}
+
 impl TypedIsa for PowerPcGekko {
     const PROFILE_ID: &'static str = crate::GEKKO_PROFILE_ID;
 
@@ -660,5 +670,15 @@ impl TypedIsa for PowerPcGekko {
     ) -> Result<InstructionBytes, Self::EncodeError> {
         let bytes = encode_gekko_bytes(instruction, *at)?;
         Ok(InstructionBytes::new(bytes.to_vec()).expect("PowerPC instructions are non-empty"))
+    }
+}
+
+impl InlineEncode for PowerPcGekko {
+    fn with_encoded<R>(
+        instruction: &Self::Instruction,
+        at: &Self::CodeLocation,
+        consume: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, Self::EncodeError> {
+        Ok(consume(&encode_gekko_bytes(instruction, *at)?))
     }
 }

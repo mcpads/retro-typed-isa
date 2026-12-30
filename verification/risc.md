@@ -40,15 +40,17 @@ bound of 48 covers the form lookup for these instructions.
 ## ARM7TDMI Thumb encoding
 
 The [typed-input harnesses](kani/risc/thumb_encode.rs) start with operands
-chosen independently of the decoder. They check `form`, `encode_thumb_bytes`
-and `encode_one` against the [Thumb formats in ARM DDI 0100I](https://www.scs.stanford.edu/~zyedidia/docs/arm/armv6.pdf#page=530)
+chosen independently of the decoder. They check `form`, the owned encoders
+(`encode_thumb_bytes`, `encode_one`) and the [borrowed encoders](../reference/encoding.md)
+(`with_unplaced`, `with_encoded`) separately against the [Thumb formats in ARM DDI 0100I](https://www.scs.stanford.edu/~zyedidia/docs/arm/armv6.pdf#page=530)
 and the [placement rules](../reference/profiles/arm.md#arm7tdmi).
 The PC ranges over all unsigned 32-bit values.
 
 - A7.1.42, .10, .26, .48 and .45 cover MOV immediate with every low
   register and byte, and AND, EOR, ORR and MUL with every low-register
   pair. Cases include [pre-v6 MUL conflicts](arm-multiply.md) and the final
-  halfword, where a sequential successor would cross the address space.
+  halfword. The [two-byte Thumb step](https://www.scs.stanford.edu/~zyedidia/docs/arm/armv6.pdf#page=496)
+  would take a sequential successor [past the address space](https://www.scs.stanford.edu/~zyedidia/docs/arm/armv6.pdf#page=69).
 - [A7.1.19](https://www.scs.stanford.edu/~zyedidia/docs/arm/armv6.pdf#page=549)
   covers all 16 BX sources. Only BX PC needs word alignment. BX has no
   sequential edge.
@@ -56,6 +58,10 @@ The PC ranges over all unsigned 32-bit values.
   covers BL with every signed 32-bit byte displacement. The check reads
   both tags, recovers the distance using the [signed high and unsigned low fields](lean/Proofs/ThumbLink.lean)
   and requires both the pair and its destination to fit.
+- The BX and BL destination checks quantify arbitrary initial bytes,
+  both guards and capacities 0 through 5, with and without placement.
+  They separately require the explicit bytes or signed distance, the
+  untouched suffix on success, and the entire original buffer on error.
 
 The error order is a profile contract. Check PC alignment first for
 placed encoding, then displacement alignment, operand range or register

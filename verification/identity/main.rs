@@ -13,6 +13,7 @@ use pair::check;
 
 mod arm;
 mod game_boy;
+mod inline;
 mod intel;
 mod m68k;
 mod mips_fields;

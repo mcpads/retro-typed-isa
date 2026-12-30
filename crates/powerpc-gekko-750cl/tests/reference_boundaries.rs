@@ -3,7 +3,7 @@ use powerpc_gekko_750cl::{
     Instruction, InstructionForm, InstructionModifiers, Operand, PowerPc750Cl, PowerPcGekko,
     SpecialPurposeRegister, decode_750cl_word, decode_gekko_word, encode_750cl_word,
 };
-use typed_isa_core::TypedIsa;
+use typed_isa_core::{InlineEncode, TypedIsa};
 
 #[test]
 fn ps_merge10_detail_encoding_beats_the_appendix_typo() {
@@ -107,5 +107,24 @@ fn gekko_assembler_enforces_the_selected_processor_profile() {
                 register: SpecialPurposeRegister::HardwareImplementation4,
             }
         ))
+    );
+}
+
+#[test]
+fn inline_mfspr_checks_gekko_before_placement() {
+    // 750CL HID4 is SPR 1011, split into fields 19 and 31.
+    let register = SpecialPurposeRegister::HardwareImplementation4;
+    let read = Instruction::new(
+        InstructionForm::Mfspr,
+        [
+            Operand::GeneralRegister(GeneralRegister::new(3).unwrap()),
+            Operand::SpecialPurposeRegister(register),
+        ],
+    )
+    .unwrap();
+    PowerPc750Cl::with_encoded(&read, &0, |b| assert_eq!(b, [0x7c, 0x73, 0xfa, 0xa6])).unwrap();
+    assert_eq!(
+        PowerPcGekko::with_encoded(&read, &1, |_| panic!("750CL-only SPR")),
+        Err(EncodeError::GekkoUnavailableSpecialPurposeRegister { register })
     );
 }

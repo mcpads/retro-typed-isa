@@ -9,6 +9,8 @@
 
 #![deny(missing_docs)]
 
+use typed_isa_core::{InlineEncode, UnplacedEncode};
+
 /// Stable identifier for the CPU profile implemented by this crate.
 pub const PROFILE_ID: &str = env!("CARGO_PKG_NAME");
 
@@ -60,13 +62,13 @@ pub struct Sh4Pr1Sz0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sh4Pr1Sz1;
 
-fn validate_profile_instruction(
+fn encode_profile_bytes(
     instruction: &Instruction,
     fpscr: FpscrState,
-) -> Result<(), EncodeError> {
+) -> Result<[u8; 2], EncodeError> {
     let bytes = encode_bytes(instruction)?;
     match decode_bytes(&bytes, fpscr) {
-        Ok(decoded) if decoded == *instruction => Ok(()),
+        Ok(decoded) if decoded == *instruction => Ok(bytes),
         _ => Err(EncodeError::FpscrStateMismatch {
             form: instruction.form(),
             fpscr,
@@ -86,7 +88,7 @@ macro_rules! implement_profile {
             type EncodeError = EncodeError;
 
             fn form(instruction: &Self::Instruction) -> Result<Self::Form, Self::EncodeError> {
-                validate_profile_instruction(instruction, $fpscr)?;
+                encode_profile_bytes(instruction, $fpscr)?;
                 Ok(instruction.form())
             }
 
@@ -109,15 +111,33 @@ macro_rules! implement_profile {
                 instruction: &Self::Instruction,
                 at: &Self::CodeLocation,
             ) -> Result<typed_isa_core::InstructionBytes, Self::EncodeError> {
+                Self::with_encoded(instruction, at, |bytes| {
+                    typed_isa_core::InstructionBytes::new(bytes)
+                        .expect("encoded SH-4 instructions are non-empty")
+                })
+            }
+        }
+
+        impl InlineEncode for $profile {
+            fn with_encoded<R>(
+                instruction: &Self::Instruction,
+                at: &Self::CodeLocation,
+                consume: impl FnOnce(&[u8]) -> R,
+            ) -> Result<R, Self::EncodeError> {
                 let location = *at;
                 if location & 1 != 0 {
                     return Err(EncodeError::UnalignedCodeLocation { location });
                 }
-                validate_profile_instruction(instruction, $fpscr)?;
-                Ok(
-                    typed_isa_core::InstructionBytes::new(encode_bytes(instruction)?.to_vec())
-                        .expect("encoded SH-4 instructions are non-empty"),
-                )
+                Self::with_unplaced(instruction, consume)
+            }
+        }
+
+        impl UnplacedEncode for $profile {
+            fn with_unplaced<R>(
+                instruction: &Self::Instruction,
+                consume: impl FnOnce(&[u8]) -> R,
+            ) -> Result<R, Self::EncodeError> {
+                Ok(consume(&encode_profile_bytes(instruction, $fpscr)?))
             }
         }
 

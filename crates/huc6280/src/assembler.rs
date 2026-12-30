@@ -467,13 +467,11 @@ fn emit_instruction(
     let encoded = encode_bytes(&instruction)?;
     let offset = bytes.len();
     let location = address_for_offset(origin, offset)?;
-    let instruction_bytes =
-        InstructionBytes::new(encoded.clone()).expect("encoded HuC6280 instructions are non-empty");
     bytes.extend_from_slice(&encoded);
     instructions.push(InstructionSpan {
         offset,
         location,
-        bytes: instruction_bytes,
+        bytes: InstructionBytes::new(encoded).expect("encoded HuC6280 instructions are non-empty"),
         instruction,
     });
     Ok(())
@@ -547,7 +545,7 @@ fn verify_instruction_spans(
         let decoded = decode_bytes(encoded)?;
         if encoded != span.bytes.as_slice()
             || decoded != span.instruction
-            || encode_bytes(&decoded)? != encoded
+            || !crate::codec::with_bytes(&decoded, |bytes| bytes == encoded)?
         {
             return Err(AssemblerError::VerificationFailed {
                 offset: span.offset,

@@ -32,6 +32,13 @@ Separate [block-transfer and port harnesses](kani/variable/classic.rs)
 vary three 16-bit words together for each HuC6280 block transfer and
 check Z80 port addressing, including the B decrement before block output.
 
+The indexed BIT harness uses Zilog's [IX format](https://www.zilog.com/docs/z80/um0080.pdf#page=261)
+and [IY format](https://www.zilog.com/docs/z80/um0080.pdf#page=263).
+It varies the index, displacement, PC and typed bit selector. A literal
+table of the eight documented terminal bytes supplies the decoder input
+and the expected owned, borrowed and buffered encodings independently.
+Selectors above seven must fail without writing to caller storage.
+
 ## TLCS-900/H
 
 For [LDC](../reference/profiles/tlcs900h.md#ldc-control-registers),

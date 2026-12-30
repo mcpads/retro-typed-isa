@@ -16,6 +16,8 @@
 
 #![deny(missing_docs)]
 
+use typed_isa_core::{InlineEncode, UnplacedEncode};
+
 mod assembler;
 mod codec;
 mod expected_write;
@@ -170,16 +172,38 @@ macro_rules! implement_profile {
                 instruction: &Self::Instruction,
                 at: &Self::CodeLocation,
             ) -> Result<typed_isa_core::InstructionBytes, Self::EncodeError> {
+                Self::with_encoded(instruction, at, |bytes| {
+                    typed_isa_core::InstructionBytes::new(bytes)
+                        .expect("encoded Intel 80386 instructions are non-empty")
+                })
+            }
+        }
+
+        impl UnplacedEncode for $profile {
+            fn with_unplaced<R>(
+                instruction: &Instruction,
+                consume: impl FnOnce(&[u8]) -> R,
+            ) -> Result<R, EncodeError> {
                 check_code_mode(instruction, $mode)?;
-                let bytes = encode_bytes(instruction)?;
-                if !at.contains_extent($mode, bytes.len()) {
-                    return Err(EncodeError::LocationOverflow {
-                        location: *at,
-                        mode: $mode,
-                    });
-                }
-                Ok(typed_isa_core::InstructionBytes::new(bytes)
-                    .expect("encoded Intel 80386 instructions are non-empty"))
+                Ok(consume(&codec::encoded_bytes(instruction)?))
+            }
+        }
+
+        impl InlineEncode for $profile {
+            fn with_encoded<R>(
+                instruction: &Instruction,
+                at: &CodeLocation,
+                consume: impl FnOnce(&[u8]) -> R,
+            ) -> Result<R, EncodeError> {
+                Self::with_unplaced(instruction, |bytes| {
+                    if !at.contains_extent($mode, bytes.len()) {
+                        return Err(EncodeError::LocationOverflow {
+                            location: *at,
+                            mode: $mode,
+                        });
+                    }
+                    Ok(consume(bytes))
+                })?
             }
         }
 

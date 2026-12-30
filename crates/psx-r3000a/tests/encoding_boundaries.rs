@@ -1,9 +1,27 @@
 use psx_r3000a::{
-    DecodeError, EncodeError, GteCommand, GteOpcode, Instruction, Register, decode_bytes,
-    decode_le_bytes, encode_word,
+    DecodeError, EncodeError, GteCommand, GteOpcode, Instruction, PsxR3000A, Register,
+    decode_bytes, decode_le_bytes, encode_word,
 };
+use typed_isa_core::InlineEncode;
 
 const PC: u32 = 0x8001_0000;
+
+#[test]
+fn inline_beq_uses_the_supplied_pc_plus_four() {
+    let target = PC + 12;
+    let beq = Instruction::Beq {
+        rs: Register::T0,
+        rt: Register::T1,
+        target,
+    };
+    PsxR3000A::with_encoded(&beq, &PC, |b| assert_eq!(b, [2, 0, 9, 0x11])).unwrap();
+    PsxR3000A::with_encoded(&beq, &(PC + 16), |b| assert_eq!(b, [0xfe, 0xff, 9, 0x11])).unwrap();
+    let pc = PC - 0x2_0000;
+    assert_eq!(
+        PsxR3000A::with_encoded(&beq, &pc, |_| panic!("unreachable target")),
+        Err(EncodeError::BranchOutOfRange { pc, target })
+    );
+}
 
 fn assert_field_out_of_range(instruction: Instruction, field: &'static str) {
     assert!(matches!(

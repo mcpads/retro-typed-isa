@@ -240,40 +240,44 @@ pub fn decode_bytes(bytes: &[u8]) -> Result<Instruction, DecodeError> {
 
 /// Encode one typed instruction in HuC6280 byte order.
 pub fn encode_bytes(instruction: &Instruction) -> Result<Vec<u8>, EncodeError> {
+    with_bytes(instruction, <[u8]>::to_vec)
+}
+
+pub(crate) fn with_bytes<R>(
+    instruction: &Instruction,
+    consume: impl FnOnce(&[u8]) -> R,
+) -> Result<R, EncodeError> {
     validate_operand(instruction)?;
-    let mut bytes = Vec::with_capacity(instruction.encoded_len());
-    bytes.push(instruction.opcode);
-    match instruction.operand {
-        Operand::None => {}
-        Operand::Byte(value) => bytes.push(value),
-        Operand::Word(value) => bytes.extend_from_slice(&value.to_le_bytes()),
-        Operand::Relative(displacement) => bytes.push(displacement as u8),
+    let opcode = instruction.opcode;
+    let bytes: &[u8] = match instruction.operand {
+        Operand::None => &[opcode],
+        Operand::Byte(value) => &[opcode, value],
+        Operand::Word(value) => {
+            let [lo, hi] = value.to_le_bytes();
+            &[opcode, lo, hi]
+        }
+        Operand::Relative(displacement) => &[opcode, displacement as u8],
         Operand::ZeroPageRelative {
             address,
             displacement,
-        } => {
-            bytes.push(address);
-            bytes.push(displacement as u8);
-        }
+        } => &[opcode, address, displacement as u8],
         Operand::BlockTransfer {
             source,
             destination,
             length,
         } => {
-            bytes.extend_from_slice(&source.to_le_bytes());
-            bytes.extend_from_slice(&destination.to_le_bytes());
-            bytes.extend_from_slice(&length.to_le_bytes());
+            let [src_lo, src_hi] = source.to_le_bytes();
+            let [dst_lo, dst_hi] = destination.to_le_bytes();
+            let [len_lo, len_hi] = length.to_le_bytes();
+            &[opcode, src_lo, src_hi, dst_lo, dst_hi, len_lo, len_hi]
         }
-        Operand::ImmediateZeroPage { immediate, address } => {
-            bytes.push(immediate);
-            bytes.push(address);
-        }
+        Operand::ImmediateZeroPage { immediate, address } => &[opcode, immediate, address],
         Operand::ImmediateAbsolute { immediate, address } => {
-            bytes.push(immediate);
-            bytes.extend_from_slice(&address.to_le_bytes());
+            let [lo, hi] = address.to_le_bytes();
+            &[opcode, immediate, lo, hi]
         }
-    }
-    Ok(bytes)
+    };
+    Ok(consume(bytes))
 }
 
 fn decode_operand(mode: AddressingMode, bytes: &[u8]) -> Operand {
