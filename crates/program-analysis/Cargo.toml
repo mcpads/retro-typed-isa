@@ -143,6 +143,10 @@ name = "checked_huc6280_pages"
 required-features = ["huc6280"]
 
 [[example]]
+name = "checked_guarded_pages"
+required-features = ["huc6280"]
+
+[[example]]
 name = "checked_page_certificate"
 required-features = ["huc6280"]
 
@@ -408,6 +412,14 @@ required-features = ["arm7tdmi", "sh2", "sh4", "sm83"]
 
 [[test]]
 name = "huc6280_operands"
+required-features = ["huc6280"]
+
+[[test]]
+name = "huc6280_guarded"
+required-features = ["huc6280"]
+
+[[test]]
+name = "huc6280_guarded_pages"
 required-features = ["huc6280"]
 
 [[test]]

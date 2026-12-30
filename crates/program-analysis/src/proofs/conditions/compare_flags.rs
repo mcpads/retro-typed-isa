@@ -2,7 +2,7 @@
 //! by branch_taken. Full graph composition is checked by the Lean rows.
 use crate::{RegisterProfile, profiles::compare_flags::*};
 
-#[cfg(any(feature = "rp2a03", feature = "w65c816"))]
+#[cfg(any(feature = "huc6280", feature = "rp2a03", feature = "w65c816"))]
 macro_rules! mos {
     ($isa:ident, $cpu:ty, $taken:ident, $at:expr, $op:expr, $reg:expr, $a:expr, $b:expr, $half:expr) => {{
         use crate::proofs::conditions::{C, N, V, Z, consensus};
@@ -47,6 +47,22 @@ macro_rules! mos {
         });
         assert_eq!(actual, expected);
     }};
+}
+
+#[cfg(feature = "huc6280")]
+#[kani::proof]
+fn huc6280_compare() {
+    use huc6280::{AnalysisPoint, HuC6280, Instruction, Operand, RegisterLocation::*, TState};
+    let a: u8 = kani::any();
+    let b: u8 = kani::any();
+    let (opcode, reg) = match kani::any::<u8>() {
+        0 => (0xc9, Accumulator),
+        1 => (0xe0, X),
+        _ => (0xc0, Y),
+    };
+    let op = Instruction::from_opcode(opcode, Operand::Byte(b)).unwrap();
+    let at = AnalysisPoint::new(0, TState::Clear);
+    mos!(huc6280, HuC6280, hu_taken, at, op, reg, a, b, 128);
 }
 
 #[cfg(feature = "rp2a03")]

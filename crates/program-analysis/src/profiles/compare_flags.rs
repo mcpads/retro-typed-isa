@@ -71,7 +71,7 @@ superh!(
 
 // MOS CMP/CPX/CPY and WDC table 5-5. Carry means no borrow. The sign
 // bit is selected at M or X width, independently of the carry input.
-#[cfg(any(feature = "rp2a03", feature = "w65c816"))]
+#[cfg(any(feature = "rp2a03", feature = "w65c816", feature = "huc6280"))]
 macro_rules! mos {
     ($isa:ident, $result:ident, $branch:ident, $mnemonic:expr, $($cpu:ident),+) => {
         pub(super) fn $result(
@@ -114,6 +114,14 @@ macro_rules! mos {
     };
 }
 
+#[cfg(feature = "huc6280")]
+mos!(
+    huc6280,
+    hu_cmp,
+    hu_taken,
+    |i: &::huc6280::Instruction| i.mnemonic(),
+    HuC6280
+);
 #[cfg(feature = "rp2a03")]
 mos!(
     rp2a03,

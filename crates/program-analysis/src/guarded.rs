@@ -32,6 +32,7 @@ mod mips;
 #[cfg(feature = "sm83")]
 mod sm83;
 #[cfg(any(
+    feature = "huc6280",
     feature = "rp2a03",
     feature = "w65c816",
     feature = "sh2",
@@ -50,7 +51,7 @@ mod z80;
 mod proofs;
 
 mod guard;
-use guard::Guard;
+pub(crate) use guard::Guard;
 
 /// Profiles admitting condition-sensitive register and memory analysis.
 /// The contract is sealed to the supported implementations.
@@ -288,7 +289,7 @@ where
     }
 
     /// Bitset of possible incoming assignments, including backedges.
-    /// ARM, Thumb, MC68000 and MOS use bit `8*N + 4*Z + 2*C + V`. SuperH uses
+    /// ARM, Thumb, MC68000, MOS and HuC6280 use bit `8*N + 4*Z + 2*C + V`. SuperH uses
     /// bit `T`. Z80 uses S and P/V in place of N and V. SM83 uses
     /// only Z and C in the same positions. PSX and Allegrex use bit zero
     /// for the single integer state, with no implied coprocessor flags.

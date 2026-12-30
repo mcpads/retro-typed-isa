@@ -22,6 +22,16 @@ pub trait Guard: MemoryProfile {
         Self::tracks(location) || Self::flag_value(0, location).is_some()
     }
 
+    // A context selector whose value is fixed on both sides of one
+    // sequential instruction needs no output allowance.
+    fn fixed_context(
+        _location: &Self::Location,
+        _before: &Self::AnalysisPoint,
+        _after: &Self::AnalysisPoint,
+    ) -> bool {
+        false
+    }
+
     fn executes(_ins: &Self::Instruction, _flags: u8) -> bool {
         true
     }

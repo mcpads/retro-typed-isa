@@ -3,10 +3,11 @@
 use crate::RegisterProfile;
 use ::huc6280::{
     AddressingMode, AnalysisPoint, HuC6280, Instruction,
-    Location::{self, MemoryPageRegister as Mpr, Register as Reg},
+    Location::{self, MemoryPageRegister as Mpr, Register as Reg, Status},
     Mnemonic::*,
     Operand,
     RegisterLocation::{Accumulator as A, StackPointer as S, X, Y},
+    StatusLocation::{Carry, Negative, Overflow, Zero},
     TState,
 };
 
@@ -14,11 +15,14 @@ impl RegisterProfile for HuC6280 {
     const RETAIN_INSTRUCTIONS: bool = true;
 
     fn tracks(l: &Location) -> bool {
-        matches!(l, Reg(_) | Mpr(0..=7))
+        matches!(
+            l,
+            Reg(_) | Mpr(0..=7) | Status(Negative | Zero | Carry | Overflow)
+        )
     }
 
     fn accepts_input(_: &AnalysisPoint, l: &Location, value: u32) -> bool {
-        Self::tracks(l) && u8::try_from(value).is_ok()
+        matches!(l, Reg(_) | Mpr(0..=7)) && u8::try_from(value).is_ok()
     }
 
     fn constant(
@@ -34,15 +38,43 @@ impl RegisterProfile for HuC6280 {
             _ => None,
         };
         let accumulator = i.addressing_mode() == AddressingMode::Accumulator;
-        let value = match (i.mnemonic(), *l) {
+        // Table 2-3-2. Resolve N and Z from the same byte as the
+        // register result. CLA, CLX, CLY, TMA and swaps leave both alone.
+        let dest = match (i.mnemonic(), *l) {
+            (op @ (Cmp | Cpx | Cpy), Status(flag)) => {
+                let source = match op {
+                    Cmp => A,
+                    Cpx => X,
+                    _ => Y,
+                };
+                return super::compare_flags::hu_cmp(
+                    flag,
+                    reg(source)?.into(),
+                    immediate()?.into(),
+                    0x80,
+                );
+            }
+            (Clc, Status(Carry)) | (Clv, Status(Overflow)) => return Some(0),
+            (Sec, Status(Carry)) => return Some(1),
+            (op, Status(Negative | Zero)) => Reg(match op {
+                Lda | Txa | Tya => A,
+                Ldx | Tax | Tsx | Inx | Dex => X,
+                Ldy | Tay | Iny | Dey => Y,
+                Inc | Dec | Asl | Lsr if accumulator => A,
+                And | Eor | Ora if at.t_state == TState::Clear => A,
+                _ => return None,
+            }),
+            _ => *l,
+        };
+        let value = match (i.mnemonic(), dest) {
             (Lda, Reg(A)) | (Ldx, Reg(X)) | (Ldy, Reg(Y)) => immediate()?,
             (Cla, Reg(A)) | (Clx, Reg(X)) | (Cly, Reg(Y)) => 0,
             (Tax | Sax, Reg(X)) | (Tay | Say, Reg(Y)) => reg(A)?,
             (Txa | Sax, Reg(A)) | (Txs, Reg(S)) | (Sxy, Reg(Y)) => reg(X)?,
             (Tya | Say, Reg(A)) | (Sxy, Reg(X)) => reg(Y)?,
             (Tsx, Reg(X)) => reg(S)?,
-            (Inx, Reg(X)) | (Iny, Reg(Y)) => byte(*l)?.wrapping_add(1),
-            (Dex, Reg(X)) | (Dey, Reg(Y)) => byte(*l)?.wrapping_sub(1),
+            (Inx, Reg(X)) | (Iny, Reg(Y)) => byte(dest)?.wrapping_add(1),
+            (Dex, Reg(X)) | (Dey, Reg(Y)) => byte(dest)?.wrapping_sub(1),
             (Inc, Reg(A)) if accumulator => reg(A)?.wrapping_add(1),
             (Dec, Reg(A)) if accumulator => reg(A)?.wrapping_sub(1),
             (Asl, Reg(A)) if accumulator => reg(A)? << 1,
@@ -79,6 +111,10 @@ impl RegisterProfile for HuC6280 {
             (Tai | Tdd | Tia | Tii | Tin, Reg(S)) => reg(S)?,
             _ => return None,
         };
-        Some(value.into())
+        Some(match l {
+            Status(Negative) => u32::from(value >= 0x80),
+            Status(Zero) => u32::from(value == 0),
+            _ => value.into(),
+        })
     }
 }

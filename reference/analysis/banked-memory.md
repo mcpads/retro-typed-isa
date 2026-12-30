@@ -117,3 +117,29 @@ Every proposed arrival must still pass the fetch, operand and protection
 checks above. The proof uses the same local memory expressions and
 permissions as the ordinary check. It carries no trusted worklist output,
 edge list or authorization. See [verification scope](../../verification/page-transfers.md).
+
+## Guarded pages
+
+[`verify_guarded_pages`](../../crates/program-analysis/src/memory/image/storage/pages/guarded.rs)
+takes the same entry, registers, pages and policies as `verify_pages`.
+It keeps a set of simultaneous byte assignments for each graph point
+and NZCV combination. The graph determines T. All 16 flag combinations
+are possible initially. Unknown conditions retain both arms.
+
+A `GuardedPageState` carries the number `8*N + 4*Z + 2*C + V` and twelve
+optional bytes in A, X, Y, S, MPR0 through MPR7 order. One cell set to
+`None` admits any byte in that position. Above 256 distinct rows for one
+flag combination, the solver keeps only constants common to the rows.
+A safe access can become unprovable. Each distinct byte tuple needs one
+check per instruction, even if several flag assignments admit it.
+
+- `GuardedPagedAnalysis::certificate()` exports the sets. The streaming
+  `check_guarded_pages` returns them without saving the access lists.
+- `check_guarded_page_certificate` takes the original inputs and an extra
+  `&GuardedPageCertificate`. Each incoming edge must fit one complete row.
+  Every proposed row must pass the fetch and data checks. Extra rows may
+  widen the obligations. Duplicate rows and invalid flags are rejected.
+
+These checks retain the page and block assumptions above. See the
+[example](../../crates/program-analysis/examples/checked_guarded_pages.rs)
+and the [independent checks](../../verification/page-transfers.md#guarded-pages).

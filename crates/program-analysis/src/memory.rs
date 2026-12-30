@@ -56,7 +56,8 @@ pub use image::{
 };
 #[cfg(feature = "huc6280")]
 pub use image::{
-    PageAccess, PageCertificate, PageCertificateError, PageClaim, PageImageError, PagedAnalysis,
+    GuardedPageCertificate, GuardedPageState, GuardedPagedAnalysis, PageAccess, PageCertificate,
+    PageCertificateError, PageClaim, PageImageError, PagedAnalysis,
 };
 pub use policy::{Policy, Reason, StridedViolation, Violation};
 

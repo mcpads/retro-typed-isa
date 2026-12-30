@@ -16,7 +16,7 @@ use typed_isa_core::{FlowGraph, ProfileSemantics, TypedIsa};
 mod proofs;
 
 const A: Location = Register(Accumulator);
-const CELLS: [Location; 12] = [
+pub(super) const CELLS: [Location; 12] = [
     A,
     Register(X),
     Register(Y),
@@ -32,7 +32,9 @@ const CELLS: [Location; 12] = [
 ];
 
 /// The number in [CertificateError::InvalidState] names the invalid
-/// register, in order A, X, Y, S, MPR0 through MPR7 (zero based).
+/// register for a [PageCertificate] (A, X, Y, S, MPR0 through MPR7)
+/// or the invalid row for a [super::GuardedPageCertificate]. Both are
+/// zero based.
 pub type PageCertificateError = CertificateError<PageImageError>;
 
 /// A product of twelve independent domains at one instruction boundary.
@@ -109,7 +111,7 @@ fn covers(proposed: Option<&[u8]>, needed: Option<&[u8]>) -> bool {
 // A TAM writes the *same incoming accumulator* to every selected page.
 // All other page cells keep their own value. The graph has already
 // checked that TMA names exactly one register.
-fn source(dst: Location, mnemonic: Mnemonic, mask: u8) -> Option<Location> {
+pub(super) fn source(dst: Location, mnemonic: Mnemonic, mask: u8) -> Option<Location> {
     match (mnemonic, dst) {
         (Mnemonic::Tam, Mpr(k @ 0..=7)) if mask & (1 << k) != 0 => Some(A),
         (_, Mpr(_)) => Some(dst),
@@ -118,6 +120,26 @@ fn source(dst: Location, mnemonic: Mnemonic, mask: u8) -> Option<Location> {
         }
         _ => None,
     }
+}
+
+// Entry bytes come exclusively from the verifier's inputs. Neither
+// kind of certificate may choose values for missing inputs.
+pub(super) fn entry_values(
+    registers: &[(RegisterLocation, u8)],
+    pages: PageMap,
+) -> Result<[Option<u8>; 12], PageImageError> {
+    for (i, (r, _)) in registers.iter().enumerate() {
+        if registers[..i].iter().any(|(other, _)| r == other) {
+            return Err(PageImageError::Image(ImageError::Analysis(
+                AnalysisError::Input(i),
+            )));
+        }
+    }
+    Ok(CELLS.map(|cell| match cell {
+        Register(r) => registers.iter().find(|(key, _)| *key == r).map(|&(_, b)| b),
+        Mpr(k) => pages.registers()[k as usize],
+        _ => unreachable!(),
+    }))
 }
 
 impl PageClaim {
@@ -146,19 +168,7 @@ impl PageClaim {
         registers: &[(RegisterLocation, u8)],
         pages: PageMap,
     ) -> Result<(), PageCertificateError> {
-        for (i, (r, _)) in registers.iter().enumerate() {
-            if registers[..i].iter().any(|(other, _)| r == other) {
-                return Err(
-                    PageImageError::Image(ImageError::Analysis(AnalysisError::Input(i))).into(),
-                );
-            }
-        }
-        for cell in CELLS {
-            let initial = match cell {
-                Register(r) => registers.iter().find(|(key, _)| *key == r).map(|&(_, b)| b),
-                Mpr(k) => pages.registers()[k as usize],
-                _ => unreachable!(),
-            };
+        for (cell, initial) in CELLS.into_iter().zip(entry_values(registers, pages)?) {
             if !covers(
                 self.values(cell),
                 initial.as_ref().map(std::slice::from_ref),

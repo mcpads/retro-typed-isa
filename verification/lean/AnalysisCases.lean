@@ -44,3 +44,4 @@ def main : IO Unit := do
   StringFlags.cases
   DispatchPaths.cases
   StringCertificates.cases
+  GuardedPages.cases

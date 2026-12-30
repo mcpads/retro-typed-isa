@@ -38,3 +38,4 @@ import AnalysisInputs.StringPaths
 import AnalysisInputs.StringFlags
 import AnalysisInputs.DispatchPaths
 import AnalysisInputs.StringCertificates
+import AnalysisInputs.GuardedPages

@@ -4,6 +4,7 @@
     feature = "z80",
     feature = "sh2",
     feature = "sh4",
+    feature = "huc6280",
     feature = "rp2a03",
     feature = "w65c816"
 ))]

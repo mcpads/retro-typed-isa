@@ -15,6 +15,7 @@ mod entries;
     feature = "arm7tdmi",
     feature = "psx-r3000a",
     feature = "m68000",
+    feature = "huc6280",
     feature = "rp2a03",
     feature = "sh2",
     feature = "sh4",
@@ -34,6 +35,7 @@ mod strings;
     feature = "arm7tdmi",
     feature = "psx-r3000a",
     feature = "m68000",
+    feature = "huc6280",
     feature = "rp2a03",
     feature = "sh2",
     feature = "sh4",
@@ -47,7 +49,8 @@ pub use entries::{EntryErrors, EntryReport, ExitSite, ImageEntry};
 pub use output::OutputError;
 #[cfg(feature = "huc6280")]
 pub use storage::pages::{
-    PageAccess, PageCertificate, PageCertificateError, PageClaim, PageImageError, PagedAnalysis,
+    GuardedPageCertificate, GuardedPageState, GuardedPagedAnalysis, PageAccess, PageCertificate,
+    PageCertificateError, PageClaim, PageImageError, PagedAnalysis,
 };
 pub use storage::{MappedError, MappedImage, StorageError, StorageTarget, StorageWindow};
 

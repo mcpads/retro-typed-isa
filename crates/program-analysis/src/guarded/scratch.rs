@@ -49,6 +49,8 @@ where
     /// a graph index. The existing instruction at the site still executes.
     /// The profile must recognize every access as an integer register or
     /// flag. No load, store, control transfer or delay slot is admitted.
+    /// HuC6280 permits the implicit reset of an already clear T. An
+    /// insertion may not consume SET or change an MPR.
     /// MOS admits registers and NZCV. SuperH admits general registers and T.
     /// MIPS admits general registers. A nonempty insertion requires no
     /// pending result on any incoming edge, including untracked registers.
@@ -107,9 +109,12 @@ where
             {
                 return Err(NotSequential(step));
             }
-            at = flow.fallthrough.ok_or(NotSequential(step))?;
+            let next = flow.fallthrough.ok_or(NotSequential(step))?;
             for access in facts.location_accesses {
                 let l = access.location;
+                if S::fixed_context(&l, &at, &next) {
+                    continue;
+                }
                 if !S::scratch_location(&l) || S::storage_relation(&l, &l) != StorageRelation::Same
                 {
                     return Err(Unsupported(step, l));
@@ -135,6 +140,7 @@ where
                 }
                 checked.push(l);
             }
+            at = next;
         }
         Ok(())
     }

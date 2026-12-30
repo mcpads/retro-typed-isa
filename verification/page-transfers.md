@@ -47,3 +47,27 @@ checks canonical three-byte sets, coverage of a pair of arrivals, unknown
 values and every TAM/TMA mask and page index. [Public tests](../crates/program-analysis/tests/huc6280_certificates.rs)
 cover invalid shapes, widened indices, the final pull and protected aliases.
 No run establishes device behavior, saved data values or interrupt safety.
+
+## Guarded pages
+
+[GuardedPages](lean/Proofs/GuardedPages.lean) connects a path invariant
+to the full tuple of flags, registers and banks required on each edge.
+It includes fetch identity and the transfer events through the last
+temporary pull. The theorem assumes the stated graph, instruction effects
+and stable bus backing. See [Hudson's software manual](https://github.com/MiSTer-devel/TurboGrafx16_MiSTer/blob/master/docs/HuC6280%20-%20CMOS%208-bit%20Microprocessor%20Software%20Manual.pdf),
+tables 2-3-1 through 2-3-3 for flag effects.
+
+The [52 rows](lean/AnalysisInputs/GuardedPages.lean) and
+[Rust receiver](compare/analysis/guarded_pages.rs) compare 740 incoming
+states and 255 accesses. The five transfer types follow BNE or BCS.
+Other programs change a page inside a fetch or direct ORA to memory
+using SET. The solver passes 89 of 166 permission checks. The checker
+admits 18 of 52 manual proposal and policy pairs. Swapping S between two
+rows can leave every individual register set unchanged and still break
+a successor obligation.
+
+[Kani](../crates/program-analysis/src/memory/image/storage/pages/guarded/proofs.rs)
+checks inclusion and the least row covering two byte tuples.
+[Rust tests](../crates/program-analysis/tests/huc6280_guarded_pages.rs)
+exercise a 257-row join and a full-count transfer. The comparison stream
+does not enumerate convergence or all transfer lengths.

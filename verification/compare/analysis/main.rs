@@ -15,6 +15,7 @@ mod flow;
 mod graph_certificates;
 mod guard_certificates;
 mod guarded_image;
+mod guarded_pages;
 mod guarded_paths;
 mod guarded_repeat;
 mod installation;
@@ -88,6 +89,7 @@ fn main() {
     string_flags::compare(&mut rows);
     dispatch_paths::compare(&mut rows);
     string_certificates::compare(&mut rows);
+    guarded_pages::compare(&mut rows);
     rows.finish("analysis");
 }
 

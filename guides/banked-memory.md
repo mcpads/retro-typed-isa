@@ -113,3 +113,21 @@ Keep the original entry and policies when [rechecking](../reference/analysis/ban
 cargo run --locked -p program-analysis --no-default-features --features huc6280 --example checked_paged_transfer
 cargo run --locked -p program-analysis --no-default-features --features huc6280 --example checked_page_certificate
 ```
+
+## Keep stack and page values together
+
+In [this example](../crates/program-analysis/examples/checked_guarded_pages.rs),
+one arm selects bank 2 with S=0 and the other selects bank 3 with S=255.
+The flags agree at the copy. The ordinary analysis may pair bank 2 with
+255, which would write a protected byte. The guarded check keeps both
+actual pairs and admits the transfer.
+
+1. Pass the same inputs as `verify_pages` to `verify_guarded_pages`.
+2. Inspect `accesses(graph_index)` or use `check_guarded_pages` to
+   obtain just the arrival certificate.
+3. Check the proposed rows with `check_guarded_page_certificate`.
+   Deleting either pair leaves a reachable edge uncovered.
+
+```sh
+cargo run --locked -p program-analysis --no-default-features --features huc6280 --example checked_guarded_pages
+```

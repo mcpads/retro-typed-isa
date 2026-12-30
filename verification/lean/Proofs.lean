@@ -38,6 +38,7 @@ import Proofs.GraphCertificates
 import Proofs.Guard
 import Proofs.GuardCertificates
 import Proofs.GuardedImage
+import Proofs.GuardedPages
 import Proofs.GuardedPaths
 import Proofs.GuardedRepeat
 import Proofs.HookImage

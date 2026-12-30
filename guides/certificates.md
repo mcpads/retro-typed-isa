@@ -29,7 +29,9 @@ pass the trusted direction separately to `check_string_certificate` or
 
 For HuC6280, [page certificates](banked-memory.md#blocks-and-page-certificates)
 are checked directly against a prepared image, independent entry values,
-the initial page map and separate logical and bus policies.
+the initial page map and separate logical and bus policies. Use
+[guarded page rows](banked-memory.md#keep-stack-and-page-values-together)
+to check a branch-dependent selection without mixing incompatible banks.
 
 ## Check one image entry
 

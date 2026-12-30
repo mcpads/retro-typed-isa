@@ -5,7 +5,7 @@
 Call `analysis.guarded()` to derive facts on executing paths from an
 ordinary `RegisterAnalysis`. Supported profiles are ARM7TDMI and ARM946E-S
 in both ARM and Thumb states, SH-2, all four SH-4 PR/SZ profiles, RP2A03, all four
-W65C816 widths, MC68000, Z80, SM83, Allegrex and PSX R3000A.
+W65C816 widths, HuC6280, MC68000, Z80, SM83, Allegrex and PSX R3000A.
 Keep the structural graph for inventory, opaque exits
 and coverage. A graph index is distinct from the original input index.
 
@@ -14,7 +14,7 @@ and coverage. A graph index is distinct from the original input index.
 | Query | Result |
 | --- | --- |
 | `reachable(i)` | A possible arrival. A skipped ARM instruction still has an arrival. Invalid indices return false. |
-| `flags_before(i)` | Possible assignments as a bit mask. Bit number is T for SH or 8N + 4Z + 2C + V for ARM, Thumb, MOS and MC68000. Z80 uses S and P/V for N and V. SM83 uses 4Z + 2C. Allegrex and PSX use bit 0 for the single integer state. Zero means unreachable. None means an invalid index. |
+| `flags_before(i)` | Possible assignments as a bit mask. Bit number is T for SH or 8N + 4Z + 2C + V for ARM, Thumb, MOS, HuC6280 and MC68000. Z80 uses S and P/V for N and V. SM83 uses 4Z + 2C. Allegrex and PSX use bit 0 for the single integer state. Zero means unreachable. None means an invalid index. |
 | `executes(i)` | Whether all arrivals execute or all skip. None for mixed, unreachable or invalid inputs. |
 | `branch_taken(i)` | Shared direction of a supported conditional direct branch. Includes conditional MIPS links. None for disagreement, a slot or a missing decision. |
 | `values_before(i, &location)`, `values_after(i, &location)` | Sorted values for an explicitly tracked location. None if unavailable or beyond the finite limit. |
@@ -36,6 +36,14 @@ and BF/S select using T before the slot and forward the slot's results,
 including a new T. A coincident target and fallthrough keeps both outcomes.
 Unclassified structural edges remain possible. No opaque continuation or
 call return is inferred. See [comparison producers](../../verification/compare-flags.md).
+
+HuC6280 tracks NZCV for the eight status branches. Immediate CMP, CPX
+and CPY produce NZC. CLC, SEC and CLV set individual bits. Selected
+loads, transfers and integer operations can supply N and Z. A memory bit
+test keeps both arms. T comes from the structural analysis point. Scratch
+code can clear an already clear T, but cannot consume a pending SET or
+replace a page register. Use [guarded pages](banked-memory.md#guarded-pages)
+to check active MPRs or whole transfers.
 
 For [Allegrex and PSX](mips-guards.md), the integer source values
 determine the branch before the slot. A likely branch can skip a store

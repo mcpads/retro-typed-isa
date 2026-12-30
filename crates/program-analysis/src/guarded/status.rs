@@ -7,6 +7,7 @@ use super::Guard;
 #[cfg(any(
     feature = "sh2",
     feature = "sh4",
+    feature = "huc6280",
     feature = "rp2a03",
     feature = "w65c816"
 ))]
@@ -111,6 +112,16 @@ fn wdc_value(l: &w65c816::Location, n: u32) -> bool {
     }
 }
 
+#[cfg(feature = "huc6280")]
+fn hu_value(l: &huc6280::Location, n: u32) -> bool {
+    use huc6280::Location::*;
+    match l {
+        Register(_) | MemoryPageRegister(0..=7) => n <= 0xff,
+        Status(_) => n <= 1,
+        _ => false,
+    }
+}
+
 #[cfg(feature = "rp2a03")]
 fn rp_value(l: &rp2a03::Location, n: u32) -> bool {
     match l {
@@ -120,10 +131,29 @@ fn rp_value(l: &rp2a03::Location, n: u32) -> bool {
     }
 }
 
-#[cfg(any(feature = "rp2a03", feature = "w65c816"))]
+#[cfg(any(feature = "rp2a03", feature = "w65c816", feature = "huc6280"))]
+macro_rules! mos_context {
+    (huc6280) => {
+        fn fixed_context(
+            location: &Self::Location,
+            before: &Self::AnalysisPoint,
+            after: &Self::AnalysisPoint,
+        ) -> bool {
+            use huc6280::{Location, StatusLocation, TState};
+            matches!(location, Location::Status(StatusLocation::MemoryOperation))
+                && before.t_state == TState::Clear
+                && after.t_state == TState::Clear
+        }
+    };
+    ($other:ident) => {};
+}
+
+#[cfg(any(feature = "rp2a03", feature = "w65c816", feature = "huc6280"))]
 macro_rules! mos {
     ($isa:ident, $test:ident, $fits:ident, $mnemonic:expr, $($cpu:ident),+) => {$(
         impl Guard for $isa::$cpu {
+            mos_context!($isa);
+
             fn fits_value(l: &Self::Location, n: u32) -> bool {
                 $fits(l, n)
             }
@@ -170,6 +200,14 @@ macro_rules! mos {
     )+};
 }
 
+#[cfg(feature = "huc6280")]
+mos!(
+    huc6280,
+    hu_taken,
+    hu_value,
+    |i: &::huc6280::Instruction| i.mnemonic(),
+    HuC6280
+);
 #[cfg(feature = "rp2a03")]
 mos!(
     rp2a03,

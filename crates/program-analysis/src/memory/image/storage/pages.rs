@@ -20,8 +20,10 @@ use ::huc6280::{
 use typed_isa_core::{AccessKind, AccessOccurrence};
 
 mod certificate;
+mod guarded;
 mod transfer;
 pub use certificate::{PageCertificate, PageCertificateError, PageClaim};
+pub use guarded::{GuardedPageCertificate, GuardedPageState, GuardedPagedAnalysis};
 
 /// A possible data access at a reachable HuC6280 instruction. Pieces
 /// stop at both logical operand boundaries and page boundaries.

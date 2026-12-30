@@ -55,6 +55,7 @@ mod sealed {
             feature = "sh4",
             feature = "m68000",
             feature = "sm83",
+            feature = "huc6280",
             feature = "rp2a03",
             feature = "w65c816",
             feature = "z80"
