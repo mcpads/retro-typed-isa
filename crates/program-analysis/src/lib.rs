@@ -7,8 +7,9 @@
 //! enforce a condition along paths, [alignment] for effective addresses,
 //! [bounds] for object layout and [memory::Policy] for permitted reads
 //! and writes at reachable instructions. CPU features are additive.
-//! Enable `huc6280` or `v30mz` explicitly. Select `arm7tdmi` with default
-//! features disabled for ARM7TDMI analysis in both ARM and Thumb state.
+//! Select `arm7tdmi` with defaults disabled for ARM and Thumb on ARM7TDMI.
+//! The optional profiles are `huc6280`, `i386`, `powerpc-gekko-750cl`,
+//! `r5900`, `tlcs900h`, `v30mz`, `v810` and `vr4300`.
 #![cfg_attr(
     feature = "psx-r3000a",
     doc = "\nSee [pending_load] for a load across a PSX branch slot."
@@ -112,6 +113,11 @@ pub trait RegisterProfile: StaticSemantics {
     /// Retain the original instructions when a graph query needs details
     /// that are absent from storage facts, such as a literal's low bits.
     const RETAIN_INSTRUCTIONS: bool = false;
+
+    /// Highest logical byte usable for instructions, immutable words
+    /// and direct exits in a prepared image. Some architectures share
+    /// the same Rust address type but have different bus widths.
+    const MAX_IMAGE_BYTE: u32 = u32::MAX;
 
     /// Whether this location is a supported integer register or flag.
     fn tracks(location: &Self::Location) -> bool;

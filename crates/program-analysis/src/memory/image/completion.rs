@@ -247,6 +247,7 @@ where
         if dest
             .code_location()
             .instruction_bytes(1)
+            .filter(|s| s.last() <= S::MAX_IMAGE_BYTE)
             .is_some_and(external)
         {
             Ok(())

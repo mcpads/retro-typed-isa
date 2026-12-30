@@ -39,3 +39,9 @@ import AnalysisInputs.StringFlags
 import AnalysisInputs.DispatchPaths
 import AnalysisInputs.StringCertificates
 import AnalysisInputs.GuardedPages
+import AnalysisInputs.V810Operands
+import AnalysisInputs.TlcsOperands
+import AnalysisInputs.MipsOperands
+import AnalysisInputs.PowerOperands
+import AnalysisInputs.I386Operands
+import AnalysisInputs.SegmentImage

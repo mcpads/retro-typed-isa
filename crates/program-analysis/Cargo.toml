@@ -8,8 +8,8 @@ publish = false
 description = "Register definitions, uses and constant propagation over typed control flow"
 
 [features]
-# Keep the full API for existing consumers. Select individual CPU
-# profiles with default-features = false.
+# Keep the existing default set. Select individual CPU profiles with
+# default-features = false, or request additional profiles explicitly.
 default = [
     "allegrex", "arm7tdmi", "arm946e-s", "m68000", "psx-r3000a",
     "rp2a03", "sh2", "sh4", "sm83", "v30", "w65c816", "z80",
@@ -20,14 +20,20 @@ arm7tdmi = ["dep:arm7tdmi"]
 arm946e-s = ["dep:arm946e-s", "arm7tdmi"]
 # Optional CPU profiles keep the default dependency graph unchanged.
 huc6280 = ["dep:huc6280"]
+i386 = ["dep:i386"]
 m68000 = ["dep:m68000"]
+powerpc-gekko-750cl = ["dep:powerpc-gekko-750cl"]
 psx-r3000a = ["dep:psx-r3000a"]
+r5900 = ["dep:r5900"]
 rp2a03 = ["dep:rp2a03"]
 sh2 = ["dep:sh2"]
 sh4 = ["dep:sh4"]
 sm83 = ["dep:sm83"]
+tlcs900h = ["dep:tlcs900h"]
 v30 = ["dep:v30"]
 v30mz = ["v30", "dep:v30mz"]
+v810 = ["dep:v810"]
+vr4300 = ["dep:vr4300"]
 w65c816 = ["dep:w65c816"]
 z80 = ["dep:z80"]
 
@@ -37,14 +43,20 @@ typed-isa-core = { path = "../typed-isa-core" }
 arm7tdmi = { path = "../arm7tdmi", optional = true }
 arm946e-s = { path = "../arm946e-s", optional = true }
 huc6280 = { path = "../huc6280", optional = true }
+i386 = { path = "../i386", optional = true }
 m68000 = { path = "../m68000", optional = true }
+powerpc-gekko-750cl = { path = "../powerpc-gekko-750cl", optional = true }
+r5900 = { path = "../r5900", optional = true }
 rp2a03 = { path = "../rp2a03", optional = true }
 sm83 = { path = "../sm83", optional = true }
 psx-r3000a = { path = "../psx-r3000a", optional = true }
 sh2 = { path = "../sh2", optional = true }
 sh4 = { path = "../sh4", optional = true }
+tlcs900h = { path = "../tlcs900h", optional = true }
 v30 = { path = "../v30", optional = true }
 v30mz = { path = "../v30mz", optional = true }
+v810 = { path = "../v810", optional = true }
+vr4300 = { path = "../vr4300", optional = true }
 w65c816 = { path = "../w65c816", optional = true }
 z80 = { path = "../z80", optional = true }
 thiserror.workspace = true
@@ -253,6 +265,30 @@ required-features = ["v30"]
 [[example]]
 name = "checked_v30_string_graph"
 required-features = ["v30"]
+
+[[example]]
+name = "checked_v810_memory"
+required-features = ["v810"]
+
+[[example]]
+name = "checked_tlcs900h_memory"
+required-features = ["tlcs900h"]
+
+[[example]]
+name = "checked_vr4300_memory"
+required-features = ["vr4300"]
+
+[[example]]
+name = "checked_r5900_memory"
+required-features = ["r5900"]
+
+[[example]]
+name = "checked_powerpc_memory"
+required-features = ["powerpc-gekko-750cl"]
+
+[[example]]
+name = "checked_i386_memory"
+required-features = ["i386"]
 
 [[example]]
 name = "checked_v30_memory"
@@ -641,6 +677,34 @@ required-features = ["arm7tdmi"]
 [[test]]
 name = "thumb_guards"
 required-features = ["arm7tdmi"]
+
+[[test]]
+name = "v810"
+required-features = ["v810"]
+
+[[test]]
+name = "tlcs900h"
+required-features = ["tlcs900h"]
+
+[[test]]
+name = "vr4300"
+required-features = ["vr4300"]
+
+[[test]]
+name = "r5900"
+required-features = ["r5900"]
+
+[[test]]
+name = "powerpc"
+required-features = ["powerpc-gekko-750cl"]
+
+[[test]]
+name = "i386_image"
+required-features = ["i386"]
+
+[[test]]
+name = "i386"
+required-features = ["i386"]
 
 [[test]]
 name = "v30"

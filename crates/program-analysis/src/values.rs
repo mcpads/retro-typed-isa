@@ -12,7 +12,9 @@ use typed_isa_core::{LocatedPoint, PathAction, PathError, PathPolicy, PathStep, 
 pub enum RegisterValue<L> {
     /// No useful constraint, including an untracked source.
     Unknown,
-    /// Exact unsigned bit pattern in the register's own width.
+    /// Exact bit pattern in the selected register view. For example,
+    /// a VR4300 GPR constant represents the sign extension of these
+    /// 32 bits. R5900 views can refer to separate words of one GPR.
     Constant(u32),
     /// The named register's *entry* value plus a signed offset modulo 2^32.
     EntryOffset {
@@ -67,6 +69,9 @@ impl<L> RegisterValue<L> {
 
     /// Bound a base-plus-displacement access. Reject unknown or relative
     /// bases, zero width and address wrap, including for negative offsets.
+    /// This uses unsigned 32-bit coordinates. Use the profile's
+    /// [memory operands](crate::RegisterAnalysis::memory_operands) for
+    /// signed address projections, segment bases or bus translations.
     pub fn access_span(&self, displacement: i32, width: u32) -> Option<ByteSpan> {
         let bases = self.unsigned_range()?;
         if bases.is_empty() {

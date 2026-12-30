@@ -39,7 +39,13 @@ pub struct StorageWindow {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum StorageError {
     /// A supplied instruction can change the CPU mapping during execution.
-    #[cfg(feature = "huc6280")]
+    #[cfg(any(
+        feature = "huc6280",
+        feature = "vr4300",
+        feature = "r5900",
+        feature = "powerpc-gekko-750cl",
+        feature = "i386"
+    ))]
     #[error("input {0} can change the fixed mapping")]
     MappingChange(usize),
     /// Two windows claim the same logical byte.
@@ -154,14 +160,21 @@ impl<S: MemoryProfile> PreparedImage<'_, S> {
     /// caller-declared storage. Each protected byte and each reachable
     /// write needs a mapping. Read permissions remain in logical space.
     /// Exceptions apply only to writes at their declared logical addresses.
-    /// The fixed map must hold throughout. On HuC6280, any nonempty TAM
-    /// in the inventory is rejected, even if unreachable.
+    /// The fixed map must hold throughout. Any instruction identified
+    /// by the selected profile as a mapping change (for example, a
+    /// nonempty HuC6280 TAM) fails even if unreachable.
     pub fn map_storage<'a>(
         &'a self,
         windows: &[StorageWindow],
         policy: &Policy<'a>,
     ) -> Result<MappedImage<'a, S>, StorageError> {
-        #[cfg(feature = "huc6280")]
+        #[cfg(any(
+            feature = "huc6280",
+            feature = "vr4300",
+            feature = "r5900",
+            feature = "powerpc-gekko-750cl",
+            feature = "i386"
+        ))]
         if let Some(input) = self.code.iter().position(|(_, i)| S::changes_mapping(i)) {
             return Err(StorageError::MappingChange(input));
         }

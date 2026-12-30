@@ -16,7 +16,7 @@ reachable graph index using the exact instruction form, analysis point
 and incoming register facts. Keep each original access, including its
 direction, condition and multiplicity. Report each contiguous part as
 a [byte span](registers.md#values-and-byte-ranges-on-checked-paths) in one declared
-CPU byte space. A wrap splits a span. A missing input, unsupported rule
+CPU byte space. A supported wrap splits a span. Other boundary crossings fail. A missing input, unsupported rule
 or failed alignment check stays visible as an error for that operand.
 A pointer fetch proves no contents for the indirect operand.
 See [usage and example](../../guides/memory.md#check-memory-permissions).
@@ -32,12 +32,12 @@ that a sequence addresses one specific object, check its parts against
 that declaration separately. No policy here
 selects a mapper, device model or runtime memory contents.
 
-This is a derived view for the RP2A03, W65C816, SM83, Z80, MC68000, PSX,
-Allegrex, ARM7TDMI, ARM946E-S, SH-2, SH-4 and the
-[V30, V30MZ and HuC6280](banked-memory.md) register analyses. Existing explicit alignment
-and bounds consumers can supply checked spans in the same space.
-Other profiles keep their own address
-and update rules. No width-based default applies to unresolved, banked,
+Each [enabled profile](../../guides/setup.md#choose-a-profile-type) has
+its own address and update rules. See [segments and pages](banked-memory.md)
+and [other address models](../../guides/operand-profiles.md) before
+supplying entry values. Existing explicit alignment and bounds consumers
+can supply checked spans in the same space.
+No width-based default applies to unresolved, banked,
 segmented, aggregate or I/O locations. The protocol, encoded forms and
 source denominators are unchanged. The [inventory tests](../../crates/program-analysis/tests/memory_inventory.rs)
 check that refining a location preserves the underlying effects.

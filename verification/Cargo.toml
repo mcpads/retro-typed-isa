@@ -91,6 +91,8 @@ analysis = [
     "profiles", "program-analysis/arm946e-s", "program-analysis/m68000",
     "program-analysis/sm83", "program-analysis/z80", "program-analysis/rp2a03",
     "program-analysis/w65c816", "program-analysis/huc6280", "program-analysis/v30mz",
+    "program-analysis/v810", "program-analysis/tlcs900h", "program-analysis/vr4300",
+    "program-analysis/r5900", "program-analysis/powerpc-gekko-750cl", "program-analysis/i386",
 ]
 codecs = [
     "dep:allegrex", "dep:arm7tdmi", "dep:psx-r3000a", "dep:rp2a03",

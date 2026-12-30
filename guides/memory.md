@@ -120,9 +120,12 @@ must belong to the same logical CPU space.
 | [SH-2](../crates/program-analysis/tests/sh2_memory.rs) | `Location::Register(r)` and `Gbr` | Supply the incoming R15 for stack operations. An exception frame stays unsupported. |
 | [SH-4](../crates/program-analysis/tests/sh4_memory.rs) | `Location::General(at.general_register(r))` and `Gbr` | Supply the physical bank and PR/SZ profile. Cache operations cannot pass an ordinary data policy. |
 
+For the other six CPU packages, see [address models and examples](operand-profiles.md).
+Intel 80386 data checks require a descriptor snapshot.
+
 ### Check individual accesses
 
-For a profile outside this table, pass each independently resolved
+To check a separate inventory, pass each independently resolved
 `alignment::Access` to `policy.check(access)`. You own the inventory in
 that case. `ByteSpan::ALL` covers all concrete 32-bit addresses. It cannot
 authorize an unresolved operand.

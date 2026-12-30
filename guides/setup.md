@@ -62,9 +62,13 @@ and the source entries in the lockfile for duplicate crate identities.
 
 ## Select CPU profiles for program-analysis
 
-The [default features](../crates/program-analysis/Cargo.toml) include V30.
+The [default features](../crates/program-analysis/Cargo.toml) select 12
+CPU packages, including V30. Eight more are opt-in. Select
+[`v810`, `tlcs900h`, `vr4300`, `r5900`, `powerpc-gekko-750cl` or `i386`](operand-profiles.md)
+for the additional address models.
 Enable `v30mz` or `huc6280` explicitly for [segment and page checks](banked-memory.md).
 The latter includes [HuC6280 block transfers](../reference/analysis/repeats.md).
+
 To use the [ARM7TDMI IRQ example](memory.md#arm7tdmi-conditional-accesses)
 from a project beside this checkout, select the `arm7tdmi` feature.
 It covers both ARM and Thumb. Keep the three dependencies on the same checkout or Git revision.
@@ -115,8 +119,9 @@ Open `target/doc/typed_isa_core/index.html` for the protocol or
 `target/doc/program_analysis/index.html` for the checks. A custom
 `CARGO_TARGET_DIR` replaces `target`. In Rustdoc, open a trait's
 *Implementors* section to see which profiles support it. For example,
-all CPU crates provide `StaticSemantics`, while value tracking requires
-[`RegisterProfile`](../crates/program-analysis/src/lib.rs).
+the selected CPU features determine which implementations of
+[`RegisterProfile`](../crates/program-analysis/src/lib.rs) appear.
+Add `--all-features` to see the full list.
 
 Most examples check a valid input first, then deliberately change it.
 A diagnostic printed by an example can be the expected rejection. The
@@ -130,30 +135,31 @@ the [profile matrix](../PROFILE_SEMANTICS.md#profile-matrix) for the
 additional state to supply at the analysis point. For example, an SH-4
 profile selects PR and SZ, while its analysis point supplies bank state.
 
-| Cargo package | Rust imports after `use` | `RegisterProfile` |
+| Cargo package | Rust imports after `use` | Analysis feature |
 | --- | --- | --- |
-| [`allegrex`](../reference/profiles/mips.md#allegrex) | `allegrex::Allegrex` | Yes |
-| [`arm7tdmi`](../reference/profiles/arm.md#arm7tdmi) | `arm7tdmi::{Arm7TdmiArm, Arm7TdmiThumb}` | Yes |
-| [`arm946e-s`](../reference/profiles/arm.md#arm946e-s) | `arm946e_s::{Arm946EsArm, Arm946EsThumb}` | Yes |
-| [`huc6280`](../reference/profiles/6502.md#huc6280) | `huc6280::HuC6280` | Yes, opt in |
-| [`i386`](../reference/profiles/x86.md#intel-80386) | `i386::{I386Code16, I386Code32}` | No |
-| [`m68000`](../reference/profiles/m68000.md#mc68000) | `m68000::Mc68000` | Yes |
-| [`powerpc-gekko-750cl`](../reference/profiles/powerpc-gekko-750cl.md#gekko-and-powerpc-750cl) | `powerpc_gekko_750cl::{PowerPcGekko, PowerPc750Cl}` | No |
-| [`psx-r3000a`](../reference/profiles/mips.md#playstation-r3000a) | `psx_r3000a::PsxR3000A` | Yes |
-| [`r5900`](../reference/profiles/mips.md#r5900) | `r5900::R5900` | No |
-| [`rp2a03`](../reference/profiles/6502.md#rp2a03) | `rp2a03::Rp2A03` | Yes |
-| [`sh2`](../reference/profiles/superh.md#sh-2) | `sh2::Sh2` | Yes |
-| [`sh4`](../reference/profiles/superh.md#sh-4) | `sh4::{Sh4Pr0Sz0, Sh4Pr0Sz1, Sh4Pr1Sz0, Sh4Pr1Sz1}` | Yes |
-| [`sm83`](../reference/profiles/sm83.md#sm83) | `sm83::Sm83` | Yes |
-| [`tlcs900h`](../reference/profiles/tlcs900h.md#tlcs-900h) | `tlcs900h::Tlcs900H` | No |
-| [`v30`](../reference/profiles/x86.md#nec-v30) | `v30::V30` | Yes |
-| [`v30mz`](../reference/profiles/x86.md#nec-v30mz) | `v30mz::V30Mz` | Yes, opt in |
-| [`v810`](../reference/profiles/v810.md#v810) | `v810::V810` | No |
-| [`vr4300`](../reference/profiles/mips.md#vr4300) | `vr4300::{Vr4300Fr0, Vr4300Fr1}` | No |
-| [`w65c816`](../reference/profiles/6502.md#w65c816) | `w65c816::{W65C816M8X8, W65C816M8X16, W65C816M16X8, W65C816M16X16}` | Yes |
-| [`z80`](../reference/profiles/z80.md#z80) | `z80::Z80` | Yes |
+| [`allegrex`](../reference/profiles/mips.md#allegrex) | `allegrex::Allegrex` | Default |
+| [`arm7tdmi`](../reference/profiles/arm.md#arm7tdmi) | `arm7tdmi::{Arm7TdmiArm, Arm7TdmiThumb}` | Default |
+| [`arm946e-s`](../reference/profiles/arm.md#arm946e-s) | `arm946e_s::{Arm946EsArm, Arm946EsThumb}` | Default |
+| [`huc6280`](../reference/profiles/6502.md#huc6280) | `huc6280::HuC6280` | Opt in |
+| [`i386`](../reference/profiles/x86.md#intel-80386) | `i386::{I386Code16, I386Code32}` | Opt in |
+| [`m68000`](../reference/profiles/m68000.md#mc68000) | `m68000::Mc68000` | Default |
+| [`powerpc-gekko-750cl`](../reference/profiles/powerpc-gekko-750cl.md#gekko-and-powerpc-750cl) | `powerpc_gekko_750cl::{PowerPcGekko, PowerPc750Cl}` | Opt in |
+| [`psx-r3000a`](../reference/profiles/mips.md#playstation-r3000a) | `psx_r3000a::PsxR3000A` | Default |
+| [`r5900`](../reference/profiles/mips.md#r5900) | `r5900::R5900` | Opt in |
+| [`rp2a03`](../reference/profiles/6502.md#rp2a03) | `rp2a03::Rp2A03` | Default |
+| [`sh2`](../reference/profiles/superh.md#sh-2) | `sh2::Sh2` | Default |
+| [`sh4`](../reference/profiles/superh.md#sh-4) | `sh4::{Sh4Pr0Sz0, Sh4Pr0Sz1, Sh4Pr1Sz0, Sh4Pr1Sz1}` | Default |
+| [`sm83`](../reference/profiles/sm83.md#sm83) | `sm83::Sm83` | Default |
+| [`tlcs900h`](../reference/profiles/tlcs900h.md#tlcs-900h) | `tlcs900h::Tlcs900H` | Opt in |
+| [`v30`](../reference/profiles/x86.md#nec-v30) | `v30::V30` | Default |
+| [`v30mz`](../reference/profiles/x86.md#nec-v30mz) | `v30mz::V30Mz` | Opt in |
+| [`v810`](../reference/profiles/v810.md#v810) | `v810::V810` | Opt in |
+| [`vr4300`](../reference/profiles/mips.md#vr4300) | `vr4300::{Vr4300Fr0, Vr4300Fr1}` | Opt in |
+| [`w65c816`](../reference/profiles/6502.md#w65c816) | `w65c816::{W65C816M8X8, W65C816M8X16, W65C816M16X8, W65C816M16X16}` | Default |
+| [`z80`](../reference/profiles/z80.md#z80) | `z80::Z80` | Default |
 
-`RegisterProfile` enables `RegisterAnalysis` for selected locations on
-that CPU. Call, frame and memory policies each have their own scope.
-You can still use sequence analysis and the common flow graph on
-profiles without register analysis.
+Each of these 31 types provides `RegisterProfile` and `MemoryProfile`
+when enabled. Track only the locations the selected profile supports.
+An unsupported or unresolved operand cannot pass the ordinary memory
+policy. [Guards](../verification/guarded-coverage.md), calls, frames and
+image placement have separate requirements.

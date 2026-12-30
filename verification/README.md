@@ -18,6 +18,7 @@ and [CPU](condition-kani.md) implementations. Only
 For worked examples of the separation between specifications and consumers,
 see [segment and page addresses](banked-memory.md), [block transfers and page certificates](page-transfers.md),
 [segmented strings](segmented-strings.md), [PSX jump tables](dispatch-paths.md),
+[dispatch into functions](dispatch-calls.md), [address models](operand-profiles.md),
 [stack limits, placement and tracked writes](call-obligations.md) and
 [store aliases across calls](call-aliases.md).
 
@@ -98,6 +99,7 @@ operand ranges that complement the public byte comparisons.
 | `assembly` | [Local control targets and incoming states](assembly.md), [path worklist](paths.md) |
 | `effects` | [Register lists, stack transfers and SH-4 conversions](effects.md) |
 | `analysis` | [Register choices, CPU memory operands, slots, frames and translation windows](analysis-kani.md#analysis) |
+| `profiles` | [V810, TLCS-900/H, VR4300, R5900, Gekko, 750CL and 80386 address models](operand-profiles.md#symbolic-domains) |
 | `tables` | [First common byte for equal and mixed strides](analysis-kani.md#tables) |
 | `contracts` | [Register facts, required writes, calls, dispatch and image ownership](contracts-kani.md), [loop bounds](loops.md) |
 | `hooks` | [Replacement, relocation and hook linkage](hooks.md) |

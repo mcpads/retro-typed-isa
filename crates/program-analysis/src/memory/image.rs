@@ -24,6 +24,10 @@ mod entries;
     feature = "z80"
 ))]
 mod guarded;
+#[cfg(feature = "i386")]
+mod segmented;
+#[cfg(feature = "i386")]
+pub use segmented::{MappedSegmentedImage, SegmentedImage};
 mod output;
 #[cfg(any(feature = "z80", feature = "w65c816"))]
 mod repeats;
@@ -219,14 +223,26 @@ impl<'a, S: MemoryProfile<CodeLocation = u32>> Image<'a, S> {
 pub(crate) fn validate_image<S: RegisterProfile>(
     code: &[(S::CodeLocation, S::Instruction)],
     words: &[(u32, [u8; 4])],
-    mut instruction: impl FnMut(ByteSpan, &[u8]),
+    instruction: impl FnMut(ByteSpan, &[u8]),
 ) -> Result<BTreeMap<u32, [u8; 4]>, AnalysisError<S::SemanticError>>
 where
     S::CodeLocation: ImageAddress,
 {
+    validate_projected::<S>(code, words, ImageAddress::instruction_bytes, instruction)
+}
+
+// A descriptor can change the linear position of every instruction.
+// Preserve the original typed PC for encoding and flow in both cases.
+fn validate_projected<S: RegisterProfile>(
+    code: &[(S::CodeLocation, S::Instruction)],
+    words: &[(u32, [u8; 4])],
+    project: impl Fn(&S::CodeLocation, u32) -> Option<ByteSpan>,
+    mut instruction: impl FnMut(ByteSpan, &[u8]),
+) -> Result<BTreeMap<u32, [u8; 4]>, AnalysisError<S::SemanticError>> {
     let mut pool = BTreeMap::new();
     for &(at, bytes) in words {
-        if !at.is_multiple_of(4) || pool.insert(at, bytes).is_some() {
+        if !at.is_multiple_of(4) || (at | 3) > S::MAX_IMAGE_BYTE || pool.insert(at, bytes).is_some()
+        {
             return Err(AnalysisError::Literal(at));
         }
     }
@@ -235,7 +251,8 @@ where
         let encoded = S::encode_one(ins, pc).map_err(|_| AnalysisError::Encoding(index))?;
         let span = u32::try_from(encoded.len().get())
             .ok()
-            .and_then(|n| pc.instruction_bytes(n))
+            .and_then(|n| project(pc, n))
+            .filter(|s| s.last() <= S::MAX_IMAGE_BYTE)
             .filter(|s| (s.last() - s.first()) as usize == encoded.len().get() - 1)
             .ok_or(invalid)?;
         if let Some((&at, _)) = pool.range((span.first() & !3)..=span.last()).next() {
@@ -267,9 +284,18 @@ where
     /// and unused words. Use [PreparedImage::check_output] to compare it to
     /// a supplied output and [PreparedImage::verify] to check an entry.
     pub fn prepare(&self) -> Result<PreparedImage<'a, S>, ImageError<S::SemanticError>> {
+        self.prepare_with(ImageAddress::instruction_bytes)
+    }
+}
+
+impl<'a, S: MemoryProfile> Image<'a, S> {
+    fn prepare_with(
+        &self,
+        project: impl Fn(&S::CodeLocation, u32) -> Option<ByteSpan>,
+    ) -> Result<PreparedImage<'a, S>, ImageError<S::SemanticError>> {
         let mut spans = Vec::with_capacity(self.code.len() + self.literals.len());
         let mut encoded = Vec::new();
-        let pool = validate_image::<S>(self.code, self.literals, |span, bytes| {
+        let pool = validate_projected::<S>(self.code, self.literals, project, |span, bytes| {
             spans.push(span);
             encoded.extend_from_slice(bytes);
         })?;

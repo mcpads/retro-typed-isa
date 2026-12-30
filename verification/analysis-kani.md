@@ -1,7 +1,8 @@
 # Symbolic checks of Rust analysis functions
 
-Run `verification/check.sh kani analysis` and `verification/check.sh kani tables`
-after [Kani setup](README.md#run-the-checks). Both groups use the parent
+After [Kani setup](README.md#run-the-checks), run
+`verification/check.sh kani analysis`, `verification/check.sh kani profiles`
+and `verification/check.sh kani tables`. All three groups use the parent
 workspace's `program-analysis` crate. The harnesses are compiled only
 under `cfg(kani)`. Bounds on loops are checked by unwinding assertions.
 
@@ -10,6 +11,11 @@ These harnesses check smaller Rust functions with symbolic arguments.
 For example, the assignment worklist and the frame map use allocation.
 Kani covers the decisions that change their contents. The public API
 comparisons exercise the collections and graph traversal.
+
+## Profiles
+
+The [17 profile harnesses](operand-profiles.md#symbolic-domains) use only
+`i386`, `powerpc-gekko-750cl`, `r5900`, `tlcs900h`, `v810` and `vr4300`.
 
 ## Analysis
 

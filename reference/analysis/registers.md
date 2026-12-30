@@ -5,10 +5,10 @@
 ## Register analysis
 
 The [program-analysis consumer](../../crates/program-analysis/src/lib.rs) computes
-constants and reaching definitions from one independent entry on SH-2,
-the four SH-4 PR/SZ profiles, PSX R3000A, Allegrex, RP2A03, SM83, Z80, MC68000, the ARM and Thumb
-profiles of ARM7TDMI and ARM946E-S, V30, V30MZ, HuC6280 and the four fixed
-W65C816 width profiles. Enable `v30mz` and `huc6280` separately as needed.
+constants and reaching definitions from one independent entry for each
+[enabled profile](../../guides/setup.md#choose-a-profile-type).
+See [additional register views](../../guides/operand-profiles.md) for
+bank selection, wide registers and explicit descriptor caches.
 Supply exact instruction starts, matching decode context, a list of distinct tracked
 registers or flags, and no pending input. Include every source register
 needed for folding. All reachable instructions must encode. The consumer

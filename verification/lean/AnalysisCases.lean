@@ -45,3 +45,9 @@ def main : IO Unit := do
   DispatchPaths.cases
   StringCertificates.cases
   GuardedPages.cases
+  V810Operands.cases
+  TlcsOperands.cases
+  MipsOperands.cases
+  PowerOperands.cases
+  I386Operands.cases
+  SegmentImage.cases

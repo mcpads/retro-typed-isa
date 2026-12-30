@@ -34,8 +34,10 @@ pub(crate) mod z80;
 ))]
 use super::RegisterProfile;
 #[cfg(any(
+    feature = "v810",
     feature = "allegrex",
     feature = "arm7tdmi",
+    feature = "powerpc-gekko-750cl",
     feature = "psx-r3000a",
     feature = "sh2",
     feature = "sh4",
@@ -43,8 +45,10 @@ use super::RegisterProfile;
 ))]
 use super::RegisterValue;
 #[cfg(any(
+    feature = "v810",
     feature = "allegrex",
     feature = "arm7tdmi",
+    feature = "powerpc-gekko-750cl",
     feature = "psx-r3000a",
     feature = "sh2",
     feature = "sh4",
@@ -55,16 +59,30 @@ use RegisterValue::{Constant, EntryOffset, Unknown, UnsignedRange};
 use psx_r3000a as p;
 #[cfg(feature = "sh2")]
 use sh2 as h;
+#[cfg(feature = "i386")]
+pub(crate) mod i386;
+#[cfg(feature = "powerpc-gekko-750cl")]
+pub(crate) mod powerpc;
+#[cfg(feature = "r5900")]
+pub(crate) mod r5900;
+#[cfg(feature = "tlcs900h")]
+pub(crate) mod tlcs900h;
 #[cfg(feature = "v30")]
 pub(crate) mod v30;
+#[cfg(feature = "v810")]
+pub(crate) mod v810;
+#[cfg(feature = "vr4300")]
+pub(crate) mod vr4300;
 #[cfg(feature = "w65c816")]
 mod w65c816;
 
 // Word arithmetic is modular. For an interval we only keep a bound if
 // both endpoints stay in order and in range.
 #[cfg(any(
+    feature = "v810",
     feature = "allegrex",
     feature = "arm7tdmi",
+    feature = "powerpc-gekko-750cl",
     feature = "psx-r3000a",
     feature = "sh2",
     feature = "sh4",
@@ -81,7 +99,12 @@ impl<L> RegisterValue<L> {
         self.constant().map(|x| x as i16 as i32 as u32).into()
     }
 
-    #[cfg(any(feature = "psx-r3000a", feature = "allegrex", feature = "arm7tdmi"))]
+    #[cfg(any(
+        feature = "psx-r3000a",
+        feature = "allegrex",
+        feature = "arm7tdmi",
+        feature = "v810"
+    ))]
     fn arithmetic_right(self, amount: u8) -> Self {
         if amount == 0 {
             return self;
@@ -118,8 +141,10 @@ impl<L> RegisterValue<L> {
     }
 
     #[cfg(any(
+        feature = "v810",
         feature = "allegrex",
         feature = "arm7tdmi",
+        feature = "powerpc-gekko-750cl",
         feature = "psx-r3000a",
         feature = "sh2",
         feature = "sh4"
@@ -141,6 +166,7 @@ impl<L> RegisterValue<L> {
     }
 
     #[cfg(any(
+        feature = "v810",
         feature = "allegrex",
         feature = "arm7tdmi",
         feature = "psx-r3000a",
@@ -155,6 +181,7 @@ impl<L> RegisterValue<L> {
     }
 
     #[cfg(any(
+        feature = "v810",
         feature = "allegrex",
         feature = "arm7tdmi",
         feature = "psx-r3000a",
@@ -170,6 +197,7 @@ impl<L> RegisterValue<L> {
     }
 
     #[cfg(any(
+        feature = "v810",
         feature = "allegrex",
         feature = "arm7tdmi",
         feature = "psx-r3000a",
@@ -194,6 +222,7 @@ impl<L> RegisterValue<L> {
     }
 
     #[cfg(any(
+        feature = "v810",
         feature = "allegrex",
         feature = "arm7tdmi",
         feature = "psx-r3000a",
@@ -217,7 +246,7 @@ impl<L> RegisterValue<L> {
     }
 }
 
-#[cfg(any(feature = "psx-r3000a", feature = "allegrex"))]
+#[cfg(any(feature = "psx-r3000a", feature = "allegrex", feature = "v810"))]
 fn word_product(x: u32, y: u32, signed: bool) -> u64 {
     if signed {
         (i64::from(x as i32) * i64::from(y as i32)) as u64

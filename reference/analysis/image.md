@@ -23,6 +23,14 @@ For V30 and V30MZ the graph keeps segmented PCs and the inventory uses
 to bind the initial inventory to the CPU bus and recheck instruction
 fetches after TAM. A fixed map rejects mapping changes in its inventory.
 
+For [80386 code](i386.md#protect-a-segmented-image) use `prepare_i386` to
+supply cached descriptors. The graph retains the selector and offset
+while protection uses linear addresses. The [VR4300](vr4300.md) accepts
+a sign-extended 32-bit virtual window. [TLCS-900/H](tlcs900h.md) keeps
+instruction bytes, words and external entry addresses below 16 MiB.
+An encoded instruction or a supplied word must fit in full, even when
+a data operand on the same CPU can split at a bus boundary.
+
 ## Whole repeat instructions
 
 Use [`verify_strings`](segmented-strings.md) for V30 and V30MZ and

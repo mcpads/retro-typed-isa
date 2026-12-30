@@ -18,18 +18,23 @@ mod guarded_image;
 mod guarded_pages;
 mod guarded_paths;
 mod guarded_repeat;
+mod i386_operands;
 mod installation;
 mod lanes;
 mod mapped_transfers;
+mod mips_operands;
 mod nested_frames;
+mod operand_policy;
 mod page_certificates;
 mod page_image;
 mod page_map;
 mod page_transfers;
 mod paths;
+mod power_operands;
 mod psx_delay;
 mod repeat_graph;
 mod repeats;
+mod segment_image;
 mod segment_strings;
 mod segmented;
 mod slot_paths;
@@ -38,7 +43,9 @@ mod string_certificates;
 mod string_flags;
 mod string_paths;
 mod thumb_evidence;
+mod tlcs_operands;
 mod transfers;
+mod v810_operands;
 
 use program_analysis::MAX_ALTERNATIVES;
 
@@ -90,6 +97,12 @@ fn main() {
     dispatch_paths::compare(&mut rows);
     string_certificates::compare(&mut rows);
     guarded_pages::compare(&mut rows);
+    v810_operands::compare(&mut rows);
+    tlcs_operands::compare(&mut rows);
+    mips_operands::compare(&mut rows);
+    power_operands::compare(&mut rows);
+    i386_operands::compare(&mut rows);
+    segment_image::compare(&mut rows);
     rows.finish("analysis");
 }
 

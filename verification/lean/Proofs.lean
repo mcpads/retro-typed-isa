@@ -42,6 +42,7 @@ import Proofs.GuardedPages
 import Proofs.GuardedPaths
 import Proofs.GuardedRepeat
 import Proofs.HookImage
+import Proofs.I386Operands
 import Proofs.Image
 import Proofs.Immediate
 import Proofs.Installation
@@ -55,10 +56,12 @@ import Proofs.Machine
 import Proofs.MappedTransfers
 import Proofs.MipsControl
 import Proofs.MipsJump
+import Proofs.MipsOperands
 import Proofs.MipsSlot
 import Proofs.MovemWords
 import Proofs.Multiple
 import Proofs.NestedFrames
+import Proofs.OperandPolicy
 import Proofs.Outputs
 import Proofs.PageCertificates
 import Proofs.PageImage
@@ -69,6 +72,7 @@ import Proofs.PartialFlags
 import Proofs.Paths
 import Proofs.Policy
 import Proofs.PowerBranch
+import Proofs.PowerOperands
 import Proofs.Primary
 import Proofs.PsxCallPaths
 import Proofs.PsxDelay
@@ -82,6 +86,7 @@ import Proofs.Replay
 import Proofs.Routes
 import Proofs.Scratch
 import Proofs.SegmentBytes
+import Proofs.SegmentImage
 import Proofs.SegmentStrings
 import Proofs.Segmented
 import Proofs.Settlement
@@ -99,8 +104,10 @@ import Proofs.ThumbCertificate
 import Proofs.ThumbControl
 import Proofs.ThumbLink
 import Proofs.ThumbMultiply
+import Proofs.TlcsOperands
 import Proofs.Transfers
 import Proofs.V810
+import Proofs.V810Operands
 import Proofs.Values
 import Proofs.VfpuViews
 import Proofs.WidthRuns

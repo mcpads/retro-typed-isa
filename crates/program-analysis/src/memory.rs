@@ -31,18 +31,30 @@ pub use cases::MemoryCases;
 pub mod huc6280;
 #[cfg(feature = "huc6280")]
 mod hudson;
+#[cfg(feature = "i386")]
+pub mod i386;
 mod image;
 #[cfg(feature = "m68000")]
 pub mod m68000;
 mod policy;
+#[cfg(feature = "powerpc-gekko-750cl")]
+mod powerpc;
+#[cfg(feature = "r5900")]
+mod r5900;
 #[cfg(any(feature = "z80", feature = "w65c816", feature = "v30"))]
 mod rows;
 #[cfg(feature = "rp2a03")]
 mod rp2a03;
 #[cfg(feature = "v30")]
 pub mod strings;
+#[cfg(feature = "tlcs900h")]
+mod tlcs900h;
 #[cfg(feature = "v30")]
 mod v30;
+#[cfg(feature = "v810")]
+mod v810;
+#[cfg(feature = "vr4300")]
+mod vr4300;
 #[cfg(feature = "w65c816")]
 mod w65c816;
 #[cfg(feature = "z80")]
@@ -59,6 +71,8 @@ pub use image::{
     GuardedPageCertificate, GuardedPageState, GuardedPagedAnalysis, PageAccess, PageCertificate,
     PageCertificateError, PageClaim, PageImageError, PagedAnalysis,
 };
+#[cfg(feature = "i386")]
+pub use image::{MappedSegmentedImage, SegmentedImage};
 pub use policy::{Policy, Reason, StridedViolation, Violation};
 
 /// One contiguous portion of an architectural memory access. A wrapped
@@ -82,7 +96,13 @@ pub trait MemoryProfile: RegisterProfile {
     /// mapping. Fixed storage windows cannot follow such a change. Device
     /// state outside the ISA (for example a cartridge latch) remains an
     /// assumption of the caller.
-    #[cfg(feature = "huc6280")]
+    #[cfg(any(
+        feature = "huc6280",
+        feature = "vr4300",
+        feature = "r5900",
+        feature = "powerpc-gekko-750cl",
+        feature = "i386"
+    ))]
     fn changes_mapping(_instruction: &Self::Instruction) -> bool {
         false
     }
@@ -124,9 +144,14 @@ impl<S: MemoryProfile> RegisterAnalysis<S> {
     feature = "allegrex",
     feature = "arm7tdmi",
     feature = "huc6280",
+    feature = "powerpc-gekko-750cl",
     feature = "psx-r3000a",
     feature = "rp2a03",
     feature = "sm83",
+    feature = "r5900",
+    feature = "tlcs900h",
+    feature = "v810",
+    feature = "vr4300",
     feature = "v30",
     feature = "w65c816",
     feature = "z80"
@@ -242,9 +267,14 @@ impl MemoryProfile for psx_r3000a::PsxR3000A {
     feature = "allegrex",
     feature = "arm7tdmi",
     feature = "huc6280",
+    feature = "powerpc-gekko-750cl",
     feature = "psx-r3000a",
     feature = "rp2a03",
     feature = "sm83",
+    feature = "r5900",
+    feature = "tlcs900h",
+    feature = "v810",
+    feature = "vr4300",
     feature = "v30",
     feature = "w65c816",
     feature = "z80"

@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [core, risc, variable, intel, direct, extensions, assembly, analysis, effects, tables, contracts, hooks]
+        group: [core, risc, variable, intel, direct, extensions, assembly, analysis, profiles, effects, tables, contracts, hooks]
     runs-on: ubuntu-24.04
     # Independent symbolic displacements and immediates enlarge the SAT problems.
     timeout-minutes: ${{ (matrix.group == 'direct' || matrix.group == 'extensions') && 120 || 30 }}

@@ -119,10 +119,10 @@ check_kani() (
     local selected="${1:-all}"
     local manifest=../Cargo.toml
     local -a run=(cargo kani --lib --output-format terse)
-    local -a groups=(core risc variable intel direct extensions assembly analysis effects tables contracts hooks)
+    local -a groups=(core risc variable intel direct extensions assembly analysis profiles effects tables contracts hooks)
     case "$selected" in
         all|controls) ;;
-        core|risc|variable|intel|direct|extensions|assembly|analysis|effects|tables|contracts|hooks) groups=("$selected") ;;
+        core|risc|variable|intel|direct|extensions|assembly|analysis|profiles|effects|tables|contracts|hooks) groups=("$selected") ;;
         *) usage ;;
     esac
     if [[ -x "$tools/bin/cargo-kani" ]]; then
@@ -160,6 +160,13 @@ check_kani() (
                     --harness choices::proofs:: --harness proofs::operands:: \
                     --harness proofs::lanes:: --harness proofs::flow:: --harness proofs::conditions:: \
                     --harness memory:: --harness frames:: --harness guarded::
+                ;;
+            profiles)
+                "${run[@]}" --manifest-path "$manifest" -p program-analysis --no-default-features \
+                    --features i386,powerpc-gekko-750cl,r5900,tlcs900h,v810,vr4300 \
+                    --harness memory::i386::proofs:: --harness memory::powerpc::proofs:: \
+                    --harness memory::r5900::proofs:: --harness memory::tlcs900h::proofs:: \
+                    --harness memory::v810::proofs:: --harness memory::vr4300::proofs::
                 ;;
             hooks)
                 "${run[@]}" --manifest-path "$manifest" -p checked-replacement -p checked-trampoline --harness proofs::
@@ -204,7 +211,7 @@ compare_all() {
 }
 
 usage() {
-    echo "Usage: $0 [identity|modes|controls|sweep|lean|fields|addresses|conditions|assembly|analysis|effects|contracts|hooks|compare|setup-kani|kani [controls|core|risc|variable|intel|direct|extensions|assembly|analysis|effects|tables|contracts|hooks|all]|all]" >&2
+    echo "Usage: $0 [identity|modes|controls|sweep|lean|fields|addresses|conditions|assembly|analysis|effects|contracts|hooks|compare|setup-kani|kani [controls|core|risc|variable|intel|direct|extensions|assembly|analysis|profiles|effects|tables|contracts|hooks|all]|all]" >&2
     exit 2
 }
 
