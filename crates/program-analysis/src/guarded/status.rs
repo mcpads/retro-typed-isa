@@ -18,6 +18,7 @@ use typed_isa_core::ProfileSemantics;
     feature = "m68000",
     feature = "z80",
     feature = "sm83",
+    feature = "v30",
     feature = "i386"
 ))]
 pub(super) fn bit<L: PartialEq>(bits: &[(L, u8)], flags: u8, l: &L) -> Option<u32> {

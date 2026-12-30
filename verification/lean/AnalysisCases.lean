@@ -54,3 +54,4 @@ def main : IO Unit := do
   PowerGuards.cases
   WideBranches.cases
   I386Guards.cases
+  NecGuards.cases

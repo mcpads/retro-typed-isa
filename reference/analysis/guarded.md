@@ -14,7 +14,7 @@ and coverage. A graph index is distinct from the original input index.
 | --- | --- |
 | `reachable(i)` | A possible arrival. A skipped ARM instruction still has an arrival. Invalid indices return false. |
 | `flags_before(i)` | Possible assignments as a bit mask. Bit number is T for SH or 8N + 4Z + 2C + V for ARM, Thumb, MOS, HuC6280 and MC68000. Z80 uses S and P/V for N and V. SM83 uses 4Z + 2C. All MIPS profiles use bit 0 for the single integer state. [PowerPC](powerpc.md#branch-conditions) uses the CR0 nibble. Zero means unreachable. None means an invalid index. |
-| `assignments_before(i)` | Complete 32-bit mask. [80386](i386.md#conditional-paths) uses `16*PF + 8*SF + 4*ZF + 2*CF + OF`. For profiles with separate parity, `flags_before(i)` combines both parity choices. |
+| `assignments_before(i)` | Complete 32-bit mask. [80386](i386.md#conditional-paths), V30 and V30MZ use `16*PF + 8*SF + 4*ZF + 2*CF + OF`. For profiles with separate parity, `flags_before(i)` combines both parity choices. |
 | `executes(i)` | Whether all arrivals execute or all skip. None for mixed, unreachable or invalid inputs. |
 | `branch_taken(i)` | Shared direction of a supported conditional direct branch. Includes conditional MIPS links. None for disagreement, a slot or a missing decision. |
 | `values_before(i, &location)`, `values_after(i, &location)` | Sorted values for an explicitly tracked location. None if unavailable or beyond the finite limit. |
@@ -54,6 +54,14 @@ next ordinary read. An insertion can change that observation.
 For [80386 linear addresses](i386.md#conditional-paths), pass the guarded
 analysis to the same segment snapshot used for placement. The ordinary
 query without descriptors keeps its unresolved data accesses.
+
+V30 and V30MZ use all five arithmetic flags for Jcc. JCXZ tests CX as
+supplied. LOOP, LOOPE and LOOPNE test the decremented word and update
+both byte views. Register and immediate comparisons, logical operations,
+additions and subtractions can determine the flags. INC and DEC retain
+carry. Track the segment and offset sources for [memory checks](banked-memory.md#v30-and-v30mz).
+Use [`with_strings`](segmented-strings.md#graphs-and-images) for repeated
+memory operations. The scalar query cannot certify their footprints.
 
 For [Z80 and W65C816 whole repeats](guarded-repeats.md), use
 `analysis.with_guarded_repeats()?` to retain the control flags through

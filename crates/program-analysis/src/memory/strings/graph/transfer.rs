@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{
     memory::strings::{Exit, Flags},
-    profiles::v30::word,
+    profiles::v30::{bare, word},
     written_constant,
 };
 use typed_isa_core::ProfileSemantics;
@@ -28,11 +28,15 @@ pub(super) struct Status {
 }
 
 impl Status {
-    pub(super) fn entry(dir: Direction) -> Self {
+    pub(super) fn entry(dir: Direction, locations: &[L], seed: &[Option<u32>]) -> Self {
+        let bit = |flag| {
+            let index = locations.iter().position(|l| *l == L::Flag(flag))?;
+            Some(seed[index]? != 0)
+        };
         Self {
             dir,
-            zero: None,
-            carry: None,
+            zero: bit(Flag::Zero),
+            carry: bit(Flag::Carry),
         }
     }
 
@@ -113,13 +117,6 @@ pub(super) fn project(end: Exit, l: &L) -> Option<u32> {
         L::Register16(W::DI) => end.di.map(u32::from),
         _ => counter(end.cx, l),
     }
-}
-
-fn bare(mut ins: &I) -> &I {
-    while let I::SegmentOverride { instruction, .. } | I::BusLock(instruction) = ins {
-        ins = instruction;
-    }
-    ins
 }
 
 // Caller consults the profile's writes first, so unused indices survive.

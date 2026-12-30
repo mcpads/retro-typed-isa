@@ -58,6 +58,30 @@ pub(crate) fn effective(
         })
 }
 
+// Ignore only prefixes which leave the scalar operation intact.
+pub(crate) fn bare(mut ins: &I) -> &I {
+    while let I::SegmentOverride { instruction, .. } | I::BusLock(instruction) = ins {
+        ins = instruction;
+    }
+    ins
+}
+
+pub(crate) fn replace(l: &L, written: &L, n: u32, read: impl Fn(&L) -> Value) -> Value {
+    match (l, written) {
+        _ if l == written => Some(n),
+        (Byte(b), Word(_)) => Some(project(n, *b)),
+        (Word(w), Byte(b)) => {
+            let (lo, hi) = w.byte_registers()?;
+            if b.is_high() {
+                Some(u32::from(byte(lo, read)?) | (n << 8))
+            } else {
+                Some(n | (u32::from(byte(hi, read)?) << 8))
+            }
+        }
+        _ => None,
+    }
+}
+
 impl RegisterProfile for V30 {
     const RETAIN_INSTRUCTIONS: bool = true;
 
@@ -71,14 +95,13 @@ impl RegisterProfile for V30 {
     fn accepts_input(_: &AnalysisPoint, l: &L, n: u32) -> bool {
         // Bind only the complete view so AL and AX cannot disagree.
         // CS is selected by the placement, including after a far jump.
-        matches!(l, Word(_) | Segment(S::DS | S::ES | S::SS)) && n <= 0xffff
+        use v30::Flag::*;
+        (matches!(l, Word(_) | Segment(S::DS | S::ES | S::SS)) && n <= 0xffff)
+            || (n <= 1 && matches!(l, L::Flag(Parity | Sign | Zero | Carry | Overflow)))
     }
 
     fn constant(i: &I, at: &AnalysisPoint, l: &L, read: impl Fn(&L) -> Value) -> Value {
-        let mut i = i;
-        while let I::SegmentOverride { instruction, .. } | I::BusLock(instruction) = i {
-            i = instruction;
-        }
+        let i = bare(i);
         let word_delta = |r, n: u16| Some(u32::from(word(r, &read)?.wrapping_add(n)));
         let source = match i {
             I::Mov { dest, src } if names(dest, l) => src,
@@ -141,18 +164,7 @@ impl RegisterProfile for V30 {
         read: impl Fn(&L) -> Value,
     ) -> Value {
         let n = Self::constant(i, at, written, &read)?;
-        match (l, written) {
-            (Byte(b), Word(_)) => Some(project(n, *b)),
-            (Word(w), Byte(b)) => {
-                let (lo, hi) = w.byte_registers()?;
-                if b.is_high() {
-                    Some(u32::from(byte(lo, read)?) | (n << 8))
-                } else {
-                    Some(n | (u32::from(byte(hi, read)?) << 8))
-                }
-            }
-            _ => None,
-        }
+        replace(l, written, n, read)
     }
 
     fn combined_constant(i: &I, _: &AnalysisPoint, l: &L, read: impl Fn(&L) -> Value) -> Value {

@@ -155,7 +155,7 @@ impl StringCertificate {
             if direction.is_some_and(|d| d != dir) {
                 continue;
             }
-            let status = Status::entry(dir);
+            let status = Status::entry(dir, &base.locations, &base.entry);
             let mut seed = base.entry.clone();
             status.install(&base.locations, &mut seed);
             if !self.covers(0, status, &seed) {

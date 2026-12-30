@@ -110,7 +110,7 @@ impl<S: StringProfile> RegisterAnalysis<S> {
         let mut points: Vec<_> = items.iter().map(|_| Point::default()).collect();
         let mut work = VecDeque::new();
         for dir in directions(direction) {
-            let status = Status::entry(dir);
+            let status = Status::entry(dir, &self.locations, &self.entry);
             let mut seed = self.entry.clone();
             status.install(&self.locations, &mut seed);
             points[0]

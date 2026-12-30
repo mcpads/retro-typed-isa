@@ -146,7 +146,8 @@ example, after AX = $1234 or $1278, AH = $12 on both paths. Writing
 AL = $56 then establishes AX = $1256. An unknown source invalidates
 the destination byte and its word. See [register examples](../../crates/program-analysis/tests/v30.rs).
 
-V30 and V30MZ accept complete 16-bit word and ES, DS or SS inputs. CS
+V30 and V30MZ accept complete 16-bit words, ES, DS or SS, and individual
+parity, sign, zero, carry or overflow inputs of 0 or 1. CS
 comes from placement. The [segment examples](../../crates/program-analysis/tests/v30_memory.rs)
 cover LEA offsets, word INC and DEC, immediate word ADD and SUB, segment
 moves and the two-byte SP updates of PUSH, PUSHF, POP and POPF. POP into

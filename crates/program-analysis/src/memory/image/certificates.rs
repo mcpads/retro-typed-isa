@@ -52,6 +52,7 @@ mod sealed {
             feature = "vr4300",
             feature = "r5900",
             feature = "i386",
+            feature = "v30",
             feature = "allegrex",
             feature = "arm7tdmi",
             feature = "psx-r3000a",

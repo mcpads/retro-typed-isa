@@ -2,7 +2,8 @@
 
 [Public queries](../reference/analysis/guarded.md) · [Profile boundaries](guarded-coverage.md) · [Analysis stream](analysis.md)
 
-Run `verification/check.sh analysis` and `verification/check.sh kani profiles`.
+Run `verification/check.sh analysis`, `verification/check.sh kani analysis`
+and `verification/check.sh kani profiles`.
 Expected rows come from Lean. The Rust receivers independently choose raw
 instructions and inputs, check placement and query the public solver. A
 successful comparison establishes the listed observations on the fixtures.
@@ -89,3 +90,26 @@ In temporary copies the JLE conjunction and testing the original LOOP
 count both broke Lean proofs. The receiver detected those two errors
 in Rust as well as full-width parity, ignoring 67h, writing BL for BH
 and using DS for FS. The unchanged build matched all 1,088 cases again.
+
+## V30 and V30MZ
+
+[NEC V Series U11301E, BCWZ, DBNZ and Appendix A](https://www.renesas.com/en/document/mah/16-bit-v-seriestm-instruction#page=82)
+and [V30MZ A13761E, instruction list](https://www.renesas.com/en/document/lbr/v30mztm-hardware-preliminary#page=77)
+use CW for CX. The [model](lean/Proofs/NecGuards.lean) relates tests on
+the incoming word to a modular decrement. It checks a word store at
+FFFF:000F byte by byte on a 20-bit bus. The two CPUs share the arithmetic
+flag specification with the 80386. Their counter and address models differ.
+
+[592 rows](lean/AnalysisInputs/NecGuards.lean) cover both profiles,
+16 conditions on byte and word comparisons, and four counter branches
+under both equality outcomes. The [receiver](compare/analysis/nec_guards.rs)
+checks arrival, flags, counter and three grants including each missing byte.
+[Symbolic checks](../crates/program-analysis/src/guarded/v30/proofs.rs)
+cover Jcc, counter gates and a byte ADC or SBB with a known sibling.
+[Graph tests](../crates/program-analysis/tests/v30_string_graph.rs) also
+distinguish offset wrap from bus wrap and check zero-count repeats.
+
+Temporary faults changed the signed less-or-equal test, the tested count,
+the written count, JCXZ, and the second bus span. The receiver rejected
+each. Reversing the model's count change or dropping a byte from the
+permission test broke Lean checks.

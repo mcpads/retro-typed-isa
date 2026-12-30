@@ -133,13 +133,7 @@ fn update(ins: &Instruction, flags: u8, read: impl Fn(&L) -> Option<u32> + Copy)
         Op::ComplementCarry => exact(flags ^ C),
         Op::StoreAhIntoFlags => {
             let ah = register(G::Byte(Register8::Ah), read)?;
-            let mut next = flags & V;
-            for (bit, index) in [(0x80, S), (0x40, Z), (4, P), (1, C)] {
-                if ah & bit != 0 {
-                    next |= index;
-                }
-            }
-            exact(next)
+            exact(super::alu::from_ah(flags, ah as u8))
         }
         Op::Binary(_) | Op::Unary(_) => {
             if let Some(result) = compute(ins, flags, read) {

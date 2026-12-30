@@ -24,6 +24,7 @@ mod installation;
 mod lanes;
 mod mapped_transfers;
 mod mips_operands;
+mod nec_guards;
 mod nested_frames;
 mod operand_policy;
 mod page_certificates;
@@ -109,6 +110,7 @@ fn main() {
     power_guards::compare(&mut rows);
     wide_branches::compare(&mut rows);
     i386_guards::compare(&mut rows);
+    nec_guards::compare(&mut rows);
     rows.finish("analysis");
 }
 

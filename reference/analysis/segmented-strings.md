@@ -50,7 +50,10 @@ the first affected byte. It uses bus identity before any board mapping.
 [`RegisterAnalysis::with_strings`](../../crates/program-analysis/src/memory/strings/graph.rs)
 restarts at the original entry, replacing a repeat's internal iteration
 edge by its completions. Explicit jumps back to the same instruction
-remain edges. Unknown DF covers both directions. CLD, STD and flag
+remain edges. The graph and certificate checker take initial ZF and CF
+from explicit register inputs. A zero-count repeat preserves these
+inputs. Supply DF separately via the direction argument. Unknown DF
+covers both directions. CLD, STD and flag
 writes update the alternatives. Comparison outcomes keep ZF and CF
 paired across subsequent branches. A separate STC can make both true.
 

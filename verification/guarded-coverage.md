@@ -7,7 +7,7 @@
 | ARM7TDMI and ARM946E-S, each in ARM and Thumb state | Conditional register and memory facts, insertion checks and certificates. See [ARM results](arm-results.md). |
 | SH-2, four SH-4 PR/SZ profiles, RP2A03, four W65C816 widths, MC68000, Z80 and SM83 | The same interfaces with profile-specific producers and [branch rules](../reference/analysis/guarded.md#propagation). |
 | Allegrex and PSX R3000A | [Register facts](../reference/analysis/registers.md) and [memory operands](../reference/analysis/memory.md). [Integer guards](mips-guards.md) include likely slots on PSP and load delays on PS1. |
-| V30 and V30MZ | [Segmented memory](banked-memory.md) and a separate [string graph](segmented-strings.md) with DF, ZF, CF, CX and certificates. The generic `guarded()` interface is unavailable. |
+| V30 and V30MZ | [Jcc and counter branches](branch-conditions.md#v30-and-v30mz) over [segmented memory](banked-memory.md). The separate [string graph](segmented-strings.md) handles repeated instructions with DF, ZF, CF, CX and certificates. |
 | HuC6280 | NZCV branch decisions and [correlated page checks](page-transfers.md#guarded-pages) for fetches, scalar operands and all five block transfers. |
 | Gekko and PowerPC 750CL | [CR0 assignments, other CR bits and CTR](../reference/analysis/powerpc.md#branch-conditions). Linked and indirect exits remain opaque. |
 | VR4300 FR=0 and FR=1, R5900 | [Doubleword integer predicates](branch-conditions.md#vr4300-and-r5900) and delayed links. Both coprocessor outcomes remain possible. |

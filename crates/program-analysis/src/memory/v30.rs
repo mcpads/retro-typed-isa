@@ -4,7 +4,7 @@
 use super::{Error, ImageAddress, MemoryProfile, Operand, Parts, collect};
 use crate::{
     ByteSpan, RegisterAnalysis,
-    profiles::v30::{byte, effective, word},
+    profiles::v30::{bare, byte, effective, word},
 };
 use ::v30::{
     CodeLocation, Instruction as I, Location as L, MemoryLocation, OffsetAddress as O,
@@ -65,20 +65,14 @@ impl MemoryProfile for v30mz::V30Mz {
 
 fn operands<'a>(
     accesses: &'a [LocationAccess<L>],
-    mut ins: &I,
+    ins: &I,
     native_v30: bool,
     read: impl Fn(&L) -> Option<u32> + Copy,
 ) -> Vec<Operand<'a, L>> {
     // The profile already resolved segment overrides and the direction
     // and occurrence of every implicit operand. Repetitions and packed
     // decimal strings describe a single element of a longer transfer.
-    while let I::SegmentOverride {
-        instruction: inner, ..
-    }
-    | I::BusLock(inner) = ins
-    {
-        ins = inner;
-    }
+    let ins = bare(ins);
     let stream = matches!(
         ins,
         I::Rep(_) | I::Repne(_) | I::Repc(_) | I::Repnc(_) | I::Add4s | I::Sub4s | I::Cmp4s

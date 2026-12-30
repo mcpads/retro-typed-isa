@@ -24,6 +24,19 @@ pub(super) fn logical(mask: u32, value: u32) -> ResultBits {
     ResultBits { value, flags }
 }
 
+// SAHF on 80386 and MOV FLAGS,AH on the NEC V series update
+// four tracked bits. The overflow bit survives.
+#[cfg(any(feature = "i386", feature = "v30"))]
+pub(super) fn from_ah(flags: u8, ah: u8) -> u8 {
+    let mut state = flags & V;
+    for (mask, bit) in [(0x80, S), (0x40, Z), (4, P), (1, C)] {
+        if ah & mask != 0 {
+            state |= bit;
+        }
+    }
+    state
+}
+
 pub(super) fn arithmetic(mask: u32, a: u32, b: u32, subtract: bool, carry: bool) -> ResultBits {
     let (x, y) = (a & mask, b & mask);
     let k = u32::from(carry);

@@ -699,3 +699,117 @@ fn unsigned_comparison_cannot_be_both_equal_and_below() {
         })
     ));
 }
+
+#[test]
+fn scalar_and_string_entries_share_explicit_zero_and_carry() {
+    // JBE +1 / NOP / NOP. No comparison supplied these flags.
+    for (z, c) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+        let base = analyze(&[0x76, 1, 0x90, 0x90], &[(Flag(Zero), z), (Flag(Carry), c)]);
+        let scalar = base.guarded();
+        let take = z != 0 || c != 0;
+        assert_eq!(scalar.branch_taken(0), Some(take));
+        scalar
+            .certificate()
+            .check(&base, &Policy::default())
+            .unwrap();
+        let strings = base.with_strings(Some(Forward)).unwrap();
+        assert_eq!(strings.branch_taken(0), Some(take));
+        let cert = strings.certificate();
+        assert_eq!(cert.states[0][0].zero, Some(z != 0));
+        assert_eq!(cert.states[0][0].carry, Some(c != 0));
+        cert.check(strings.ordinary(), Some(Forward), &Policy::default())
+            .unwrap();
+        let other = analyze(
+            &[0x76, 1, 0x90, 0x90],
+            &[(Flag(Zero), 1 - z), (Flag(Carry), c)],
+        );
+        assert!(
+            cert.check(&other, Some(Forward), &Policy::default())
+                .is_err()
+        );
+    }
+    for flag in [
+        Zero,
+        Carry,
+        v30::Flag::Parity,
+        v30::Flag::Sign,
+        v30::Flag::Overflow,
+    ] {
+        let l = Flag(flag);
+        assert!(
+            RegisterAnalysis::<V30>::analyze_with_inputs(
+                &code(&[0x90]),
+                at(0),
+                std::slice::from_ref(&l),
+                &[(l.clone(), 2)]
+            )
+            .is_err()
+        );
+    }
+}
+
+#[test]
+fn zero_count_repeat_preserves_its_caller_condition() {
+    // REPE CMPSB / JZ +2 / MOV [DI],AL / NOP. Only the string graph
+    // discharges the repeats. The scalar API cannot grant one iteration.
+    let raw = [0xf3, 0xa6, 0x74, 2, 0x88, 5, 0x90];
+    for zero in [0, 1] {
+        let base = analyze(&raw, &[(Word(W::CX), 0), (Flag(Zero), zero)]);
+        assert!(base.guarded().verify_memory(&Policy::default()).is_err());
+        let strings = base.with_strings(Some(Forward)).unwrap();
+        assert_eq!(strings.branch_taken(1), Some(zero == 1));
+        assert_eq!(strings.verify_memory(&Policy::default()).is_ok(), zero == 1);
+        assert_eq!(
+            strings
+                .certificate()
+                .check(strings.ordinary(), Some(Forward), &Policy::default())
+                .is_ok(),
+            zero == 1
+        );
+    }
+}
+
+#[test]
+fn arithmetic_preserves_sibling_bytes_and_loop_counter_views() {
+    // STC / ADC AH,0 / INC AL / LOOP +1 / NOP / NOP.
+    let base = analyze(
+        &[0xf9, 0x80, 0xd4, 0, 0xfe, 0xc0, 0xe2, 1, 0x90, 0x90],
+        &[(Word(W::AX), 0xff7f), (Word(W::CX), 0x0100)],
+    );
+    let g = base.guarded();
+    assert_eq!(g.values_after(1, &Word(W::AX)), Some(vec![0x007f]));
+    assert_eq!(g.values_after(2, &Word(W::AX)), Some(vec![0x0080]));
+    assert_eq!(g.assignments_before(3), Some(1 << 11)); // S, CY and V.
+    assert_eq!(g.branch_taken(3), Some(true));
+    for (location, n) in [(Word(W::CX), 0xff), (Byte(B::CL), 0xff), (Byte(B::CH), 0)] {
+        assert_eq!(g.values_after(3, &location), Some(vec![n]));
+    }
+    g.certificate().check(&base, &Policy::default()).unwrap();
+}
+
+#[test]
+fn native_segment_end_store_keeps_both_offset_pieces_when_guarded() {
+    // MOV [BX],AX via ModR/M. Native word wrap differs from a carry
+    // through A19. The second byte is at DS:0, not (DS+1000h):0.
+    let base = RegisterAnalysis::<V30>::analyze_with_inputs(
+        &code(&[0x7a, 2, 0x89, 7, 0x90]),
+        at(0),
+        &[Word(W::BX), Seg(DS)],
+        &[(Word(W::BX), 0xffff), (Seg(DS), 0x2000)],
+    )
+    .unwrap();
+    let g = base.guarded();
+    let mut parts = [span(0x2ffff, 1), span(0x30000, 1)];
+    let ok = |writable: &[ByteSpan]| {
+        let policy = Policy {
+            writable,
+            ..Policy::default()
+        };
+        let result = g.verify_memory(&policy).is_ok();
+        assert_eq!(g.certificate().check(&base, &policy).is_ok(), result);
+        result
+    };
+    assert!(!ok(&parts));
+    parts[1] = span(0x20000, 1);
+    assert!(ok(&parts));
+}

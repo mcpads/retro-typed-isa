@@ -15,7 +15,7 @@ use crate::{MAX_ALTERNATIVES, RegisterAnalysis, Tracked, Value, memory::MemoryPr
 use std::{collections::VecDeque, hash::Hash};
 use typed_isa_core::{DirectControlKind, LocatedPoint};
 
-#[cfg(feature = "i386")]
+#[cfg(any(feature = "i386", feature = "v30"))]
 mod alu;
 #[cfg(feature = "arm7tdmi")]
 mod arm;
@@ -23,6 +23,8 @@ mod certificate;
 mod edge;
 #[cfg(feature = "i386")]
 mod i386;
+#[cfg(feature = "v30")]
+mod v30;
 use edge::Edge;
 pub(crate) mod memory;
 mod scratch;
@@ -41,6 +43,7 @@ mod powerpc;
 #[cfg(feature = "sm83")]
 mod sm83;
 #[cfg(any(
+    feature = "v30",
     feature = "i386",
     feature = "powerpc-gekko-750cl",
     feature = "huc6280",
