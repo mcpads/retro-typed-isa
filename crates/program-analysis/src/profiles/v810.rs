@@ -5,8 +5,8 @@ use crate::{RegisterProfile, RegisterValue};
 use ::v810::{
     Condition, ImmediateOperation as Imm, Instruction as I,
     Location::{self, Register as Reg},
-    LogicalImmediateOperation as Logic, Register as R, RegisterOperation as Op, ShiftOperation,
-    V810,
+    LogicalImmediateOperation as Logic, PswField, Register as R, RegisterOperation as Op,
+    ShiftOperation, V810,
 };
 use RegisterValue::{Constant, Unknown, UnsignedRange};
 
@@ -81,7 +81,18 @@ impl RegisterProfile for V810 {
     const RETAIN_INSTRUCTIONS: bool = true;
 
     fn tracks(location: &Location) -> bool {
-        matches!(location, Reg(_))
+        matches!(
+            location,
+            Reg(_)
+                | Location::Psw(
+                    PswField::Sign | PswField::Zero | PswField::Carry | PswField::Overflow
+                )
+        )
+    }
+
+    fn accepts_input(_: &u32, location: &Location, n: u32) -> bool {
+        Self::entry_base(location)
+            || (matches!(location, Location::Psw(_)) && Self::tracks(location) && n <= 1)
     }
 
     fn initial(location: &Location) -> Option<u32> {

@@ -48,6 +48,7 @@ mod string_paths;
 mod thumb_evidence;
 mod tlcs_operands;
 mod transfers;
+mod v810_guards;
 mod v810_operands;
 mod wide_branches;
 
@@ -111,6 +112,7 @@ fn main() {
     wide_branches::compare(&mut rows);
     i386_guards::compare(&mut rows);
     nec_guards::compare(&mut rows);
+    v810_guards::compare(&mut rows);
     rows.finish("analysis");
 }
 

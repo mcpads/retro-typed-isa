@@ -13,7 +13,7 @@ and coverage. A graph index is distinct from the original input index.
 | Query | Result |
 | --- | --- |
 | `reachable(i)` | A possible arrival. A skipped ARM instruction still has an arrival. Invalid indices return false. |
-| `flags_before(i)` | Possible assignments as a bit mask. Bit number is T for SH or 8N + 4Z + 2C + V for ARM, Thumb, MOS, HuC6280 and MC68000. Z80 uses S and P/V for N and V. SM83 uses 4Z + 2C. All MIPS profiles use bit 0 for the single integer state. [PowerPC](powerpc.md#branch-conditions) uses the CR0 nibble. Zero means unreachable. None means an invalid index. |
+| `flags_before(i)` | Possible assignments as a bit mask. Bit number is T for SH or 8N + 4Z + 2C + V for ARM, Thumb, MOS, HuC6280 and MC68000. [V810](v810.md#conditional-paths) uses S and OV for N and V. Z80 uses S and P/V for N and V. SM83 uses 4Z + 2C. All MIPS profiles use bit 0 for the single integer state. [PowerPC](powerpc.md#branch-conditions) uses the CR0 nibble. Zero means unreachable. None means an invalid index. |
 | `assignments_before(i)` | Complete 32-bit mask. [80386](i386.md#conditional-paths), V30 and V30MZ use `16*PF + 8*SF + 4*ZF + 2*CF + OF`. For profiles with separate parity, `flags_before(i)` combines both parity choices. |
 | `executes(i)` | Whether all arrivals execute or all skip. None for mixed, unreachable or invalid inputs. |
 | `branch_taken(i)` | Shared direction of a supported conditional direct branch. Includes conditional MIPS links. None for disagreement, a slot or a missing decision. |

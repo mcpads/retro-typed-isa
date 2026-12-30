@@ -58,7 +58,7 @@ pub(super) fn arithmetic(mask: u32, a: u32, b: u32, subtract: bool, carry: bool)
     // Overflow is a sign change relative to x when the two operands
     // have opposite signs on subtraction or like signs on addition.
     let sign = mask ^ (mask >> 1);
-    if ((x ^ y) & sign != 0) == subtract && (value ^ x) & sign != 0 {
+    if ((x ^ y) & sign != 0) == subtract && (result.value ^ x) & sign != 0 {
         result.flags |= V;
     }
     result

@@ -462,3 +462,105 @@ fn search_covers_the_possible_last_word_in_either_direction() {
     let zero = analyze(&[I::BitString(Bit::SearchZeroDown)], &[(28, 0)]);
     assert!(accesses(&zero, 0).is_empty());
 }
+
+#[test]
+fn setf_and_branch_keep_the_same_condition_when_the_entry_is_unknown() {
+    // SETF Z,r3 then BZ skips the store. Only the zero result of SETF
+    // can feed the address on the fallthrough.
+    let gpr = Gpr(reg(3));
+    let base = analyze(
+        &[
+            encoded(0x4872, 0),
+            encoded(0x8406, 0),
+            memory(StoreByte, 3, 8, 1),
+            I::Nop,
+        ],
+        &[],
+    );
+    let policy = Policy {
+        writable: &[span(8, 1)],
+        ..Default::default()
+    };
+    assert!(base.verify_memory(&policy).is_err());
+    let g = base.guarded();
+    let store = (0..4)
+        .find(|&i| base.graph().input_index(i) == Some(2))
+        .unwrap();
+    assert_eq!(g.branch_taken(1), None);
+    assert_eq!(g.values_before(1, &gpr), Some(vec![0, 1]));
+    assert_eq!(g.values_before(store, &gpr), Some(vec![0]));
+    g.verify_memory(&policy).unwrap();
+    let mut cert = g.certificate();
+    cert.check(&base, &policy).unwrap();
+    cert.states[store].clear();
+    assert!(cert.check(&base, &policy).is_err());
+}
+
+#[test]
+fn psw_seeds_limit_entry_and_a_whole_unknown_psw_write_reopens_it() {
+    use v810::{Location::Psw, PswField::Zero};
+    let z = Psw(Zero);
+    let code = [
+        (0, I::Nop),
+        (2, encoded(0x7045, 0)),
+        (4, encoded(0x8406, 0)),
+        (6, memory(StoreByte, 0, 8, 1)),
+        (10, I::Nop),
+    ];
+    let seed = |n| RegisterAnalysis::<V810>::analyze_with_inputs(&code, 0, &[z], &[(z, n)]);
+    assert!(matches!(seed(2), Err(AnalysisError::Input(0))));
+    let base = seed(1).unwrap();
+    let g = base.guarded();
+    assert_eq!(g.flags_before(0), Some(0xf0f0));
+    assert_eq!(g.values_before(1, &z), Some(vec![1]));
+    assert_eq!(g.flags_before(2), Some(u16::MAX));
+    assert_eq!(g.branch_taken(2), None);
+    assert!(g.verify_memory(&Policy::default()).is_err());
+    let mut cert = g.certificate();
+    cert.check(&base, &ALL).unwrap();
+    cert.states[0][0].values[0] = Some(vec![0]);
+    assert!(cert.check(&base, &ALL).is_err());
+}
+
+#[test]
+fn shift_zero_clears_carry_even_when_the_word_is_unknown() {
+    use v810::ShiftOperation;
+    for op in [
+        I::ShiftImmediate {
+            operation: ShiftOperation::RightArithmetic,
+            amount: 0,
+            destination: reg(1),
+        },
+        I::Register {
+            operation: Op::ShiftLeft,
+            source: reg(2),
+            destination: reg(1),
+        },
+        I::Register {
+            operation: Op::ShiftRight,
+            source: R::ZERO,
+            destination: reg(1),
+        },
+    ] {
+        let base = analyze(&[op, I::Nop], &[(2, 32)]);
+        assert_eq!(base.guarded().flags_before(1).unwrap() & 0xeeee, 0);
+    }
+    // Register low five bits select one shift. CY is the last bit out.
+    let base = analyze(&[encoded(0x1022, 0), I::Nop], &[(1, 0x8000_0000), (2, 33)]);
+    let g = base.guarded();
+    assert_eq!(g.flags_before(1), Some(1 << 6));
+    assert_eq!(g.values_before(1, &Gpr(reg(1))), Some(vec![0]));
+}
+
+#[test]
+fn logical_immediate_keeps_carry_and_clears_overflow_and_high_bits() {
+    // LDSR r1,PSW sets all four bits. ANDI 0xffff,r2,r3 never produces
+    // a negative result and does not depend on the incoming sign.
+    let code = [encoded(0x7025, 0), encoded(0xb462, 0xffff), I::Nop];
+    let partial = analyze(&code, &[(1, 15)]);
+    assert_eq!(partial.guarded().flags_before(2), Some((1 << 2) | (1 << 6)));
+    for (x, flags) in [(0x8000_0000, 6), (u32::MAX, 2)] {
+        let base = analyze(&code, &[(1, 15), (2, x)]);
+        assert_eq!(base.guarded().flags_before(2), Some(1 << flags));
+    }
+}

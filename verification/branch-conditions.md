@@ -113,3 +113,20 @@ Temporary faults changed the signed less-or-equal test, the tested count,
 the written count, JCXZ, and the second bus span. The receiver rejected
 each. Reversing the model's count change or dropping a byte from the
 permission test broke Lean checks.
+
+## V810
+
+[NEC U10082E, Tables 5-9 and 5-10](https://files.virtual-boy.com/download/978644/u10082ej1v0um00.pdf#page=59)
+supply the Bcond and SETF selectors. The [model](lean/Proofs/V810Guards.lean)
+proves the ten comparison predicates against 32-bit integer order, maps the
+PSW bits and proves that bit 4 of SETF is ignored.
+[896 observations](lean/AnalysisInputs/V810Guards.lean) use 16 PSW inputs
+and twelve CMP pairs across all 32 immediate fields. The
+[receiver](compare/analysis/v810_guards.rs) checks SETF, reachability,
+the branch when conditional and a word store with three or four bytes
+granted. [Symbolic checks](../crates/program-analysis/src/guarded/v810/proofs.rs)
+use PSW bit positions, widened subtraction and an extra shift bit.
+
+Temporary changes to PSW layout, LE, CMP order, immediate extension, SETF
+and store width failed the comparison. Changing the model's carry source,
+retaining the ignored bit or omitting the final byte broke theorems.

@@ -167,7 +167,8 @@ check_kani() (
                     --harness memory::i386::proofs:: --harness memory::powerpc::proofs:: \
                     --harness memory::r5900::proofs:: --harness memory::tlcs900h::proofs:: \
                     --harness memory::v810::proofs:: --harness memory::vr4300::proofs:: \
-                    --harness guarded::i386::proofs:: --harness guarded::powerpc::proofs:: --harness guarded::mips::wide_proofs::
+                    --harness guarded::i386::proofs:: --harness guarded::powerpc::proofs:: --harness guarded::mips::wide_proofs:: \
+                    --harness guarded::v810::proofs::
                 ;;
             hooks)
                 "${run[@]}" --manifest-path "$manifest" -p checked-replacement -p checked-trampoline --harness proofs::

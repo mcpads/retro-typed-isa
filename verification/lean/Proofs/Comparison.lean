@@ -41,6 +41,12 @@ def row (z borrow lt : Bool) : List Bool :=
 def packed (p n z c v : Bool) : Nat :=
   16*p.toNat + 8*n.toNat + 4*z.toNat + 2*c.toNat + v.toNat
 
+-- Four-bit assignment used by the V810 and TLCS-900/H guards.
+def status (h a b : Int) : Nat :=
+  let diff := difference h a b
+  packed false (decide (signed h diff < 0)) (decide (diff = 0))
+    (decide (a < b)) (overflow h (signed h a - signed h b))
+
 def rows (r : List Bool) := [r, r, r, r, r, r.take 4, r.take 4]
 
 def selectors (p n z borrow v : Bool) : List (List Bool) :=

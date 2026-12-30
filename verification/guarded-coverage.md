@@ -12,7 +12,8 @@
 | Gekko and PowerPC 750CL | [CR0 assignments, other CR bits and CTR](../reference/analysis/powerpc.md#branch-conditions). Linked and indirect exits remain opaque. |
 | VR4300 FR=0 and FR=1, R5900 | [Doubleword integer predicates](branch-conditions.md#vr4300-and-r5900) and delayed links. Both coprocessor outcomes remain possible. |
 | 80386 Code16 and Code32 | [Jcc, SETcc and count branches](../reference/analysis/i386.md#conditional-paths). Supply the current segment caches for linear operands and images. |
-| V810 and TLCS-900/H | [Register views, memory and images](operand-profiles.md). No generic `guarded()` for these profiles. |
+| V810 | [PSW and Bcond](../reference/analysis/v810.md#conditional-paths), both forms of SETF, and memory grants on the selected paths. |
+| TLCS-900/H | [Register views, memory and images](operand-profiles.md). No generic `guarded()` for this profile. |
 
 Z80 and W65C816 also support [whole repeats with control flags](guarded-repeats.md).
 Each proof and comparison covers its specified observations only.
