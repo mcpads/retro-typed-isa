@@ -57,7 +57,8 @@ pub enum Boundary {
 pub struct FloatingStorage {
     /// Byte offset in the profile-selected physical FPU register file.
     pub byte_offset: u16,
-    /// Referenced byte count.
+    /// Referenced byte count. Writes include all bytes made undefined
+    /// by the instruction, even when the input has fewer bits.
     pub byte_len: u8,
 }
 
@@ -648,7 +649,11 @@ fn instruction_accesses(
             read_gpr(accesses, source);
             write(
                 accesses,
-                Location::Floating(fpr(status_fr, destination, if doubleword { 8 } else { 4 })),
+                Location::Floating(fgr_write(
+                    status_fr,
+                    destination,
+                    if doubleword { 8 } else { 4 },
+                )),
                 AccessOccurrence::Always,
             );
         }
@@ -758,7 +763,7 @@ fn instruction_accesses(
         } => {
             let width = floating_width(format);
             read_fprs(accesses, status_fr, [(left, width), (right, width)]);
-            write_fpr(accesses, status_fr, destination, width);
+            write_fpr(accesses, status_fr, destination);
             floating_arithmetic_state(accesses, true);
         }
         FloatingUnary {
@@ -769,40 +774,29 @@ fn instruction_accesses(
         } => {
             let width = floating_width(format);
             read_fpr(accesses, status_fr, source, width);
-            write_fpr(accesses, status_fr, destination, width);
+            write_fpr(accesses, status_fr, destination);
             if matches!(operation, crate::FloatingUnaryOperation::SquareRoot) {
                 floating_arithmetic_state(accesses, true);
             }
         }
         FloatingRoundToInteger {
-            destination_format,
             source_format,
             destination,
             source,
             ..
         } => {
             read_fpr(accesses, status_fr, source, floating_width(source_format));
-            write_fpr(
-                accesses,
-                status_fr,
-                destination,
-                fixed_width(destination_format),
-            );
+            write_fpr(accesses, status_fr, destination);
             floating_arithmetic_state(accesses, false);
         }
         FloatingConvert {
-            destination_format,
             source_format,
             destination,
             source,
+            ..
         } => {
             read_fpr(accesses, status_fr, source, numeric_width(source_format));
-            write_fpr(
-                accesses,
-                status_fr,
-                destination,
-                numeric_width(destination_format),
-            );
+            write_fpr(accesses, status_fr, destination);
             floating_arithmetic_state(accesses, true);
         }
         FloatingCompare {
@@ -967,9 +961,11 @@ fn coprocessor_memory(
     };
     let memory = Location::Memory(access);
     let register = match register {
-        CoprocessorMemoryRegister::FloatingPoint(register) => {
-            Location::Floating(fpr(status_fr, register, width))
-        }
+        CoprocessorMemoryRegister::FloatingPoint(register) => Location::Floating(if load {
+            fgr_write(status_fr, register, width)
+        } else {
+            fpr(status_fr, register, width)
+        }),
         CoprocessorMemoryRegister::Coprocessor2(register) => Location::Coprocessor2(register),
     };
     if load {
@@ -1171,15 +1167,31 @@ fn read_fpr(
     );
 }
 
+// LWC1 and MTC1 replace one entire FGR, including undefined high
+// bits in FR=1. A word transfer in FR=0 leaves its mate untouched.
+// NEC U10504EJ7V0UM00 pp. 593, 596.
+fn fgr_write(status_fr: StatusFr, register: FloatingRegister, width: u8) -> FloatingStorage {
+    fpr(
+        status_fr,
+        register,
+        match status_fr {
+            StatusFr::Zero => width,
+            StatusFr::One => 8,
+        },
+    )
+}
+
+// StoreFPR replaces the *logical* 64-bit register in both modes.
+// A single/word result makes the upper half undefined, including
+// the odd FGR of a pair in FR=0 (NEC pp. 557–558).
 fn write_fpr(
     accesses: &mut Vec<LocationAccess<Location>>,
     status_fr: StatusFr,
     register: FloatingRegister,
-    width: u8,
 ) {
     write(
         accesses,
-        Location::Floating(fpr(status_fr, register, width)),
+        Location::Floating(fpr(status_fr, register, 8)),
         AccessOccurrence::Always,
     );
 }

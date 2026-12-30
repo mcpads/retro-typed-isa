@@ -198,6 +198,17 @@ With FR=0, `MFC1`, `MTC1`, `LWC1` and `SWC1` can select either 32-bit half
 of a pair. Doubleword transfers must select the even FGR in the pair.
 All computational instructions, including single-precision arithmetic,
 require even FPRs.
+
+A write covers every byte whose old value is lost. A word from
+[`LWC1`](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=593)
+or [`MTC1`](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=596)
+replaces one 4-byte FGR in FR=0 and one 8-byte FGR in FR=1, leaving its
+upper half undefined in FR=1. A word read from an FGR and the memory side
+of a word transfer still cover four bytes. Computational `StoreFPR` writes
+eight bytes in both modes. A single or word result leaves the other half
+undefined, including the odd partner in FR=0
+([NEC pp. 557–558](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=557)).
+
 For example, the [profile test](../../crates/vr4300/tests/profile_census.rs) accepts
 `0x44010800` ([MFC1](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=594)
 from FGR 1) with FR=0. It accepts `0x46041040`

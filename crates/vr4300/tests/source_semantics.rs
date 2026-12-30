@@ -289,3 +289,81 @@ fn sequence_isolates_annulled_slots_and_status_writes() {
         Destination::Internal(4)
     );
 }
+
+// NEC U10504EJ7V0UM00 pp. 557–558, 593–596, 607. A result whose
+// upper bits become undefined also destroys the old value of those bits.
+fn floating_ranges(word: u32, fr: vr4300::StatusFr, kind: AccessKind) -> Vec<(u16, u8)> {
+    let i = vr4300::decode_word(word, ADDRESS, fr).unwrap();
+    let at = AnalysisPoint::new(ADDRESS);
+    let effects = match fr {
+        vr4300::StatusFr::Zero => Vr4300Fr0::semantics(&i, &at),
+        vr4300::StatusFr::One => Vr4300Fr1::semantics(&i, &at),
+    }
+    .unwrap();
+    effects
+        .location_accesses
+        .into_iter()
+        .filter(|access| access.kind == kind)
+        .filter_map(|access| match access.location {
+            Location::Floating(storage) => Some((storage.byte_offset, storage.byte_len)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn nec_transfer_words_invalidate_only_the_selected_fgr() {
+    use vr4300::StatusFr::{One, Zero};
+    // LWC1 and MTC1 to FGR 3 in both modes.
+    for word in [0xc483_0004, 0x4484_1800] {
+        assert_eq!(floating_ranges(word, Zero, AccessKind::Write), [(12, 4)]);
+        assert_eq!(floating_ranges(word, One, AccessKind::Write), [(24, 8)]);
+    }
+    // SWC1 and MFC1 consume only the low half even when FR=1.
+    for word in [0xe483_0004, 0x4404_1800] {
+        assert_eq!(floating_ranges(word, Zero, AccessKind::Read), [(12, 4)]);
+        assert_eq!(floating_ranges(word, One, AccessKind::Read), [(24, 4)]);
+    }
+    let at = AnalysisPoint::new(ADDRESS);
+    for word in [0xc483_0004, 0xe483_0004] {
+        let i = vr4300::decode_word(word, ADDRESS, One).unwrap();
+        let memory: Vec<_> = Vr4300Fr1::semantics(&i, &at)
+            .unwrap()
+            .location_accesses
+            .into_iter()
+            .filter_map(|a| match a.location {
+                Location::Memory(mem) => Some(mem.width),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(memory, [MemoryWidth::Known(4)]);
+    }
+}
+
+#[test]
+fn nec_store_fpr_invalidates_the_pair_even_for_a_single_result() {
+    use vr4300::StatusFr::{One, Zero};
+    // ADD.S, MOV.S, TRUNC.W.S, CVT.S.D, CVT.W.D to FPR 2.
+    for word in [
+        0x4606_2080,
+        0x4600_2086,
+        0x4600_208d,
+        0x4620_20a0,
+        0x4620_20a4,
+    ] {
+        assert_eq!(floating_ranges(word, Zero, AccessKind::Write), [(8, 8)]);
+        assert_eq!(floating_ranges(word, One, AccessKind::Write), [(16, 8)]);
+    }
+    assert_eq!(
+        floating_ranges(0x4600_2086, Zero, AccessKind::Read),
+        [(16, 4)]
+    );
+    assert_eq!(
+        floating_ranges(0x4600_2086, One, AccessKind::Read),
+        [(32, 4)]
+    );
+    assert_eq!(
+        floating_ranges(0x4620_20a0, Zero, AccessKind::Read),
+        [(16, 8)]
+    );
+}
