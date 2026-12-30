@@ -69,6 +69,8 @@ pub mod dispatch;
 pub mod frames;
 #[cfg(any(
     feature = "powerpc-gekko-750cl",
+    feature = "vr4300",
+    feature = "r5900",
     feature = "allegrex",
     feature = "arm7tdmi",
     feature = "psx-r3000a",
@@ -262,6 +264,8 @@ impl Overlap {
 // The caller keeps disjoint locations unchanged and owns conditional execution.
 #[cfg(any(
     feature = "powerpc-gekko-750cl",
+    feature = "vr4300",
+    feature = "r5900",
     feature = "allegrex",
     feature = "arm7tdmi",
     feature = "psx-r3000a",

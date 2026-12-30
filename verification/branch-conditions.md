@@ -28,3 +28,33 @@ last-byte denial. It also checks the solver's certificate and the prepared
 image. [Three symbolic checks](../crates/program-analysis/src/guarded/powerpc/proofs.rs)
 cover missing BO inputs, the CR truth tables with aliased sources and
 the signed and unsigned immediate comparisons.
+
+## VR4300 and R5900
+
+[NEC Chapter 16](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=388)
+and [EE Core pp. 30–45](https://docs.alexrp.com/mips/ee_insns.pdf#page=30)
+specify ordinary and likely branches and links. The
+[model](lean/Proofs/WideBranches.lean) treats each unknown half of a
+doubleword as an independent variable. For distinct sources it proves
+each admitted decision has concrete witnesses and conversely. Signed
+order uses attainable extrema, equality uses a common completion.
+A VR word embeds injectively and retains its signed value. The store
+policy holds exactly when all possible paths have their required grants.
+
+The [352 cases](lean/AnalysisInputs/WideBranches.lean) use 16 encodings,
+six input pairs per VR profile and ten EE pairs. The
+[receiver](compare/analysis/wide_branches.rs) checks direction, slot and
+continuation reachability, link, and four permissions for two consecutive
+stores. An external linked arm ends after the slot. Each policy goes
+through the solver, a supplied certificate and a prepared image.
+[Symbolic checks](../crates/program-analysis/src/guarded/mips/wide_proofs.rs)
+use 64-bit masks, biased signed order and the full VR extension.
+For MOVZ and MOVN (EE pp. 87–88), a fourth check hides arbitrary halves
+of three concrete registers. It verifies the production word selector
+for every alias pattern, including r0. The [placed tests](../crates/program-analysis/tests/r5900.rs)
+exercise decoding and both destination words separately.
+
+In isolated controls the model rejected low-only equality and a changed
+slot rule. The receiver caught an inclusive VR BGTZ, low-only EE equality,
+a sign read from bit 31, a PC+4 link and execution of an annulled slot.
+Restoring the sources recovered all 352 matches.

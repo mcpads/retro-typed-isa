@@ -471,3 +471,102 @@ fn system_effects_are_explicit_and_mapping_changes_block_fixed_windows() {
         );
     }
 }
+
+// BEQL a0,zero,+1 targets the very PC reached on an annulled miss.
+// Every path reaches pc+8, but an alias of code may be written only on a hit.
+#[test]
+fn likely_slot_alias_at_a_shared_destination() {
+    let body = code(PC, &[0x5080_0001, 0xad00_0000, 0]); // SW zero,0(t0)
+    let policy = Policy {
+        writable: &[span(0x2000, 4)],
+        ..Policy::default()
+    };
+    let image = Image::<Fr0>::new(&body).prepare().unwrap();
+    let mapped = image
+        .map_storage(
+            &[
+                StorageWindow {
+                    logical: span(PC as u32, 12),
+                    space: 0,
+                    offset: 0,
+                },
+                StorageWindow {
+                    logical: span(0x2000, 4),
+                    space: 0,
+                    offset: 4,
+                },
+            ],
+            &policy,
+        )
+        .unwrap();
+    for value in [None, Some(0), Some(1)] {
+        let mut inputs = vec![(TEMP, 0x2000)];
+        if let Some(n) = value {
+            inputs.push((BASE, n));
+        }
+        let entry = ImageEntry {
+            point: At::new(PC),
+            locations: &[BASE, TEMP],
+            inputs: &inputs,
+        };
+        let a = image
+            .verify_guarded(entry.point, entry.locations, &inputs, &policy)
+            .unwrap();
+        let g = a.guarded();
+        let node = |input| {
+            (0..3)
+                .find(|&i| a.graph().input_index(i) == Some(input))
+                .unwrap()
+        };
+        let safe = value == Some(1);
+        assert_eq!(g.branch_taken(node(0)), value.map(|n| n == 0));
+        assert_eq!(g.reachable(node(1)), !safe);
+        assert!(g.reachable(node(2)));
+        assert_eq!(
+            mapped
+                .verify_guarded(entry.point, entry.locations, &inputs)
+                .is_ok(),
+            safe
+        );
+        assert_eq!(
+            mapped.check_certificate(&entry, &g.certificate()).is_ok(),
+            safe
+        );
+    }
+}
+
+#[test]
+fn owner_is_sampled_before_the_slot_and_cannot_be_relabelled() {
+    // BLTZ a0,+2 / ORI a0,zero,1. The slot overwrites the source.
+    let a = analyze(&[0x0480_0002, 0x3404_0001, 0, 0], &[(BASE, 0x8000_0000)]);
+    let g = a.guarded();
+    let node = |input| {
+        (0..4)
+            .find(|&i| a.graph().input_index(i) == Some(input))
+            .unwrap()
+    };
+    assert!(!g.reachable(node(2)));
+    assert_eq!(g.values_before(node(3), &BASE), Some(vec![1]));
+    let mut cert = g.certificate();
+    cert.check(&a, &Policy::default()).unwrap();
+    assert_eq!(cert.states[node(1)][0].pending, Some(true));
+    cert.states[node(1)][0].pending = Some(false);
+    assert!(cert.check(&a, &Policy::default()).is_err());
+}
+
+#[test]
+fn an_unknown_coprocessor_bit_cannot_annul_a_possible_store() {
+    // BC1TL +2. Integer bindings supply no evidence about the FPU.
+    let a = analyze(
+        &[0x4503_0002, 0xad00_0000, 0, 0],
+        &[(TEMP, 0x2000), (BASE, 1)],
+    );
+    let g = a.guarded();
+    assert_eq!(g.branch_taken(0), None);
+    let policy = Policy {
+        writable: &[span(0x2004, 4)],
+        ..Policy::default()
+    };
+    assert!(g.verify_memory(&policy).is_err());
+    assert!(g.certificate().check(&a, &policy).is_err());
+}

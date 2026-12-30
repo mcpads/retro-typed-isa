@@ -7,7 +7,7 @@ use ::r5900::{
     Location as L, Operands as O, R5900,
 };
 
-fn lane(register: R, upper: bool) -> L {
+pub(crate) fn lane(register: R, upper: bool) -> L {
     L::General(GeneralStorage {
         register,
         byte_offset: if upper { 4 } else { 0 },
@@ -19,7 +19,7 @@ pub(crate) fn low(register: R) -> L {
     lane(register, false)
 }
 
-fn view(l: &L) -> Option<(R, bool)> {
+pub(crate) fn view(l: &L) -> Option<(R, bool)> {
     match *l {
         L::General(GeneralStorage {
             register,
@@ -31,6 +31,8 @@ fn view(l: &L) -> Option<(R, bool)> {
 }
 
 impl RegisterProfile for R5900 {
+    const RETAIN_INSTRUCTIONS: bool = true;
+
     fn tracks(l: &L) -> bool {
         view(l).is_some()
     }

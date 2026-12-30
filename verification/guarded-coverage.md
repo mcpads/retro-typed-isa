@@ -10,7 +10,8 @@
 | V30 and V30MZ | [Segmented memory](banked-memory.md) and a separate [string graph](segmented-strings.md) with DF, ZF, CF, CX and certificates. The generic `guarded()` interface is unavailable. |
 | HuC6280 | NZCV branch decisions and [correlated page checks](page-transfers.md#guarded-pages) for fetches, scalar operands and all five block transfers. |
 | Gekko and PowerPC 750CL | [CR0 assignments, other CR bits and CTR](../reference/analysis/powerpc.md#branch-conditions). Linked and indirect exits remain opaque. |
-| V810, TLCS-900/H, VR4300, R5900 and 80386 | [Register views, memory and images](operand-profiles.md). No generic `guarded()` for these profiles. |
+| VR4300 FR=0 and FR=1, R5900 | [Doubleword integer predicates](branch-conditions.md#vr4300-and-r5900) and delayed links. Both coprocessor outcomes remain possible. |
+| V810, TLCS-900/H and 80386 | [Register views, memory and images](operand-profiles.md). No generic `guarded()` for these profiles. |
 
 Z80 and W65C816 also support [whole repeats with control flags](guarded-repeats.md).
 Each proof and comparison covers its specified observations only.

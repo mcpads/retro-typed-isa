@@ -439,3 +439,54 @@ fn declared_kernel_views_protect_a_store_through_the_uncached_alias() {
         })
     ));
 }
+
+// EE pp. 87–88. MOVN/Z t0,a1,a0. A nonzero high half is sufficient,
+// but a zero low half alone proves neither outcome.
+#[test]
+fn conditional_moves_select_doublewords() {
+    let src = [gpr(R::A1, 0, 4), gpr(R::A1, 4, 4)];
+    let dst = [gpr(R::T0, 0, 4), gpr(R::T0, 4, 4)];
+    let locations = [LO, HI, src[0], src[1], dst[0], dst[1]];
+    for (input, zero) in [
+        (vec![(LO, 0)], None),
+        (vec![(HI, 1)], Some(false)),
+        (vec![(LO, 1)], Some(false)),
+        (vec![(LO, 0), (HI, 0)], Some(true)),
+    ] {
+        for (op, on_zero) in [(0x00a4_400b, false), (0x00a4_400a, true)] {
+            let mut seed = vec![(src[0], 11), (src[1], 12), (dst[0], 21), (dst[1], 22)];
+            seed.extend(&input);
+            let a = analyze(&[op], &locations, &seed);
+            let g = a.guarded();
+            for (i, l) in dst.iter().enumerate() {
+                let value = zero.map(|z| vec![(if z == on_zero { 11 } else { 21 }) + i as u32]);
+                assert_eq!(g.values_after(0, l), value);
+            }
+        }
+    }
+    // MOVZ t0,a0,a0. Only the zero completion can supply the source.
+    let a = analyze(&[0x0084_400a], &locations, &[(dst[0], 0), (dst[1], 1)]);
+    let g = a.guarded();
+    assert_eq!(g.values_after(0, &dst[0]), Some(vec![0]));
+    assert_eq!(g.values_after(0, &dst[1]), None);
+}
+
+#[test]
+fn equal_registers_and_zero_have_fixed_meanings() {
+    for (word, taken) in [
+        (0x1084_0002, true),
+        (0x5484_0002, false),
+        (0x0401_0002, true),
+        (0x1c00_0002, false),
+    ] {
+        let a = analyze(&[word, 0, 0, 0], &[], &[]);
+        assert_eq!(a.guarded().branch_taken(0), Some(taken));
+    }
+    for part in [gpr(R::ZERO, 0, 4), gpr(R::ZERO, 4, 4)] {
+        let a = analyze(&[0], &[part], &[]);
+        let mut cert = a.guarded().certificate();
+        cert.check(&a, &Policy::default()).unwrap();
+        cert.states[0][0].values[0] = Some(vec![0, 1]);
+        assert!(cert.check(&a, &Policy::default()).is_err());
+    }
+}

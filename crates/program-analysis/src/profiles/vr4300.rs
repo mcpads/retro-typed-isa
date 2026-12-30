@@ -117,6 +117,8 @@ fn result(ins: &I, pc: u64, read: impl Fn(&L) -> Option<u32>) -> Option<u32> {
 macro_rules! implement {
     ($cpu:ty) => {
         impl RegisterProfile for $cpu {
+            const RETAIN_INSTRUCTIONS: bool = true;
+
             fn tracks(location: &L) -> bool {
                 matches!(location, G(_))
             }

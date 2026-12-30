@@ -1,4 +1,4 @@
-//! IDT R30xx Appendix A and ALLEGREX integer branches. Predicates use
+//! R30xx, ALLEGREX, VR43xx and EE integer branches. Predicates use
 //! the incoming GPRs, before the link write or the slot. The graph owns
 //! the distinction between mandatory and taken-only slots.
 use super::Guard;
@@ -6,6 +6,7 @@ use typed_isa_core::ProfileSemantics;
 
 // Integer branches have no implicit status inputs. Zero is a constant
 // even when the caller omitted it from the tracked locations.
+#[cfg(any(feature = "allegrex", feature = "psx-r3000a", feature = "vr4300"))]
 fn registers<R: Eq, L>(
     zero: R,
     location: fn(R) -> L,
@@ -20,6 +21,7 @@ fn registers<R: Eq, L>(
     }
 }
 
+#[cfg(any(feature = "allegrex", feature = "psx-r3000a", feature = "vr4300"))]
 fn equal<R: Eq>(left: R, right: R, reg: impl Fn(R) -> Option<u32>) -> Option<bool> {
     Some(left == right || reg(left)? == reg(right)?)
 }
@@ -90,47 +92,66 @@ impl Guard for psx_r3000a::PsxR3000A {
     }
 }
 
+// A known VR4300 word represents a complete sign-extended GPR.
+// Equality and signed order relative to zero survive this embedding.
+#[cfg(any(feature = "allegrex", feature = "vr4300"))]
+macro_rules! word_branches {
+    ($isa:ident) => {
+        integer_state!($isa::Location::GeneralRegister);
+
+        fn register_branch(ins: &Self::Instruction) -> bool {
+            use $isa::Instruction::*;
+            matches!(ins, EqualityBranch { .. } | SignBranch { .. })
+        }
+
+        fn branch(
+            ins: &Self::Instruction,
+            _: u8,
+            read: impl Fn(&Self::Location) -> Option<u32>,
+        ) -> Option<bool> {
+            use $isa::{
+                EqualityCondition, GeneralRegister, Instruction, Location::GeneralRegister as G,
+                SignCondition::*,
+            };
+            let reg = registers(GeneralRegister::ZERO, G, read);
+            match *ins {
+                Instruction::EqualityBranch {
+                    condition,
+                    left,
+                    right,
+                    ..
+                } => Some(equal(left, right, reg)? == (condition == EqualityCondition::Equal)),
+                Instruction::SignBranch {
+                    condition, source, ..
+                } => {
+                    let value = reg(source)? as i32;
+                    Some(match condition {
+                        LessThanZero => value < 0,
+                        GreaterThanOrEqualZero => value >= 0,
+                        LessThanOrEqualZero => value <= 0,
+                        GreaterThanZero => value > 0,
+                    })
+                }
+                // Coprocessor condition bits are outside the integer domain.
+                _ => None,
+            }
+        }
+    };
+}
+
+#[cfg(feature = "vr4300")]
+impl Guard for vr4300::Vr4300Fr0 {
+    word_branches!(vr4300);
+}
+
+#[cfg(feature = "vr4300")]
+impl Guard for vr4300::Vr4300Fr1 {
+    word_branches!(vr4300);
+}
+
 #[cfg(feature = "allegrex")]
 impl Guard for allegrex::Allegrex {
-    integer_state!(allegrex::Location::GeneralRegister);
-
-    fn register_branch(ins: &Self::Instruction) -> bool {
-        use allegrex::Instruction::*;
-        matches!(ins, EqualityBranch { .. } | SignBranch { .. })
-    }
-
-    fn branch(
-        ins: &Self::Instruction,
-        _: u8,
-        read: impl Fn(&Self::Location) -> Option<u32>,
-    ) -> Option<bool> {
-        use allegrex::{
-            EqualityCondition, GeneralRegister, Instruction, Location::GeneralRegister as G,
-            SignCondition::*,
-        };
-        let reg = registers(GeneralRegister::ZERO, G, read);
-        match *ins {
-            Instruction::EqualityBranch {
-                condition,
-                left,
-                right,
-                ..
-            } => Some(equal(left, right, reg)? == (condition == EqualityCondition::Equal)),
-            Instruction::SignBranch {
-                condition, source, ..
-            } => {
-                let value = reg(source)? as i32;
-                Some(match condition {
-                    LessThanZero => value < 0,
-                    GreaterThanOrEqualZero => value >= 0,
-                    LessThanOrEqualZero => value <= 0,
-                    GreaterThanZero => value > 0,
-                })
-            }
-            // FPU and VFPU condition bits are outside the integer domain.
-            _ => None,
-        }
-    }
+    word_branches!(allegrex);
 
     fn written(
         ins: &Self::Instruction,
@@ -179,8 +200,14 @@ impl Guard for allegrex::Allegrex {
     }
 }
 
-#[cfg(kani)]
+#[cfg(feature = "r5900")]
+mod ee;
+
+#[cfg(all(kani, any(feature = "allegrex", feature = "psx-r3000a")))]
 mod proofs;
 
-#[cfg(test)]
+#[cfg(all(test, any(feature = "allegrex", feature = "psx-r3000a")))]
 mod tests;
+
+#[cfg(all(kani, any(feature = "vr4300", feature = "r5900")))]
+mod wide_proofs;

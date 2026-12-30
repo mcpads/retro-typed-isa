@@ -47,6 +47,7 @@ mod thumb_evidence;
 mod tlcs_operands;
 mod transfers;
 mod v810_operands;
+mod wide_branches;
 
 use program_analysis::MAX_ALTERNATIVES;
 
@@ -105,6 +106,7 @@ fn main() {
     i386_operands::compare(&mut rows);
     segment_image::compare(&mut rows);
     power_guards::compare(&mut rows);
+    wide_branches::compare(&mut rows);
     rows.finish("analysis");
 }
 
