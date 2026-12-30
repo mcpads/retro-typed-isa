@@ -25,6 +25,7 @@ pub(crate) mod arms;
 mod comparison;
 mod contract;
 mod cursor;
+mod dependencies;
 mod fields;
 mod graph;
 mod guard;
@@ -45,8 +46,12 @@ pub mod word_writes;
 mod words;
 
 pub use contract::Contract;
+pub use dependencies::StackUsage;
+/// A word-profile call with u32 site and target, including unannotated
+/// struct literals. Depth counts bytes live after the slot.
+pub type Call = dependencies::Call<u32>;
 pub use fields::{FieldRead, FieldUpdate};
-pub use graph::{Call, CallbackCall, Proof, StackUsage};
+pub use graph::{CallbackCall, Proof};
 #[cfg(feature = "allegrex")]
 pub use region::verify_allegrex_region;
 #[cfg(feature = "psx-r3000a")]

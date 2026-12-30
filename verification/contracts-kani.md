@@ -49,7 +49,7 @@ XORI, opaque resume and explicit summary checks.
   checks two nonempty u32 intervals with an arbitrary member. For PS1
   it checks two arbitrary words, a signed offset and an optional preserved
   register. Both return computations must see the pre-call state.
-- [Stack use](../crates/program-analysis/src/calls/graph/proofs.rs)
+- [Stack use](../crates/program-analysis/src/calls/dependencies/proofs.rs)
   checks one child at a depth within the parent's local allocation.
   Local usage cannot exceed the checked peak. Vary both openness flags.
   Overflow must fail without changing the parent.

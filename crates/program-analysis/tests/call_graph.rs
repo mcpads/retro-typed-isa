@@ -368,3 +368,15 @@ fn unsigned_load_and_comparison_bounds_require_ready_results_and_valid_widths() 
         Constant(1)
     ));
 }
+
+#[test]
+fn word_call_literals_keep_unsigned_addresses_without_type_annotations() {
+    // A generic address parameter on the word API would default these
+    // literals to i32 before the caller has compared the two addresses.
+    let edge = program_analysis::calls::Call {
+        site: 0x8000_0000,
+        target: 0x8000_0100,
+        depth: 8,
+    };
+    assert!(edge.site < edge.target);
+}
