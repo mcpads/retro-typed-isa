@@ -52,6 +52,7 @@ pub mod calls;
 pub mod calls {
     #[cfg(any(feature = "vr4300", feature = "r5900"))]
     mod dependencies;
+    mod installation;
     #[cfg(feature = "sm83")]
     pub mod sm83;
     #[cfg(any(feature = "vr4300", feature = "r5900"))]

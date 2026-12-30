@@ -2,6 +2,7 @@ use super::{
     Call, Error, StackUsage,
     dependencies::{self, Dependencies, Failure},
 };
+use crate::memory::{ImagePart, OutputError, image::output::Checker};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A guarded invocation whose possible implementations remain external.
@@ -19,12 +20,38 @@ pub struct CallbackCall {
 #[derive(Debug)]
 pub struct Proof {
     dependencies: Dependencies<u32>,
+    literals: BTreeMap<u32, [u8; 4]>,
     callbacks: BTreeMap<u32, Vec<CallbackCall>>,
     pub(super) layout: super::storage::Layout,
     pub(super) tracked: Option<super::word_writes::Inventory>,
 }
 
 impl Proof {
+    /// Compare the exact instructions, slots and immutable literal pool of
+    /// this function set with a snapshot. Map each byte independently.
+    /// Distinct bytes need distinct file positions, even across uncalled
+    /// definitions and unused words. Instruction indices run through the
+    /// supplied bodies in input order. A noncanonical typed alias fails
+    /// exact decoding, even if the underlying call policy accepts it.
+    ///
+    /// This does not check external bodies, mutable word contents, device
+    /// aliases, the validity of the mapping or changes during execution.
+    pub fn check_output(
+        &self,
+        output: &[u8],
+        offset: impl Fn(u32) -> Option<usize>,
+    ) -> Result<(), OutputError> {
+        let mut checker = Checker::new(output, offset);
+        self.dependencies.installed.check(&mut checker)?;
+        for (&start, word) in &self.literals {
+            // The pool was admitted as aligned, complete longwords.
+            for (address, &byte) in (start..=start + 3).zip(word) {
+                checker.byte(ImagePart::Literal(start), address, byte)?;
+            }
+        }
+        Ok(())
+    }
+
     /// A definition's stack usage. External and unknown entries have none.
     pub fn stack(&self, entry: u32) -> Option<StackUsage> {
         self.dependencies.stack(entry)
@@ -99,7 +126,12 @@ impl Graph {
         self.external.insert(entry);
     }
 
-    pub(super) fn finish<F, L>(self, layout: super::storage::Layout) -> Result<Proof, Error<F, L>> {
+    pub(super) fn finish<F, L>(
+        self,
+        layout: super::storage::Layout,
+        installed: super::installation::Inventory<u32>,
+        literals: BTreeMap<u32, [u8; 4]>,
+    ) -> Result<Proof, Error<F, L>> {
         let mut callbacks = BTreeMap::new();
         let mut bodies = BTreeMap::new();
         for (entry, mut body) in self.bodies {
@@ -107,13 +139,15 @@ impl Graph {
             callbacks.insert(entry, body.callbacks.into_values().collect());
             bodies.insert(entry, body.concrete);
         }
-        let dependencies =
-            Dependencies::finish(bodies, self.external).map_err(|error| match error {
+        let dependencies = Dependencies::finish(bodies, self.external, installed).map_err(
+            |error| match error {
                 Failure::Recursion => Error::Recursion,
                 Failure::Overflow(entry) => Error::Overflow(entry),
-            })?;
+            },
+        )?;
         Ok(Proof {
             dependencies,
+            literals,
             callbacks,
             layout,
             tracked: None,

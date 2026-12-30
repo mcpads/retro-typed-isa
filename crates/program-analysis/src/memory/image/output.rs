@@ -3,8 +3,11 @@ use super::{ImagePart, MemoryProfile, PreparedImage};
 use std::collections::HashMap;
 
 /// Failure to establish the exact bytes consumed by an analysis.
+///
+/// The address retains its original CPU width. Prepared images use the
+/// default `u32`. A function set can also use `u16` or `u64`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum OutputError {
+pub enum OutputError<A = u32> {
     /// No instructions were supplied.
     #[error("empty instruction inventory")]
     Empty,
@@ -14,7 +17,7 @@ pub enum OutputError {
         /// Original inventory item.
         part: ImagePart,
         /// Missing logical byte.
-        address: u32,
+        address: A,
     },
     /// The mapped byte is outside the supplied snapshot.
     #[error("{part} byte at {address:#010x} maps beyond the output at {offset:#x}")]
@@ -22,7 +25,7 @@ pub enum OutputError {
         /// Original inventory item.
         part: ImagePart,
         /// Logical byte.
-        address: u32,
+        address: A,
         /// Requested file position.
         offset: usize,
     },
@@ -30,9 +33,9 @@ pub enum OutputError {
     #[error("bytes {first:#010x} and {second:#010x} both map to output offset {offset:#x}")]
     Collision {
         /// Earlier logical byte in inventory order.
-        first: u32,
+        first: A,
         /// Current logical byte.
-        second: u32,
+        second: A,
         /// Shared file position.
         offset: usize,
     },
@@ -44,7 +47,7 @@ pub enum OutputError {
         /// Original inventory item.
         part: ImagePart,
         /// Logical byte.
-        address: u32,
+        address: A,
         /// Mapped file position.
         offset: usize,
         /// Encoded instruction byte or declared literal byte.
@@ -71,7 +74,7 @@ impl<S: MemoryProfile> PreparedImage<'_, S> {
         if self.code.is_empty() {
             return Err(OutputError::Empty);
         }
-        let mut seen = HashMap::new();
+        let mut checker = Checker::new(output, offset);
         let mut encodings = self.encoded.as_slice();
         for (i, &span) in self.spans.iter().enumerate() {
             let part = self.part(i);
@@ -84,28 +87,7 @@ impl<S: MemoryProfile> PreparedImage<'_, S> {
                 &self.pool[&span.first()]
             };
             for (address, &expected) in (span.first()..=span.last()).zip(bytes) {
-                let offset = offset(address).ok_or(OutputError::Unmapped { part, address })?;
-                let &actual = output.get(offset).ok_or(OutputError::Outside {
-                    part,
-                    address,
-                    offset,
-                })?;
-                if let Some(first) = seen.insert(offset, address) {
-                    return Err(OutputError::Collision {
-                        first,
-                        second: address,
-                        offset,
-                    });
-                }
-                if actual != expected {
-                    return Err(OutputError::Mismatch {
-                        part,
-                        address,
-                        offset,
-                        expected,
-                        actual,
-                    });
-                }
+                checker.byte(part, address, expected)?;
             }
             // Equality above establishes the installed bytes in CPU order,
             // even when neighboring addresses map to separate file ranges.
@@ -119,3 +101,73 @@ impl<S: MemoryProfile> PreparedImage<'_, S> {
         Ok(())
     }
 }
+
+// One instance spans the whole inventory, including separate definitions
+// and literal pools. Equal values never make a position reusable.
+pub(crate) struct Checker<'a, A, F> {
+    output: &'a [u8],
+    offset: F,
+    seen: HashMap<usize, A>,
+}
+
+impl<'a, A: Copy, F: Fn(A) -> Option<usize>> Checker<'a, A, F> {
+    pub(crate) fn new(output: &'a [u8], offset: F) -> Self {
+        Self {
+            output,
+            offset,
+            seen: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn byte(
+        &mut self,
+        part: ImagePart,
+        address: A,
+        expected: u8,
+    ) -> Result<(), OutputError<A>> {
+        compare(
+            self.output,
+            part,
+            address,
+            expected,
+            (self.offset)(address),
+            |offset| self.seen.insert(offset, address),
+        )
+    }
+}
+
+fn compare<A: Copy>(
+    output: &[u8],
+    part: ImagePart,
+    address: A,
+    expected: u8,
+    mapped: Option<usize>,
+    claim: impl FnOnce(usize) -> Option<A>,
+) -> Result<(), OutputError<A>> {
+    let offset = mapped.ok_or(OutputError::Unmapped { part, address })?;
+    let &actual = output.get(offset).ok_or(OutputError::Outside {
+        part,
+        address,
+        offset,
+    })?;
+    if let Some(first) = claim(offset) {
+        return Err(OutputError::Collision {
+            first,
+            second: address,
+            offset,
+        });
+    }
+    if actual != expected {
+        return Err(OutputError::Mismatch {
+            part,
+            address,
+            offset,
+            expected,
+            actual,
+        });
+    }
+    Ok(())
+}
+
+#[cfg(kani)]
+mod proofs;

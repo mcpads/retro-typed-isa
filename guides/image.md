@@ -34,6 +34,10 @@ a missing or out-of-range offset, a collision, a byte mismatch or an
 instruction that fails to decode exactly. Repeat [both output checks](../reference/analysis/image.md#installed-bytes)
 on the bytes you will actually distribute if another writer changes them.
 
+If a patch relies on a call or nested frame proof, also
+[check its own inventory](installed-calls.md) against this same snapshot.
+Two independently supplied bodies can have identical spans.
+
 ## Check storage aliases
 
 Supply a [storage map](../reference/analysis/image.md#storage-aliases) when

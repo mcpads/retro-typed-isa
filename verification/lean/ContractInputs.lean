@@ -14,3 +14,4 @@ import ContractInputs.M68kDispatch
 import ContractInputs.PsxCallPaths
 import ContractInputs.SuperHDispatch
 import ContractInputs.WideCalls
+import ContractInputs.Installation

@@ -5,6 +5,7 @@ mod call_storage;
 mod counted;
 mod cursor;
 mod image;
+mod installation;
 mod interfaces;
 mod m68k_dispatch;
 mod outputs;
@@ -38,5 +39,6 @@ fn main() {
     psx_call_paths::compare(&mut rows);
     superh_dispatch::compare(&mut rows);
     wide_calls::compare(&mut rows);
+    installation::compare(&mut rows);
     rows.finish("contract");
 }

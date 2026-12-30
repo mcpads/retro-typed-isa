@@ -29,6 +29,7 @@ mod dependencies;
 mod fields;
 mod graph;
 mod guard;
+mod installation;
 pub mod limits;
 mod memory;
 mod region;
@@ -724,7 +725,8 @@ fn verify_observed<S: Machine>(
         graph.add(entry, usage.into_inner());
     }
     let layout = storage::Layout::new(functions, &owners, S::WIDTH, &policy);
-    let mut graph = graph.finish(layout)?;
+    let installed = installation::Inventory::capture::<S>(functions.iter().filter_map(|f| f.code));
+    let mut graph = graph.finish(layout, installed, policy.literals)?;
     let observations = if let Some(log) = policy.observations {
         let log = log.into_inner();
         // Keep the scope, validated site owners and stores together even

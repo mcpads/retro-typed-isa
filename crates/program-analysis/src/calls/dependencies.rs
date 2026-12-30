@@ -51,6 +51,7 @@ impl StackUsage {
 /// Verified definitions, explicit assumptions and their direct dependencies.
 #[derive(Debug)]
 pub struct Dependencies<A> {
+    pub(super) installed: super::installation::Inventory<A>,
     stacks: BTreeMap<A, StackUsage>,
     calls: BTreeMap<A, Vec<Call<A>>>,
     external: BTreeSet<A>,
@@ -125,6 +126,7 @@ impl<A: Ord + Copy> Dependencies<A> {
     pub(super) fn finish(
         bodies: BTreeMap<A, Local<A>>,
         external: BTreeSet<A>,
+        installed: super::installation::Inventory<A>,
     ) -> Result<Self, Failure<A>> {
         let mut callers = BTreeMap::<_, Vec<_>>::new();
         let mut remaining = BTreeMap::new();
@@ -174,6 +176,7 @@ impl<A: Ord + Copy> Dependencies<A> {
             return Err(Failure::Recursion);
         }
         Ok(Self {
+            installed,
             stacks,
             calls,
             external,

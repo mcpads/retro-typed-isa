@@ -25,8 +25,9 @@ mod prefix;
 mod stores;
 mod word;
 
+use super::installation::{Encoding, Inventory};
 use crate::writes::{self, RequiredWrites};
-use ::sm83::{Instruction, MemoryAddress, Sm83, decode_bytes, encode_bytes};
+use ::sm83::{Instruction, MemoryAddress, Sm83};
 pub use arms::WriteArm;
 pub use counted::CopyLoop;
 pub use frame::{Frame, Origin};
@@ -71,12 +72,28 @@ pub struct Contract<'a> {
 /// The facts shared by all arrivals at a program point.
 #[derive(Debug)]
 pub struct Proof {
+    installed: Inventory<u16>,
     entry: u16,
     before: BTreeMap<u16, (Frame, Option<Instruction>)>,
     peak: u16,
 }
 
 impl Proof {
+    /// Compare the original instruction bytes in input order with a snapshot.
+    /// Use a separate mapping for each byte of the selected bank. File
+    /// positions must be distinct. External calls and synthetic continuation
+    /// markers are outside this check. Conditional returns retain their opcodes.
+    pub fn check_output(
+        &self,
+        output: &[u8],
+        offset: impl Fn(u16) -> Option<usize>,
+    ) -> Result<(), crate::memory::OutputError<u16>> {
+        self.installed
+            .check(&mut crate::memory::image::output::Checker::new(
+                output, offset,
+            ))
+    }
+
     /// State just before an instruction or at a declared continuation.
     /// At RET the return word is still present.
     pub fn before(&self, pc: u16) -> Option<&Frame> {
@@ -208,11 +225,9 @@ fn check(
         return Err(Declaration("invalid entry frame or protected return"));
     }
     let mut spans = BTreeMap::new();
+    let mut installed = Vec::with_capacity(code.len());
     for &(pc, op) in code {
-        let bytes = encode_bytes(&op).map_err(|_| Declaration("invalid instruction"))?;
-        if !decode_bytes(&bytes).is_ok_and(|d| d.instruction() == &op) {
-            return Err(Declaration("instruction changes on encoding"));
-        }
+        installed.push(Encoding::new::<Sm83>(pc, &op).map_err(Declaration)?);
         let end = pc
             .checked_add(op.encoded_len() as u16)
             .ok_or(Declaration("wrapping instruction"))?;
@@ -341,6 +356,7 @@ fn check(
         },
     )?;
     Ok(Proof {
+        installed: Inventory(Ok(installed)),
         entry,
         before: before.into_inner(),
         peak: peak.get() - contract.stack_bytes,

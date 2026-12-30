@@ -37,7 +37,8 @@ macro_rules! gprs {
 use gprs;
 
 pub(super) trait Machine:
-    RegisterProfile<
+    typed_isa_core::InlineEncode
+    + RegisterProfile<
         CodeLocation: Copy + Hash + Ord + Into<u64>,
         AnalysisPoint: LocatedPoint<CodeLocation = Self::CodeLocation>,
     >

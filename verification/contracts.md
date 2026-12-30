@@ -1,7 +1,7 @@
 # Checking register, call and write contracts
 
 Run `verification/check.sh contracts` from the repository root. It checks
-[the proofs](lean/Proofs.lean), then pipes [46,669 cases](lean/ContractCases.lean)
+[the proofs](lean/Proofs.lean), then pipes [47,005 cases](lean/ContractCases.lean)
 to the [Rust comparison](compare/contracts/main.rs). Rust independently
 enumerates the inputs in order. The [receiver](compare/rows.rs) checks
 the tag, arguments, result and end of input. Each row counts once even
@@ -14,6 +14,7 @@ when several profiles or input permutations are checked. See the
 | Exactly one store per path | [Outputs](lean/ContractInputs/Outputs.lean) | [Stores and calls](compare/contracts/outputs.rs) | 4,331 |
 | Call graph and interfaces | [Interfaces](lean/ContractInputs/Interfaces.lean) | [PS1 functions](compare/contracts/interfaces.rs) | 1,012 |
 | Dispatch | [Routes](lean/ContractInputs/Routes.lean) | [Code and tables](compare/contracts/routes.rs) | 6,525 |
+| [Installed functions](../guides/installed-calls.md) | [Installation](lean/ContractInputs/Installation.lean) | [SH-2 code and pool](compare/contracts/installation.rs) | 336 |
 | Final image | [Image](lean/ContractInputs/Image.lean) | [Apply and audit](compare/contracts/image.rs) | 10,842 |
 | [PS1 cursors](loops.md#ps1) | [Cursor](lean/ContractInputs/Cursor.lean) | [Loops and buffers](compare/contracts/cursor.rs) | 780 |
 | [SM83 counted loops](loops.md#sm83) | [Counted](lean/ContractInputs/Counted.lean) | [Fills and copies](compare/contracts/counted.rs) | 16,340 |
@@ -114,3 +115,21 @@ calling `apply`. Change each byte individually and vary the output length
 and original preconditions. Another 42 cases place a Z80 JP after a
 protected header, including a missing or shifted mapping for each byte.
 The model assumes the supplied mapping and original image are authoritative.
+
+## Installed functions
+
+[Installation.installed_iff](lean/Proofs/Installation.lean) proves the
+nonempty code requirement, exact values, distinct positions within each
+body, disjointness across bodies and separation from the literal pool.
+Two admitted graphs must agree at every shared byte of code under
+one mapping and snapshot, even if their function boundaries differ.
+The theorem assumes a fixed inventory and mapping. The Rust checks own
+profile selection, encoding, exact decoding and the inventory itself.
+
+Two SH-2 RTS/NOP bodies and an unused immutable word occupy 12 scrambled
+positions. For each logical byte, select any of the 12 positions, the
+first position beyond the file or no position, then keep or change the
+original byte. Exactly 12 of these 336 rows accept. Separate
+[call tests](../crates/program-analysis/tests/installed_calls.rs) and
+[frame tests](../crates/program-analysis/tests/installed_frames.rs)
+exercise actual graph construction, address widths and error details.

@@ -424,9 +424,27 @@ fn interworking_requires_the_original_caller_state() {
         )
         .unwrap()
     };
-    assert_eq!(
-        verify_calls(&[caller(), leaf(Arm)]).unwrap().peak(0),
-        Some(16)
+    let routines = [caller(), leaf(Arm)];
+    let costs = verify_calls(&routines).unwrap();
+    assert_eq!(costs.peak(0), Some(16));
+    let image = [
+        0x10, 0x40, 0x2d, 0xe9, 0xfd, 0x03, 0x00, 0xfa, 0x10, 0x80, 0xbd, 0xe8, 0x10, 0xb5, 0x10,
+        0xbd,
+    ];
+    let map = |pc: u32| match pc {
+        0x1000..=0x100b => Some((pc - 0x1000) as usize),
+        0x2000..=0x2003 => Some((pc - 0x2000 + 12) as usize),
+        _ => None,
+    };
+    costs.check_output(&image, map).unwrap();
+    let mut changed = image;
+    changed[15] = 0xb5;
+    assert!(
+        claims(16, 8)
+            .check(&routines)
+            .unwrap()
+            .check_output(&changed, map)
+            .is_err()
     );
     assert!(matches!(
         verify_calls(&[caller(), leaf(Thumb)]),

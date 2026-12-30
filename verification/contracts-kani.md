@@ -1,7 +1,7 @@
 # Symbolic checks of register and write contracts
 
 Run `verification/check.sh kani contracts` after [setup](README.md#run-the-checks).
-The command runs 42 harnesses in `program-analysis` with default profiles,
+The command runs 43 harnesses in `program-analysis` with default profiles,
 then three in `expected-write`. These checks exercise Rust implementation
 functions. The [Lean comparisons](contracts.md) cover separate end-to-end
 examples. Each bound below is part of the corresponding claim.
@@ -88,3 +88,11 @@ XORI, opaque resume and explicit summary checks.
   bounds, including reversed and empty bounds. Compare membership
   at an arbitrary byte. The map that orders and admits the ranges is
   exercised separately by the public image comparisons.
+
+## Installation
+
+The [call address check](../crates/program-analysis/src/calls/installation/proofs.rs)
+compares 16-, 32- and 64-bit instruction byte positions against one
+128-bit sum, including a carry beyond the largest VR4300 address.
+[The snapshot check](analysis-kani.md#snapshot-positions) covers the next
+step. Neither harness checks an entire hash map or graph.

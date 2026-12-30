@@ -9,12 +9,12 @@
 //! external effects. No device or ABI is inferred.
 use crate::{ByteSpan, bounds, memory::ImageAddress};
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     hash::Hash,
 };
 use typed_isa_core::{
-    ControlAction, ControlTarget, FlowGraph, LocatedPoint, PathAction, PathError, PathProfile,
-    PathStep, StaticSemantics,
+    ControlAction, ControlTarget, FlowGraph, InstructionBytes, LocatedPoint, PathAction, PathError,
+    PathProfile, PathStep, StaticSemantics,
 };
 mod nested;
 mod state;
@@ -149,11 +149,22 @@ trait Machine:
     fn address(at: &Self::CodeLocation, width: u32) -> Option<ByteSpan> {
         at.instruction_bytes(width)
     }
-    fn span(step: &PathStep<'_, Self>) -> Option<ByteSpan> {
+    fn span(
+        step: &PathStep<'_, Self>,
+        retain: Option<&OnceCell<Option<InstructionBytes>>>,
+    ) -> Option<ByteSpan> {
         let at = step.point.code_location();
-        let len = Self::profile(step.point)
-            .ok()?
-            .encoded_len(step.instruction, &at)?;
+        let profile = Self::profile(step.point).ok()?;
+        // A node has one propagated point, even on repeated worklist visits.
+        // Local verification needs only the length. A certificate also
+        // keeps the exact bytes in the mode established at this instruction.
+        let exact = retain.and_then(|slot| {
+            slot.get_or_init(|| profile.exact_bytes(step.instruction, &at))
+                .as_ref()
+        });
+        let len = exact
+            .map(InstructionBytes::len)
+            .or_else(|| profile.encoded_len(step.instruction, &at))?;
         Self::address(&at, u32::try_from(len.get()).ok()?)
     }
 }
@@ -166,7 +177,7 @@ fn verify<S: Machine>(
     entry: S::AnalysisPoint,
     contract: &Interface<'_, S>,
 ) -> Result<Proof, Error<S::SemanticError>> {
-    Ok(inspect::<S>(code, entry, contract)?.proof)
+    Ok(inspect::<S>(code, entry, contract, None)?.proof)
 }
 
 // Keep the bytes and architectural records from the actual checked
@@ -182,6 +193,7 @@ fn inspect<S: Machine>(
     code: &[(S::CodeLocation, S::Instruction)],
     entry: S::AnalysisPoint,
     contract: &Interface<'_, S>,
+    retain: Option<&[OnceCell<Option<InstructionBytes>>]>,
 ) -> Result<Checked, Error<S::SemanticError>> {
     let registers = S::domain(entry).ok_or(Error::Contract)?;
     let valid = |regs: &[S::Reg]| {
@@ -208,7 +220,8 @@ fn inspect<S: Machine>(
     let bytes = RefCell::new(vec![None; code.len()]);
     let check = |step: PathStep<'_, S>, s: &mut State<S::Reg>| {
         let i = step.index;
-        bytes.borrow_mut()[i] = Some(S::span(&step).ok_or(Violation::Placement)?);
+        bytes.borrow_mut()[i] =
+            Some(S::span(&step, retain.map(|cells| &cells[i])).ok_or(Violation::Placement)?);
         let flow = &step.semantics.control_flow;
         let action = match (S::effect(entry, contract.returns, &step, s)?, &flow.action) {
             (

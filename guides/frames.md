@@ -70,6 +70,9 @@ exchange of AF. List an RST site with its exact vector as the target.
 
 ## Bound nested calls
 
+Use [`check_output`](installed-calls.md) to compare one certified routine
+or the entire set behind a nested bound against the final file.
+
 Run [checked_nested](../crates/program-analysis/examples/checked_nested.rs)
 with `cargo run --locked -p program-analysis --example checked_nested`.
 

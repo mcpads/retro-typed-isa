@@ -1,9 +1,11 @@
 //! Select an existing compatible profile by the full propagated point.
-use crate::{ProfileSemanticsResult, StaticSemantics, TypedIsa};
+use crate::{InstructionBytes, ProfileSemanticsResult, StaticSemantics, TypedIsa};
 use std::num::NonZeroUsize;
 
 type Encoder<S> =
     fn(&<S as TypedIsa>::Instruction, &<S as TypedIsa>::CodeLocation) -> Option<NonZeroUsize>;
+type ExactEncoder<S> =
+    fn(&<S as TypedIsa>::Instruction, &<S as TypedIsa>::CodeLocation) -> Option<InstructionBytes>;
 type Resolve<S> = fn(
     &<S as TypedIsa>::Instruction,
     &<S as StaticSemantics>::AnalysisPoint,
@@ -15,6 +17,7 @@ type Resolve<S> = fn(
 pub struct PathProfile<S: StaticSemantics> {
     pub(super) resolve: Resolve<S>,
     encode: Encoder<S>,
+    exact: ExactEncoder<S>,
 }
 
 impl<S: StaticSemantics> PathProfile<S> {
@@ -35,8 +38,24 @@ impl<S: StaticSemantics> PathProfile<S> {
     {
         Self {
             resolve: T::semantics,
+            exact: |op, at| {
+                let bytes = T::encode_one(op, at).ok()?;
+                let decoded = T::decode_one(bytes.as_slice(), at).ok()?;
+                (decoded.instruction() == op && decoded.source() == &bytes).then_some(bytes)
+            },
             encode: |op, at| T::encode_one(op, at).ok().map(|bytes| bytes.len()),
         }
+    }
+
+    /// Encode at this location and require exact decoding under the same
+    /// selected profile. Returns `None` for aliases that decode to another
+    /// typed instruction, a different extent or invalid placement.
+    pub fn exact_bytes(
+        &self,
+        op: &S::Instruction,
+        at: &S::CodeLocation,
+    ) -> Option<InstructionBytes> {
+        (self.exact)(op, at)
     }
 
     /// Exact placed encoding length under the selected profile, or None

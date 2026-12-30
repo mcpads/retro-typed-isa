@@ -2,7 +2,9 @@
 //! occur far from a call. Every edge therefore retains its own depth.
 use super::{ByteSpan, Error, Interface, Machine, Proof, bounds, inspect};
 use super::{StackConvention, StackError, StackReservation};
-use crate::memory::StorageWindow;
+use crate::memory::{OutputError, StorageWindow};
+use code::Code;
+mod code;
 use std::collections::{HashMap, VecDeque};
 mod certificate;
 pub use certificate::{CallCertificate, CallCertificateError, StackClaim};
@@ -20,7 +22,7 @@ pub struct Routine<S: StaticSemantics, R, K = ()> {
     alignment: u32,
     limit: u32,
     stack: StackConvention,
-    spans: Vec<ByteSpan>,
+    code: Code,
     local: Proof,
     sites: Vec<Site<S::AnalysisPoint, R, K>>,
 }
@@ -34,6 +36,17 @@ struct Site<P, R, K> {
 }
 
 impl<S: StaticSemantics, R, K> Routine<S, R, K> {
+    /// Check this routine's fixed bytes, in original instruction order.
+    /// Map each byte separately using the same bus coordinates as
+    /// [StackBounds::verify_storage]. Call targets remain assumptions.
+    pub fn check_output(
+        &self,
+        output: &[u8],
+        offset: impl Fn(u32) -> Option<usize>,
+    ) -> Result<(), OutputError> {
+        self.code.check_output(output, offset)
+    }
+
     /// Single-body proof under the declared call assumptions.
     pub fn local(&self) -> &Proof {
         &self.local
@@ -51,7 +64,8 @@ where
     S: Machine,
     Family: StaticSemantics<AnalysisPoint = S::AnalysisPoint>,
 {
-    let checked = inspect::<S>(code, entry, contract)?;
+    let bytes = vec![std::cell::OnceCell::new(); code.len()];
+    let checked = inspect::<S>(code, entry, contract, Some(&bytes))?;
     let mut sites: Vec<_> = contract.calls.iter().zip(checked.records).collect();
     // The local proof reports calls by original instruction index,
     // independently of the order in which contracts were declared.
@@ -63,7 +77,7 @@ where
         alignment: contract.alignment,
         limit: checked.limit,
         stack: S::stack(entry, contract.returns),
-        spans: checked.spans,
+        code: Code::local(checked.spans, bytes),
         local: checked.proof,
         sites: sites
             .into_iter()
@@ -136,12 +150,30 @@ struct Cost {
 /// Maximum additional stack bytes for each supplied entry, excluding its
 /// incoming return record. Indices are stable under graph traversal.
 #[derive(Debug)]
-pub struct StackBounds(Vec<Cost>, Vec<ByteSpan>);
+pub struct StackBounds {
+    costs: Vec<Cost>,
+    code: Code,
+}
 
 impl StackBounds {
+    /// Check all certified routines against one snapshot, including
+    /// leaves outside the maximum-depth chain. Require distinct positions
+    /// across routines. Use bus addresses, including the bank on W65C816
+    /// and the 24-bit bus projection on MC68000.
+    ///
+    /// Both [verify_calls] and [CallCertificate::check] bind the original
+    /// certified routines. A proposal cannot supply instruction bytes.
+    pub fn check_output(
+        &self,
+        output: &[u8],
+        offset: impl Fn(u32) -> Option<usize>,
+    ) -> Result<(), OutputError> {
+        self.code.check_output(output, offset)
+    }
+
     /// Upper bound for all ordinary structural paths from this routine.
     pub fn peak(&self, routine: usize) -> Option<u32> {
-        Some(self.0.get(routine)?.peak)
+        Some(self.costs.get(routine)?.peak)
     }
 
     /// Place this entry's [peak](Self::peak) and incoming record in
@@ -163,13 +195,13 @@ impl StackBounds {
         windows: &[StorageWindow],
     ) -> Result<StackReservation, StackError> {
         let body = self
-            .0
+            .costs
             .get(routine)
             .ok_or(StackError::UnknownRoutine(routine))?;
         let reservation = body
             .stack
             .reserve(sp, body.peak, body.alignment, area, protected)?;
-        reservation.check_storage(windows, &self.1, protected)?;
+        reservation.check_storage(windows, &self.code.spans, protected)?;
         Ok(reservation)
     }
 
@@ -177,11 +209,11 @@ impl StackBounds {
     /// The last body contributes its local peak. An empty chain means
     /// the starting routine itself attains the maximum.
     pub fn chain(&self, routine: usize) -> Option<Vec<CallStep>> {
-        let mut cost = self.0.get(routine)?;
+        let mut cost = self.costs.get(routine)?;
         let mut path = Vec::new();
         while let Some(step) = cost.next {
             path.push(step);
-            cost = &self.0[step.callee];
+            cost = &self.costs[step.callee];
         }
         Some(path)
     }
@@ -222,11 +254,8 @@ where
     if routines.is_empty() {
         return Err(CallError::Empty);
     }
-    let bytes: Vec<_> = routines
-        .iter()
-        .flat_map(|r| r.spans.iter().copied())
-        .collect();
-    bounds::check_disjoint(&bytes)?;
+    let code = Code::linked(routines.iter().map(|r| &r.code));
+    bounds::check_disjoint(&code.spans)?;
     let entries: HashMap<_, _> = routines
         .iter()
         .enumerate()
@@ -299,7 +328,7 @@ where
     if pending.iter().any(|&n| n != 0) {
         return Err(CallError::Recursion);
     }
-    Ok(StackBounds(costs, bytes))
+    Ok(StackBounds { costs, code })
 }
 
 #[cfg(kani)]

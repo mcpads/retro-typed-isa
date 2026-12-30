@@ -35,7 +35,7 @@ mod guarded;
 mod segmented;
 #[cfg(feature = "i386")]
 pub use segmented::{MappedSegmentedImage, SegmentedImage};
-mod output;
+pub(crate) mod output;
 #[cfg(any(feature = "z80", feature = "w65c816"))]
 mod repeats;
 mod storage;

@@ -33,7 +33,7 @@ pub mod huc6280;
 mod hudson;
 #[cfg(feature = "i386")]
 pub mod i386;
-mod image;
+pub(crate) mod image;
 #[cfg(feature = "m68000")]
 pub mod m68000;
 mod policy;

@@ -50,7 +50,7 @@ impl StackBounds {
     pub fn certificate(&self) -> CallCertificate {
         CallCertificate {
             claims: self
-                .0
+                .costs
                 .iter()
                 .map(|c| StackClaim {
                     peak: c.peak,
@@ -88,12 +88,11 @@ impl CallCertificate {
             });
         }
         let mut entries = HashMap::new();
-        let mut bytes = Vec::new();
+        let code = super::Code::linked(routines.iter().map(|r| &r.code));
         for (i, body) in routines.iter().enumerate() {
             entries.insert(body.entry.code_location(), i);
-            bytes.extend_from_slice(&body.spans);
         }
-        bounds::check_disjoint(&bytes).map_err(CallError::Layout)?;
+        bounds::check_disjoint(&code.spans).map_err(CallError::Layout)?;
         let mut checked = Vec::with_capacity(routines.len());
         for (caller, body) in routines.iter().enumerate() {
             let proposed = self.claims[caller];
@@ -150,7 +149,10 @@ impl CallCertificate {
                 alignment: body.alignment,
             });
         }
-        Ok(StackBounds(checked, bytes))
+        Ok(StackBounds {
+            costs: checked,
+            code,
+        })
     }
 }
 

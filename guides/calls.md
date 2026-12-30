@@ -29,6 +29,10 @@ can still have an unknown bound on nested stack use. The store callback
 grants access outside the verified stack. Start with `|_| false` and
 allow only the writes you can show are separate from protected memory.
 
+Use [`proof.check_output`](installed-calls.md) on the final snapshot to
+check all definitions, slots and supplied immutable words. The PSX
+example changes a callee instruction without exceeding its return bound.
+
 ### VR4300 and R5900
 
 Enable `vr4300` or `r5900` and import `program_analysis::calls::wide`.

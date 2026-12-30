@@ -18,6 +18,11 @@ Other supplied definitions and unused assumptions cannot inflate this scope.
 See [VR4300 and R5900](wide-calls.md) for `calls::wide`. The word-oriented
 rules below apply to the PSX, Allegrex and SuperH interfaces.
 
+[Installation](../../guides/installed-calls.md) is a separate obligation
+on the original graph. It covers the entire input inventory, independent
+of a chosen entry or reachable subset. It does not establish external
+contracts or immutability during execution.
+
 ### Calling conventions and literal words
 
 The PSX and Allegrex conventions use R29 as SP, JAL or JALR linking R31 and JR through

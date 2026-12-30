@@ -83,3 +83,13 @@ The mixed-stride case exercises the floor sum and can take substantially
 longer than the other checks. It has its own CI group with the same-stride
 case. See the [general intersection proof](lean/Proofs/Shared.lean) and
 [whole-period shortcut](lean/Proofs/Search.lean) for the mathematical model.
+
+## Snapshot positions
+
+[The byte checker](../crates/program-analysis/src/memory/image/output/proofs.rs)
+uses two symbolic file cells, arbitrary prior claims, 64-bit addresses
+and any optional file position. Acceptance requires an unoccupied cell
+at that position holding the exact byte. The harness also checks which
+cell is claimed and that a collision retains both full addresses. The
+[Lean model](contracts.md#installed-functions) checks composition over
+arbitrary finite lists of bytes.

@@ -48,6 +48,12 @@ last body's local peak to the live depths and records along this chain.
 A call-free maximum has an empty chain. The caller supplies storage,
 mappings, entry alignment and isolation as above. This bound excludes
 asynchronous entry and the starting routine's incoming record.
+Use [`check_output`](../../guides/installed-calls.md) on `Routine` or
+`StackBounds` to check installation. The selected profile supplies both
+the location-dependent encoding and its exact decode. A solver result
+and a rechecked certificate both retain the locally certified code in
+input order, including routines outside the peak chain.
+
 See [the observation model](../../verification/nested-frames.md).
 
 ### Check a proposed bound

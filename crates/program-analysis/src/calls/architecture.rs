@@ -36,7 +36,8 @@ pub(crate) enum Address {
 }
 
 pub(crate) trait Machine:
-    RegisterProfile<
+    typed_isa_core::InlineEncode
+    + RegisterProfile<
         CodeLocation = u32,
         AnalysisPoint: typed_isa_core::LocatedPoint<CodeLocation = u32> + Copy,
         Location: Copy,

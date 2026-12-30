@@ -33,6 +33,23 @@ use std::{
 };
 use typed_isa_core::{IndirectCall, PathPolicy, PathRoutes};
 
+impl<A: Copy + Into<u64> + TryFrom<u64>> Proof<A> {
+    /// Compare every definition and delay slot, in the original input order,
+    /// with a fixed snapshot. Map each CPU byte independently, keeping all
+    /// address bits. File positions must be distinct across definitions.
+    /// Assumed external bodies and runtime stack contents remain unchecked.
+    pub fn check_output(
+        &self,
+        output: &[u8],
+        offset: impl Fn(A) -> Option<usize>,
+    ) -> Result<(), crate::memory::OutputError<A>> {
+        self.installed
+            .check(&mut crate::memory::image::output::Checker::new(
+                output, offset,
+            ))
+    }
+}
+
 /// Guarantee about bits 63..0 at every normal return.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Output<R> {
@@ -308,7 +325,9 @@ fn verify<S: Machine>(
         .map_err(|source: ReadyPathError<S, _>| Error::Path { entry, source })?;
         bodies.insert(entry, local.into_inner());
     }
-    Proof::finish(bodies, external).map_err(|error| match error {
+    let installed =
+        super::installation::Inventory::capture::<S>(functions.iter().filter_map(|f| f.code));
+    Proof::finish(bodies, external, installed).map_err(|error| match error {
         Failure::Overflow(entry) => Error::Overflow(entry),
         Failure::Recursion => Error::Recursion,
     })
