@@ -14,7 +14,8 @@ comparisons exercise the collections and graph traversal.
 
 ## Profiles
 
-The [17 profile harnesses](operand-profiles.md#symbolic-domains) use only
+The [17 operand harnesses](operand-profiles.md#symbolic-domains) and
+[branch checks](branch-conditions.md) use only
 `i386`, `powerpc-gekko-750cl`, `r5900`, `tlcs900h`, `v810` and `vr4300`.
 
 ## Analysis

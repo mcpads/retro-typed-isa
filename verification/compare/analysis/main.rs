@@ -30,6 +30,7 @@ mod page_image;
 mod page_map;
 mod page_transfers;
 mod paths;
+mod power_guards;
 mod power_operands;
 mod psx_delay;
 mod repeat_graph;
@@ -103,6 +104,7 @@ fn main() {
     power_operands::compare(&mut rows);
     i386_operands::compare(&mut rows);
     segment_image::compare(&mut rows);
+    power_guards::compare(&mut rows);
     rows.finish("analysis");
 }
 

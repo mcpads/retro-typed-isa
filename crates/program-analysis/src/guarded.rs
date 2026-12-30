@@ -29,9 +29,12 @@ pub use scratch::ScratchError;
 mod m68000;
 #[cfg(any(feature = "allegrex", feature = "psx-r3000a"))]
 mod mips;
+#[cfg(feature = "powerpc-gekko-750cl")]
+mod powerpc;
 #[cfg(feature = "sm83")]
 mod sm83;
 #[cfg(any(
+    feature = "powerpc-gekko-750cl",
     feature = "huc6280",
     feature = "rp2a03",
     feature = "w65c816",
@@ -140,6 +143,13 @@ impl Point {
     }
 }
 
+fn admits_entry<S: Guard>(base: &RegisterAnalysis<S>, flags: u8) -> bool {
+    base.locations.iter().zip(&base.entry).all(|(l, n)| {
+        n.zip(S::flag_value(flags, l))
+            .is_none_or(|(seed, bit)| seed == bit)
+    })
+}
+
 fn analyze<S: Guard>(base: &RegisterAnalysis<S>) -> GuardedAnalysis<'_, S>
 where
     S::AnalysisPoint: LocatedPoint<CodeLocation = S::CodeLocation>,
@@ -150,6 +160,11 @@ where
     let mut points: Vec<_> = items.iter().map(|_| Point::default()).collect();
     let mut work = VecDeque::new();
     for flags in assignments(S::ENTRY) {
+        // Only independent entry bindings restrict the initial key.
+        // A backedge may later arrive with a different assignment.
+        if !admits_entry(base, flags) {
+            continue;
+        }
         let values: Vec<_> = base
             .locations
             .iter()
@@ -293,6 +308,8 @@ where
     /// bit `T`. Z80 uses S and P/V in place of N and V. SM83 uses
     /// only Z and C in the same positions. PSX and Allegrex use bit zero
     /// for the single integer state, with no implied coprocessor flags.
+    /// Gekko and 750CL use CR0 in LT, GT, EQ, SO order (weights 8, 4, 2, 1).
+    /// Track other PowerPC condition bits explicitly with `ConditionBit`.
     /// An unreachable instruction has zero bits. An invalid index has none.
     pub fn flags_before(&self, index: usize) -> Option<u16> {
         Some(self.points.get(index)?.flags)

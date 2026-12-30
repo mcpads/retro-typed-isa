@@ -11,6 +11,7 @@ pub use certificates::{CertificateBatchError, ImageCertificate};
 mod completion;
 mod entries;
 #[cfg(any(
+    feature = "powerpc-gekko-750cl",
     feature = "allegrex",
     feature = "arm7tdmi",
     feature = "psx-r3000a",

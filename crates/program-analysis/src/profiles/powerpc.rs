@@ -53,6 +53,14 @@ fn update(i: &Instruction, out: L) -> Option<MemoryAddress> {
     (out == L::GeneralRegister(base)).then_some(address)
 }
 
+pub(crate) fn fits(l: &L, n: u32) -> bool {
+    match *l {
+        L::ConditionBit(_) => n <= 1,
+        BYTE_COUNT => n <= 127,
+        _ => true,
+    }
+}
+
 fn value(i: &Instruction, pc: u32, out: L, read: impl Fn(&L) -> Value) -> Value {
     use O::{
         GeneralRegister as R, SignedImmediate, SpecialPurposeRegister as S, UnsignedImmediate,
@@ -126,7 +134,7 @@ macro_rules! registers {
             fn tracks(l: &L) -> bool {
                 matches!(
                     *l,
-                    L::GeneralRegister(_) | L::QuantizationRegister(_) | BYTE_COUNT
+                    L::GeneralRegister(_) | L::QuantizationRegister(_) | L::ConditionBit(_) | BYTE_COUNT
                         | L::SpecialPurposeRegister(Spr::Xer | Spr::Link | Spr::Count)
                 )
             }
@@ -136,7 +144,7 @@ macro_rules! registers {
             }
 
             fn accepts_input(_: &AnalysisPoint, l: &L, v: u32) -> bool {
-                Self::tracks(l) && (*l != BYTE_COUNT || v <= 127)
+                Self::tracks(l) && fits(l, v)
             }
 
             fn constant(

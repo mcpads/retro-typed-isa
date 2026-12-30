@@ -35,6 +35,34 @@ bytes against writes.
   establish constants when the source is known and reserved bits are clear.
   The separate XER byte-count view can survive other XER field writes.
 
+## Branch conditions
+
+Call `analysis.guarded()` on a register analysis. The four bits of CR0
+are automatic, even with an empty location list. Assignment number
+`8*LT + 4*GT + 2*EQ + SO` uses the actual nibble. Individual bits of
+any field can be tracked or bound to 0 or 1 as
+`Location::ConditionBit(ConditionRegisterBit::new(bi).unwrap())`.
+BI is numbered from the left. For instance, EQ in CR6 is bit 26.
+Include the bit in the tracked locations for a test outside CR0.
+Entry constants constrain the first arrival only.
+
+- Track CTR for count tests. BC and BCLR decrement before testing when
+  requested, even on a condition miss. BCCTR never decrements. LK writes
+  the sequential address on either outcome. `branch_taken` reports the
+  decision without creating edges through indirect targets or calls.
+  They remain opaque exits. Check their continuations separately.
+- CMP, CMPL, CMPI and CMPLI copy SO from XER. Bind the whole XER for
+  a known SO. Comparisons to CR0 retain exactly one of LT, GT and EQ,
+  even with unknown operands. Other fields retain individual bits and
+  may lose correlations at joins.
+- The guarded analysis evaluates CR Boolean operations, MCRF, MTCRF,
+  MCRXR and selected record results (ANDI., ANDIS., ADDIC., ADD, SUBF,
+  AND, OR and XOR with recording). Unknown writes forget affected bits.
+  An overflow-enabled record does not reuse an old SO as the new value.
+
+See [executable cases](../../crates/program-analysis/tests/power_guards.rs)
+and the [independent comparison](../../verification/branch-conditions.md#powerpc).
+
 ## Data operands
 
 The contract assumes successful, big-endian accesses to ordinary data storage.

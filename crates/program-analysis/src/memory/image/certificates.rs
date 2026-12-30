@@ -48,6 +48,7 @@ mod sealed {
 
     checker!(
         #[cfg(any(
+            feature = "powerpc-gekko-750cl",
             feature = "allegrex",
             feature = "arm7tdmi",
             feature = "psx-r3000a",

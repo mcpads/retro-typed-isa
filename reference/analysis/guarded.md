@@ -3,9 +3,8 @@
 [Register analysis](registers.md) · [Example](../../crates/program-analysis/examples/checked_guarded.rs) · [Proof scope](../../verification/guarded-paths.md)
 
 Call `analysis.guarded()` to derive facts on executing paths from an
-ordinary `RegisterAnalysis`. Supported profiles are ARM7TDMI and ARM946E-S
-in both ARM and Thumb states, SH-2, all four SH-4 PR/SZ profiles, RP2A03, all four
-W65C816 widths, HuC6280, MC68000, Z80, SM83, Allegrex and PSX R3000A.
+ordinary `RegisterAnalysis`. See the [profile table](../../verification/guarded-coverage.md)
+for supported processors and the boundaries of their checks.
 Keep the structural graph for inventory, opaque exits
 and coverage. A graph index is distinct from the original input index.
 
@@ -14,7 +13,7 @@ and coverage. A graph index is distinct from the original input index.
 | Query | Result |
 | --- | --- |
 | `reachable(i)` | A possible arrival. A skipped ARM instruction still has an arrival. Invalid indices return false. |
-| `flags_before(i)` | Possible assignments as a bit mask. Bit number is T for SH or 8N + 4Z + 2C + V for ARM, Thumb, MOS, HuC6280 and MC68000. Z80 uses S and P/V for N and V. SM83 uses 4Z + 2C. Allegrex and PSX use bit 0 for the single integer state. Zero means unreachable. None means an invalid index. |
+| `flags_before(i)` | Possible assignments as a bit mask. Bit number is T for SH or 8N + 4Z + 2C + V for ARM, Thumb, MOS, HuC6280 and MC68000. Z80 uses S and P/V for N and V. SM83 uses 4Z + 2C. Allegrex and PSX use bit 0 for the single integer state. [PowerPC](powerpc.md#branch-conditions) uses the CR0 nibble. Zero means unreachable. None means an invalid index. |
 | `executes(i)` | Whether all arrivals execute or all skip. None for mixed, unreachable or invalid inputs. |
 | `branch_taken(i)` | Shared direction of a supported conditional direct branch. Includes conditional MIPS links. None for disagreement, a slot or a missing decision. |
 | `values_before(i, &location)`, `values_after(i, &location)` | Sorted values for an explicitly tracked location. None if unavailable or beyond the finite limit. |

@@ -114,3 +114,4 @@ import Proofs.WidthRuns
 import Proofs.WordWrites
 import Proofs.Worklist
 import Proofs.WriteTrace
+import Proofs.PowerGuards

@@ -769,3 +769,7 @@ required-features = ["z80"]
 [[test]]
 name = "z80_memory"
 required-features = ["z80"]
+
+[[test]]
+name = "power_guards"
+required-features = ["powerpc-gekko-750cl"]

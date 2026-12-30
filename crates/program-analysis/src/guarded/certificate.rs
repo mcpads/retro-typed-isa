@@ -111,6 +111,9 @@ impl GuardedCertificate {
             }
         }
         for flags in assignments(S::ENTRY) {
+            if !super::admits_entry(base, flags) {
+                continue;
+            }
             let entry = self.states[0]
                 .iter()
                 .find(|s| s.flags == flags && s.pending.is_none())

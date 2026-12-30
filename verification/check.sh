@@ -166,7 +166,8 @@ check_kani() (
                     --features i386,powerpc-gekko-750cl,r5900,tlcs900h,v810,vr4300 \
                     --harness memory::i386::proofs:: --harness memory::powerpc::proofs:: \
                     --harness memory::r5900::proofs:: --harness memory::tlcs900h::proofs:: \
-                    --harness memory::v810::proofs:: --harness memory::vr4300::proofs::
+                    --harness memory::v810::proofs:: --harness memory::vr4300::proofs:: \
+                    --harness guarded::powerpc::proofs::
                 ;;
             hooks)
                 "${run[@]}" --manifest-path "$manifest" -p checked-replacement -p checked-trampoline --harness proofs::
