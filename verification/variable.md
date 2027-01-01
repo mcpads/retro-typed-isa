@@ -62,6 +62,14 @@ all fields at PC `FFFFFFH` and bit cases at four other PCs, including
 the return site of each CALL. [Kani](kani/variable/classic.rs) checks
 the typed transfers with arbitrary 24-bit PCs, targets and bank context.
 
+For the long forms, [the selector fixtures](identity/tlcs.rs) supply
+the target and wire bytes separately. The `tlcs_long_targets` harness
+uses an arbitrary 32-bit operand at PC zero. It requires `1B` for JP or
+`1D` for CALL followed by three little-endian bytes, even when the
+target fits in 16 bits. It checks both owned encoders, both borrowed
+encoders and the borrowed decoder. Above `FFFFFFH` the encoders must
+report the original out-of-range value without invoking a consumer.
+
 [Toshiba JR and JRL](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00121.pdf?did=7761&prodName=TMP95C061BDFG#page=5)
 use PC + 2 and PC + 3. [CALR](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=19)
 uses PC + 3 for both the relative base and the return site.

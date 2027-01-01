@@ -248,6 +248,51 @@ fn absolute_tlcs_jump() {
     absolute_tlcs(false);
 }
 
+// CPU900H-57, -85 and Appendix C. Absolute 24-bit addresses have a
+// different selector from the 16-bit forms, even for low destinations.
+#[kani::proof]
+#[kani::unwind(6)]
+fn tlcs_long_targets() {
+    use tlcs900h::{EncodeError, Instruction, MainInstruction, Tlcs900H};
+    use typed_isa_core::{InlineEncode, TypedIsa, UnplacedEncode};
+
+    let address: u32 = kani::any();
+    for (code, main) in [
+        (0x1b, MainInstruction::JumpDirect24(address)),
+        (0x1d, MainInstruction::CallDirect24(address)),
+    ] {
+        let op = Instruction::Main(main);
+        let raw = tlcs900h::encode_bytes(&op);
+        let placed = Tlcs900H::encode_one(&op, &0);
+        if address >= 1 << 24 {
+            let invalid = |err| matches!(err, EncodeError::ValueOutOfRange { bits: 24, value, .. } if value == address);
+            assert!(invalid(raw.unwrap_err()));
+            assert!(invalid(placed.unwrap_err()));
+            assert!(invalid(
+                Tlcs900H::with_unplaced(&op, |_| panic!("invalid operand")).unwrap_err()
+            ));
+            assert!(invalid(
+                Tlcs900H::with_encoded(&op, &0, |_| panic!("invalid operand")).unwrap_err()
+            ));
+        } else {
+            let wire = [
+                code,
+                address as u8,
+                (address / 256) as u8,
+                (address / 65536) as u8,
+            ];
+            assert!(raw.unwrap().as_slice() == wire);
+            assert!(placed.unwrap().as_slice() == wire);
+            assert!(Tlcs900H::with_unplaced(&op, |bytes| bytes == wire).unwrap());
+            assert!(Tlcs900H::with_encoded(&op, &0, |bytes| bytes == wire).unwrap());
+            assert!(
+                Tlcs900H::with_decoded(&wire, &0, |decoded, bytes| decoded == op && bytes == wire)
+                    .unwrap()
+            );
+        }
+    }
+}
+
 // Zilog UM008011 pp. 295–316. A, the low immediate and BC vary
 // independently. Model the B decrement as a full bus subtraction.
 #[kani::proof]

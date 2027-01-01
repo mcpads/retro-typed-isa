@@ -168,7 +168,14 @@ fn bit_and_condition_selectors() {
 #[test]
 fn main_selectors_and_immediate_order() {
     use tlcs900h::MainInstruction::*;
-    let main = |bytes: &[u8], op| check::<Tlcs900H>(0, bytes, I::Main(op));
+    use typed_isa_core::{InlineEncode, UnplacedEncode};
+    let main = |bytes: &[u8], op| {
+        let expected = I::Main(op);
+        assert_eq!(tlcs900h::encode_bytes(&expected).unwrap(), bytes);
+        Tlcs900H::with_unplaced(&expected, |b| assert_eq!(b, bytes)).unwrap();
+        Tlcs900H::with_encoded(&expected, &0, |b| assert_eq!(b, bytes)).unwrap();
+        check::<Tlcs900H>(0, bytes, expected);
+    };
     for (code, op) in [
         (0, Nop),
         (2, PushStatus),
