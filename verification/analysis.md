@@ -7,7 +7,7 @@ the inputs independently, checks the tag and all input and result fields,
 then requires end of input. Each line has the form
 `tag input ... | result ...`. Both the basic and analysis streams use
 the [documented limit of 256](../reference/analysis/registers.md#finite-alternatives)
-directly in [Lean](lean/Proofs/Choices.lean). The fixtures currently give 242,032 comparisons.
+directly in [Lean](lean/Proofs/Choices.lean). The fixtures currently give 242,040 comparisons.
 See [Kani domains](analysis-kani.md) for checks on symbolic Rust inputs.
 [Contract comparisons](contracts.md) extend this work to register joins,
 write obligations, function interfaces, dispatch and image resizing.
@@ -20,7 +20,7 @@ contents of a running machine.
 [Branch conditions](branch-conditions.md) add 4,512 comparisons of branch
 decisions and permitted memory accesses at their destinations.
 [Entry assignments](guarded-coverage.md#entry-assignments) add 31 unconstrained
-and 80 partially bound cases for the masks, solver and certificate checker.
+and 88 partially bound cases for the masks, solver and certificate checker.
 [Six opt-in CPU packages](operand-profiles.md) contribute 2,192 cases
 for register views, access order, permissions and image placement.
 [Guarded paths](guarded-paths.md) add 60 cases for conditional base

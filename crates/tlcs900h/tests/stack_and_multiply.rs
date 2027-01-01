@@ -201,7 +201,9 @@ fn mula_uses_two_word_pointers_and_the_encoded_long_accumulator() {
                 effect(word_at(3), Read, Always),
                 effect(destination, Read, Always),
                 effect(destination, Write, Always),
-                effect(Location::Flags, Write, Always),
+                effect(Location::SignFlag, Write, Always),
+                effect(Location::ZeroFlag, Write, Always),
+                effect(Location::ParityOverflowFlag, Write, Always),
             ],
         );
     }
@@ -259,8 +261,20 @@ fn call_and_ret_guard_the_stack_and_the_transfer_with_the_same_condition() {
                 effect(XSP, Write, when),
                 effect(stack(kind, 4), kind, when),
             ];
-            if cc != 8 {
-                expected.push(effect(Location::Flags, Read, Always));
+            // CPU900H-44. Each inverse condition uses the same inputs.
+            use Location::{CarryFlag as C, ParityOverflowFlag as V, SignFlag as S, ZeroFlag as Z};
+            let flags: &[Location] = match cc % 8 {
+                0 => &[],
+                1 => &[S, V],
+                2 => &[S, V, Z],
+                3 => &[C, Z],
+                4 => &[V],
+                5 => &[S],
+                6 => &[Z],
+                _ => &[C],
+            };
+            for &flag in flags {
+                expected.push(effect(flag, Read, Always));
             }
             check_effects(&facts, &expected);
         }

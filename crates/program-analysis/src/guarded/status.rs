@@ -16,6 +16,7 @@ use typed_isa_core::ProfileSemantics;
 
 #[cfg(any(
     feature = "m68000",
+    feature = "tlcs900h",
     feature = "z80",
     feature = "sm83",
     feature = "v810",

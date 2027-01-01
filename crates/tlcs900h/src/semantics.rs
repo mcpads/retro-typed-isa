@@ -125,8 +125,20 @@ pub enum Location {
     Register(RegisterLocation),
     /// Whole status register.
     Status,
-    /// Status flag set considered as one unit.
+    /// Active F byte, including all six live flags.
     Flags,
+    /// Alternate F' byte used by EX F,F'. Separate from SR.
+    AlternateFlags,
+    /// S, the sign flag.
+    SignFlag,
+    /// Z, the zero flag.
+    ZeroFlag,
+    /// H, the half-carry flag.
+    HalfCarryFlag,
+    /// V, shared between parity and overflow.
+    ParityOverflowFlag,
+    /// N, the add/subtract flag.
+    SubtractFlag,
     /// Carry flag addressed independently by carry instructions.
     CarryFlag,
     /// Byte view at a control-register selector.
@@ -141,6 +153,20 @@ pub enum Location {
     Memory(MemoryLocation),
 }
 
+impl Location {
+    /// True for one of the six independently addressable bits of F.
+    pub const fn is_flag_bit(self) -> bool {
+        matches!(
+            self,
+            Self::SignFlag
+                | Self::ZeroFlag
+                | Self::HalfCarryFlag
+                | Self::ParityOverflowFlag
+                | Self::SubtractFlag
+                | Self::CarryFlag
+        )
+    }
+}
 /// One symbolic TLCS-900/H memory access.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct MemoryLocation {
@@ -526,11 +552,16 @@ fn main_accesses(
             stack_read(accesses, 4);
             read_write_implicit(accesses, ImplicitState::StackPointer);
         }
-        ResetCarry | SetCarry => write(accesses, Location::CarryFlag, AccessOccurrence::Always),
-        ComplementCarry => read_write(accesses, Location::CarryFlag),
-        ZeroToCarry => {
-            read(accesses, Location::Flags, AccessOccurrence::Always);
-            write(accesses, Location::CarryFlag, AccessOccurrence::Always);
+        ResetCarry | SetCarry | ComplementCarry | ZeroToCarry => {
+            // CPU900H-163 and the flag diagram on p. 125 agree on H/N/C.
+            // CCF and ZCF give H an undefined value (a clobber).
+            use Location::{CarryFlag, HalfCarryFlag, SubtractFlag, ZeroFlag};
+            if instruction == ComplementCarry {
+                read(accesses, CarryFlag, AccessOccurrence::Always);
+            } else if instruction == ZeroToCarry {
+                read(accesses, ZeroFlag, AccessOccurrence::Always);
+            }
+            write_flags(accesses, &[HalfCarryFlag, SubtractFlag, CarryFlag]);
         }
         PushAccumulator => {
             read(accesses, accumulator(at), AccessOccurrence::Always);
@@ -540,7 +571,10 @@ fn main_accesses(
             stack_read(accesses, 1);
             write(accesses, accumulator(at), AccessOccurrence::Always);
         }
-        ExchangeFlags => read_write(accesses, Location::Flags),
+        ExchangeFlags => {
+            read_write(accesses, Location::Flags);
+            read_write(accesses, Location::AlternateFlags);
+        }
         PushFlags => {
             read(accesses, Location::Flags, AccessOccurrence::Always);
             stack_write(accesses, 1);
@@ -611,13 +645,33 @@ fn register_accesses(
             stack_read(accesses, operation.size.byte_len() as u8);
             write(accesses, target, AccessOccurrence::Always);
         }
-        Complement | Negate | DecimalAdjust => {
-            if matches!(operation.instruction, DecimalAdjust) {
-                // CPU900H-68. The correction depends on C, H and N.
-                read(accesses, Location::Flags, AccessOccurrence::Always);
-            }
+        Complement => {
+            read_write(accesses, target);
+            write_flags(accesses, &[Location::HalfCarryFlag, Location::SubtractFlag]);
+        }
+        Negate => {
             read_write(accesses, target);
             write(accesses, Location::Flags, AccessOccurrence::Always);
+        }
+        DecimalAdjust => {
+            // CPU900H-68/69. The correction depends on C, H and N. N survives.
+            use Location::{
+                CarryFlag, HalfCarryFlag, ParityOverflowFlag, SignFlag, SubtractFlag, ZeroFlag,
+            };
+            for input in [CarryFlag, HalfCarryFlag, SubtractFlag] {
+                read(accesses, input, AccessOccurrence::Always);
+            }
+            read_write(accesses, target);
+            write_flags(
+                accesses,
+                &[
+                    SignFlag,
+                    ZeroFlag,
+                    HalfCarryFlag,
+                    ParityOverflowFlag,
+                    CarryFlag,
+                ],
+            );
         }
         ExtendZero
         | ExtendSign
@@ -633,7 +687,7 @@ fn register_accesses(
         Increment(_) | Decrement(_) => {
             read_write(accesses, target);
             if operation.size == OperandSize::Byte {
-                write(accesses, Location::Flags, AccessOccurrence::Always);
+                write_flags(accesses, NON_CARRY);
             }
         }
         MultiplyImmediate { .. } | DivideImmediate { .. } => multiply_divide(
@@ -664,7 +718,11 @@ fn register_accesses(
         BitSearchForward | BitSearchBackward => {
             read(accesses, target, AccessOccurrence::Always);
             write(accesses, accumulator(at), AccessOccurrence::Always);
-            write(accesses, Location::Flags, AccessOccurrence::Always);
+            write(
+                accesses,
+                Location::ParityOverflowFlag,
+                AccessOccurrence::Always,
+            );
         }
         MultiplyAccumulate => {
             // CPU900H-110. The word prefix describes the two factors.
@@ -697,7 +755,14 @@ fn register_accesses(
                 accesses,
                 register_location(at, operation.register, OperandSize::Long),
             );
-            write(accesses, Location::Flags, AccessOccurrence::Always);
+            write_flags(
+                accesses,
+                &[
+                    Location::SignFlag,
+                    Location::ZeroFlag,
+                    Location::ParityOverflowFlag,
+                ],
+            );
         }
         // CPU900H-145. A known out-of-byte STCF leaves the register
         // untouched. An accumulator index can select either outcome.
@@ -837,7 +902,11 @@ fn multiply_divide(
     let result = register_location(at, pair, width);
     if divide {
         read_write(accesses, result);
-        write(accesses, Location::Flags, AccessOccurrence::Always);
+        write(
+            accesses,
+            Location::ParityOverflowFlag,
+            AccessOccurrence::Always,
+        );
     } else {
         read(
             accesses,
@@ -868,7 +937,7 @@ fn source_memory_accesses(
         RotateLeftDigit | RotateRightDigit => {
             read_write(accesses, memory);
             read_write(accesses, accumulator(at));
-            write(accesses, Location::Flags, AccessOccurrence::Always);
+            write_flags(accesses, NON_CARRY);
         }
         LoadIncrement
         | LoadIncrementRepeat
@@ -894,7 +963,6 @@ fn source_memory_accesses(
                 accesses,
                 current_location(at, CurrentRegister::from_index(1), OperandSize::Word),
             );
-            write(accesses, Location::Flags, AccessOccurrence::Always);
             if matches!(
                 operation.instruction,
                 CompareIncrement
@@ -902,6 +970,7 @@ fn source_memory_accesses(
                     | CompareDecrement
                     | CompareDecrementRepeat
             ) {
+                write_flags(accesses, NON_CARRY);
                 let accumulator = if operation.size == OperandSize::Byte {
                     accumulator(at)
                 } else {
@@ -909,6 +978,14 @@ fn source_memory_accesses(
                 };
                 read(accesses, accumulator, AccessOccurrence::Always);
             } else {
+                write_flags(
+                    accesses,
+                    &[
+                        Location::HalfCarryFlag,
+                        Location::ParityOverflowFlag,
+                        Location::SubtractFlag,
+                    ],
+                );
                 let destination = match source.index() {
                     3 => CurrentRegister::from_index(2), // XHL to XDE
                     5 => CurrentRegister::from_index(4), // XIY to XIX
@@ -973,7 +1050,7 @@ fn source_memory_accesses(
         }
         Increment(_) | Decrement(_) => {
             read_write(accesses, memory);
-            write(accesses, Location::Flags, AccessOccurrence::Always);
+            write_flags(accesses, NON_CARRY);
         }
         Shift(shift) => {
             shift_inputs(accesses, shift);
@@ -1240,8 +1317,19 @@ fn bit_operation(
             write(accesses, Location::CarryFlag, AccessOccurrence::Always);
         }
         BitOperation::StoreCarry => {
-            read(accesses, Location::CarryFlag, AccessOccurrence::Always);
-            read(accesses, target, AccessOccurrence::Always);
+            // CPU900H-145. On an out-of-byte selection no value is
+            // merged. The selector itself always consumes A, even in
+            // STCF A,A or when an extended operand also names A.
+            read(accesses, Location::CarryFlag, carry_store);
+            if carry_store == AccessOccurrence::Always
+                || !accesses.iter().any(|a| {
+                    a.kind == AccessKind::Read
+                        && a.occurrence == AccessOccurrence::Always
+                        && storage_relation(&a.location, &target) == StorageRelation::Same
+                })
+            {
+                read(accesses, target, carry_store);
+            }
             write(accesses, target, carry_store);
         }
         BitOperation::Reset | BitOperation::Set | BitOperation::Change => {
@@ -1252,14 +1340,56 @@ fn bit_operation(
             if operation == BitOperation::TestAndSet {
                 write(accesses, target, AccessOccurrence::Always);
             }
-            write(accesses, Location::Flags, AccessOccurrence::Always);
+            write_flags(accesses, NON_CARRY);
         }
     }
 }
 
+// CPU900H-159–166. Include undefined outputs in the clobber set,
+// but leave unchanged bits out unless they supply an input.
+const NON_CARRY: &[Location] = &[
+    Location::SignFlag,
+    Location::ZeroFlag,
+    Location::HalfCarryFlag,
+    Location::ParityOverflowFlag,
+    Location::SubtractFlag,
+];
+
+fn write_flags(accesses: &mut Vec<LocationAccess<Location>>, flags: &[Location]) {
+    for &flag in flags {
+        write(accesses, flag, AccessOccurrence::Always);
+    }
+}
+
 fn read_condition(accesses: &mut Vec<LocationAccess<Location>>, condition: Condition) {
-    if !matches!(condition, Condition::False | Condition::True) {
-        read(accesses, Location::Flags, AccessOccurrence::Always);
+    use Condition::*;
+    use Location::{CarryFlag, ParityOverflowFlag, SignFlag, ZeroFlag};
+    // The condition is evaluated first. Each input bit is distinct, so no
+    // scan through the already collected operands is needed here.
+    let mut input = |location| {
+        accesses.push(LocationAccess {
+            location,
+            kind: AccessKind::Read,
+            occurrence: AccessOccurrence::Always,
+        })
+    };
+    match condition {
+        False | True => {}
+        LessThan | GreaterOrEqual | LessOrEqual | GreaterThan => {
+            input(SignFlag);
+            input(ParityOverflowFlag);
+            if matches!(condition, LessOrEqual | GreaterThan) {
+                input(ZeroFlag);
+            }
+        }
+        UnsignedLessOrEqual | UnsignedGreaterThan => {
+            input(CarryFlag);
+            input(ZeroFlag);
+        }
+        ParityEvenOrOverflow | ParityOddOrNoOverflow => input(ParityOverflowFlag),
+        Minus | Plus => input(SignFlag),
+        Zero | NotZero => input(ZeroFlag),
+        Carry | NotCarry => input(CarryFlag),
     }
 }
 
@@ -1489,12 +1619,17 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
     }
     use ImplicitState::{InterruptMask, RegisterFilePointer};
     match (left, right) {
-        (Location::Status, Location::Flags | Location::CarryFlag)
-        | (Location::Flags | Location::CarryFlag, Location::Status)
+        (Location::Status | Location::Flags, bit) | (bit, Location::Status | Location::Flags)
+            if bit.is_flag_bit() =>
+        {
+            Overlapping
+        }
+        (Location::Status, Location::Flags)
+        | (Location::Flags, Location::Status)
         | (Location::Status, Location::Implicit(RegisterFilePointer | InterruptMask))
-        | (Location::Implicit(RegisterFilePointer | InterruptMask), Location::Status)
-        | (Location::Flags, Location::CarryFlag)
-        | (Location::CarryFlag, Location::Flags) => Overlapping,
+        | (Location::Implicit(RegisterFilePointer | InterruptMask), Location::Status) => {
+            Overlapping
+        }
         (Location::Memory(left), Location::Memory(right)) => memory_relation(*left, *right),
         _ => Disjoint,
     }

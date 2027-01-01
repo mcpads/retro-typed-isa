@@ -153,3 +153,37 @@ fn data_bus() {
     };
     assert_eq!(data_relation(x, n, y, m), expected);
 }
+
+// CPU900H §§3.2.3–4. Number the active status word from bit zero
+// and put the alternate byte outside it. Compare every pair by sets.
+#[kani::proof]
+#[kani::unwind(5)]
+fn flag_views() {
+    use Location::*;
+    use StorageRelation::*;
+    let views = [
+        (Status, 0xffffu32),
+        (Flags, 0xff),
+        (AlternateFlags, 0xff0000),
+        (SignFlag, 0x80),
+        (ZeroFlag, 0x40),
+        (HalfCarryFlag, 0x10),
+        (ParityOverflowFlag, 4),
+        (SubtractFlag, 2),
+        (CarryFlag, 1),
+    ];
+    let i: u8 = kani::any();
+    let j: u8 = kani::any();
+    kani::assume(i < 9 && j < 9);
+    let (a, m) = views[i as usize];
+    let (b, n) = views[j as usize];
+    let relation = if m == n {
+        Same
+    } else if m & n == 0 {
+        Disjoint
+    } else {
+        Overlapping
+    };
+    assert_eq!(storage_relation(&a, &b), relation);
+    assert_eq!(a.is_flag_bit(), m.is_power_of_two());
+}

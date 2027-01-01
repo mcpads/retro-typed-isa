@@ -155,17 +155,14 @@ pub(super) fn tlcs(cc: u8, expected: Expected) {
             NotZero => !Z,
             NotCarry => !C,
         };
-        // TLCS exposes F as a whole. A constant condition needs no F read.
-        let flags = reads(&facts.location_accesses, |loc| {
-            assert_eq!(*loc, Location::Flags);
-            1
+        let flags = reads(&facts.location_accesses, |loc| match loc {
+            Location::ParityOverflowFlag => 1,
+            Location::CarryFlag => 2,
+            Location::ZeroFlag => 4,
+            Location::SignFlag => 8,
+            other => panic!("unexpected TLCS-900/H input {other:?}"),
         });
-        assert_eq!(taken, expected.truth, "TLCS-900/H condition polarity");
-        assert_eq!(
-            flags,
-            u32::from(expected.inputs != 0),
-            "TLCS-900/H condition inputs"
-        );
+        expected.check("TLCS-900/H", taken, flags);
         if expected.truth == 0 {
             sequential(facts.control_flow, at(PC + 2))
         } else {

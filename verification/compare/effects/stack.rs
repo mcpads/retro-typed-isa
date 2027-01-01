@@ -25,6 +25,10 @@ fn tlcs(bytes: &[u8], bank: u8) -> Vec<u32> {
                 (2, 0)
             }
             L::Flags => (3, 0),
+            L::ParityOverflowFlag => (24, 0),
+            L::CarryFlag => (25, 0),
+            L::ZeroFlag => (26, 0),
+            L::SignFlag => (27, 0),
             L::Status => (4, 0),
             L::Register(RegisterLocation::Current {
                 bank: b,

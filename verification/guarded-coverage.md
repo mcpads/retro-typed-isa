@@ -66,12 +66,12 @@ checks that an input of 2 fails at construction for every listed field.
 
 | Profiles | Fields available to the fixture | Single-field cases | Two-field cases |
 | --- | --- | ---: | ---: |
-| TLCS-900/H | C | 2 | 0 |
+| TLCS-900/H | S, Z, C, P/V | 8 | 2 |
 | Gekko and 750CL | LT, GT, EQ, SO in CR0 | 16 | 4 |
 | V810 | S, Z, CY, OV | 8 | 2 |
 | 80386 Code16 and Code32, V30 and V30MZ | PF, SF, ZF, CF, OF | 40 | 8 |
 
-The 80 cases bind each field to 0 and 1 separately. The pairs bind the
+The 88 cases bind each field to 0 and 1 separately. The pairs bind the
 first and last listed fields to opposite values in both orders. These
 partial assignments apply to the initial arrival. A [loop test](../crates/program-analysis/tests/power_guards.rs)
 allows a backedge to bring a different value to that same point.
@@ -81,8 +81,8 @@ ignored a bound zero or dropped the last of two inputs. Reading Z for C
 on TLCS-900/H failed too. Skipping key 31 in the checker's bound entry
 loop let an incomplete proposal through and failed the missing-entry
 assertion. Reversing the pinned bits or halving their contribution in
-Lean broke the constraints theorem. Restoring the sources recovered all
-111 matches.
+Lean broke the constraints theorem. That run covered the earlier 111 cases. The current set has 119 cases
+including eight more TLCS-900/H assignments.
 
 ## Allegrex and a store in a taken-only slot
 

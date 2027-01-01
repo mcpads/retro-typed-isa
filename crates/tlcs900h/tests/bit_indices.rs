@@ -10,7 +10,7 @@ use tlcs900h::{
     RegisterInstruction as R, RegisterOperation, Tlcs900H, decode_bytes, encode_bytes,
 };
 use typed_isa_core::{
-    AccessKind::Write,
+    AccessKind::{Read, Write},
     AccessOccurrence::{Always, Conditional},
     ReferenceKind, StaticSemantics,
 };
@@ -108,6 +108,14 @@ fn accumulator_stcf_may_leave_a_byte_unchanged() {
         (&[0xf1, 0x10, 0x08, 0xa7], Always),
     ] {
         let (_, facts) = Tlcs900H::decode_with_semantics(raw, &AnalysisPoint::new(0)).unwrap();
+        for access in &facts.location_accesses {
+            if access.kind == Read
+                && (access.location == Location::CarryFlag
+                    || matches!(access.location, Location::Memory(_)))
+            {
+                assert_eq!(access.occurrence, expected, "{raw:02x?}");
+            }
+        }
         let writes: Vec<_> = facts
             .location_accesses
             .iter()
@@ -122,6 +130,32 @@ fn accumulator_stcf_may_leave_a_byte_unchanged() {
                     .iter()
                     .any(|r| r.kind == ReferenceKind::Write && r.occurrence == expected)
             );
+        }
+    }
+}
+
+#[test]
+fn stcf_to_a_always_uses_the_selector_but_not_always_the_carry() {
+    for at in [
+        AnalysisPoint::new(0),
+        AnalysisPoint::with_current_bank(0, 2),
+    ] {
+        for raw in [&[0xc9, 0x2c][..], &[0xc7, 0xe0, 0x2c]] {
+            let (_, f) = Tlcs900H::decode_with_semantics(raw, &at).unwrap();
+            let mut reads = f.location_accesses.iter().filter(|a| a.kind == Read);
+            let a = reads.find(|a| a.location != Location::CarryFlag).unwrap();
+            assert_eq!(a.occurrence, Always);
+            let data = f
+                .location_accesses
+                .iter()
+                .find(|a| a.kind == Write)
+                .unwrap();
+            assert_eq!(data.occurrence, Conditional);
+            assert_eq!(
+                Tlcs900H::storage_relation(&a.location, &data.location),
+                typed_isa_core::StorageRelation::Same
+            );
+            assert_eq!(f.location_accesses.len(), 3);
         }
     }
 }

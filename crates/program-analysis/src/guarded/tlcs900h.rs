@@ -1,10 +1,10 @@
 //! Toshiba CPU900H-44, -57, -77, -85/86, -127, -138 and -155.
 //! Bind relative register names at the instruction, never at the entry.
-//! Only C has an individual location. The key cannot reconstruct F or SR.
+//! S, Z, C and P/V do not reconstruct H, N, the full F byte or SR.
 use super::{
     Guard,
     alu::{C, S, V, Z},
-    status::{matching, status},
+    status::{bit, matching, status},
 };
 use crate::profiles::tlcs900h::{SP, View};
 use ::tlcs900h::{
@@ -12,8 +12,15 @@ use ::tlcs900h::{
     ImplicitState, Instruction as I, Location as L, MainInstruction as M, MemoryAddress,
     OperandSize, RegisterInstruction as R, Tlcs900H,
 };
-use typed_isa_core::{AccessKind, ProfileSemantics};
+use typed_isa_core::ProfileSemantics;
 mod arithmetic;
+
+const BRANCH_FLAGS: &[(L, u8)] = &[
+    (L::SignFlag, S),
+    (L::ZeroFlag, Z),
+    (L::CarryFlag, C),
+    (L::ParityOverflowFlag, V),
+];
 
 fn test(cc: Condition, flags: u8) -> bool {
     use Condition::*;
@@ -66,13 +73,13 @@ fn carry(op: M, flags: u8) -> Option<u8> {
 
 impl Guard for Tlcs900H {
     fn flag_value(flags: u8, l: &L) -> Option<u32> {
-        (*l == L::CarryFlag).then_some(u32::from(flags & C != 0))
+        bit(BRANCH_FLAGS, flags, l)
     }
 
     fn fits_value(l: &L, n: u32) -> bool {
         match *l {
-            L::CarryFlag => n <= 1,
-            L::Flags => n <= 0xff,
+            l if l.is_flag_bit() => n <= 1,
+            L::Flags | L::AlternateFlags => n <= 0xff,
             L::Status => n <= 0xffff,
             L::Implicit(ImplicitState::RegisterFilePointer) => n <= 3,
             L::Implicit(ImplicitState::InterruptMask) => n <= 7,
@@ -81,7 +88,7 @@ impl Guard for Tlcs900H {
     }
 
     fn scratch_location(l: &L) -> bool {
-        View::fixed(l).is_some() || matches!(l, L::Flags | L::CarryFlag)
+        View::fixed(l).is_some() || l.is_flag_bit() || matches!(l, L::Flags | L::AlternateFlags)
     }
 
     fn executes(ins: &I, flags: u8) -> bool {
@@ -144,19 +151,7 @@ impl Guard for Tlcs900H {
             }
             _ => {}
         }
-        // A write naming C alone aliases F without changing S, Z or P/V.
-        if facts
-            .location_accesses
-            .iter()
-            .any(|a| a.kind == AccessKind::Write && matches!(a.location, L::Flags | L::Status))
-        {
-            return status::<Self>(ins, at, facts, flags, read, &[(L::CarryFlag, C)]);
-        }
-        if facts.may_write::<Self>(&L::CarryFlag) {
-            (1 << flags) | (1 << (flags ^ C))
-        } else {
-            1 << flags
-        }
+        status::<Self>(ins, at, facts, flags, read, BRANCH_FLAGS)
     }
 
     fn written(

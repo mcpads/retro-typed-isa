@@ -523,12 +523,13 @@ fn single_element_copy_and_conditional_memory_bit_write_keep_their_roles() {
     assert_eq!(after(&a, 0, ix), Some(0x102));
     assert_eq!(after(&a, 0, iy), Some(0x202));
     assert_eq!(after(&a, 0, bc), Some(0x4810_ffff));
-    // STCF A,(XSP) reads a byte, but A can select an out-of-byte bit.
+    // CPU900H-145. Only a selector inside the byte performs the
+    // merge. A possible merge requires both permissions.
     let b = analyze(AT, &[0xf3, 0xfc, 0x2c], &[], &[(SP, 0x201)]);
     assert_eq!(
         effects(&b, 0),
         [
-            (Read, Always, Ok(span(0x201, 1))),
+            (Read, Conditional, Ok(span(0x201, 1))),
             (Write, Conditional, Ok(span(0x201, 1)))
         ]
     );

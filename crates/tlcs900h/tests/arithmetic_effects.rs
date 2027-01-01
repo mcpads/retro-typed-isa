@@ -113,7 +113,8 @@ fn multiply_reads_the_low_half_and_divide_reads_the_whole_result_pair() {
                     assert_eq!(destinations(f), [pair]);
                     assert_eq!(has(f, Read, pair), division);
                     assert!(has(f, Read, if division { pair } else { low }));
-                    assert_eq!(has(f, Write, Location::Flags), division);
+                    assert_eq!(has(f, Write, Location::ParityOverflowFlag), division);
+                    assert!(!f.may_write::<Tlcs900H>(&Location::CarryFlag));
                 };
                 for r in 0..8 {
                     let f = facts(&[prefix + r, op + code]);
@@ -164,9 +165,12 @@ fn scc_reads_the_tested_flags_and_always_assigns_the_result() {
         for r in 0..8 {
             for cc in 0..16 {
                 let f = facts(&[prefix + r, 0x70 + cc]);
-                assert_eq!(has(&f, Read, Location::Flags), !matches!(cc, 0 | 8));
+                assert_eq!(
+                    f.may_read::<Tlcs900H>(&Location::Flags),
+                    !matches!(cc, 0 | 8)
+                );
                 assert_eq!(destinations(&f), [reg(r, size)]);
-                assert!(!has(&f, Write, Location::Flags));
+                assert!(!f.may_write::<Tlcs900H>(&Location::Flags));
             }
         }
     }
@@ -177,7 +181,23 @@ fn decimal_adjust_consumes_flags_and_pointer_adjust_can_leave_the_register_untou
     for r in 0..8 {
         // p. 68. C, H and N determine the adjustment.
         let f = facts(&[0xc8 + r, 0x10]);
-        assert!(has(&f, Read, Location::Flags) && has(&f, Write, Location::Flags));
+        for input in [
+            Location::CarryFlag,
+            Location::HalfCarryFlag,
+            Location::SubtractFlag,
+        ] {
+            assert!(has(&f, Read, input));
+        }
+        assert!(!f.may_write::<Tlcs900H>(&Location::SubtractFlag));
+        for output in [
+            Location::SignFlag,
+            Location::ZeroFlag,
+            Location::HalfCarryFlag,
+            Location::ParityOverflowFlag,
+            Location::CarryFlag,
+        ] {
+            assert!(has(&f, Write, output));
+        }
         for (prefix, size) in [(0xd8, Word), (0xe8, Long)] {
             // p. 118. Only an odd value is incremented.
             let f = facts(&[prefix + r, 0x14]);
@@ -198,21 +218,29 @@ fn flag_preservation_depends_on_the_instruction_and_operand_width() {
     for r in 0..8 {
         let unchanged = |b: &[u8]| {
             assert!(
-                !facts(b).location_accesses.iter().any(|a| a.kind == Write
-                    && matches!(
-                        a.location,
-                        Location::Flags | Location::Status | Location::CarryFlag
-                    )),
+                !facts(b).may_write::<Tlcs900H>(&Location::Flags),
                 "{b:02X?}"
             );
         };
         for op in [0x60, 0x68] {
-            assert!(has(&facts(&[0xc8 + r, op]), Write, Location::Flags));
+            let changes_except_c = |f: &InstructionSemantics| {
+                for bit in [
+                    Location::SignFlag,
+                    Location::ZeroFlag,
+                    Location::HalfCarryFlag,
+                    Location::ParityOverflowFlag,
+                    Location::SubtractFlag,
+                ] {
+                    assert!(has(f, Write, bit));
+                }
+                assert!(!f.may_write::<Tlcs900H>(&Location::CarryFlag));
+            };
+            changes_except_c(&facts(&[0xc8 + r, op]));
             for prefix in [0xd8, 0xe8] {
                 unchanged(&[prefix + r, op]);
             }
             // Unlike register INC/DEC, word-sized memory INC/DEC affect F.
-            assert!(has(&facts(&[0x90 + r, op]), Write, Location::Flags));
+            changes_except_c(&facts(&[0x90 + r, op]));
         }
         for prefix in [0xc8, 0xd8] {
             unchanged(&[prefix + r, 0x1c, 0x06]);

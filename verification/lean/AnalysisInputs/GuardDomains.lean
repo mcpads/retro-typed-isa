@@ -31,8 +31,7 @@ def cases : IO Unit := do
     "huc6280","m68000","powerpc-gekko","powerpc-750cl","rp2a03","tlcs900h","v810",
     "w65c816-m8-x8","w65c816-m8-x16","w65c816-m16-x8","w65c816-m16-x16","z80"]
   profiles .five ["i386-code16","i386-code32","v30","v30mz"]
-  bindings .carry ["tlcs900h"]
-  bindings .four ["powerpc-gekko","powerpc-750cl","v810"]
+  bindings .four ["tlcs900h","powerpc-gekko","powerpc-750cl","v810"]
   bindings .five ["i386-code16","i386-code32","v30","v30mz"]
 
 end AnalysisInputs.GuardDomains

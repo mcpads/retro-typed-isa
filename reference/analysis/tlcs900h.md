@@ -61,8 +61,10 @@ and `values_before` or `values_after` for bounded alternatives.
 Call [`analysis.guarded()`](guarded.md) for JR, JRL, JP and DJNZ.
 SCC stores 0 or 1 in the selected byte or word. The condition uses
 [the current S, Z, C and P/V](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=5).
-You can bind `Location::CarryFlag` to 0 or 1 in addition to the long
-register inputs. The four bits cannot recover F or SR. POP F can replace
+You can bind `Location::SignFlag`, `ZeroFlag`, `CarryFlag` and
+`ParityOverflowFlag` separately to 0 or 1. Other status fields such as
+H and N are tracked for register dependencies but cannot be pinned as
+branch inputs. These four bits cannot recover F or SR. POP F can replace
 all four. The guard for DJNZ uses the selected byte or word at the
 instruction's RFP. Unknown banks can leave both branches possible.
 

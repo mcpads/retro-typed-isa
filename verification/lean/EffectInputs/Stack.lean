@@ -1,4 +1,5 @@
 import Proofs.StackEffects
+import Proofs.FlagTests
 import AnalysisInputs.Common
 
 namespace EffectInputs
@@ -29,7 +30,10 @@ def tlcs : IO Unit := do
     for call in [false,true] do
       let guarded := conditional cc
       let memory := if transfers cc true then stack 4 call guarded else []
-      facts "tlcs-guard" [cc, flag call] (if guarded then fact 3 0 false :: memory else memory)
+      let inputs := Predicate.inputs (FlagTests.toshiba cc)
+      let flags := (List.range 4).filterMap fun bit =>
+        if inputs.testBit bit then some (fact (24+bit) 0 false) else none
+      facts "tlcs-guard" [cc, flag call] (flags ++ memory)
   -- Current registers have roles 8..15, their pointer operands 16..23.
   for bank in [:4] do
     for r in [:8] do
@@ -39,7 +43,8 @@ def tlcs : IO Unit := do
       -- Multiply two independent words through XDE and XHL. Decrement
       -- XHL and update flags even when the accumulator aliases a pointer.
       facts "tlcs-mula" [bank,r] (reg ++ rw 11 4 ++
-        [fact 10 4 false, fact 18 2 false, fact 19 2 false, fact 3 0 true])
+        [fact 10 4 false, fact 18 2 false, fact 19 2 false,
+         fact 27 0 true, fact 26 0 true, fact 24 0 true])
 
 def prepare : IO Unit := do
   for mz in [false,true] do

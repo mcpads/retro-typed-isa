@@ -21,7 +21,9 @@ fn destination(bytes: &[u8], current_bank: CurrentBank) -> Location {
     )
     .unwrap();
     let mut regs = f.location_accesses.into_iter().filter(|a| {
-        a.kind == Write && !matches!(a.location, Location::Flags | Location::Memory(_))
+        a.kind == Write
+            && !a.location.is_flag_bit()
+            && !matches!(a.location, Location::Flags | Location::Memory(_))
     });
     let target = regs.next().unwrap().location;
     assert!(regs.next().is_none());

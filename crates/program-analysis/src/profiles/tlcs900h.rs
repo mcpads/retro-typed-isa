@@ -24,11 +24,12 @@ impl RegisterProfile for Tlcs900H {
         // Unbound current/previous selectors can name different storage
         // after an RFP change. Only fixed register identities can persist.
         View::fixed(l).is_some()
+            || l.is_flag_bit()
             || matches!(
                 l,
                 L::Status
                     | L::Flags
-                    | L::CarryFlag
+                    | L::AlternateFlags
                     | L::Implicit(
                         ImplicitState::RegisterFilePointer | ImplicitState::InterruptMask
                     )
@@ -36,7 +37,11 @@ impl RegisterProfile for Tlcs900H {
     }
 
     fn accepts_input(entry: &AnalysisPoint, l: &L, n: u32) -> bool {
-        View::input(entry.current_bank, l) || (*l == L::CarryFlag && n <= 1)
+        View::input(entry.current_bank, l)
+            || (matches!(
+                l,
+                L::SignFlag | L::ZeroFlag | L::CarryFlag | L::ParityOverflowFlag
+            ) && n <= 1)
     }
 
     fn constant(ins: &I, at: &AnalysisPoint, l: &L, read: impl Fn(&L) -> Value) -> Value {

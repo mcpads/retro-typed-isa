@@ -52,13 +52,19 @@ pub(super) fn compare(rows: &mut Rows) {
     use powerpc_gekko_750cl::{
         AnalysisPoint, ConditionRegisterBit, Location::ConditionBit, PowerPc750Cl, PowerPcGekko,
     };
+    use tlcs900h::Location as T;
     use v810::{Location::Psw, PswField as F};
     bindings::<tlcs900h::Tlcs900H>(
         rows,
         tlcs900h::AnalysisPoint::new(0x1000),
         0x1001,
         &[0],
-        &[(2, tlcs900h::Location::CarryFlag)],
+        &[
+            (8, T::SignFlag),
+            (4, T::ZeroFlag),
+            (2, T::CarryFlag),
+            (1, T::ParityOverflowFlag),
+        ],
     );
     let cr = |n| ConditionBit(ConditionRegisterBit::new(n).unwrap());
     let cr0 = [(8, cr(0)), (4, cr(1)), (2, cr(2)), (1, cr(3))];

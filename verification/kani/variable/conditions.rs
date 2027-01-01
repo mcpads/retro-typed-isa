@@ -35,7 +35,7 @@ fn jp() {
 }
 
 #[kani::proof]
-#[kani::unwind(6)]
+#[kani::unwind(4)] // JR reads at most S, V and Z.
 fn jr() {
     use tlcs900h::{
         AnalysisPoint as At, Condition::*, Instruction, Location, MainInstruction, Tlcs900H,
@@ -69,11 +69,14 @@ fn jr() {
         displacement: d,
     });
     let facts = Tlcs900H::semantics(&op, &point(pc as i32)).unwrap();
-    let flags = reads(&facts.location_accesses, |loc| {
-        assert_eq!(*loc, Location::Flags);
-        1
+    let flags = reads(&facts.location_accesses, |loc| match loc {
+        Location::ParityOverflowFlag => 1,
+        Location::CarryFlag => 2,
+        Location::ZeroFlag => 4,
+        Location::SignFlag => 8,
+        _ => panic!("unexpected JR input"),
     });
-    assert_eq!(flags != 0, TLCS[cc & 7] != 0);
+    assert_eq!(flags, TLCS[cc & 7]);
     let flow = facts.control_flow;
     if cc == 0 {
         assert!(matches!(

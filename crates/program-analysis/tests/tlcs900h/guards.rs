@@ -129,3 +129,43 @@ fn pop_flags_reopens_carry_after_a_known_reset() {
         assert_eq!(g.certificate().check(&base, &p).is_ok(), ok);
     }
 }
+
+// CPU900H-44 and Appendix B. LD[I/R] replaces H/V/N only, BIT
+// leaves carry alone, EX F,F' can replace all four branch inputs.
+#[test]
+fn flag_preservation_and_clobbers_reach_the_next_instruction() {
+    let inputs = [
+        (L::SignFlag, 1),
+        (L::ZeroFlag, 0),
+        (L::CarryFlag, 1),
+        (L::ParityOverflowFlag, 0),
+    ];
+    let base = analyze(AT, &[0x83, 0x10, 0xcb, 0x33, 5, 0x16, 0], &[], &inputs);
+    let g = base.guarded();
+    assert_eq!(g.flags_before(0), Some(1 << 10));
+    assert_eq!(g.flags_before(1), Some((1 << 10) | (1 << 11)));
+    assert_eq!(g.flags_before(2), Some(0xcccc));
+    assert_eq!(g.flags_before(3), Some(u16::MAX));
+    for (l, n) in inputs {
+        assert_eq!(g.values_before(0, &l), Some(vec![n]));
+    }
+}
+
+#[test]
+fn reset_carry_preserves_overflow_and_zero_to_carry_uses_the_old_zero_flag() {
+    // RCF / ZCF / JR OV,+1 / NOP / NOP
+    for z in [0, 1] {
+        for v in [0, 1] {
+            let base = analyze(
+                AT,
+                &[0x10, 0x13, 0x64, 1, 0, 0],
+                &[L::CarryFlag],
+                &[(L::ZeroFlag, z), (L::ParityOverflowFlag, v)],
+            );
+            let g = base.guarded();
+            assert_eq!(g.values_before(1, &L::CarryFlag), Some(vec![0]));
+            assert_eq!(g.values_before(2, &L::CarryFlag), Some(vec![1 - z]));
+            assert_eq!(g.branch_taken(2), Some(v == 1));
+        }
+    }
+}

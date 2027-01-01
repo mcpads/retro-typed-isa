@@ -8,7 +8,7 @@ use tlcs900h::{
 };
 use typed_isa_core::{
     AccessKind::{self, Read, Write},
-    AccessOccurrence::Always,
+    AccessOccurrence::{Always, Conditional},
     LocationAccess, StaticSemantics, TypedIsa,
 };
 
@@ -52,7 +52,16 @@ fn block_copies_update_both_pointers_and_bc() {
                 let f = facts(&[prefix + src, op]);
                 assert!(has(&f, Read, indirect(src, size)));
                 assert!(has(&f, Write, indirect(dst, size)));
-                assert!(has(&f, Write, Location::Flags));
+                for bit in [
+                    Location::HalfCarryFlag,
+                    Location::ParityOverflowFlag,
+                    Location::SubtractFlag,
+                ] {
+                    assert!(has(&f, Write, bit));
+                }
+                for bit in [Location::SignFlag, Location::ZeroFlag, Location::CarryFlag] {
+                    assert!(!f.may_write::<Tlcs900H>(&bit));
+                }
                 for l in [reg(dst, Long), reg(src, Long), reg(1, Word)] {
                     assert!(has(&f, Read, l) && has(&f, Write, l), "{l:?}");
                 }
@@ -69,7 +78,16 @@ fn block_comparisons_use_one_pointer_and_compare_with_a_or_wa() {
                 let f = facts(&[prefix + r, op]);
                 assert!(has(&f, Read, indirect(r, size)));
                 assert!(has(&f, Read, acc));
-                assert!(has(&f, Write, Location::Flags));
+                for bit in [
+                    Location::SignFlag,
+                    Location::ZeroFlag,
+                    Location::HalfCarryFlag,
+                    Location::ParityOverflowFlag,
+                    Location::SubtractFlag,
+                ] {
+                    assert!(has(&f, Write, bit));
+                }
+                assert!(!f.may_write::<Tlcs900H>(&Location::CarryFlag));
                 for l in [reg(r, Long), reg(1, Word)] {
                     assert!(has(&f, Read, l) && has(&f, Write, l), "{l:?}");
                 }
@@ -90,6 +108,8 @@ fn bit_search_writes_a_and_only_test_and_set_both_writes_and_tests_the_bit() {
             let f = facts(&[0xd8 + r, op]);
             assert!(has(&f, Read, reg(r, Word)) && has(&f, Write, A));
             assert!(!has(&f, Write, reg(r, Word)));
+            assert!(has(&f, Write, Location::ParityOverflowFlag));
+            assert!(!f.may_write::<Tlcs900H>(&Location::ZeroFlag));
         }
     }
     // TSET, SET, BIT. Select register C or HL and memory at XDE.
@@ -106,7 +126,8 @@ fn bit_search_writes_a_and_only_test_and_set_both_writes_and_tests_the_bit() {
             ] {
                 assert!(has(&f, Read, operand));
                 assert_eq!(has(&f, Write, operand), writes);
-                assert_eq!(has(&f, Write, Location::Flags), tests);
+                assert_eq!(has(&f, Write, Location::ZeroFlag), tests);
+                assert!(!f.may_write::<Tlcs900H>(&Location::CarryFlag));
             }
         }
     }
@@ -119,7 +140,15 @@ fn variable_bit_numbers_and_shift_counts_read_a() {
         for b in [[0xcb, 0x28 + op], [0xb2, 0x28 + op]] {
             let f = facts(&b);
             assert!(has(&f, Read, A), "{b:02X?}");
-            assert_eq!(has(&f, Read, Location::CarryFlag), op != 3);
+            assert_eq!(has(&f, Read, Location::CarryFlag), op < 3);
+            assert_eq!(
+                f.location_accesses.contains(&LocationAccess {
+                    kind: Read,
+                    location: Location::CarryFlag,
+                    occurrence: Conditional,
+                }),
+                op == 4
+            );
             assert_eq!(has(&f, Write, Location::CarryFlag), op != 4);
         }
     }
