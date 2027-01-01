@@ -1,6 +1,7 @@
 use program_analysis::{
     ByteSpan,
     calls::sm83::{Contract, GuardError, PaddedWords, Proof, verify},
+    routines::sm83::{Scan, WordStep},
 };
 use sm83::{
     AluOperation::Cp,
@@ -155,6 +156,74 @@ fn scan() -> PaddedWords {
 
 fn valid(w: u16) -> bool {
     (0x100..=0x1a9).contains(&w)
+}
+
+#[test]
+fn the_caller_can_choose_the_registers_and_both_word_domains() {
+    // This format has two permissible tail words and stores the used
+    // length in E. The low byte is kept in B across the index test.
+    let mut ops = SCAN;
+    ops[1].1 = Load8Immediate(C, 0);
+    ops[2].1 = Load8Immediate(D, 4);
+    ops[4].1 = Load8(B, A);
+    ops[7].1 = Load8(A, C);
+    ops[8].1 = Alu8(Cp, E);
+    ops[13].1 = Load8(A, B);
+    ops[14].1 = AluImmediate(Cp, 2);
+    ops[15].1 = JumpRelativeIf(Nc, 18);
+    ops[20].1 = Load8(A, B);
+    ops[24].1 = Increment8(C);
+    ops[25].1 = Decrement8(D);
+    let policy = Scan {
+        source: scan().source,
+        remaining: ByteRegister::D,
+        length: ByteRegister::E,
+        reject: 43,
+    };
+    let step = WordStep {
+        index: ByteRegister::C,
+        low: ByteRegister::B,
+        advance: 37,
+    };
+    let p = proof(&ops);
+    let tail = |w| matches!(w, 0xff00 | 0xff01);
+    policy.verify_words(&p, 0..42, step, valid, tail).unwrap();
+    assert_eq!(
+        policy.verify_words(&p, 0..42, step, valid, |w| w == 0xff01),
+        Err(GuardError::WordRoute(25, 0xff00, 43, 37))
+    );
+    assert!(p.verify_padded_words(0..42, scan(), valid).is_err());
+    ops[20].1 = Load8(A, E);
+    assert!(
+        policy
+            .verify_words(&proof(&ops), 0..42, step, valid, tail)
+            .is_err()
+    );
+}
+
+#[test]
+fn word_loop_tests_the_remaining_count_after_advancing_both_cursors() {
+    // The index, count and cursor are initialized exactly once in any order.
+    let mut ops = SCAN;
+    ops[..3].copy_from_slice(&[
+        (0, Load8Immediate(D, 0)),
+        (2, Load16Immediate(Hl, 0xc200)),
+        (5, Load8Immediate(B, 4)),
+    ]);
+    ops[23].1 = Increment8(D);
+    ops[24].1 = Decrement8(B);
+    ops[25].1 = Increment16(Hl);
+    proof(&ops)
+        .verify_padded_words(0..42, scan(), valid)
+        .unwrap();
+
+    // Same registers and same final values, but Z now comes from the index.
+    ops[23].1 = Decrement8(B);
+    ops[24].1 = Increment8(D);
+    assert!(matches!(
+        proof(&ops).verify_padded_words(0..42, scan(), valid),
+        Err(GuardError::Invalid(..))
+    ));
 }
 
 #[test]

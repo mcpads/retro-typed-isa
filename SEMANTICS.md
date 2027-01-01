@@ -10,6 +10,8 @@ the [profile matrix](PROFILE_SEMANTICS.md#profile-matrix).
 Use the [semantic result](#semantic-result) to interpret an instruction.
 For a sequence or routine, choose a check according to the evidence you need.
 The [API guide](API.md) pairs common tasks with runnable examples.
+See [where routine checks belong](reference/analysis/policies.md) for the
+boundary between shared facts, CPU rules, routine policies and caller inputs.
 
 | Scope | Rules |
 | --- | --- |

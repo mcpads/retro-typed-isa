@@ -1,10 +1,12 @@
 use program_analysis::{
     ByteSpan,
     calls::sm83::{Contract, CopyLoop, GuardError, Proof, verify},
+    routines::sm83::Scan,
 };
 use sm83::{
     AluOperation::{Add, Cp, Or, Xor},
-    ByteOperand::{A, B, C, IndirectHl},
+    ByteOperand::{A, B, C, D, E, IndirectHl},
+    ByteRegister as R,
     Condition::{self, Nz, Z},
     IndirectAddress, Instruction as I,
     Instruction::*,
@@ -141,6 +143,65 @@ const PREFIX: [(u16, I); 22] = [
     (32, Return),
     (33, Return),
 ];
+
+#[test]
+fn the_declared_prefix_result_must_reach_the_length_test() {
+    let mut ops = PREFIX;
+    ops[1].1 = Load8Immediate(E, 0);
+    ops[2].1 = Load8Immediate(D, 3);
+    ops[3].1 = Load8(A, E);
+    ops[7].1 = Increment16(Hl);
+    ops[8].1 = Increment8(E);
+    ops[9].1 = Decrement8(D);
+    ops[15].1 = Decrement8(D);
+    ops[17].1 = Load8(A, E);
+    let scan = Scan {
+        source: span(0x4000, 3),
+        remaining: R::D,
+        length: R::E,
+        reject: 33,
+    };
+    let p = proof(&ops);
+    scan.verify_prefix(&p, 0..32, 0xfd, 0).unwrap();
+    // A caller expecting the length in C cannot use this result.
+    assert!(
+        p.verify_padded_prefix(0..32, scan.source, 0xfd, 0, 33)
+            .is_err()
+    );
+    ops[17].1 = Load8(A, C);
+    assert!(scan.verify_prefix(&proof(&ops), 0..32, 0xfd, 0).is_err());
+
+    // Even a consistently renamed scan cannot use the same live byte
+    // for both the accepted length and the remaining count.
+    ops[1].1 = Load8Immediate(D, 0);
+    ops[3].1 = Load8(A, D);
+    ops[8].1 = Increment8(D);
+    ops[17].1 = Load8(A, D);
+    let aliased = Scan {
+        length: R::D,
+        ..scan
+    };
+    assert!(aliased.verify_prefix(&proof(&ops), 0..32, 0xfd, 0).is_err());
+}
+
+#[test]
+fn prefix_depends_on_the_counter_flags_and_not_the_order_of_independent_loads() {
+    // The two setup bytes are independent. INC HL leaves Z unchanged.
+    let mut ops = PREFIX;
+    ops[1].1 = Load8Immediate(C, 0);
+    ops[2].1 = Load8Immediate(B, 3);
+    ops[8].1 = Decrement8(B);
+    ops[9].1 = Increment16(Hl);
+    let check =
+        |ops: &[(u16, I)]| proof(ops).verify_padded_prefix(0..32, span(0x4000, 3), 0xfd, 0, 33);
+    check(&ops).unwrap();
+
+    // After the third match B is zero and C is three. Testing INC C
+    // instead of DEC B would request a fourth byte.
+    ops[7].1 = Decrement8(B);
+    ops[8].1 = Increment8(C);
+    assert!(matches!(check(&ops), Err(GuardError::Invalid(..))));
+}
 
 #[test]
 fn prefix_bounds_disallow_overflow_and_ambiguous_padding() {

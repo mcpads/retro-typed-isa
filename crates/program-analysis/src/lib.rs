@@ -99,6 +99,11 @@ mod paths;
 mod profiles;
 #[cfg(kani)]
 mod proofs;
+/// Optional instruction-sequence contracts built on public analysis results.
+#[cfg(feature = "sm83")]
+pub mod routines {
+    pub mod sm83;
+}
 #[cfg(any(feature = "sh2", feature = "sh4"))]
 mod superh;
 mod values;

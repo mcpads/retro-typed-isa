@@ -69,3 +69,27 @@ decrement must supply the flag origin. The comparison covers back-edge
 targets and encodings. The symbolic body starts after any mapping prefix
 and ends before the branch. The assumed disjoint memory and the actual
 execution of a device or a whole game remain outside these claims.
+
+### Read-only scans
+
+The [scan model](lean/Proofs/Scan.lean) uses INC HL, INC of the byte
+index, DEC of the remaining count and NOP. The postcondition specifies
+the cursor, index, remaining count and Z. The model proves that the
+final iteration of a one-element buffer distinguishes all three-step
+sequences in this alphabet that violate the postcondition for some input.
+The iteration theorem relates Z to the last element for each positive
+byte count and a nonwrapping cursor. Register assignments must be disjoint.
+
+The [Lean inputs](lean/ContractInputs/Counted.lean) and [receiver](compare/contracts/counted.rs)
+vary one group at a time in a D/E prefix scan. The 27 initialization
+cases require all three destinations to be initialized. The 64 update
+cases compare the observable transition with the public API decision.
+All inputs must pass the frame check first. The word loop uses the same
+groups. [Separate tests](../crates/program-analysis/tests/sm83_words.rs)
+check its two predicates and the register supplying each word byte.
+
+[Kani](../crates/program-analysis/src/routines/sm83/proofs.rs) checks
+the two and four live roles against the [r8 selectors](https://gbdev.io/pandocs/CPU_Instruction_Set.html)
+and the capacity and exclusion of the rejection PC against wider
+arithmetic. The model does not prove an arbitrary loop equivalent to
+a scan, the memory mapping, or stability between the reads.

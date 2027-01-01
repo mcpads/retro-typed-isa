@@ -2,6 +2,7 @@ use super::Rows;
 use program_analysis::{
     ByteSpan,
     calls::sm83::{Contract, CopyLoop, Proof, verify},
+    routines::sm83::Scan,
 };
 use sm83::{
     ByteOperand::{A, B, C},
@@ -206,4 +207,71 @@ pub(super) fn compare(rows: &mut Rows) {
     bodies(rows);
     fills(rows);
     pairs(rows);
+    scans(rows);
+}
+
+fn scans(rows: &mut Rows) {
+    use sm83::{
+        AluOperation::{Add, Cp, Or},
+        ByteOperand::{D, E, IndirectHl},
+        ByteRegister,
+    };
+    let setup = [
+        Load16Immediate(Hl, 0x5000),
+        Load8Immediate(D, 3),
+        Load8Immediate(E, 0),
+    ];
+    let updates = [Increment16(Hl), Increment8(E), Decrement8(D), Nop];
+    let scan = Scan {
+        source: span(0x5000, 3),
+        remaining: ByteRegister::D,
+        length: ByteRegister::E,
+        reject: 0x80,
+    };
+    for (tag, alphabet) in [
+        ("scan-setup", setup.as_slice()),
+        ("scan-update", updates.as_slice()),
+    ] {
+        let n = alphabet.len();
+        for id in 0..n.pow(3) {
+            let indices = [id / (n * n), id / n % n, id % n];
+            let ops = indices.map(|i| alphabet[i]);
+            let (init, advance) = if tag == "scan-setup" {
+                (ops, [updates[1], updates[2], updates[0]])
+            } else {
+                (setup, ops)
+            };
+            // Only the setup length varies. Use absolute rejection edges
+            // so the checked scan always has the same external exit.
+            let body = [
+                Load8(A, E),
+                AluImmediate(Add, 0x40),
+                Alu8(Cp, IndirectHl),
+                JumpRelativeIf(Nz, 7),
+                advance[0],
+                advance[1],
+                advance[2],
+                JumpRelativeIf(Nz, -11),
+                JumpRelative(9),
+                LOAD,
+                AluImmediate(Cp, 0xff),
+                JumpIf(Nz, scan.reject),
+                Decrement8(D),
+                JumpRelativeIf(Nz, -9),
+                Load8(A, E),
+                Alu8(Or, A),
+                JumpIf(Z, scan.reject),
+            ];
+            let mut pc = 0;
+            let mut code = Vec::new();
+            for op in init.into_iter().chain(body) {
+                code.push((pc, op));
+                pc += op.encoded_len() as u16;
+            }
+            code.extend([(pc, Return), (scan.reject, Return)]);
+            let proof = frame(&code, 0);
+            let ok = scan.verify_prefix(&proof, 0..pc, 0x40, 0xff).is_ok();
+            rows.check(tag, &indices.map(|i| i as u32), [ok as u32]);
+        }
+    }
 }

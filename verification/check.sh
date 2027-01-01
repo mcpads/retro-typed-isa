@@ -185,7 +185,7 @@ check_kani() (
             contracts)
                 "${run[@]}" --manifest-path "$manifest" -p program-analysis \
                     --harness proofs::registers:: --harness values::proofs:: --harness writes::proofs:: \
-                    --harness calls:: --harness dispatch::
+                    --harness calls:: --harness dispatch:: --harness routines::
                 "${run[@]}" --manifest-path "$manifest" -p expected-write --harness proofs::
                 ;;
             tables)

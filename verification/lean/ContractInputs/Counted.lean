@@ -1,5 +1,6 @@
 import AnalysisInputs.Common
 import Proofs.Counted
+import Proofs.Scan
 
 namespace ContractInputs
 open AnalysisInputs Counted
@@ -43,9 +44,23 @@ private def copies : IO Unit := do
   for pc in [0,3,6,8,9,10,11,12,14,16,19,20,21,22,23,26] do
     row "copy-entry" [pc] [flag (!(0 < pc && pc < 26))]
 
+-- Vary one group at a time. The three independent loads must establish
+-- every role. The update is judged by its observable register transition.
+def scans : IO Unit := do
+  for i in [:3] do
+    for j in [:3] do
+      for k in [:3] do
+        row "scan-setup" [i,j,k] [flag ([0,1,2].all fun r => [i,j,k].contains r)]
+  let updates : List Scan.Op := [.pointer,.index,.remaining,.nop]
+  for (a,i) in updates.zipIdx do
+    for (b,j) in updates.zipIdx do
+      for (c,k) in updates.zipIdx do
+        row "scan-update" [i,j,k] [flag (Scan.accepts a b c)]
+
 def counted : IO Unit := do
   bodies
   fills
   copies
+  scans
 
 end ContractInputs

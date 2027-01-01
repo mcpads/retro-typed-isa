@@ -85,6 +85,7 @@ import Proofs.RepeatGraph
 import Proofs.Replacement
 import Proofs.Replay
 import Proofs.Routes
+import Proofs.Scan
 import Proofs.Scratch
 import Proofs.SegmentBytes
 import Proofs.SegmentImage
