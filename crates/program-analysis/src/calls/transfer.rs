@@ -1,8 +1,10 @@
 //! Check the target at the owner and the interface at the slot.
 
 use super::{
-    Call, CallbackCall, Function, Inputs, Machine, Permit, Policy, RegisterValue, Store, Summary,
-    Violation, WordContract, graph, identity, stack::Frame,
+    Call, CallbackCall, Inputs, Machine, Permit, Policy, RegisterValue, Store, Summary, Violation,
+    WordContract, graph, identity,
+    inventory::{Body, Route},
+    stack::Frame,
 };
 use std::cell::RefCell;
 use typed_isa_core::{ControlAction, ControlTarget, LocatedPoint, PathAction, PathStep};
@@ -11,10 +13,11 @@ impl<L: Copy + Eq> Frame<L> {
     pub(super) fn step<S: Machine<Location = L>>(
         &mut self,
         step: &PathStep<'_, S>,
-        function: &Function<'_, S::Instruction, L>,
+        body: &Body<'_, S>,
         policy: &Policy<'_, L, impl Fn(Store<'_, L>) -> Permit>,
         usage: &RefCell<graph::Local>,
     ) -> Result<PathAction, Violation<L>> {
+        let function = body.function;
         let site = step.point.code_location();
         let flow = &step.semantics.control_flow;
         // The word-stack policy admits one physical bank and profile
@@ -37,10 +40,11 @@ impl<L: Copy + Eq> Frame<L> {
                 .get(&reg)
                 .constant()
                 .ok_or(Violation::Jump(site))?;
-            exit = function.exit_jumps.contains(&(site, target));
-            if !exit && !function.local_jumps.contains(&(site, target)) {
-                return Err(Violation::Jump(site));
-            }
+            exit = match body.routes.get(&site) {
+                Some(Route::Exit(expected)) if target == *expected => true,
+                Some(Route::Local(expected)) if target == *expected => false,
+                _ => return Err(Violation::Jump(site)),
+            };
         }
         // The return target is sampled by the owner, not by its slot.
         if S::is_return(step.instruction) && self.values.get(&S::LINK) != identity(S::LINK) {
@@ -80,11 +84,7 @@ impl<L: Copy + Eq> Frame<L> {
                                 .ok_or(Violation::Target(address))?
                         }
                         None => {
-                            let cb = function
-                                .callbacks
-                                .iter()
-                                .find(|cb| cb.site == site)
-                                .ok_or(Violation::Callback(site))?;
+                            let cb = body.callback(site).ok_or(Violation::Callback(site))?;
                             usage.borrow_mut().callback(CallbackCall {
                                 site,
                                 word: cb.word,
@@ -115,7 +115,7 @@ impl<L: Copy + Eq> Frame<L> {
                             },
                         );
                     }
-                    self.resume::<S>(site, target, &callee, function)?;
+                    self.resume::<S>(site, target, &callee, body)?;
                     Ok(PathAction::ResumeCall)
                 }
                 Transfer::Return | Transfer::Exit => {
@@ -140,27 +140,26 @@ impl<L: Copy + Eq> Frame<L> {
                         }
                         ControlTarget::Indirect(_) => {
                             let (reg, exact) = indirect.ok_or(Violation::Indirect(site))?;
-                            if let Some(cb) = function.callbacks.iter().find(|cb| cb.site == site) {
+                            if let Some(cb) = body.callback(site) {
                                 let invalid = exact.is_some_and(|p| {
                                     p != 0
                                         && (!p.is_multiple_of(S::WIDTH)
                                             || policy.detours.contains(&p)
                                             || policy.literals.contains_key(&(p & !3))
                                             || policy.words.contains(&(p & !3))
-                                            || function
-                                                .code
-                                                .unwrap_or_default()
-                                                .iter()
-                                                .any(|(pc, _)| *pc == p))
+                                            || body.owns(p))
                                 });
                                 if invalid || !guard.is_some_and(|g| g.proves(reg, cb.word)) {
                                     return Err(Violation::Callback(site));
                                 }
                                 None
                             } else {
+                                let Some(Route::Call(expected)) = body.routes.get(&site) else {
+                                    return Err(Violation::Indirect(site));
+                                };
                                 Some(
                                     exact
-                                        .filter(|&p| function.indirect.contains(&(site, p)))
+                                        .filter(|p| p == expected)
                                         .ok_or(Violation::Indirect(site))?,
                                 )
                             }

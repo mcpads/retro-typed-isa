@@ -117,11 +117,11 @@ pub(super) struct Layout {
 impl Layout {
     pub(super) fn new<I, L, A>(
         functions: &[Function<'_, I, L>],
-        owners: &BTreeMap<u32, u32>,
+        sites: &super::inventory::Sites,
         width: u32,
         policy: &Policy<'_, L, A>,
     ) -> Self {
-        let fixed = owners
+        let fixed = sites
             .keys()
             .map(|&pc| (pc, width, StackTarget::Instruction(pc)))
             .chain(

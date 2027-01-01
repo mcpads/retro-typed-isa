@@ -156,7 +156,7 @@ impl<L: Copy + Eq> Frame<L> {
         site: u32,
         target: Option<u32>,
         summary: &Summary<'_, L>,
-        function: &Function<'_, S::Instruction, L>,
+        body: &super::inventory::Body<'_, S>,
     ) -> Result<(), Violation<L>> {
         let callee = &summary.contract;
         self.predicate = None;
@@ -167,7 +167,7 @@ impl<L: Copy + Eq> Frame<L> {
                 (None, Violation::Argument(_, r)) => Violation::CallbackArgument(site, r),
                 (_, e) => e,
             })?;
-        let capture = function.captures.iter().find(|(p, _)| *p == site).copied();
+        let capture = body.captures.get(&site).map(|&word| (site, word));
         if let Some((_, w)) = capture {
             if !summary.words.returns.iter().any(|(_, word)| w == *word) {
                 return Err(Violation::Capture(site));
@@ -178,7 +178,7 @@ impl<L: Copy + Eq> Frame<L> {
         }
         let lost = callee
             .stack_arguments
-            .max(function.scratch.min(self.depth()));
+            .max(body.function.scratch.min(self.depth()));
         let first_safe = i64::from(self.sp) + i64::from(lost);
         self.words
             .retain(|&offset, _| i64::from(offset) >= first_safe);

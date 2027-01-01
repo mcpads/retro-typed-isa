@@ -10,7 +10,7 @@
 //! Callers establish [super::Permit::Disjoint] through all physical aliases.
 //! The inventory excludes unrelated storage and asynchronous writers.
 use super::{Observations, Proof, limits::Boundary};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 /// One tracked store in the verified inventory. Ordered by entry, then
 /// instruction address, then the address of the affected word.
@@ -65,7 +65,7 @@ pub(super) struct Inventory {
 impl Inventory {
     pub(super) fn new<L>(
         words: BTreeSet<u32>,
-        owners: &BTreeMap<u32, u32>,
+        sites: &super::inventory::Sites,
         log: &Observations<L>,
     ) -> Self {
         let stores = log
@@ -73,7 +73,7 @@ impl Inventory {
             .iter()
             .filter_map(|(&site, store)| {
                 Some(WordWrite {
-                    entry: owners[&site],
+                    entry: sites[&site].entry,
                     site,
                     address: store.as_ref()?.address,
                 })

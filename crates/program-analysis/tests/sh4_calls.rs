@@ -119,6 +119,42 @@ const LOCAL: &[(u32, u32)] = &[(0x1002, 0x1100)];
 const EXITS: &[(u32, u32)] = &[(0x1114, 0x1006)];
 
 #[test]
+fn transfer_sites_follow_their_own_body_in_original_input_order() {
+    // Descriptions name PCs. Reversing the inventory also separates every
+    // owner from the slot that follows it in execution order.
+    let mut code = body();
+    code.reverse();
+    let proof = check(&code, &POOL, LOCAL, EXITS).unwrap();
+    assert_eq!(
+        proof.calls(0x1000).unwrap(),
+        &[Call {
+            site: 0x110a,
+            target: 0x3080,
+            depth: 12,
+        }]
+    );
+    assert!(matches!(
+        check(&code, &POOL, LOCAL, &[(0x1002, 0x1006)]),
+        Err(Error::Inventory(0x1002))
+    ));
+
+    let first = [(0x1000, I::Rts), (0x1002, I::Nop)];
+    let second = [(0x2000, I::Jmp { rm: R::R0 }), (0x2002, I::Nop)];
+    let root = || Function::new(0x1000, &first, Contract::default());
+    for bad in [
+        root().with_indirect_calls(&[(0x2000, 0x3000)]),
+        root().with_local_jumps(&[(0x2000, 0x1000)]),
+        root().with_exit_jumps(&[(0x2000, 0x3000)]),
+    ] {
+        let other = Function::new(0x2000, &second, Contract::default());
+        assert!(matches!(
+            verify_sh4_with_literals(&[bad, other], MODE, 4, &[], |_| false),
+            Err(Error::Inventory(0x2000))
+        ));
+    }
+}
+
+#[test]
 fn follow_local_jumps_and_prove_the_call_and_exit_at_their_owners() {
     let code = body();
     let proof = check(&code, &POOL, LOCAL, EXITS).unwrap();

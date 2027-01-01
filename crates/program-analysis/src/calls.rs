@@ -32,6 +32,7 @@ mod fields;
 mod graph;
 mod guard;
 mod installation;
+mod inventory;
 pub mod limits;
 mod memory;
 mod region;
@@ -88,7 +89,7 @@ use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
 };
-use typed_isa_core::{IndirectCall, PathError, PathRoutes};
+use typed_isa_core::{PathError, PathRoutes};
 use words::Observations;
 
 /// One definition, or an explicitly assumed external implementation.
@@ -529,180 +530,19 @@ fn verify_observed<S: Machine>(
         &RegisterValues<S::Location>,
     ),
 ) -> Verified<S::SemanticError, S::Location> {
-    if alignment < 4 || !alignment.is_power_of_two() || functions.iter().all(|f| f.code.is_none()) {
-        return Err(Error::Configuration);
-    }
-    let mut entries = BTreeMap::new();
-    let mut owners = BTreeMap::new();
-    let mut bounds = Bounds::default();
-    let registers = S::registers();
-    let mut tracked = BTreeSet::new();
-    for &w in words.unwrap_or_default() {
-        if !w.is_multiple_of(4) || !tracked.insert(w) {
-            return Err(Error::Inventory(w));
-        }
-    }
-    for f in functions {
-        let summary = Summary {
-            contract: f.contract,
-            words: f.words,
-        };
-        if !f.entry.is_multiple_of(S::WIDTH) || entries.insert(f.entry, summary).is_some() {
-            return Err(Error::Inventory(f.entry));
-        }
-        if !f.contract.valid::<S>(&registers, &mut bounds)
-            || !cursor::Cursor::valid::<S>(f.cursors, &registers)
-            || !f.words.valid::<S>(&f.contract, &registers, &tracked)
-        {
-            return Err(Error::Contract(f.entry));
-        }
-        for cb in f.callbacks {
-            let effects = WordContract {
-                preserves: cb.preserves,
-                ..Default::default()
-            };
-            if !tracked.contains(&cb.word)
-                || !cb.contract.valid::<S>(&registers, &mut bounds)
-                || !effects.valid::<S>(&cb.contract, &registers, &tracked)
-            {
-                return Err(Error::Contract(f.entry));
-            }
-        }
-        for (pc, op) in f.code.unwrap_or_default() {
-            if let Some(test) = S::comparison(op, None) {
-                bounds.limit(test.limit);
-            }
-            if !pc.is_multiple_of(S::WIDTH) || owners.insert(*pc, f.entry).is_some() {
-                return Err(Error::Inventory(*pc));
-            }
-        }
-    }
-    for &entry in entries.keys() {
-        if owners.get(&entry).is_some_and(|owner| *owner != entry) {
-            return Err(Error::Inventory(entry));
-        }
-    }
-    let mut pool = BTreeMap::new();
-    for &w in &tracked {
-        if (w..=w | 3).any(|p| owners.contains_key(&p) || entries.contains_key(&p)) {
-            return Err(Error::Inventory(w));
-        }
-    }
-    for &(at, bytes) in literals {
-        if !at.is_multiple_of(4)
-            || tracked.contains(&at)
-            || (at..=(at | 3)).any(|p| owners.contains_key(&p) || entries.contains_key(&p))
-            || pool.insert(at, bytes).is_some()
-        {
-            return Err(Error::Inventory(at));
-        }
-    }
-    for next in functions.iter().filter_map(|f| f.continuation) {
-        if owners.contains_key(&next)
-            || entries.contains_key(&next)
-            || pool.contains_key(&(next & !3))
-        {
-            return Err(Error::Inventory(next));
-        }
-    }
-    let policy = Policy {
-        entries,
-        detours: functions
-            .iter()
-            .filter(|f| !f.exit_jumps.is_empty() || f.continuation.is_some())
-            .map(|f| f.entry)
-            .collect(),
-        literals: pool,
-        words: tracked,
-        stores: RefCell::default(),
-        observations: words.map(|_| RefCell::new(Observations::default())),
-        alignment,
-        allow,
-    };
+    let inventory =
+        inventory::Inventory::<S, _>::new(functions, alignment, literals, words, allow)?;
+    let policy = &inventory.policy;
+    let registers = &inventory.registers;
     let mut graph = graph::Graph::default();
     for f in functions {
         let entry = f.entry;
-        let Some(code) = f.code else {
-            if !f.indirect.is_empty()
-                || !f.local_jumps.is_empty()
-                || !f.exit_jumps.is_empty()
-                || !f.callbacks.is_empty()
-                || !f.captures.is_empty()
-                || !f.cursors.is_empty()
-                || !f.reads.is_empty()
-                || f.scratch != 0
-            {
-                return Err(Error::Contract(entry));
-            }
-            #[cfg(feature = "field-routines")]
-            if !f.claims.is_empty() {
-                return Err(Error::Contract(entry));
-            }
+        let Some(body) = inventory.body(f)? else {
             graph.assume(entry);
             continue;
         };
-        let owns = |pc| owners.get(&pc) == Some(&entry);
-        if !fields::valid::<S>(f.reads, &registers, owns) {
-            return Err(Error::Contract(entry));
-        }
-        #[cfg(feature = "field-routines")]
-        if !f.claims.valid_updates(f.reads, owns) {
-            return Err(Error::Contract(entry));
-        }
-        let mut local_jumps = Vec::with_capacity(f.local_jumps.len());
-        let mut seen = BTreeSet::new();
-        for &(site, target) in f.local_jumps.iter().chain(f.exit_jumps) {
-            let Some(index) = code
-                .iter()
-                .position(|(pc, op)| *pc == site && S::jump_register(op).is_some())
-            else {
-                return Err(Error::Inventory(site));
-            };
-            if !seen.insert(site) || !target.is_multiple_of(S::WIDTH) {
-                return Err(Error::Inventory(site));
-            }
-            if f.local_jumps.contains(&(site, target)) {
-                if owners.get(&target) != Some(&entry) {
-                    return Err(Error::Inventory(target));
-                }
-                local_jumps.push((index, S::point(target)));
-            } else if owners.contains_key(&target)
-                || policy.entries.contains_key(&target)
-                || policy.literals.contains_key(&(target & !3))
-                || policy.words.contains(&(target & !3))
-            {
-                return Err(Error::Inventory(target));
-            }
-        }
-        let mut resolved = Vec::with_capacity(f.indirect.len() + f.callbacks.len());
-        for (site, target) in f
-            .indirect
-            .iter()
-            .map(|&(p, t)| (p, IndirectCall::Target(S::point(t))))
-            .chain(
-                f.callbacks
-                    .iter()
-                    .map(|cb| (cb.site, IndirectCall::External)),
-            )
-        {
-            let index = code
-                .iter()
-                .position(|(pc, _)| *pc == site)
-                .ok_or(Error::Inventory(site))?;
-            resolved.push((index, target));
-        }
-        for (i, &(site, word)) in f.captures.iter().enumerate() {
-            if !policy.words.contains(&word)
-                || owners.get(&site) != Some(&entry)
-                || f.captures[..i].iter().any(|&(p, _)| p == site)
-                || !code.iter().any(|(pc, op)| {
-                    *pc == site && (S::is_call(op) || S::call_register(op).is_some())
-                })
-            {
-                return Err(Error::Contract(entry));
-            }
-        }
-        let frame = Frame::new::<S>(&registers, &f.contract, &policy.words, f.cursors);
+        let code = body.code;
+        let frame = Frame::new::<S>(registers, &f.contract, &policy.words, f.cursors);
         // The observation is idempotent. It never influences a path
         // decision. Revisited slots record the same edge and depth.
         let usage = RefCell::new(graph::Local::default());
@@ -714,9 +554,9 @@ fn verify_observed<S: Machine>(
         let edges = match f.continuation {
             Some(next) => paths::Edges::Fallthrough(S::point(next)),
             None => paths::Edges::Routine(PathRoutes {
-                local_jumps: &local_jumps,
+                local_jumps: &body.local_jumps,
                 policy: typed_isa_core::PathPolicy {
-                    indirect: &resolved,
+                    indirect: &body.indirect,
                     refine: Some(&refine),
                 },
             }),
@@ -725,8 +565,8 @@ fn verify_observed<S: Machine>(
             code,
             S::point(entry),
             frame,
-            |a, b| a.join(b, &bounds),
-            Some(&registers),
+            |a, b| a.join(b, &inventory.bounds),
+            Some(registers),
             edges,
             |step, frame| {
                 observe(entry, code, &step, &frame.values);
@@ -734,7 +574,7 @@ fn verify_observed<S: Machine>(
                 for route in routes.borrow_mut().iter_mut() {
                     route.observe::<S>(code, &step, frame);
                 }
-                let action = frame.step::<S>(&step, f, &policy, &usage)?;
+                let action = frame.step::<S>(&step, &body, policy, &usage)?;
                 usage.borrow_mut().observe(frame.depth());
                 if f.continuation.is_some() && step.successors.is_empty() {
                     // The path checker accepts only ordinary fallthrough here.
@@ -751,14 +591,19 @@ fn verify_observed<S: Machine>(
         }
         graph.add(entry, usage.into_inner());
     }
-    let layout = storage::Layout::new(functions, &owners, S::WIDTH, &policy);
+    let policy = inventory.policy;
+    let layout = storage::Layout::new(functions, &inventory.sites, S::WIDTH, &policy);
     let installed = installation::Inventory::capture::<S>(functions.iter().filter_map(|f| f.code));
     let mut graph = graph.finish(layout, installed, policy.literals)?;
     let observations = if let Some(log) = policy.observations {
         let log = log.into_inner();
         // Keep the scope, validated site owners and stores together even
         // when the public graph is moved out of the word proof.
-        graph.tracked = Some(word_writes::Inventory::new(policy.words, &owners, &log));
+        graph.tracked = Some(word_writes::Inventory::new(
+            policy.words,
+            &inventory.sites,
+            &log,
+        ));
         log
     } else {
         Observations::default()
