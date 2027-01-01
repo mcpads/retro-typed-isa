@@ -154,7 +154,7 @@ macro_rules! profile {
             fn fits_value(l: &L, n: u32) -> bool {
                 match l {
                     L::Register8(_) => n <= 0xff,
-                    L::Flag(_) => n <= 1,
+                    L::Flag(_) | L::ModeWriteEnable => n <= 1,
                     L::Register16(_) | L::Flags | L::SegmentRegister(_) => n <= 0xffff,
                     _ => true,
                 }

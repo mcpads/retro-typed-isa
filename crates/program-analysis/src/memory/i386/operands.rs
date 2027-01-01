@@ -36,7 +36,11 @@ where
             | L::TestRegister(_)
             | L::Implicit(_) => Err(Error::Unsupported),
             L::SegmentRegister(_) if source.kind == AccessKind::Write => Err(Error::Unsupported),
-            L::GeneralRegister(_) | L::SegmentRegister(_) | L::Flag(_) | L::Flags => continue,
+            L::GeneralRegister(_)
+            | L::SegmentRegister(_)
+            | L::Flag(_)
+            | L::IoPrivilegeLevel
+            | L::Flags => continue,
         };
         result.push(Operand { source, bytes });
     }

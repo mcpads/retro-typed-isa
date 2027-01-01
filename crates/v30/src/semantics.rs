@@ -251,6 +251,8 @@ pub enum Location {
     Flags,
     /// One FLAGS bit.
     Flag(Flag),
+    /// MD write-enable state between BRKEM and RETEM. Separate from PSW bit 15.
+    ModeWriteEnable,
     /// Symbolic segmented memory storage.
     Memory(MemoryLocation),
     /// Symbolic I/O port storage and width.
@@ -707,7 +709,13 @@ fn instruction_accesses(
                 accesses,
                 references,
             );
-            exception_accesses(5, AccessOccurrence::Conditional, accesses, references);
+            exception_accesses(
+                SavedPsw::Incoming,
+                5,
+                AccessOccurrence::Conditional,
+                accesses,
+                references,
+            );
         }
         Add { dest, src }
         | Sub { dest, src }
@@ -759,8 +767,16 @@ fn instruction_accesses(
         Div { src } | Idiv { src } => {
             read_operand(src, at, segment_override, occurrence, accesses, references);
             implicit_divide(src, occurrence, accesses);
-            write_arithmetic_flags(accesses, AccessOccurrence::Conditional);
-            exception_accesses(0, AccessOccurrence::Conditional, accesses, references);
+            // Both the success and the error path replace the arithmetic flags.
+            // An explicit BRK 0 saves the incoming flags instead.
+            write_arithmetic_flags(accesses, occurrence);
+            exception_accesses(
+                SavedPsw::AfterDivide,
+                0,
+                AccessOccurrence::Conditional,
+                accesses,
+                references,
+            );
         }
         Shl { dest, count }
         | Shr { dest, count }
@@ -769,14 +785,19 @@ fn instruction_accesses(
         | Ror { dest, count }
         | Rcl { dest, count }
         | Rcr { dest, count } => {
-            let effect = shift_occurrence(*count, occurrence);
             if matches!(count, ShiftCount::Cl) {
                 read_register8(accesses, Register8::CL, occurrence);
             }
+            read_operand(dest, at, segment_override, occurrence, accesses, references);
+            // V30 uses all eight count bits. A zero still fetches the operand.
+            let effect = match count {
+                ShiftCount::Imm8(0) => return,
+                ShiftCount::Cl => AccessOccurrence::Conditional,
+                _ => occurrence,
+            };
             if matches!(instruction, Rcl { .. } | Rcr { .. }) {
                 read_flag(accesses, Flag::Carry, effect);
             }
-            read_operand(dest, at, segment_override, occurrence, accesses, references);
             write_operand(dest, at, segment_override, effect, accesses, references);
             if matches!(
                 instruction,
@@ -847,10 +868,22 @@ fn instruction_accesses(
                 occurrence,
             );
         }
-        Int { vector } => exception_accesses(*vector, occurrence, accesses, references),
+        Int { vector } => exception_accesses(
+            SavedPsw::Incoming,
+            *vector,
+            occurrence,
+            accesses,
+            references,
+        ),
         Into => {
             read_flag(accesses, Flag::Overflow, occurrence);
-            exception_accesses(4, AccessOccurrence::Conditional, accesses, references);
+            exception_accesses(
+                SavedPsw::OnOverflow,
+                4,
+                AccessOccurrence::Conditional,
+                accesses,
+                references,
+            );
         }
         Iret => {
             pop_stack(6, occurrence, accesses);
@@ -859,7 +892,7 @@ fn instruction_accesses(
                 Location::SegmentRegister(SegmentRegister::CS),
                 occurrence,
             );
-            write(accesses, Location::Flags, occurrence);
+            restore_psw(accesses, occurrence);
         }
         InAl { port } => {
             access_port(*port, 1, AccessKind::Read, occurrence, accesses, references);
@@ -908,7 +941,14 @@ fn instruction_accesses(
         Nop | Hlt | Wait => {}
         Brkem { vector } => {
             // NEC p. 44. BRKEM changes MD, without the IF/TF clears of BRK.
-            interrupt_frame(*vector, occurrence, accesses, references);
+            interrupt_frame(
+                SavedPsw::Incoming,
+                *vector,
+                occurrence,
+                accesses,
+                references,
+            );
+            write(accesses, Location::ModeWriteEnable, occurrence);
             write_flag(accesses, Flag::Mode, occurrence);
         }
         Xlat => {
@@ -931,12 +971,12 @@ fn instruction_accesses(
             write_register8(accesses, Register8::AL, occurrence);
         }
         Pushf => {
-            read(accesses, Location::Flags, occurrence);
+            save_psw(accesses, SavedPsw::Incoming, occurrence);
             push_stack(2, occurrence, accesses);
         }
         Popf => {
             pop_stack(2, occurrence, accesses);
-            write(accesses, Location::Flags, occurrence);
+            restore_psw(accesses, occurrence);
         }
         Sahf => {
             read_register8(accesses, Register8::AH, occurrence);
@@ -1301,8 +1341,17 @@ fn write_memory_width(
     accesses: &mut Vec<LocationAccess<Location>>,
     references: &mut Vec<StaticReference<Reference>>,
 ) {
-    address_inputs(memory, at, segment_override, occurrence, accesses);
     let location = memory_location(memory, byte_len, at, segment_override);
+    // A count-controlled writeback reuses the address from the fetch.
+    if occurrence == AccessOccurrence::Always
+        || !accesses.contains(&LocationAccess {
+            location: Location::Memory(location),
+            kind: AccessKind::Read,
+            occurrence: AccessOccurrence::Always,
+        })
+    {
+        address_inputs(memory, at, segment_override, occurrence, accesses);
+    }
     write(accesses, Location::Memory(location), occurrence);
     add_memory_reference(location, ReferenceKind::Write, occurrence, references);
 }
@@ -1386,17 +1435,6 @@ fn implicit_divide(
         write_register16(accesses, Register16::DX, AccessOccurrence::Conditional);
     }
     write_register16(accesses, Register16::AX, AccessOccurrence::Conditional);
-}
-
-fn shift_occurrence(count: ShiftCount, parent: AccessOccurrence) -> AccessOccurrence {
-    if parent == AccessOccurrence::Conditional {
-        return parent;
-    }
-    match count {
-        ShiftCount::One => AccessOccurrence::Always,
-        ShiftCount::Imm8(value) if value != 0 => AccessOccurrence::Always,
-        ShiftCount::Imm8(_) | ShiftCount::Cl => AccessOccurrence::Conditional,
-    }
 }
 
 fn read_jump_target(
@@ -1518,11 +1556,14 @@ fn pop_stack(
 /// Common V-series vector-zero entry for a known divide error.
 ///
 /// Supply the point saved for resumption, including the physical
-/// instruction length. Operand reads belong to the triggering instruction.
+/// instruction length. Operand reads and the preceding arithmetic flag
+/// changes belong to the triggering instruction. The frame uses those
+/// new status bits and the incoming control bits.
 pub fn divide_error_entry(resume: AnalysisPoint) -> InstructionSemantics {
     let mut location_accesses = Vec::new();
     let mut static_references = Vec::new();
     exception_accesses(
+        SavedPsw::AfterDivide,
         0,
         AccessOccurrence::Always,
         &mut location_accesses,
@@ -1535,25 +1576,60 @@ pub fn divide_error_entry(resume: AnalysisPoint) -> InstructionSemantics {
     }
 }
 
+enum SavedPsw {
+    Incoming,
+    OnOverflow,
+    AfterDivide,
+}
+
+fn save_psw(accesses: &mut Vec<LocationAccess<Location>>, image: SavedPsw, when: AccessOccurrence) {
+    use Flag::*;
+    if !matches!(image, SavedPsw::AfterDivide) {
+        for flag in [Carry, Parity, AuxiliaryCarry, Zero, Sign] {
+            read_flag(accesses, flag, when);
+        }
+        // BRKV has already read V unconditionally to decide entry.
+        if matches!(image, SavedPsw::Incoming) {
+            read_flag(accesses, Overflow, when);
+        }
+    }
+    for flag in [Trap, InterruptEnable, Direction, Mode] {
+        read_flag(accesses, flag, when);
+    }
+}
+
+fn restore_psw(accesses: &mut Vec<LocationAccess<Location>>, when: AccessOccurrence) {
+    // V20/V30 manual POP PSW, RETI. A native routine entered from
+    // emulation can restore MD. Otherwise that bit stays set.
+    read(accesses, Location::ModeWriteEnable, when);
+    write_arithmetic_flags(accesses, when);
+    for flag in [Flag::Trap, Flag::InterruptEnable, Flag::Direction] {
+        write_flag(accesses, flag, when);
+    }
+    write_flag(accesses, Flag::Mode, AccessOccurrence::Conditional);
+}
+
 fn exception_accesses(
+    image: SavedPsw,
     vector: u8,
     occurrence: AccessOccurrence,
     accesses: &mut Vec<LocationAccess<Location>>,
     references: &mut Vec<StaticReference<Reference>>,
 ) {
-    interrupt_frame(vector, occurrence, accesses, references);
+    interrupt_frame(image, vector, occurrence, accesses, references);
     for flag in [Flag::Trap, Flag::InterruptEnable] {
         write_flag(accesses, flag, occurrence);
     }
 }
 
 fn interrupt_frame(
+    image: SavedPsw,
     vector: u8,
     occurrence: AccessOccurrence,
     accesses: &mut Vec<LocationAccess<Location>>,
     references: &mut Vec<StaticReference<Reference>>,
 ) {
-    read(accesses, Location::Flags, occurrence);
+    save_psw(accesses, image, occurrence);
     read(
         accesses,
         Location::SegmentRegister(SegmentRegister::CS),

@@ -95,7 +95,7 @@ fn break_for_emulation_saves_the_native_frame_and_fetches_the_vector() {
         let f = facts(&[0x0f, 0xff, vector]);
         let offset = u16::from(vector) * 4;
         for l in [
-            L::Flags,
+            L::Flag(Flag::Mode),
             L::SegmentRegister(S::CS),
             L::SegmentRegister(S::SS),
             L::Register16(W::SP),
@@ -109,6 +109,7 @@ fn break_for_emulation_saves_the_native_frame_and_fetches_the_vector() {
         );
         assert_eq!(access(&f, Write, L::Register16(W::SP)), Some(Always));
         assert_eq!(access(&f, Write, L::Flag(Flag::Mode)), Some(Always));
+        assert_eq!(access(&f, Write, L::ModeWriteEnable), Some(Always));
         assert_eq!(access(&f, Write, L::SegmentRegister(S::CS)), Some(Always));
         for flag in [Flag::Trap, Flag::InterruptEnable] {
             assert_eq!(access(&f, Write, L::Flag(flag)), None);

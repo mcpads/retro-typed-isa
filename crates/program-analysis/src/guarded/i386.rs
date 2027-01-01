@@ -162,6 +162,7 @@ macro_rules! profile {
                 match *l {
                     L::GeneralRegister(r) => n <= view(r).2,
                     L::Flag(_) => n <= 1,
+                    L::IoPrivilegeLevel => n <= 3,
                     L::SegmentRegister(_) => n <= u16::MAX.into(),
                     _ => true,
                 }

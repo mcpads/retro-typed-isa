@@ -152,6 +152,28 @@ pub(super) fn apply(
         | Rcr { count, .. } => shift_effects(&mut facts, op, *count),
         _ => {}
     }
+    // A13761EJ1V0UM00 §3.1.5(j): the native/emulation mode and its
+    // write-enable latch are not available. §5 specifies MD=1 on entry.
+    let entry = match op {
+        Int { .. } | Aam { base: 0 } => Some(Always),
+        Into | Bound { .. } | Div { .. } | Idiv { .. } => Some(Conditional),
+        _ => None,
+    };
+    if entry.is_some() || matches!(op, Pushf | Popf | Iret) {
+        facts.location_accesses.retain(|a| {
+            !matches!(
+                a.location,
+                Location::ModeWriteEnable | Location::Flag(Flag::Mode)
+            )
+        });
+        if let Some(occurrence) = entry {
+            facts.location_accesses.push(LocationAccess {
+                location: Location::Flag(Flag::Mode),
+                kind: Write,
+                occurrence,
+            });
+        }
+    }
     // BUSLOCK is effective only on memory and I/O transfers (p. 16).
     if matches!(instruction, BusLock(_))
         && !facts
@@ -195,8 +217,8 @@ impl Shift {
         }
     }
 
-    // The V Series write sets already include V for rotates and
-    // V/AC/P/Z/S for shifts. MZ also writes memory even at count zero.
+    // Only carry and a register destination require a moving bit.
+    // In particular a memory operand is written even at count zero.
     fn write(&self, location: &Location) -> Option<AccessOccurrence> {
         match location {
             Location::Flag(Flag::Carry) | Location::Register8(_) | Location::Register16(_) => {
@@ -209,18 +231,27 @@ impl Shift {
 
 fn shift_effects(facts: &mut InstructionSemantics, op: &VSeriesInstruction, count: ShiftCount) {
     let shift = Shift::new(op, count);
-    facts.location_accesses.retain_mut(|a| match a.kind {
-        // Drop the V30 carry input and the duplicate address inputs
-        // of conditional writes. The operand read supplies the address.
-        Read => a.location != Location::Flag(Flag::Carry) && a.occurrence == Always,
-        Write => {
-            let Some(when) = shift.write(&a.location) else {
-                return false;
-            };
-            a.occurrence = when;
-            true
+    if count == ShiftCount::Imm8(0) {
+        // Only the raw zero stops before writeback on the native V30.
+        // The MZ still stores the fetched operand and recomputes flags.
+        stopped_writes(facts, op);
+    } else {
+        facts.location_accesses.retain_mut(|a| match a.kind {
+            Read => a.location != Location::Flag(Flag::Carry),
+            Write => {
+                let Some(when) = shift.write(&a.location) else {
+                    return false;
+                };
+                a.occurrence = when;
+                true
+            }
+        });
+        for r in &mut facts.static_references {
+            if r.kind == ReferenceKind::Write {
+                r.occurrence = Always;
+            }
         }
-    });
+    }
     if let Some(occurrence) = shift.carry_input {
         facts.location_accesses.push(LocationAccess {
             location: Location::Flag(Flag::Carry),
@@ -228,10 +259,45 @@ fn shift_effects(facts: &mut InstructionSemantics, op: &VSeriesInstruction, coun
             occurrence,
         });
     }
-    for r in &mut facts.static_references {
-        if r.kind == ReferenceKind::Write {
-            r.occurrence = Always;
-        }
+}
+
+fn stopped_writes(facts: &mut InstructionSemantics, op: &VSeriesInstruction) {
+    use VSeriesInstruction::{Sar, Shl, Shr};
+    if let Some(mut m) = facts
+        .location_accesses
+        .iter()
+        .find(|a| a.kind == Read && matches!(a.location, Location::Memory(_)))
+        .cloned()
+    {
+        m.kind = Write;
+        facts.location_accesses.push(m);
+    }
+    if let Some(mut r) = facts
+        .static_references
+        .iter()
+        .find(|r| r.kind == ReferenceKind::Read)
+        .cloned()
+    {
+        r.kind = ReferenceKind::Write;
+        facts.static_references.push(r);
+    }
+    let bits: &[Flag] = if matches!(op, Shl { .. } | Shr { .. } | Sar { .. }) {
+        &[
+            Flag::Parity,
+            Flag::AuxiliaryCarry,
+            Flag::Zero,
+            Flag::Sign,
+            Flag::Overflow,
+        ]
+    } else {
+        &[Flag::Overflow]
+    };
+    for &flag in bits {
+        facts.location_accesses.push(LocationAccess {
+            location: Location::Flag(flag),
+            kind: Write,
+            occurrence: Always,
+        });
     }
 }
 

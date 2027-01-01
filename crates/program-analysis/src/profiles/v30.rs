@@ -90,7 +90,7 @@ impl RegisterProfile for V30 {
     fn tracks(l: &L) -> bool {
         matches!(
             l,
-            Word(_) | Byte(_) | L::SegmentRegister(_) | L::Flags | L::Flag(_)
+            Word(_) | Byte(_) | L::SegmentRegister(_) | L::Flags | L::Flag(_) | L::ModeWriteEnable
         )
     }
 

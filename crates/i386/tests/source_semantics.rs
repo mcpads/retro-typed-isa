@@ -427,3 +427,42 @@ fn repeated_comparisons_do_not_depend_on_the_incoming_zero_flag() {
     let (_, f) = I386Code32::decode_with_semantics(&[0xe1, 0], &at).unwrap();
     assert!(has_access(&f, Location::Flag(Zero), Read, Always));
 }
+
+#[test]
+fn iopl_overlaps_only_the_whole_flags_and_itself() {
+    use StorageRelation::*;
+    use i386::Flag;
+    let io = Location::IoPrivilegeLevel;
+    for (other, expected) in [
+        (io, Same),
+        (Location::Flags, Overlapping),
+        (Location::Flag(Flag::InterruptEnable), Disjoint),
+        (Location::Flag(Flag::NestedTask), Disjoint),
+    ] {
+        assert_eq!(I386Code16::storage_relation(&io, &other), expected);
+        assert_eq!(I386Code32::storage_relation(&other, &io), expected);
+    }
+}
+
+#[test]
+fn arpl_checks_the_destination_even_when_the_selector_is_not_raised() {
+    use AccessOccurrence::{Always, Conditional};
+    let at = point(0x10, AddressSize::Bits16);
+    // PRM p. 263, ARPL word [1234h],CX.
+    let (_, f) = I386Code16::decode_with_semantics(&[0x63, 0x0e, 0x34, 0x12], &at).unwrap();
+    assert_eq!(f.static_references.len(), 2);
+    for (r, expected) in f.static_references.iter().zip([
+        (ReferenceKind::Read, Always),
+        (ReferenceKind::Write, Conditional),
+    ]) {
+        assert_eq!((r.kind, r.occurrence), expected);
+        assert!(matches!(
+            r.target,
+            Reference::Memory {
+                offset: 0x1234,
+                width: MemoryWidth::Word,
+                ..
+            }
+        ));
+    }
+}

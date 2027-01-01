@@ -227,7 +227,10 @@ macro_rules! profile {
             const RETAIN_INSTRUCTIONS: bool = true;
 
             fn tracks(l: &L) -> bool {
-                matches!(l, Gpr(_) | L::Flag(_) | L::Flags | L::SegmentRegister(_))
+                matches!(
+                    l,
+                    Gpr(_) | L::Flag(_) | L::IoPrivilegeLevel | L::Flags | L::SegmentRegister(_)
+                )
             }
 
             fn entry_base(l: &L) -> bool {

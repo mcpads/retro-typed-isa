@@ -575,3 +575,35 @@ fn mz_uses_its_own_admission_while_propagating_the_word_and_segment_state() {
         Err(Error::Unsupported)
     );
 }
+
+#[test]
+fn zero_shift_fetches_a_read_only_byte_but_an_unknown_count_can_write() {
+    // Native V30 C0 /4, D2 /4. The MZ does write back at zero.
+    let inputs = [(Segment(S::DS), 0x1000)];
+    let byte = span(0x11234, 1);
+    let policy = Policy {
+        readable: &[byte],
+        writable: &[],
+        protected: &[],
+    };
+    let stopped = [0xc0, 0x26, 0x34, 0x12, 0];
+    assert_eq!(operands(&stopped, &inputs), [(Read, Always, Ok(byte))]);
+    analysis(&stopped, &inputs).verify_memory(&policy).unwrap();
+    for (bytes, when) in [
+        (&[0xd2, 0x26, 0x34, 0x12][..], Conditional),
+        (&[0xc0, 0x26, 0x34, 0x12, 32], Always),
+    ] {
+        assert_eq!(
+            operands(bytes, &inputs),
+            [(Read, Always, Ok(byte)), (Write, when, Ok(byte))]
+        );
+        assert!(matches!(
+            analysis(bytes, &inputs).verify_memory(&policy),
+            Err(Violation::Operand {
+                kind: Write,
+                reason: Reason::Outside { bytes },
+                ..
+            }) if bytes == byte
+        ));
+    }
+}

@@ -1,5 +1,6 @@
 //! Complete static meaning shared by the Intel 80386 code-size profiles.
 
+mod flag_stack;
 #[cfg(kani)]
 mod proofs;
 
@@ -236,7 +237,7 @@ pub enum ImplicitState {
     DescriptorEnvironment,
     /// External numeric-coprocessor state.
     Coprocessor,
-    /// Bus lock asserted by the LOCK prefix.
+    /// Bus lock asserted by the LOCK prefix or implicitly by a memory exchange.
     BusLock,
 }
 
@@ -266,6 +267,8 @@ pub enum Location {
     Flags,
     /// One EFLAGS bit.
     Flag(Flag),
+    /// EFLAGS bits 13:12. This two-bit field is separate from the single-bit flags.
+    IoPrivilegeLevel,
     /// Symbolic segmented memory.
     Memory(MemoryLocation),
     /// Symbolic I/O port and transfer width.
@@ -550,7 +553,13 @@ fn derive_accesses(
     accesses: &mut Vec<LocationAccess<Location>>,
     references: &mut Vec<StaticReference<Reference>>,
 ) {
-    if instruction.prefixes().as_slice().contains(&Prefix::Lock) {
+    // PRM XCHG, p. 409. An implicit lock and an explicit F0 describe one bus transaction.
+    let memory_exchange = instruction.operation() == Operation::Exchange
+        && instruction
+            .operands()
+            .iter()
+            .any(|o| matches!(o, Operand::Memory(_)));
+    if memory_exchange || instruction.prefixes().as_slice().contains(&Prefix::Lock) {
         write(
             accesses,
             Location::Implicit(ImplicitState::BusLock),
@@ -696,7 +705,7 @@ fn derive_accesses(
         Operation::PushAll => push_all(instruction, at, accesses),
         Operation::PopAll => pop_all(instruction, at, accesses),
         Operation::PushFlags => {
-            read(accesses, Location::Flags, AccessOccurrence::Always);
+            flag_stack::save_low(accesses, AccessOccurrence::Always);
             push_stack(
                 at,
                 effective_operand_size(instruction),
@@ -711,7 +720,7 @@ fn derive_accesses(
                 AccessOccurrence::Always,
                 accesses,
             );
-            write(accesses, Location::Flags, AccessOccurrence::Always);
+            flag_stack::restore(accesses, None);
         }
         Operation::Bound => {
             read_operand(
@@ -728,12 +737,13 @@ fn derive_accesses(
                 accesses,
                 references,
             );
-            exception_entry(AccessOccurrence::Conditional, accesses);
+            flag_stack::exception_entry(instruction, AccessOccurrence::Conditional, accesses);
             push_interrupt_frame(instruction, at, AccessOccurrence::Conditional, accesses);
         }
         Operation::AdjustRequestedPrivilege => {
-            read_write_operand(
-                &instruction.operands()[0],
+            let destination = &instruction.operands()[0];
+            read_operand(
+                destination,
                 at,
                 AccessOccurrence::Always,
                 accesses,
@@ -746,6 +756,16 @@ fn derive_accesses(
                 accesses,
                 references,
             );
+            // PRM ARPL: only raise RPL. The same selector cannot be less privileged than itself.
+            if destination != &instruction.operands()[1] {
+                write_operand(
+                    destination,
+                    at,
+                    AccessOccurrence::Conditional,
+                    accesses,
+                    references,
+                );
+            }
             write_flag(accesses, Flag::Zero, AccessOccurrence::Always);
         }
         Operation::Call | Operation::Jump => {
@@ -795,12 +815,12 @@ fn derive_accesses(
         Operation::Enter => enter_accesses(instruction, at, accesses),
         Operation::Leave => leave_accesses(instruction, at, accesses),
         Operation::Interrupt => {
-            exception_entry(AccessOccurrence::Always, accesses);
+            flag_stack::exception_entry(instruction, AccessOccurrence::Always, accesses);
             push_interrupt_frame(instruction, at, AccessOccurrence::Always, accesses);
         }
         Operation::InterruptOnOverflow => {
             read_flag(accesses, Flag::Overflow, AccessOccurrence::Always);
-            exception_entry(AccessOccurrence::Conditional, accesses);
+            flag_stack::exception_entry(instruction, AccessOccurrence::Conditional, accesses);
             push_interrupt_frame(instruction, at, AccessOccurrence::Conditional, accesses);
         }
         Operation::InterruptReturn => {
@@ -817,7 +837,7 @@ fn derive_accesses(
                 Location::SegmentRegister(SegmentRegister::Cs),
                 AccessOccurrence::Always,
             );
-            write(accesses, Location::Flags, AccessOccurrence::Always);
+            flag_stack::restore(accesses, Some(size));
         }
         Operation::Input | Operation::Output => {
             port_accesses(instruction, at, accesses, references)
@@ -850,7 +870,7 @@ fn derive_accesses(
                 AccessOccurrence::Always,
             );
             if immediate_byte(instruction) == Some(0) {
-                exception_entry(AccessOccurrence::Always, accesses);
+                flag_stack::exception_entry(instruction, AccessOccurrence::Always, accesses);
                 push_interrupt_frame(instruction, at, AccessOccurrence::Always, accesses);
             } else {
                 write(
@@ -981,7 +1001,7 @@ fn unary_accesses(
         UnaryOperation::DivideUnsigned | UnaryOperation::DivideSigned => {
             implicit_divide(operand_width(operand), accesses);
             write_arithmetic_flags(accesses, AccessOccurrence::Conditional);
-            exception_entry(AccessOccurrence::Conditional, accesses);
+            flag_stack::exception_entry(instruction, AccessOccurrence::Conditional, accesses);
             push_interrupt_frame(instruction, at, AccessOccurrence::Conditional, accesses);
         }
     }
@@ -1842,22 +1862,6 @@ fn immediate_byte(instruction: &Instruction) -> Option<u8> {
         })
 }
 
-fn exception_entry(occurrence: AccessOccurrence, accesses: &mut Vec<LocationAccess<Location>>) {
-    read(accesses, Location::Flags, occurrence);
-    read_write_occurrence(
-        accesses,
-        Location::SegmentRegister(SegmentRegister::Cs),
-        occurrence,
-    );
-    write_flag(accesses, Flag::Trap, occurrence);
-    write_flag(accesses, Flag::InterruptEnable, occurrence);
-    read(
-        accesses,
-        Location::Implicit(ImplicitState::InterruptDescriptorTable),
-        occurrence,
-    );
-}
-
 fn push_interrupt_frame(
     instruction: &Instruction,
     at: AnalysisPoint,
@@ -2421,13 +2425,21 @@ fn access(
     kind: AccessKind,
     occurrence: AccessOccurrence,
 ) {
-    let candidate = LocationAccess {
-        location,
-        kind,
-        occurrence,
-    };
-    if !accesses.contains(&candidate) {
-        accesses.push(candidate);
+    // A later guarded use cannot weaken an unconditional use of the same
+    // storage view (e.g. an RMW address, or INTO testing OF before saving it).
+    if let Some(old) = accesses
+        .iter_mut()
+        .find(|a| a.location == location && a.kind == kind)
+    {
+        if occurrence == AccessOccurrence::Always {
+            old.occurrence = occurrence;
+        }
+    } else {
+        accesses.push(LocationAccess {
+            location,
+            kind,
+            occurrence,
+        });
     }
 }
 
@@ -2453,7 +2465,8 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
                 Disjoint
             }
         }
-        (Location::Flags, Location::Flag(_)) | (Location::Flag(_), Location::Flags) => Overlapping,
+        (Location::Flags, Location::Flag(_) | Location::IoPrivilegeLevel)
+        | (Location::Flag(_) | Location::IoPrivilegeLevel, Location::Flags) => Overlapping,
         (
             Location::Port {
                 port: PortLocation::Immediate(left),

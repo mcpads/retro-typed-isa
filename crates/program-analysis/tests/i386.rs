@@ -500,3 +500,52 @@ fn selector_and_ss_descriptor_must_agree_even_without_any_data_access() {
 
 #[path = "i386/guarded.rs"]
 mod guarded;
+
+#[test]
+fn implicit_exchange_lock_and_conditional_arpl_store_are_not_dropped() {
+    use AccessOccurrence::{Always, Conditional};
+    let m = map(Bits32);
+    let target = span(DS + 0x40, 2);
+    let allowed = [span(DS, 0x100)];
+    let protected = [span(target.last(), 1)];
+    let policy = Policy {
+        readable: &allowed,
+        writable: &allowed,
+        protected: &protected,
+    };
+    // ARPL word [EAX],CX. Unknown RPLs permit the write.
+    let graph = analyze::<C32>(&[&[0x63, 8]], Bits32, &[(D::Eax, 0x40)]);
+    let ops = m.operands(&graph, 0).unwrap();
+    assert_eq!(ops.len(), 2);
+    assert_eq!(
+        (ops[0].bytes, ops[0].source.occurrence),
+        (Ok(target), Always)
+    );
+    assert_eq!(
+        (ops[1].bytes, ops[1].source.occurrence),
+        (Ok(target), Conditional)
+    );
+    assert!(matches!(
+        m.verify_memory(&graph, &policy),
+        Err(Violation::Operand {
+            input: 0,
+            operand: 1,
+            kind: Write,
+            reason: Reason::Protected { address, .. }
+        }) if address == target.last()
+    ));
+    // XCHG byte [EAX],CL has the same unsupported bus effect with or without F0.
+    for ins in [&[0x86, 8][..], &[0xf0, 0x86, 8]] {
+        let graph = analyze::<C32>(&[ins], Bits32, &[(D::Eax, 0x40)]);
+        let byte = span(DS + 0x40, 1);
+        assert_eq!(
+            effects(m, &graph, 0),
+            [
+                (Write, Err(E::Unsupported)),
+                (Read, Ok(byte)),
+                (Write, Ok(byte))
+            ]
+        );
+        assert!(m.verify_memory(&graph, &policy).is_err());
+    }
+}
