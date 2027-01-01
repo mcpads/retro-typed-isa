@@ -31,6 +31,39 @@ fn check(
 }
 
 #[test]
+fn instruction_view_preserves_returns_and_rejects_partial_intervals_up_front() {
+    let body = [
+        I::Load8Immediate(B::B, 9),
+        I::ReturnIf(Condition::Z),
+        I::JumpRelativeIf(Condition::C, 1),
+        I::Nop,
+        I::Return,
+    ];
+    let p = check(&body, &routine()).unwrap();
+    let mut steps = p.instructions(0x4000..0x4007).unwrap();
+    let ret = steps.nth(1).unwrap();
+    assert_eq!(
+        (ret.pc, ret.instruction),
+        (0x4002, I::ReturnIf(Condition::Z))
+    );
+    assert_eq!(ret.frame.register(R::B), Some(O::Constant(9)));
+    assert_eq!(ret.branch_target(), None);
+    assert_eq!(steps.next().unwrap().branch_target(), Some(0x4006));
+    // A jump would enter the last instruction from outside the interval.
+    assert!(p.instructions(0x4005..0x4007).is_err());
+    assert!(p.instructions(0x4000..0x4004).is_err());
+    let inline = check(
+        &[I::Nop],
+        &Contract {
+            continuations: &[0x4001],
+            ..Contract::default()
+        },
+    )
+    .unwrap();
+    assert!(inline.instructions(0x4000..0x4002).is_err());
+}
+
+#[test]
 fn saving_a_word_for_later_does_not_restore_the_live_pair() {
     let mut ops = [
         I::Push(S::Bc),

@@ -1,9 +1,6 @@
 //! Exact forward partitions of two input bytes.
 
-use super::{
-    GuardError, Proof,
-    guard::{taken, target},
-};
+use super::{GuardError, Proof, guard::taken};
 use ::sm83::{AluOperation::Cp, ByteOperand::A, ByteRegister, Condition, Instruction as I};
 use std::{collections::BTreeMap, ops::Range};
 
@@ -70,15 +67,15 @@ impl Proof {
         low: ByteRegister,
         expected: impl Fn(u16) -> u16,
     ) -> Result<(), GuardError> {
-        self.verify_single_entry(interval.clone())?;
+        let steps = self.instructions(interval.clone())?;
         if low == ByteRegister::A {
             return Err(Invalid(interval.start, "low byte aliases the accumulator"));
         }
         let mut pending = BTreeMap::from([(interval.start, vec![Group::all()])]);
-        for (&pc, (_, op)) in self.before.range(interval.clone()) {
-            let op = op.ok_or(Invalid(pc, "missing word decision"))?;
+        for step in steps {
+            let (pc, op) = (step.pc, step.instruction);
             let next = pc + op.encoded_len() as u16;
-            let branch = target(pc, &op);
+            let branch = step.branch_target();
             if branch.is_some_and(|dest| interval.contains(&dest) && dest <= pc) {
                 return Err(Invalid(pc, "back edge inside word test"));
             }

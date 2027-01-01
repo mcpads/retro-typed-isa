@@ -11,7 +11,8 @@
 //! intervals. The [buffer example](Proof::verify_word_packing) also checks
 //! a counted fill and the initial output cursor. To check all stores
 //! in a sequence of loops, see [Proof::verify_counted_stores].
-//! For consecutive tags and padding, use [Proof::verify_padded_prefix].
+//! For a caller-defined policy, inspect [Proof::instructions]. For consecutive
+//! tags and padding, use [Proof::verify_padded_prefix].
 //! The [mapping example](Proof::verify_mapped_copy) checks both the
 //! accepted inputs and the bytes written by a second loop.
 
@@ -31,7 +32,7 @@ use ::sm83::{Instruction, MemoryAddress, Sm83};
 pub use arms::WriteArm;
 pub use counted::CopyLoop;
 pub use frame::{Frame, Origin};
-pub use guard::GuardError;
+pub use guard::{GuardError, Step};
 pub use packing::{PackedWord, PackingError};
 pub use prefix::PaddedWords;
 use std::{

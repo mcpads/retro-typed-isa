@@ -164,7 +164,7 @@ impl Proof {
         interval: Range<u16>,
         words: &[PackedWord],
     ) -> Result<(), PackingError> {
-        self.verify_single_entry(interval.clone())?;
+        let steps = self.instructions(interval.clone())?;
         let start = interval.start;
         let entry = self.before(start).ok_or(Invalid(start, "missing frame"))?;
         let mut seen = BTreeSet::new();
@@ -194,13 +194,8 @@ impl Proof {
             return Err(Invalid(start, "expected a whole number of packed bytes"));
         }
         let mut packer = Packer::default();
-        for (&pc, (frame, op)) in self.before.range(interval.clone()) {
-            packer.step(
-                pc,
-                frame,
-                op.ok_or(Invalid(pc, "missing instruction"))?,
-                &expected,
-            )?;
+        for step in steps {
+            packer.step(step.pc, step.frame, step.instruction, &expected)?;
         }
         if packer.cursor != expected.len() / 8 || packer.written != packer.cursor {
             return Err(Invalid(interval.end, "incomplete packed output or cursor"));

@@ -1,6 +1,6 @@
 //! A finite partition of the accumulator at the entry to a byte test.
 
-use super::{Origin, Proof};
+use super::{Frame, Origin, Proof};
 use ::sm83::{AluOperation, ByteRegister, Condition, Instruction as I, Sm83};
 use std::{collections::BTreeMap, ops::Range};
 use typed_isa_core::{ControlAction, ControlTarget, StaticSemantics};
@@ -22,6 +22,31 @@ pub enum GuardError {
     MappedByte(u16, u8, u8, u8),
 }
 
+/// One original instruction and the frame shared by its arrivals.
+/// See [Proof::instructions] for the interval guarantees.
+#[derive(Debug, Clone, Copy)]
+pub struct Step<'a> {
+    /// Start address in the checked inventory.
+    pub pc: u16,
+    /// Original instruction, including conditional returns.
+    pub instruction: I,
+    /// Facts just before the instruction.
+    pub frame: &'a Frame,
+}
+
+impl Step<'_> {
+    /// Direct JR or JP destination, independent of the branch condition.
+    /// Calls, returns and fallthrough have no such target.
+    pub fn branch_target(&self) -> Option<u16> {
+        match self.instruction {
+            I::Jump(_) | I::JumpIf(..) | I::JumpRelative(_) | I::JumpRelativeIf(..) => {
+                target(self.pc, &self.instruction)
+            }
+            _ => None,
+        }
+    }
+}
+
 pub(super) fn target(pc: u16, op: &I) -> Option<u16> {
     match Sm83::semantics(op, &pc).unwrap().control_flow.action {
         ControlAction::Transfer {
@@ -41,6 +66,24 @@ pub(super) fn taken(condition: Condition, a: u8, operand: u8) -> bool {
 }
 
 impl Proof {
+    /// Borrow a contiguous, single-entry interval for a caller-defined check.
+    /// Validate the entire interval before yielding any instructions, even if
+    /// the caller only inspects the first one. A continuation is not code.
+    ///
+    /// The order is by address. An internal jump can skip or revisit steps.
+    /// The caller must account for those edges and check the exits.
+    pub fn instructions(
+        &self,
+        interval: Range<u16>,
+    ) -> Result<impl DoubleEndedIterator<Item = Step<'_>>, GuardError> {
+        self.verify_single_entry(interval.clone())?;
+        Ok(self.before.range(interval).map(|(&pc, (frame, op))| Step {
+            pc,
+            instruction: op.expect("single-entry interval contains only instructions"),
+            frame,
+        }))
+    }
+
     /// A prefix begins at routine entry, with no predecessors even for
     /// its first instruction. Internal loops are still permitted.
     pub(super) fn verify_entry_prefix(&self, interval: Range<u16>) -> Result<(), GuardError> {
@@ -117,14 +160,14 @@ impl Proof {
         expected: impl Fn(u8) -> u16,
     ) -> Result<(), GuardError> {
         use GuardError::{Invalid, Route};
-        self.verify_single_entry(interval.clone())?;
+        let steps = self.instructions(interval.clone())?;
         let start = interval.start;
         if self.before(start).and_then(|f| f.register(ByteRegister::A)) != Some(input) {
             return Err(Invalid(start, "unexpected accumulator origin"));
         }
         let mut pending = BTreeMap::from([(start, (0..=u8::MAX).collect::<Vec<_>>())]);
-        for (&pc, (frame, op)) in self.before.range(interval.clone()) {
-            let op = op.ok_or(Invalid(pc, "continuation inside byte test"))?;
+        for step in steps {
+            let (pc, op, frame) = (step.pc, step.instruction, step.frame);
             let next = pc + op.encoded_len() as u16;
             let test = match op {
                 I::JumpIf(cc, _) | I::JumpRelativeIf(cc, _) => {
@@ -155,7 +198,7 @@ impl Proof {
                 }
                 _ => return Err(Invalid(pc, "unsupported byte test instruction")),
             };
-            let branch = target(pc, &op);
+            let branch = step.branch_target();
             if branch.is_some_and(|t| interval.contains(&t) && t <= pc) {
                 return Err(Invalid(pc, "back edge inside byte test"));
             }
