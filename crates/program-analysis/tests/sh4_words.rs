@@ -38,6 +38,54 @@ fn violation(result: Check) -> Violation<L> {
 }
 
 #[test]
+fn cache_writes_need_individual_grants_and_cannot_bypass_stack_checks() {
+    use sh4::Addressing::{CacheBlock, EvictedCacheBlock, StoreQueueDestination};
+    let run = |raw: &[u16], deny, permit| {
+        let ops = body(0x100, raw, MODE);
+        let f = Function::new(0x100, &ops, Contract::default());
+        verify_sh4_with_words(&[f], MODE, 4, &[], &[WORD], |s| {
+            let L::Memory(m) = *s.location else {
+                panic!("expected a memory store")
+            };
+            assert_eq!(m.byte_len, 32);
+            if Some(m.addressing) == deny {
+                Permit::Reject
+            } else {
+                permit
+            }
+        })
+    };
+    // §4.3.2 and §4.6.3. Refuse each possible PREF write in turn.
+    // OCBP and OCBWB can write the requested block. OCBI discards it.
+    let r4 = G::Primary(R::R4);
+    for (slot, target) in [
+        (0x0483, EvictedCacheBlock(r4)),
+        (0x0483, StoreQueueDestination(r4)),
+        (0x04a3, CacheBlock(r4)),
+        (0x04b3, CacheBlock(r4)),
+    ] {
+        let code = [RTS, slot];
+        run(&code, None, Permit::Disjoint).unwrap();
+        assert!(
+            matches!(violation(run(&code, Some(target), Permit::Disjoint)),
+            Violation::Store(L::Memory(m)) if m.addressing == target)
+        );
+        assert!(matches!(
+            violation(run(&code, None, Permit::Word(WORD))),
+            Violation::Store(_)
+        ));
+        // Select R15 directly or copy it to R4 with MOV R15,R4.
+        for raw in [&[RTS, slot | 0x0f00][..], &[0x64f3, RTS, slot]] {
+            assert!(matches!(
+                violation(run(raw, None, Permit::Disjoint)),
+                Violation::Stack(0)
+            ));
+        }
+    }
+    run(&[RTS, 0x0493], None, Permit::Reject).unwrap();
+}
+
+#[test]
 fn exchange_returns_the_incoming_word_and_publishes_the_entry_register_in_the_slot() {
     // MOV.L <ea>,R2; RTS; MOV.L R4,<ea>. The displacement range is
     // 0..15 longwords. The implicit index R0 instead counts bytes.

@@ -117,6 +117,15 @@ still wins. A missing bound or mapping fails. Stores may overlap other
 ordinary stores. Repeated visits may contribute several ranges, and
 a conservative range can include gaps between possible values.
 
+For [SH-4 cache operations](../profiles/superh.md#sh-4), the frame
+check rejects a memory selector derived from R15. Otherwise the
+[word policy](../../crates/program-analysis/tests/sh4_words.rs) checks
+each possible external write separately, including the displaced line
+and store queue for PREF. A caller can assert `Permit::Disjoint` for
+both. The [physical check](../../crates/program-analysis/tests/call_aliases.rs)
+still returns `AliasError::Unresolved` when it has no bound on the
+destination. No 32-byte transfer qualifies for `Permit::Word`.
+
 `verify_words_untouched_mapped` applies this check and the tracked
 no-write obligation to the same root. The original permission callback
 still controls access. A writable alias cannot justify a change to a

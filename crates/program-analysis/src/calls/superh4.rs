@@ -37,6 +37,9 @@ pub fn verify_sh4_with_literals(
 /// displacement and R0-indexed addresses without base writeback. The
 /// caller establishes stable storage, physical separation from other
 /// words, literals, stack and code, and absence of interfering writers.
+/// Cache operations with an SP-derived memory selector fail the frame
+/// check. Each other possible external write needs its own grant. A
+/// [Permit::Disjoint] does not resolve it for [Proof::verify_store_aliases].
 ///
 /// For an external [callback](super::Callback), require TST Rn,Rn on the
 /// loaded pointer immediately followed by BT or BT/S skipping the call
@@ -134,9 +137,12 @@ fn memory(l: &L, values: &RegisterValues<L>) -> Option<Address> {
         IndexedR0(r) if alias(r) || alias(r0) => Address::Alias,
         GbrDisplacement(_) if gbr => Address::Alias,
         GbrIndexedR0 if gbr || alias(r0) => Address::Alias,
-        ExceptionFrame | CacheBlock(_) | EvictedCacheBlock(_) | StoreQueueDestination(_) => {
+        // Reject an SP-derived selector. Otherwise each possible external
+        // write still needs a grant and its physical span stays unresolved.
+        CacheBlock(r) | EvictedCacheBlock(r) | StoreQueueDestination(r) if alias(r) => {
             Address::Alias
         }
+        ExceptionFrame => Address::Alias,
         _ => Address::Other,
     })
 }
@@ -200,8 +206,8 @@ macro_rules! primary {
             }
             fn store_bytes(l: &L, span: Option<ByteSpan>) -> Option<ByteSpan> {
                 let L::Memory(m) = l else { return None };
-                // Cache writeback and PREF store-queue destinations are
-                // not established by an ordinary register address.
+                // A plain register address cannot establish a cache
+                // write-back or store-queue destination.
                 match m.byte_len {
                     1 | 2 | 4 | 8 => span,
                     _ => None,
