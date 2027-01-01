@@ -1,7 +1,7 @@
 # Checking register, call and write contracts
 
 Run `verification/check.sh contracts` from the repository root. It checks
-[the proofs](lean/Proofs.lean), then pipes [47,005 cases](lean/ContractCases.lean)
+[the proofs](lean/Proofs.lean), then pipes [48,055 cases](lean/ContractCases.lean)
 to the [Rust comparison](compare/contracts/main.rs). Rust independently
 enumerates the inputs in order. The [receiver](compare/rows.rs) checks
 the tag, arguments, result and end of input. Each row counts once even
@@ -15,6 +15,7 @@ when several profiles or input permutations are checked. See the
 | Call graph and interfaces | [Interfaces](lean/ContractInputs/Interfaces.lean) | [PS1 functions](compare/contracts/interfaces.rs) | 1,012 |
 | Dispatch | [Routes](lean/ContractInputs/Routes.lean) | [Code and tables](compare/contracts/routes.rs) | 6,525 |
 | [Installed functions](../guides/installed-calls.md) | [Installation](lean/ContractInputs/Installation.lean) | [SH-2 code and pool](compare/contracts/installation.rs) | 336 |
+| [Linear image output](../reference/analysis/image.md#installed-bytes) | [Installation](lean/ContractInputs/Installation.lean) | [Two SH-2 spans and a pool](compare/contracts/installation.rs) | 1,050 |
 | Final image | [Image](lean/ContractInputs/Image.lean) | [Apply and audit](compare/contracts/image.rs) | 10,842 |
 | [PS1 cursors](loops.md#ps1) | [Cursor](lean/ContractInputs/Cursor.lean) | [Loops and buffers](compare/contracts/cursor.rs) | 780 |
 | [SM83 counted loops](loops.md#sm83) | [Counted](lean/ContractInputs/Counted.lean) | [Fills and copies](compare/contracts/counted.rs) | 16,340 |
@@ -141,3 +142,13 @@ original byte. Exactly 12 of these 336 rows accept. Separate
 [call tests](../crates/program-analysis/tests/installed_calls.rs) and
 [frame tests](../crates/program-analysis/tests/installed_frames.rs)
 exercise actual graph construction, address widths and error details.
+
+[LinearOutput.scan_linear](lean/Proofs/LinearOutput.lean) assumes
+distinct logical byte addresses. Under that hypothesis a successful
+scan is equivalent to finding each required value at a position
+`i` with `base + i = address`. The 1,050 comparisons use position
+search by addition over independently declared bytes. Both Rust methods
+check slices with different origins, lengths and altered bytes. They must
+agree on the first error as well. The high fixture ends at `0xffffffff`.
+The Lean decision covers placement and values. Exact decoding and the
+diagnostic order are checked in Rust.

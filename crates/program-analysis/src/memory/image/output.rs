@@ -71,10 +71,52 @@ impl<S: MemoryProfile> PreparedImage<'_, S> {
         output: &[u8],
         offset: impl Fn(u32) -> Option<usize>,
     ) -> Result<(), OutputError> {
+        let mut checker = Checker::new(output, offset);
+        self.check_bytes(|part, address, expected| checker.byte(part, address, expected))
+    }
+
+    /// Check a snapshot whose first byte has logical address `base`.
+    ///
+    /// The caller establishes this layout. The offset of each fixed byte
+    /// is its address minus `base`, without wrapping. A lower address is
+    /// unmapped. A mapped byte past the slice is outside the output. Gaps
+    /// are ignored and diagnostics use offsets relative to this slice.
+    /// Use [Self::check_output] for arbitrary file positions.
+    ///
+    /// ```
+    /// # #[cfg(feature = "sh2")]
+    /// # {
+    /// use program_analysis::memory::Image;
+    /// use sh2::{Instruction::Nop, Sh2};
+    /// let code = [(0x1000, Nop), (0x1004, Nop)];
+    /// let prepared = Image::<Sh2>::new(&code).prepare().unwrap();
+    /// // One header byte, then the first NOP, a gap, and the second NOP.
+    /// let file = [0x7e, 0, 9, 0x11, 0x22, 0, 9];
+    /// prepared.check_linear_output(&file[1..], 0x1000).unwrap();
+    /// # }
+    /// ```
+    pub fn check_linear_output(&self, output: &[u8], base: u32) -> Result<(), OutputError> {
+        // Preparation requires distinct logical bytes across the complete
+        // inventory. Subtraction of one fixed base preserves that property.
+        self.check_bytes(|part, address, expected| {
+            compare(
+                output,
+                part,
+                address,
+                expected,
+                linear_offset(base, address),
+                |_| None,
+            )
+        })
+    }
+
+    fn check_bytes(
+        &self,
+        mut check: impl FnMut(ImagePart, u32, u8) -> Result<(), OutputError>,
+    ) -> Result<(), OutputError> {
         if self.code.is_empty() {
             return Err(OutputError::Empty);
         }
-        let mut checker = Checker::new(output, offset);
         let mut encodings = self.encoded.as_slice();
         for (i, &span) in self.spans.iter().enumerate() {
             let part = self.part(i);
@@ -87,7 +129,7 @@ impl<S: MemoryProfile> PreparedImage<'_, S> {
                 &self.pool[&span.first()]
             };
             for (address, &expected) in (span.first()..=span.last()).zip(bytes) {
-                checker.byte(part, address, expected)?;
+                check(part, address, expected)?;
             }
             // Equality above establishes the installed bytes in CPU order,
             // even when neighboring addresses map to separate file ranges.
@@ -100,6 +142,10 @@ impl<S: MemoryProfile> PreparedImage<'_, S> {
         }
         Ok(())
     }
+}
+
+fn linear_offset(base: u32, address: u32) -> Option<usize> {
+    usize::try_from(address.checked_sub(base)?).ok()
 }
 
 // One instance spans the whole inventory, including separate definitions

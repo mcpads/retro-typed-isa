@@ -59,6 +59,13 @@ where
         self.image.check_output(output, offset)
     }
 
+    /// Compare a contiguous file slice starting at linear address `base`.
+    /// The stored CS descriptor supplies the linear instruction addresses.
+    /// See [PreparedImage::check_linear_output] for bounds and diagnostics.
+    pub fn check_linear_output(&self, output: &[u8], base: u32) -> Result<(), OutputError> {
+        self.image.check_linear_output(output, base)
+    }
+
     /// Verify reachable data accesses and protect every instruction and
     /// declared region. Use [Self::map_storage] for aliases of linear bytes.
     pub fn verify(

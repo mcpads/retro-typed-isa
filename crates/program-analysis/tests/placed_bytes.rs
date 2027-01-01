@@ -127,3 +127,64 @@ fn each_instruction_must_match_in_identity_source_and_extent_after_its_bytes() {
         );
     }
 }
+
+#[test]
+fn linear_output_uses_the_supplied_origin_and_preserves_inventory_order() {
+    use ImagePart::{Instruction, Literal};
+    use OutputError::{Decode, Empty, Mismatch, Outside, Unmapped};
+    // The inventory starts at the higher PC. The literal occupies the
+    // final four logical bytes, and the unclaimed gap may contain anything.
+    let start = 0xffff_fff4;
+    let code = [(start + 4, 0x73), (start, 0x29)];
+    let words = [(0xffff_fffc, [0x35, 0, 0xac, 0xff])];
+    let image = Image::<Wire>::new(&code)
+        .with_literals(&words)
+        .prepare()
+        .unwrap();
+    let mut file = [0xf4, 0x29, 3, 5, 0xf8, 0x73, 0xb7, 0, 0x35, 0, 0xac, 0xff];
+    assert_eq!(image.check_linear_output(&file, start), Ok(()));
+    assert_eq!(
+        image.check_linear_output(&file[..11], start),
+        Err(Outside {
+            part: Literal(0xffff_fffc),
+            address: u32::MAX,
+            offset: 11,
+        })
+    );
+    assert_eq!(
+        image.check_linear_output(&file[4..], start + 4),
+        Err(Unmapped {
+            part: Instruction(1),
+            address: start,
+        })
+    );
+    file[0] ^= 1;
+    file[5] ^= 1;
+    assert_eq!(
+        image.check_linear_output(&file, start),
+        Err(Mismatch {
+            part: Instruction(0),
+            address: start + 5,
+            offset: 5,
+            expected: 0x73,
+            actual: 0x72,
+        })
+    );
+    let empty = Image::<Wire>::new(&[])
+        .with_literals(&words)
+        .prepare()
+        .unwrap();
+    assert_eq!(empty.check_linear_output(&file, start), Err(Empty));
+    for op in 0xf0..=0xf3 {
+        let code = [(0, op)];
+        let image = Image::<Wire>::new(&code).prepare().unwrap();
+        assert_eq!(image.check_linear_output(&[0, op], 0), Err(Decode(0)));
+        assert_eq!(
+            image.check_linear_output(&[0, op], u32::MAX),
+            Err(Unmapped {
+                part: Instruction(0),
+                address: 0,
+            })
+        );
+    }
+}

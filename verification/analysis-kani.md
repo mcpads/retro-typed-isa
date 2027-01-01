@@ -93,3 +93,9 @@ at that position holding the exact byte. The harness also checks which
 cell is claimed and that a collision retains both full addresses. The
 [Lean model](contracts.md#installed-functions) checks composition over
 arbitrary finite lists of bytes.
+
+For linear snapshots, `linear_positions` checks a symbolic base,
+two addresses and a candidate file position against widened addition.
+It also checks that two mapped bytes sharing an offset must have the
+same address. The [linear output proof](lean/Proofs/LinearOutput.lean)
+assumes the disjoint logical inventory established at preparation.

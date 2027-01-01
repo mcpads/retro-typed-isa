@@ -49,6 +49,7 @@ import Proofs.Installation
 import Proofs.Interfaces
 import Proofs.Interrupts
 import Proofs.Lanes
+import Proofs.LinearOutput
 import Proofs.Literal
 import Proofs.LocalControl
 import Proofs.M68kDispatch

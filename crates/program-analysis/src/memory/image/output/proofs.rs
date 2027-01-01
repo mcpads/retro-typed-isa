@@ -32,3 +32,26 @@ fn one_claim() {
         );
     }
 }
+
+// The file supplies base + offset, in mathematical rather than wrapping
+// arithmetic. Admission requires exactly that equation. Reusing an offset
+// for different addresses would invalidate the map-free comparison.
+#[kani::proof]
+fn linear_positions() {
+    let base: u32 = kani::any();
+    let address: u32 = kani::any();
+    let other: u32 = kani::any();
+    let i: usize = kani::any();
+    let pos = super::linear_offset(base, address);
+    assert_eq!(
+        pos == Some(i),
+        u128::from(base) + i as u128 == u128::from(address)
+    );
+    assert_eq!(pos.is_some(), address >= base);
+    if let Some(j) = pos {
+        assert_eq!(
+            super::linear_offset(base, other) == Some(j),
+            other == address
+        );
+    }
+}

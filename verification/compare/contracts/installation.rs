@@ -48,4 +48,38 @@ pub(super) fn compare(rows: &mut Rows) {
             }
         }
     }
+
+    // The output is supplied separately from both typed instructions
+    // and the aligned pool. Compare both public entry points with Lean.
+    use program_analysis::memory::Image;
+    for start in [0x1000_u32, 0xffff_fff4] {
+        let code = [(start + 4, Nop), (start, Rts)];
+        let words = [(start + 8, [0, 0x55, 0xaa, 0xff])];
+        let prepared = Image::<sh2::Sh2>::new(&code)
+            .with_literals(&words)
+            .prepare()
+            .unwrap();
+        for skip in [0, 1, 2, 3, 7] {
+            for count in [0, 4, 10, 11, 12, 13, 14] {
+                for change in 0..=14 {
+                    let mut file: [u8; 14] = [9, 7, 0, 11, 1, 2, 0, 9, 3, 4, 0, 0x55, 0xaa, 0xff];
+                    if let Some(x) = file.get_mut(change) {
+                        *x = x.wrapping_add(1);
+                    }
+                    let slice = &file[skip..file.len().min(skip + count)];
+                    let base = start - 2 + skip as u32;
+                    let installed = prepared.check_linear_output(slice, base);
+                    let mapped = prepared.check_output(slice, |a| {
+                        usize::try_from(i64::from(a) - i64::from(base)).ok()
+                    });
+                    assert_eq!(installed, mapped);
+                    rows.check(
+                        "linear-output",
+                        &[start, skip as u32, count as u32, change as u32],
+                        [installed.is_ok().into()],
+                    );
+                }
+            }
+        }
+    }
 }

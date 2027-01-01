@@ -72,6 +72,17 @@ offset of its own. Compare the exact encoding in the profile's byte order
 and require decoding at the original location to consume that encoding
 and recover the declared instruction. Literal bytes must match in order.
 
+For a single contiguous file slice use
+`prepared.check_linear_output(&file[header..], base)`. Here `base` is the
+logical address of `file[header]`. Offsets in errors are relative to
+that slice. A fixed address below `base` is unmapped. A position at or
+beyond the slice length is outside. Bytes in gaps are unconstrained.
+
+Preparation has already excluded overlapping CPU spans. Subtracting
+one fixed base preserves distinct positions, so the linear check needs
+no collision table. Keep `check_output` for bank windows, split regions
+or any other mapping. The caller must establish the layout independently.
+
 Keep the intended code and words independent of the output. A different
 pointer can still address permitted memory. The [write plan](../writes.md#source-resolution-and-audit)
 checks the original image, ownership, writes and gaps. This comparison

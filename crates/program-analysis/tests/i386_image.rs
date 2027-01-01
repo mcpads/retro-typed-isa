@@ -199,6 +199,20 @@ fn storage_checks_cover_split_windows_and_unreachable_code() {
         _ => None,
     };
     image.check_output(&installed, offset).unwrap();
+    // A linear snapshot uses CS.base + EIP. Preserve the gap between
+    // the two instructions, even though the compact file above omits it.
+    let mut linear = [0xcc; 0x81];
+    linear[..5].copy_from_slice(&installed[..5]);
+    linear[0x80] = 0x90;
+    image.check_linear_output(&linear, START).unwrap();
+    assert!(matches!(
+        image.check_linear_output(&linear[..0x80], START),
+        Err(OutputError::Outside {
+            address: 0x4180,
+            offset: 0x80,
+            ..
+        })
+    ));
     let mut wrong = installed;
     wrong[5] ^= 1;
     assert!(matches!(
