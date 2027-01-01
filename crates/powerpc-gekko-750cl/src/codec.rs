@@ -614,10 +614,20 @@ impl TypedIsa for PowerPc750Cl {
         source: &[u8],
         at: &Self::CodeLocation,
     ) -> Result<ProtocolDecodedInstruction<Self::Instruction>, Self::DecodeError> {
+        Ok(
+            Self::with_decoded(source, at, ProtocolDecodedInstruction::from_slice)?
+                .expect("a decoded instruction consumes at least one byte"),
+        )
+    }
+
+    fn with_decoded<R>(
+        source: &[u8],
+        at: &Self::CodeLocation,
+        consume: impl FnOnce(Self::Instruction, &[u8]) -> R,
+    ) -> Result<R, Self::DecodeError> {
         let instruction = decode_750cl_bytes(source, *at)?;
-        let bytes = InstructionBytes::new(source[..4].to_vec())
-            .expect("PowerPC instructions are non-empty");
-        Ok(ProtocolDecodedInstruction::new(instruction, bytes))
+        let bytes = &source[..4];
+        Ok(consume(instruction, bytes))
     }
 
     fn encode_one(
@@ -658,10 +668,20 @@ impl TypedIsa for PowerPcGekko {
         source: &[u8],
         at: &Self::CodeLocation,
     ) -> Result<ProtocolDecodedInstruction<Self::Instruction>, Self::DecodeError> {
+        Ok(
+            Self::with_decoded(source, at, ProtocolDecodedInstruction::from_slice)?
+                .expect("a decoded instruction consumes at least one byte"),
+        )
+    }
+
+    fn with_decoded<R>(
+        source: &[u8],
+        at: &Self::CodeLocation,
+        consume: impl FnOnce(Self::Instruction, &[u8]) -> R,
+    ) -> Result<R, Self::DecodeError> {
         let instruction = decode_gekko_bytes(source, *at)?;
-        let bytes = InstructionBytes::new(source[..4].to_vec())
-            .expect("PowerPC instructions are non-empty");
-        Ok(ProtocolDecodedInstruction::new(instruction, bytes))
+        let bytes = &source[..4];
+        Ok(consume(instruction, bytes))
     }
 
     fn encode_one(

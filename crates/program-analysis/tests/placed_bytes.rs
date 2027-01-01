@@ -188,3 +188,20 @@ fn linear_output_uses_the_supplied_origin_and_preserves_inventory_order() {
         );
     }
 }
+
+#[test]
+fn owned_decoder_fallback_keeps_the_reported_source_for_the_verifier() {
+    // A faulty external decoder must not be repaired by slicing its input.
+    let pc = 0x20;
+    let source = [0x20, 0xf3, 0x99];
+    let result = Wire::with_decoded(&source, &pc, |op, reported| {
+        assert_eq!(op, 0xf3);
+        assert_eq!(reported, [0x20, 0x00]);
+        42
+    });
+    assert_eq!(result.unwrap(), 42);
+    assert!(Wire::with_decoded(&source[..1], &pc, |_, _| panic!("truncated")).is_err());
+    assert!(DecodedInstruction::from_slice(0, &[]).is_none());
+    let decoded = DecodedInstruction::from_slice(42, &source).unwrap();
+    assert_eq!(decoded.source().as_slice(), source);
+}

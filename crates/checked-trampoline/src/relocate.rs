@@ -26,10 +26,12 @@ where
     let inspect = |i: &S::Instruction, p: &S::AnalysisPoint| {
         let loc = p.code_location();
         let bytes = S::encode_one(i, &loc).ok()?;
-        let decoded = S::decode_one(bytes.as_slice(), &loc).ok()?;
+        let exact = S::with_decoded(bytes.as_slice(), &loc, |op, source| {
+            &op == i && bytes.as_slice() == source
+        })
+        .ok()?;
         let facts = S::semantics(i, p).ok()?;
-        (decoded.source() == &bytes && decoded.instruction() == i && plain::<S>(&facts))
-            .then_some((bytes, facts))
+        (exact && plain::<S>(&facts)).then_some((bytes, facts))
     };
     let (old, a) = inspect(ins, from).ok_or(Error::Relocation)?;
     let (bytes, b) = inspect(&moved, to).ok_or(Error::Relocation)?;

@@ -81,6 +81,13 @@ also assign a literal function number to each name.
 
 ## Caller storage
 
+[Source borrowing](../reference/decoding.md) is checked with the same
+independent inputs. Append an unrelated suffix and check the typed
+value, consumed bytes, start pointer, callback count and return value.
+Try every shorter prefix and require rejection without a callback.
+A separate repeated REP MOVSW case on V30 and V30MZ consumes three
+source bytes even though the canonical spelling takes two.
+
 [One independent typed fixture per profile](identity/inline.rs) checks the
 owned result and the [caller-storage methods](../reference/encoding.md)
 against explicit bytes. The check covers 31 placed profiles, including

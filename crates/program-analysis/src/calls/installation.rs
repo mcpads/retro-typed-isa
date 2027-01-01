@@ -22,8 +22,10 @@ impl<A> Encoding<A> {
             .map_err(|_| "invalid instruction")?
             .get();
         let bytes = &data[..len];
-        if !S::decode_one(bytes, &pc)
-            .is_ok_and(|d| d.instruction() == instruction && d.source().as_slice() == bytes)
+        if !S::with_decoded(bytes, &pc, |op, source| {
+            &op == instruction && source == bytes
+        })
+        .unwrap_or(false)
         {
             return Err("instruction changes on encoding");
         }

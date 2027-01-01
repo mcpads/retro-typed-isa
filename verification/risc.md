@@ -68,6 +68,19 @@ placed encoding, then displacement alignment, operand range or register
 conflict, then placement extent and target. The harnesses check error
 variants and numeric payloads, excluding diagnostic strings.
 
+## ARM7TDMI Thumb source prefixes
+
+[The stream checks](kani/risc/thumb_source.rs) start with raw fields.
+MOVS varies the register, immediate, PC and two trailing bytes. The
+BL check takes any high field, any second halfword, one arbitrary
+following byte and a length from zero through five. At a fixed
+interior PC the destination fits for every valid displacement.
+The [two tags](lean/Proofs/ThumbLink.lean) and the signed high and
+unsigned low contributions determine the expected instruction.
+The callback must see exactly the required prefix on success and
+must stay uncalled for a short input, an invalid second tag or a
+rejected placement.
+
 ## ARM946E-S
 
 [ARM BLX](https://wydawnictwo.btc.pl/wp-content/uploads/2024/11/arm_architecture_reference_manual.pdf#page=166)

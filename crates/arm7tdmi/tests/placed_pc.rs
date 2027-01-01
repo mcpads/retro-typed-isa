@@ -17,6 +17,13 @@ fn thumb_bx_pc_needs_a_word_boundary_even_though_its_encoding_is_a_halfword() {
     assert_eq!(encode_thumb_bytes(&op).unwrap(), bytes);
     for pc in [2, 0x0800_041e, 0xffff_fffe] {
         assert_eq!(
+            Thumb::with_decoded(&bytes, &pc, |_, _| panic!("unaligned BX PC")).unwrap_err(),
+            DecodeError::UnalignedAddress {
+                location: pc,
+                alignment: 4
+            }
+        );
+        assert_eq!(
             Thumb::decode_one(&bytes, &pc).unwrap_err(),
             DecodeError::UnalignedAddress {
                 location: pc,

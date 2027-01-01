@@ -91,3 +91,41 @@ fn typed_prefixes_must_use_canonical_semantic_order() {
         Err(v30::EncodeError::InvalidInstruction)
     );
 }
+
+#[test]
+fn physical_prefixes_survive_shadowing_in_both_source_views() {
+    use v30::{CodeLocation, SegmentRegister as S, V30};
+    // SS, ES, REPNE, REP, MOVSB. Each last override is effective.
+    // The NOP belongs to the next instruction.
+    let input = [0x36, 0x26, 0xf2, 0xf3, 0xa4, 0x90];
+    let pc = CodeLocation {
+        seg: 0x100,
+        off: 0x200,
+    };
+    let expected = Instruction::SegmentOverride {
+        segment: S::ES,
+        instruction: Box::new(Instruction::Rep(Box::new(Instruction::Movsb))),
+    };
+    let parsed = decode_bytes(&input).unwrap();
+    assert_eq!(parsed.instruction, expected);
+    assert_eq!(parsed.source_bytes(), &input[..5]);
+    assert_eq!(
+        parsed.prefixes.as_slice(),
+        &[
+            Prefix::Segment(S::SS),
+            Prefix::Segment(S::ES),
+            Prefix::Repne,
+            Prefix::Rep,
+        ]
+    );
+    let owned = V30::decode_one(&input, &pc).unwrap();
+    assert_eq!(owned.instruction(), &expected);
+    assert_eq!(owned.source().as_slice(), &input[..5]);
+    V30::with_decoded(&input, &pc, |op, source| {
+        assert_eq!(op, expected);
+        assert_eq!(source, &input[..5]);
+        assert!(std::ptr::eq(source.as_ptr(), input.as_ptr()));
+    })
+    .unwrap();
+    assert_eq!(encode_bytes(&expected).unwrap(), [0x26, 0xf3, 0xa4]);
+}

@@ -5,6 +5,10 @@
 
 use crate::instruction::*;
 
+// All parser stages return slices into the same input, including
+// redundant prefixes. The owned form is only used by display fixtures.
+type Parsed<'a> = Instruction<&'a [u8]>;
+
 #[derive(Debug, thiserror::Error)]
 /// Failure returned while strictly decoding one native-mode instruction.
 pub enum DecodeError {
@@ -131,7 +135,7 @@ pub fn decode_modrm_rm(
 ///
 /// Unknown opcodes become one-byte `Unknown { raw }` values so a linear sweep can advance.
 /// Truncated input follows the same continuity rule.
-pub fn decode(bytes: &[u8], cs_ip: SegOff) -> Result<Instruction, DecodeError> {
+pub fn decode(bytes: &[u8], cs_ip: SegOff) -> Result<Parsed<'_>, DecodeError> {
     if bytes.is_empty() {
         return Err(DecodeError::Truncated { needed: 1, got: 0 });
     }
@@ -169,7 +173,7 @@ pub fn decode(bytes: &[u8], cs_ip: SegOff) -> Result<Instruction, DecodeError> {
 
     if consumed >= bytes.len() {
         // Prefixes without a main opcode become a one-byte Unknown for sweep continuity.
-        return Ok(unknown1(cs_ip, bytes[0]));
+        return Ok(unknown1(cs_ip, bytes));
     }
 
     // Decode the main opcode.
@@ -184,18 +188,18 @@ pub fn decode(bytes: &[u8], cs_ip: SegOff) -> Result<Instruction, DecodeError> {
 
     // REP wraps repeatable block/string operations; REPNE/REPC/REPNC wrap comparison forms.
     // Public strict decoding rejects a final repeat prefix with no semantic effect.
-    let kind = match (rep, &core.kind) {
-        (Some(0xF3), kind) if is_string_op(kind) => InstructionKind::Rep(Box::new(kind.clone())),
-        (Some(0xF2), kind) if is_comparison_string_op(kind) => {
-            InstructionKind::Repne(Box::new(kind.clone()))
+    let kind = match (rep, core.kind) {
+        (Some(0xF3), kind) if is_string_op(&kind) => InstructionKind::Rep(Box::new(kind)),
+        (Some(0xF2), kind) if is_comparison_string_op(&kind) => {
+            InstructionKind::Repne(Box::new(kind))
         }
-        (Some(0x65), kind) if is_comparison_string_op(kind) => {
-            InstructionKind::Repc(Box::new(kind.clone()))
+        (Some(0x65), kind) if is_comparison_string_op(&kind) => {
+            InstructionKind::Repc(Box::new(kind))
         }
-        (Some(0x64), kind) if is_comparison_string_op(kind) => {
-            InstructionKind::Repnc(Box::new(kind.clone()))
+        (Some(0x64), kind) if is_comparison_string_op(&kind) => {
+            InstructionKind::Repnc(Box::new(kind))
         }
-        _ => core.kind.clone(),
+        (_, kind) => kind,
     };
 
     // Apply the segment override to memory operands.
@@ -207,8 +211,7 @@ pub fn decode(bytes: &[u8], cs_ip: SegOff) -> Result<Instruction, DecodeError> {
     };
 
     // Full source bytes are the consumed prefixes followed by core bytes.
-    let mut total_bytes = bytes[..consumed].to_vec();
-    total_bytes.extend_from_slice(&core.bytes);
+    let total_bytes = &bytes[..consumed + core.bytes.len()];
 
     Ok(Instruction {
         cs_ip,
@@ -220,7 +223,7 @@ pub fn decode(bytes: &[u8], cs_ip: SegOff) -> Result<Instruction, DecodeError> {
 
 /// Decodes one instruction from a byte slice after prefixes have been removed.
 /// The caller, `decode`, handles prefixes; this function dispatches to opcode-group helpers.
-fn decode_core(bytes: &[u8], cs_ip: SegOff) -> Result<Instruction, DecodeError> {
+fn decode_core(bytes: &[u8], cs_ip: SegOff) -> Result<Parsed<'_>, DecodeError> {
     if bytes.is_empty() {
         return Err(DecodeError::Truncated { needed: 1, got: 0 });
     }
@@ -258,7 +261,7 @@ fn decode_core(bytes: &[u8], cs_ip: SegOff) -> Result<Instruction, DecodeError> 
     }
 
     // Unknown opcodes become one-byte Unknown values.
-    Ok(unknown1(cs_ip, op0))
+    Ok(unknown1(cs_ip, bytes))
 }
 
 /// Decodes V30 (NEC uPD70116) `0x0F` secondary opcodes.
@@ -266,21 +269,21 @@ fn decode_core(bytes: &[u8], cs_ip: SegOff) -> Result<Instruction, DecodeError> 
 /// Source: NEC uPD70116 (V30) data sheet, section 3, "Instruction Set Extensions".
 /// An unknown secondary becomes `Unknown { raw: [0x0F, secondary] }`, advancing a linear
 /// sweep one byte farther than the 8086 path and reducing misalignment in V30-only code.
-fn decode_v30_0f(bytes: &[u8], cs_ip: SegOff) -> Instruction {
+fn decode_v30_0f(bytes: &[u8], cs_ip: SegOff) -> Parsed<'_> {
     if bytes.len() < 2 {
         // Missing second byte: return a one-byte Unknown.
-        return unknown1(cs_ip, 0x0F);
+        return unknown1(cs_ip, bytes);
     }
     let sec = bytes[1];
     match sec {
         // TEST1/CLR1/SET1/NOT1 r/m8|r/m16, CL|imm
         0x10..=0x1F => {
             if bytes.len() < 3 {
-                return unknown_v30(cs_ip, sec);
+                return unknown_v30(cs_ip, bytes);
             }
             let mb = bytes[2];
             if modrm_reg(mb) != 0 {
-                return unknown_v30(cs_ip, sec);
+                return unknown_v30(cs_ip, bytes);
             }
             let size = if sec & 1 == 0 {
                 OpSize::Byte
@@ -289,13 +292,13 @@ fn decode_v30_0f(bytes: &[u8], cs_ip: SegOff) -> Instruction {
             };
             let (target, used) = match decode_modrm_rm(mb, size, &bytes[3..]) {
                 Ok(value) => value,
-                Err(_) => return unknown_v30(cs_ip, sec),
+                Err(_) => return unknown_v30(cs_ip, bytes),
             };
             let immediate = sec >= 0x18;
             let (bit, total) = if immediate {
                 let immediate_offset = 3 + used;
                 let Some(&value) = bytes.get(immediate_offset) else {
-                    return unknown_v30(cs_ip, sec);
+                    return unknown_v30(cs_ip, bytes);
                 };
                 // NEC V Series §1.3.9. The bit address is local to
                 // the operand. The unmasked byte survives in the source.
@@ -311,24 +314,24 @@ fn decode_v30_0f(bytes: &[u8], cs_ip: SegOff) -> Instruction {
                 0x16 => InstructionKind::Not1 { target, bit },
                 _ => unreachable!("0x10..=0x1F is fully partitioned"),
             };
-            insn(cs_ip, bytes[..total].to_vec(), kind)
+            insn(cs_ip, &bytes[..total], kind)
         }
         // No-operand BCD string ops
-        0x20 => insn(cs_ip, vec![0x0F, 0x20], InstructionKind::Add4s),
-        0x22 => insn(cs_ip, vec![0x0F, 0x22], InstructionKind::Sub4s),
-        0x26 => insn(cs_ip, vec![0x0F, 0x26], InstructionKind::Cmp4s),
+        0x20 => insn(cs_ip, &bytes[..2], InstructionKind::Add4s),
+        0x22 => insn(cs_ip, &bytes[..2], InstructionKind::Sub4s),
+        0x26 => insn(cs_ip, &bytes[..2], InstructionKind::Cmp4s),
         // ROL4/ROR4 r/m8
         0x28 | 0x2A => {
             if bytes.len() < 3 {
-                return unknown_v30(cs_ip, sec);
+                return unknown_v30(cs_ip, bytes);
             }
             let mb = bytes[2];
             if modrm_reg(mb) != 0 {
-                return unknown_v30(cs_ip, sec);
+                return unknown_v30(cs_ip, bytes);
             }
             let (rm_op, used) = match decode_modrm_rm(mb, OpSize::Byte, &bytes[3..]) {
                 Ok(v) => v,
-                Err(_) => return unknown_v30(cs_ip, sec),
+                Err(_) => return unknown_v30(cs_ip, bytes),
             };
             let total = 3 + used;
             let kind = if sec == 0x28 {
@@ -336,16 +339,16 @@ fn decode_v30_0f(bytes: &[u8], cs_ip: SegOff) -> Instruction {
             } else {
                 InstructionKind::Ror4 { rm: rm_op }
             };
-            insn(cs_ip, bytes[..total].to_vec(), kind)
+            insn(cs_ip, &bytes[..total], kind)
         }
         // INS / EXT register forms. Both operands are encoded in a register-only ModR/M byte.
         0x31 | 0x33 => {
             if bytes.len() < 3 {
-                return unknown_v30(cs_ip, sec);
+                return unknown_v30(cs_ip, bytes);
             }
             let mb = bytes[2];
             if modrm_mod(mb) != 3 {
-                return unknown_v30(cs_ip, sec);
+                return unknown_v30(cs_ip, bytes);
             }
             let bit_offset = Reg8::try_from(modrm_rm(mb)).expect("ModR/M r/m is three bits");
             let length = Reg8::try_from(modrm_reg(mb)).expect("ModR/M reg is three bits");
@@ -354,51 +357,47 @@ fn decode_v30_0f(bytes: &[u8], cs_ip: SegOff) -> Instruction {
             } else {
                 InstructionKind::Ext { bit_offset, length }
             };
-            insn(cs_ip, bytes[..3].to_vec(), kind)
+            insn(cs_ip, &bytes[..3], kind)
         }
         // INS / EXT immediate forms. The selector is a four-bit field and ModR/M.reg is reserved.
         0x39 | 0x3B => {
             if bytes.len() < 4 {
-                return unknown_v30(cs_ip, sec);
+                return unknown_v30(cs_ip, bytes);
             }
             let mb = bytes[2];
             if modrm_mod(mb) != 3 || modrm_reg(mb) != 0 {
-                return unknown_v30(cs_ip, sec);
+                return unknown_v30(cs_ip, bytes);
             }
             let bit_offset = Reg8::try_from(modrm_rm(mb)).expect("ModR/M r/m is three bits");
             let Ok(length) = BitFieldLength::try_from(bytes[3]) else {
-                return unknown_v30(cs_ip, sec);
+                return unknown_v30(cs_ip, bytes);
             };
             let kind = if sec == 0x39 {
                 InstructionKind::InsImm { bit_offset, length }
             } else {
                 InstructionKind::ExtImm { bit_offset, length }
             };
-            insn(cs_ip, bytes[..4].to_vec(), kind)
+            insn(cs_ip, &bytes[..4], kind)
         }
         // BRKEM imm8 marks a static-analysis boundary in the native stream.
         0xFF => {
             if bytes.len() < 3 {
-                return unknown_v30(cs_ip, sec);
+                return unknown_v30(cs_ip, bytes);
             }
             let vector = bytes[2];
-            insn(
-                cs_ip,
-                vec![0x0F, 0xFF, vector],
-                InstructionKind::Brkem { vector },
-            )
+            insn(cs_ip, &bytes[..3], InstructionKind::Brkem { vector })
         }
-        _ => unknown_v30(cs_ip, sec),
+        _ => unknown_v30(cs_ip, bytes),
     }
 }
 
 /// Returns both bytes (`0x0F` plus secondary) as Unknown for an unrecognized V30 opcode.
-fn unknown_v30(cs_ip: SegOff, sec: u8) -> Instruction {
+fn unknown_v30(cs_ip: SegOff, bytes: &[u8]) -> Parsed<'_> {
     Instruction {
         cs_ip,
-        bytes: vec![0x0F, sec],
+        bytes: &bytes[..2],
         kind: InstructionKind::Unknown {
-            raw: vec![0x0F, sec],
+            raw: bytes[..2].to_vec(),
         },
         prefixes: Prefixes::default(),
     }
@@ -654,72 +653,72 @@ fn inject_seg_override(kind: InstructionKind, seg: Option<Sreg>) -> InstructionK
 /// Single-byte instruction group: NOP, HLT, IRET, INT3, INT n, flag instructions
 /// (Intel SDM Volume 2A, Appendix B), sign extension (CBW/CWD), and string instructions.
 /// (MOVSB/MOVSW/CMPSB/CMPSW/STOSB/STOSW/LODSB/LODSW/SCASB/SCASW).
-fn decode_simple_byte(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> {
+fn decode_simple_byte(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Parsed<'_>> {
     match op0 {
-        0x90 => Some(insn(cs_ip, vec![0x90], InstructionKind::Nop)),
-        0xF4 => Some(insn(cs_ip, vec![0xF4], InstructionKind::Hlt)),
-        0xD7 => Some(insn(cs_ip, vec![0xD7], InstructionKind::Xlat)),
-        0xCF => Some(insn(cs_ip, vec![0xCF], InstructionKind::Iret)),
-        0xCC => Some(insn(cs_ip, vec![0xCC], InstructionKind::Int { vector: 3 })),
+        0x90 => Some(insn(cs_ip, &bytes[..1], InstructionKind::Nop)),
+        0xF4 => Some(insn(cs_ip, &bytes[..1], InstructionKind::Hlt)),
+        0xD7 => Some(insn(cs_ip, &bytes[..1], InstructionKind::Xlat)),
+        0xCF => Some(insn(cs_ip, &bytes[..1], InstructionKind::Iret)),
+        0xCC => Some(insn(cs_ip, &bytes[..1], InstructionKind::Int { vector: 3 })),
         0xCD => {
             if bytes.len() < 2 {
-                return Some(unknown1(cs_ip, op0));
+                return Some(unknown1(cs_ip, bytes));
             }
             Some(insn(
                 cs_ip,
-                vec![0xCD, bytes[1]],
+                &bytes[..2],
                 InstructionKind::Int { vector: bytes[1] },
             ))
         }
-        0xCE => Some(insn(cs_ip, vec![0xCE], InstructionKind::Into)),
-        0x27 => Some(insn(cs_ip, vec![0x27], InstructionKind::Daa)),
-        0x2F => Some(insn(cs_ip, vec![0x2F], InstructionKind::Das)),
-        0x37 => Some(insn(cs_ip, vec![0x37], InstructionKind::Aaa)),
-        0x3F => Some(insn(cs_ip, vec![0x3F], InstructionKind::Aas)),
+        0xCE => Some(insn(cs_ip, &bytes[..1], InstructionKind::Into)),
+        0x27 => Some(insn(cs_ip, &bytes[..1], InstructionKind::Daa)),
+        0x2F => Some(insn(cs_ip, &bytes[..1], InstructionKind::Das)),
+        0x37 => Some(insn(cs_ip, &bytes[..1], InstructionKind::Aaa)),
+        0x3F => Some(insn(cs_ip, &bytes[..1], InstructionKind::Aas)),
         0xD4 | 0xD5 => {
             if bytes.len() < 2 {
-                return Some(unknown1(cs_ip, op0));
+                return Some(unknown1(cs_ip, bytes));
             }
             let kind = if op0 == 0xD4 {
                 InstructionKind::Aam { base: bytes[1] }
             } else {
                 InstructionKind::Aad { base: bytes[1] }
             };
-            Some(insn(cs_ip, bytes[..2].to_vec(), kind))
+            Some(insn(cs_ip, &bytes[..2], kind))
         }
         // sign-extend (Intel SDM Vol 2A B.1.4.5).
-        0x98 => Some(insn(cs_ip, vec![0x98], InstructionKind::Cbw)),
-        0x99 => Some(insn(cs_ip, vec![0x99], InstructionKind::Cwd)),
+        0x98 => Some(insn(cs_ip, &bytes[..1], InstructionKind::Cbw)),
+        0x99 => Some(insn(cs_ip, &bytes[..1], InstructionKind::Cwd)),
         // Flag instructions (Intel SDM Volume 2A, B.1.4.4, the `*F` family).
-        0x9B => Some(insn(cs_ip, vec![0x9B], InstructionKind::Wait)),
-        0x9C => Some(insn(cs_ip, vec![0x9C], InstructionKind::Pushf)),
-        0x9D => Some(insn(cs_ip, vec![0x9D], InstructionKind::Popf)),
-        0x9E => Some(insn(cs_ip, vec![0x9E], InstructionKind::Sahf)),
-        0x9F => Some(insn(cs_ip, vec![0x9F], InstructionKind::Lahf)),
-        0xF5 => Some(insn(cs_ip, vec![0xF5], InstructionKind::Cmc)),
-        0xF8 => Some(insn(cs_ip, vec![0xF8], InstructionKind::Clc)),
-        0xF9 => Some(insn(cs_ip, vec![0xF9], InstructionKind::Stc)),
-        0xFA => Some(insn(cs_ip, vec![0xFA], InstructionKind::Cli)),
-        0xFB => Some(insn(cs_ip, vec![0xFB], InstructionKind::Sti)),
-        0xFC => Some(insn(cs_ip, vec![0xFC], InstructionKind::Cld)),
-        0xFD => Some(insn(cs_ip, vec![0xFD], InstructionKind::Std)),
+        0x9B => Some(insn(cs_ip, &bytes[..1], InstructionKind::Wait)),
+        0x9C => Some(insn(cs_ip, &bytes[..1], InstructionKind::Pushf)),
+        0x9D => Some(insn(cs_ip, &bytes[..1], InstructionKind::Popf)),
+        0x9E => Some(insn(cs_ip, &bytes[..1], InstructionKind::Sahf)),
+        0x9F => Some(insn(cs_ip, &bytes[..1], InstructionKind::Lahf)),
+        0xF5 => Some(insn(cs_ip, &bytes[..1], InstructionKind::Cmc)),
+        0xF8 => Some(insn(cs_ip, &bytes[..1], InstructionKind::Clc)),
+        0xF9 => Some(insn(cs_ip, &bytes[..1], InstructionKind::Stc)),
+        0xFA => Some(insn(cs_ip, &bytes[..1], InstructionKind::Cli)),
+        0xFB => Some(insn(cs_ip, &bytes[..1], InstructionKind::Sti)),
+        0xFC => Some(insn(cs_ip, &bytes[..1], InstructionKind::Cld)),
+        0xFD => Some(insn(cs_ip, &bytes[..1], InstructionKind::Std)),
         // Single-byte string instructions; the `decode` entry point handles REP/REPNE.
-        0xA4 => Some(insn(cs_ip, vec![0xA4], InstructionKind::Movsb)),
-        0xA5 => Some(insn(cs_ip, vec![0xA5], InstructionKind::Movsw)),
-        0xA6 => Some(insn(cs_ip, vec![0xA6], InstructionKind::Cmpsb)),
-        0xA7 => Some(insn(cs_ip, vec![0xA7], InstructionKind::Cmpsw)),
-        0xAA => Some(insn(cs_ip, vec![0xAA], InstructionKind::Stosb)),
-        0xAB => Some(insn(cs_ip, vec![0xAB], InstructionKind::Stosw)),
-        0xAC => Some(insn(cs_ip, vec![0xAC], InstructionKind::Lodsb)),
-        0xAD => Some(insn(cs_ip, vec![0xAD], InstructionKind::Lodsw)),
-        0xAE => Some(insn(cs_ip, vec![0xAE], InstructionKind::Scasb)),
-        0xAF => Some(insn(cs_ip, vec![0xAF], InstructionKind::Scasw)),
+        0xA4 => Some(insn(cs_ip, &bytes[..1], InstructionKind::Movsb)),
+        0xA5 => Some(insn(cs_ip, &bytes[..1], InstructionKind::Movsw)),
+        0xA6 => Some(insn(cs_ip, &bytes[..1], InstructionKind::Cmpsb)),
+        0xA7 => Some(insn(cs_ip, &bytes[..1], InstructionKind::Cmpsw)),
+        0xAA => Some(insn(cs_ip, &bytes[..1], InstructionKind::Stosb)),
+        0xAB => Some(insn(cs_ip, &bytes[..1], InstructionKind::Stosw)),
+        0xAC => Some(insn(cs_ip, &bytes[..1], InstructionKind::Lodsb)),
+        0xAD => Some(insn(cs_ip, &bytes[..1], InstructionKind::Lodsw)),
+        0xAE => Some(insn(cs_ip, &bytes[..1], InstructionKind::Scasb)),
+        0xAF => Some(insn(cs_ip, &bytes[..1], InstructionKind::Scasw)),
         _ => None,
     }
 }
 
 /// 80186-compatible V30 forms and native external-FPU selectors.
-fn decode_v30_native_additions(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> {
+fn decode_v30_native_additions(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Parsed<'_>> {
     let single = match op0 {
         0x60 => Some(InstructionKind::Pusha),
         0x61 => Some(InstructionKind::Popa),
@@ -731,40 +730,36 @@ fn decode_v30_native_additions(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<I
         _ => None,
     };
     if let Some(kind) = single {
-        return Some(insn(cs_ip, vec![op0], kind));
+        return Some(insn(cs_ip, &bytes[..1], kind));
     }
 
     if op0 == 0x68 || op0 == 0x6A {
         let (src, len) = if op0 == 0x68 {
             if bytes.len() < 3 {
-                return Some(unknown1(cs_ip, op0));
+                return Some(unknown1(cs_ip, bytes));
             }
             (Operand::Imm16(u16::from_le_bytes([bytes[1], bytes[2]])), 3)
         } else {
             if bytes.len() < 2 {
-                return Some(unknown1(cs_ip, op0));
+                return Some(unknown1(cs_ip, bytes));
             }
             (Operand::Imm8(bytes[1]), 2)
         };
-        return Some(insn(
-            cs_ip,
-            bytes[..len].to_vec(),
-            InstructionKind::Push { src },
-        ));
+        return Some(insn(cs_ip, &bytes[..len], InstructionKind::Push { src }));
     }
 
     if op0 == 0x62 {
         if bytes.len() < 2 || modrm_mod(bytes[1]) == 0b11 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let modrm = bytes[1];
         let (bounds, used) = match decode_modrm_rm(modrm, OpSize::Word, &bytes[2..]) {
             Ok((Operand::Mem(bounds), used)) => (bounds, used),
-            _ => return Some(unknown1(cs_ip, op0)),
+            _ => return Some(unknown1(cs_ip, bytes)),
         };
         return Some(insn(
             cs_ip,
-            bytes[..2 + used].to_vec(),
+            &bytes[..2 + used],
             InstructionKind::Bound {
                 index: decode_modrm_reg16(modrm),
                 bounds,
@@ -774,17 +769,17 @@ fn decode_v30_native_additions(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<I
 
     if op0 == 0x69 || op0 == 0x6B {
         if bytes.len() < 2 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let modrm = bytes[1];
         let (src, used) = match decode_modrm_rm(modrm, OpSize::Word, &bytes[2..]) {
             Ok(value) => value,
-            Err(_) => return Some(unknown1(cs_ip, op0)),
+            Err(_) => return Some(unknown1(cs_ip, bytes)),
         };
         let immediate_offset = 2 + used;
         let (immediate, immediate_len) = if op0 == 0x69 {
             if bytes.len() < immediate_offset + 2 {
-                return Some(unknown1(cs_ip, op0));
+                return Some(unknown1(cs_ip, bytes));
             }
             (
                 SignedImmediate::Word(i16::from_le_bytes([
@@ -795,14 +790,14 @@ fn decode_v30_native_additions(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<I
             )
         } else {
             if bytes.len() < immediate_offset + 1 {
-                return Some(unknown1(cs_ip, op0));
+                return Some(unknown1(cs_ip, bytes));
             }
             (SignedImmediate::Byte(bytes[immediate_offset] as i8), 1)
         };
         let len = immediate_offset + immediate_len;
         return Some(insn(
             cs_ip,
-            bytes[..len].to_vec(),
+            &bytes[..len],
             InstructionKind::ImulImmediate {
                 dest: decode_modrm_reg16(modrm),
                 src,
@@ -813,11 +808,11 @@ fn decode_v30_native_additions(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<I
 
     if op0 == 0xC0 || op0 == 0xC1 {
         if bytes.len() < 2 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let modrm = bytes[1];
         if modrm_reg(modrm) == 6 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let size = if op0 == 0xC0 {
             OpSize::Byte
@@ -826,11 +821,11 @@ fn decode_v30_native_additions(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<I
         };
         let (dest, used) = match decode_modrm_rm(modrm, size, &bytes[2..]) {
             Ok(value) => value,
-            Err(_) => return Some(unknown1(cs_ip, op0)),
+            Err(_) => return Some(unknown1(cs_ip, bytes)),
         };
         let immediate_offset = 2 + used;
         if bytes.len() <= immediate_offset {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let count = ShiftCount::Imm8(bytes[immediate_offset]);
         let kind = match modrm_reg(modrm) {
@@ -843,16 +838,16 @@ fn decode_v30_native_additions(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<I
             7 => InstructionKind::Sar { dest, count },
             _ => unreachable!(),
         };
-        return Some(insn(cs_ip, bytes[..=immediate_offset].to_vec(), kind));
+        return Some(insn(cs_ip, &bytes[..=immediate_offset], kind));
     }
 
     if op0 == 0xC8 {
         if bytes.len() < 4 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         return Some(insn(
             cs_ip,
-            bytes[..4].to_vec(),
+            &bytes[..4],
             InstructionKind::Enter {
                 frame_size: u16::from_le_bytes([bytes[1], bytes[2]]),
                 nesting_level: bytes[3],
@@ -862,7 +857,7 @@ fn decode_v30_native_additions(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<I
 
     if (0xD8..=0xDF).contains(&op0) {
         if bytes.len() < 2 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let modrm = bytes[1];
         let operation = EscapeOpcode::try_from(((op0 - 0xD8) << 3) | modrm_reg(modrm))
@@ -877,19 +872,19 @@ fn decode_v30_native_additions(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<I
         } else {
             match decode_modrm_rm(modrm, OpSize::Word, &bytes[2..]) {
                 Ok((Operand::Mem(memory), used)) => (FloatingPointOperand::Memory(memory), used),
-                _ => return Some(unknown1(cs_ip, op0)),
+                _ => return Some(unknown1(cs_ip, bytes)),
             }
         };
         return Some(insn(
             cs_ip,
-            bytes[..2 + used].to_vec(),
+            &bytes[..2 + used],
             InstructionKind::Esc { operation, operand },
         ));
     }
 
     if op0 == 0x66 || op0 == 0x67 {
         if bytes.len() < 2 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let modrm = bytes[1];
         let operation = Fpo2Opcode::try_from(((op0 - 0x66) << 3) | modrm_reg(modrm))
@@ -904,12 +899,12 @@ fn decode_v30_native_additions(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<I
         } else {
             match decode_modrm_rm(modrm, OpSize::Word, &bytes[2..]) {
                 Ok((Operand::Mem(memory), used)) => (FloatingPointOperand::Memory(memory), used),
-                _ => return Some(unknown1(cs_ip, op0)),
+                _ => return Some(unknown1(cs_ip, bytes)),
             }
         };
         return Some(insn(
             cs_ip,
-            bytes[..2 + used].to_vec(),
+            &bytes[..2 + used],
             InstructionKind::Fpo2 { operation, operand },
         ));
     }
@@ -918,24 +913,24 @@ fn decode_v30_native_additions(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<I
 }
 
 /// Branch group: Jcc rel8, LOOP family, JCXZ, short/near/far JMP, near/far CALL, RET, and RETF.
-fn decode_branches(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> {
+fn decode_branches(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Parsed<'_>> {
     // Jcc rel8 (0x70-0x7F)
     if (0x70..=0x7F).contains(&op0) {
         if bytes.len() < 2 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let cond = Cond::from_jcc_index(op0 - 0x70).unwrap();
         let target = bytes[1] as i8;
         return Some(insn(
             cs_ip,
-            vec![op0, bytes[1]],
+            &bytes[..2],
             InstructionKind::Jcc { cond, target },
         ));
     }
     // LOOPNE/LOOPE/LOOP (0xE0-0xE2), conditional branches that decrement CX.
     if (0xE0..=0xE2).contains(&op0) {
         if bytes.len() < 2 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let condition = match op0 {
             0xE0 => LoopCondition::NotEqual,
@@ -945,7 +940,7 @@ fn decode_branches(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> 
         };
         return Some(insn(
             cs_ip,
-            vec![op0, bytes[1]],
+            &bytes[..2],
             InstructionKind::Loop {
                 condition,
                 target: bytes[1] as i8,
@@ -955,12 +950,12 @@ fn decode_branches(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> 
     // JCXZ (0xE3) — Jcc::Cxz
     if op0 == 0xE3 {
         if bytes.len() < 2 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let target = bytes[1] as i8;
         return Some(insn(
             cs_ip,
-            vec![0xE3, bytes[1]],
+            &bytes[..2],
             InstructionKind::Jcc {
                 cond: Cond::Cxz,
                 target,
@@ -971,11 +966,11 @@ fn decode_branches(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> 
     match op0 {
         0xEB => {
             if bytes.len() < 2 {
-                return Some(unknown1(cs_ip, op0));
+                return Some(unknown1(cs_ip, bytes));
             }
             Some(insn(
                 cs_ip,
-                vec![op0, bytes[1]],
+                &bytes[..2],
                 InstructionKind::Jmp {
                     target: JmpTarget::Rel8(bytes[1] as i8),
                 },
@@ -983,12 +978,12 @@ fn decode_branches(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> 
         }
         0xE9 => {
             if bytes.len() < 3 {
-                return Some(unknown1(cs_ip, op0));
+                return Some(unknown1(cs_ip, bytes));
             }
             let rel = i16::from_le_bytes([bytes[1], bytes[2]]);
             Some(insn(
                 cs_ip,
-                vec![op0, bytes[1], bytes[2]],
+                &bytes[..3],
                 InstructionKind::Jmp {
                     target: JmpTarget::Rel16(rel),
                 },
@@ -996,13 +991,13 @@ fn decode_branches(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> 
         }
         0xEA => {
             if bytes.len() < 5 {
-                return Some(unknown1(cs_ip, op0));
+                return Some(unknown1(cs_ip, bytes));
             }
             let off = u16::from_le_bytes([bytes[1], bytes[2]]);
             let seg = u16::from_le_bytes([bytes[3], bytes[4]]);
             Some(insn(
                 cs_ip,
-                bytes[..5].to_vec(),
+                &bytes[..5],
                 InstructionKind::Jmp {
                     target: JmpTarget::Far { seg, off },
                 },
@@ -1010,12 +1005,12 @@ fn decode_branches(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> 
         }
         0xE8 => {
             if bytes.len() < 3 {
-                return Some(unknown1(cs_ip, op0));
+                return Some(unknown1(cs_ip, bytes));
             }
             let rel = i16::from_le_bytes([bytes[1], bytes[2]]);
             Some(insn(
                 cs_ip,
-                vec![op0, bytes[1], bytes[2]],
+                &bytes[..3],
                 InstructionKind::Call {
                     target: CallTarget::Rel16(rel),
                 },
@@ -1023,53 +1018,45 @@ fn decode_branches(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> 
         }
         0x9A => {
             if bytes.len() < 5 {
-                return Some(unknown1(cs_ip, op0));
+                return Some(unknown1(cs_ip, bytes));
             }
             let off = u16::from_le_bytes([bytes[1], bytes[2]]);
             let seg = u16::from_le_bytes([bytes[3], bytes[4]]);
             Some(insn(
                 cs_ip,
-                bytes[..5].to_vec(),
+                &bytes[..5],
                 InstructionKind::Call {
                     target: CallTarget::Far { seg, off },
                 },
             ))
         }
-        0xC3 => Some(insn(cs_ip, vec![0xC3], InstructionKind::Ret { pop: 0 })),
+        0xC3 => Some(insn(cs_ip, &bytes[..1], InstructionKind::Ret { pop: 0 })),
         0xC2 => {
             if bytes.len() < 3 {
-                return Some(unknown1(cs_ip, op0));
+                return Some(unknown1(cs_ip, bytes));
             }
             let pop = u16::from_le_bytes([bytes[1], bytes[2]]);
-            Some(insn(
-                cs_ip,
-                vec![op0, bytes[1], bytes[2]],
-                InstructionKind::Ret { pop },
-            ))
+            Some(insn(cs_ip, &bytes[..3], InstructionKind::Ret { pop }))
         }
-        0xCB => Some(insn(cs_ip, vec![0xCB], InstructionKind::Retf { pop: 0 })),
+        0xCB => Some(insn(cs_ip, &bytes[..1], InstructionKind::Retf { pop: 0 })),
         0xCA => {
             if bytes.len() < 3 {
-                return Some(unknown1(cs_ip, op0));
+                return Some(unknown1(cs_ip, bytes));
             }
             let pop = u16::from_le_bytes([bytes[1], bytes[2]]);
-            Some(insn(
-                cs_ip,
-                vec![op0, bytes[1], bytes[2]],
-                InstructionKind::Retf { pop },
-            ))
+            Some(insn(cs_ip, &bytes[..3], InstructionKind::Retf { pop }))
         }
         _ => None,
     }
 }
 
 /// PUSH/POP group: r16 and sreg short forms, 0xFF /6 (PUSH r/m16), and 0x8F /0 (POP r/m16).
-fn decode_push_pop(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> {
+fn decode_push_pop(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Parsed<'_>> {
     // PUSH r16 (0x50-0x57) / POP r16 (0x58-0x5F)
     if (0x50..=0x57).contains(&op0) {
         return Some(insn(
             cs_ip,
-            vec![op0],
+            &bytes[..1],
             InstructionKind::Push {
                 src: Operand::Reg16(Reg16(op0 - 0x50)),
             },
@@ -1078,7 +1065,7 @@ fn decode_push_pop(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> 
     if (0x58..=0x5F).contains(&op0) {
         return Some(insn(
             cs_ip,
-            vec![op0],
+            &bytes[..1],
             InstructionKind::Pop {
                 dest: Operand::Reg16(Reg16(op0 - 0x58)),
             },
@@ -1090,7 +1077,7 @@ fn decode_push_pop(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> 
         0x06 => {
             return Some(insn(
                 cs_ip,
-                vec![op0],
+                &bytes[..1],
                 InstructionKind::Push {
                     src: Operand::Sreg(Sreg::ES),
                 },
@@ -1099,7 +1086,7 @@ fn decode_push_pop(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> 
         0x0E => {
             return Some(insn(
                 cs_ip,
-                vec![op0],
+                &bytes[..1],
                 InstructionKind::Push {
                     src: Operand::Sreg(Sreg::CS),
                 },
@@ -1108,7 +1095,7 @@ fn decode_push_pop(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> 
         0x16 => {
             return Some(insn(
                 cs_ip,
-                vec![op0],
+                &bytes[..1],
                 InstructionKind::Push {
                     src: Operand::Sreg(Sreg::SS),
                 },
@@ -1117,7 +1104,7 @@ fn decode_push_pop(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> 
         0x1E => {
             return Some(insn(
                 cs_ip,
-                vec![op0],
+                &bytes[..1],
                 InstructionKind::Push {
                     src: Operand::Sreg(Sreg::DS),
                 },
@@ -1126,7 +1113,7 @@ fn decode_push_pop(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> 
         0x07 => {
             return Some(insn(
                 cs_ip,
-                vec![op0],
+                &bytes[..1],
                 InstructionKind::Pop {
                     dest: Operand::Sreg(Sreg::ES),
                 },
@@ -1135,7 +1122,7 @@ fn decode_push_pop(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> 
         0x17 => {
             return Some(insn(
                 cs_ip,
-                vec![op0],
+                &bytes[..1],
                 InstructionKind::Pop {
                     dest: Operand::Sreg(Sreg::SS),
                 },
@@ -1144,7 +1131,7 @@ fn decode_push_pop(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> 
         0x1F => {
             return Some(insn(
                 cs_ip,
-                vec![op0],
+                &bytes[..1],
                 InstructionKind::Pop {
                     dest: Operand::Sreg(Sreg::DS),
                 },
@@ -1163,22 +1150,18 @@ fn decode_push_pop(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> 
     // Memory forms continue to emit as 0x8F /0.
     if op0 == 0x8F {
         if bytes.len() < 2 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let mb = bytes[1];
         if modrm_reg(mb) != 0 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         return Some(match decode_modrm_rm(mb, OpSize::Word, &bytes[2..]) {
             Ok((op2, used2)) => {
                 let total = 2 + used2;
-                insn(
-                    cs_ip,
-                    bytes[..total].to_vec(),
-                    InstructionKind::Pop { dest: op2 },
-                )
+                insn(cs_ip, &bytes[..total], InstructionKind::Pop { dest: op2 })
             }
-            Err(_) => unknown1(cs_ip, op0),
+            Err(_) => unknown1(cs_ip, bytes),
         });
     }
 
@@ -1187,7 +1170,7 @@ fn decode_push_pop(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> 
 
 /// MOV group: r/m <-> r (0x88-0x8B), r/m <-> sreg (0x8C/0x8E), acc <-> moffs
 /// (0xA0-0xA3), r <- imm short forms (0xB0-0xBF), and r/m <- imm (0xC6/0xC7 /0).
-fn decode_mov(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> {
+fn decode_mov(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Parsed<'_>> {
     // MOV r/m, r (0x88, 0x89) — direction = 0 (r/m ← r)
     // MOV r, r/m (0x8A, 0x8B) — direction = 1 (r ← r/m)
     //
@@ -1197,7 +1180,7 @@ fn decode_mov(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> {
     // `Mov { dest: SP, src: AX }`. Emission selects 0x88/0x89 (dir=0), reaching a fixed point.
     if matches!(op0, 0x88..=0x8B) {
         if bytes.len() < 2 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let mb = bytes[1];
         let w = (op0 & 1) == 1;
@@ -1205,7 +1188,7 @@ fn decode_mov(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> {
         let size = if w { OpSize::Word } else { OpSize::Byte };
         let (rm_op, used) = match decode_modrm_rm(mb, size, &bytes[2..]) {
             Ok(v) => v,
-            Err(_) => return Some(unknown1(cs_ip, op0)),
+            Err(_) => return Some(unknown1(cs_ip, bytes)),
         };
         let reg_op = if w {
             Operand::Reg16(decode_modrm_reg16(mb))
@@ -1224,26 +1207,26 @@ fn decode_mov(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> {
                 src: reg_op,
             }
         };
-        return Some(insn(cs_ip, bytes[..total].to_vec(), kind));
+        return Some(insn(cs_ip, &bytes[..total], kind));
     }
 
     // MOV r/m16, sreg (0x8C) / MOV sreg, r/m16 (0x8E)
     if matches!(op0, 0x8C | 0x8E) {
         if bytes.len() < 2 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let mb = bytes[1];
         let sreg_idx = modrm_reg(mb);
         let sreg = match Sreg::from_index(sreg_idx) {
             Some(s) => s,
-            None => return Some(unknown1(cs_ip, op0)),
+            None => return Some(unknown1(cs_ip, bytes)),
         };
         if op0 == 0x8E && sreg == Sreg::CS {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let (rm_op, used) = match decode_modrm_rm(mb, OpSize::Word, &bytes[2..]) {
             Ok(v) => v,
-            Err(_) => return Some(unknown1(cs_ip, op0)),
+            Err(_) => return Some(unknown1(cs_ip, bytes)),
         };
         let total = 2 + used;
         let kind = if op0 == 0x8C {
@@ -1257,13 +1240,13 @@ fn decode_mov(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> {
                 src: rm_op,
             }
         };
-        return Some(insn(cs_ip, bytes[..total].to_vec(), kind));
+        return Some(insn(cs_ip, &bytes[..total], kind));
     }
 
     // MOV AL/AX ↔ [moffs16] (0xA0/0xA1/0xA2/0xA3)
     if matches!(op0, 0xA0..=0xA3) {
         if bytes.len() < 3 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let off = u16::from_le_bytes([bytes[1], bytes[2]]);
         let w = (op0 & 1) == 1;
@@ -1291,17 +1274,17 @@ fn decode_mov(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> {
                 src: mem,
             }
         };
-        return Some(insn(cs_ip, vec![op0, bytes[1], bytes[2]], kind));
+        return Some(insn(cs_ip, &bytes[..3], kind));
     }
 
     // MOV r8, imm8 (0xB0-0xB7)
     if (0xB0..=0xB7).contains(&op0) {
         if bytes.len() < 2 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         return Some(insn(
             cs_ip,
-            vec![op0, bytes[1]],
+            &bytes[..2],
             InstructionKind::Mov {
                 dest: Operand::Reg8(Reg8(op0 - 0xB0)),
                 src: Operand::Imm8(bytes[1]),
@@ -1312,12 +1295,12 @@ fn decode_mov(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> {
     // MOV r16, imm16 (0xB8-0xBF)
     if (0xB8..=0xBF).contains(&op0) {
         if bytes.len() < 3 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let imm = u16::from_le_bytes([bytes[1], bytes[2]]);
         return Some(insn(
             cs_ip,
-            vec![op0, bytes[1], bytes[2]],
+            &bytes[..3],
             InstructionKind::Mov {
                 dest: Operand::Reg16(Reg16(op0 - 0xB8)),
                 src: Operand::Imm16(imm),
@@ -1328,12 +1311,12 @@ fn decode_mov(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> {
     // LES/LDS r16, m16:16 (0xC4/0xC5). Register source is invalid.
     if op0 == 0xC4 || op0 == 0xC5 {
         if bytes.len() < 2 || modrm_mod(bytes[1]) == 0b11 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let mb = bytes[1];
         let (src, used) = match decode_modrm_rm(mb, OpSize::Word, &bytes[2..]) {
             Ok((Operand::Mem(mem), used)) => (mem, used),
-            _ => return Some(unknown1(cs_ip, op0)),
+            _ => return Some(unknown1(cs_ip, bytes)),
         };
         let dest = decode_modrm_reg16(mb);
         let kind = if op0 == 0xC4 {
@@ -1341,28 +1324,28 @@ fn decode_mov(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> {
         } else {
             InstructionKind::Lds { dest, src }
         };
-        return Some(insn(cs_ip, bytes[..2 + used].to_vec(), kind));
+        return Some(insn(cs_ip, &bytes[..2 + used], kind));
     }
 
     // MOV r/m8, imm8 (0xC6 /0) / MOV r/m16, imm16 (0xC7 /0)
     if op0 == 0xC6 || op0 == 0xC7 {
         if bytes.len() < 2 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let mb = bytes[1];
         if modrm_reg(mb) != 0 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let w = op0 == 0xC7;
         let size = if w { OpSize::Word } else { OpSize::Byte };
         let (rm_op, used_rm) = match decode_modrm_rm(mb, size, &bytes[2..]) {
             Ok(v) => v,
-            Err(_) => return Some(unknown1(cs_ip, op0)),
+            Err(_) => return Some(unknown1(cs_ip, bytes)),
         };
         let imm_off = 2 + used_rm;
         let (src, used_imm) = if w {
             if bytes.len() < imm_off + 2 {
-                return Some(unknown1(cs_ip, op0));
+                return Some(unknown1(cs_ip, bytes));
             }
             (
                 Operand::Imm16(u16::from_le_bytes([bytes[imm_off], bytes[imm_off + 1]])),
@@ -1370,14 +1353,14 @@ fn decode_mov(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> {
             )
         } else {
             if bytes.len() < imm_off + 1 {
-                return Some(unknown1(cs_ip, op0));
+                return Some(unknown1(cs_ip, bytes));
             }
             (Operand::Imm8(bytes[imm_off]), 1)
         };
         let total = imm_off + used_imm;
         return Some(insn(
             cs_ip,
-            bytes[..total].to_vec(),
+            &bytes[..total],
             InstructionKind::Mov { dest: rm_op, src },
         ));
     }
@@ -1433,7 +1416,7 @@ impl AluOp {
 /// (0x80/0x81/0x82/0x83).
 ///
 /// Includes both direct 8086 ALU encodings and Group 1 immediate forms.
-fn decode_alu(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> {
+fn decode_alu(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Parsed<'_>> {
     // Direct ALU encoding: base = op_index << 3, offset 0..=5.
     // base+0/1: OP r/m, r (W=offset&1)
     // base+2/3: OP r, r/m  (W=offset&1)
@@ -1448,7 +1431,7 @@ fn decode_alu(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> {
     {
         let aluop_idx = alu_base >> 3;
         let aluop = AluOp::from_index(aluop_idx).unwrap();
-        return Some(decode_alu_direct(bytes, cs_ip, op0, aluop, alu_off));
+        return Some(decode_alu_direct(bytes, cs_ip, aluop, alu_off));
     }
 
     // Group 1 immediates (0x80, 0x81, 0x82, 0x83).
@@ -1460,25 +1443,19 @@ fn decode_alu(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> {
 }
 
 /// Handles the six direct ALU forms (op0 & 0x07 = 0..=5).
-fn decode_alu_direct(
-    bytes: &[u8],
-    cs_ip: SegOff,
-    op0: u8,
-    aluop: AluOp,
-    alu_off: u8,
-) -> Instruction {
+fn decode_alu_direct(bytes: &[u8], cs_ip: SegOff, aluop: AluOp, alu_off: u8) -> Parsed<'_> {
     match alu_off {
         0 | 1 => {
             // OP r/m, r (W=offset&1)
             if bytes.len() < 2 {
-                return unknown1(cs_ip, op0);
+                return unknown1(cs_ip, bytes);
             }
             let mb = bytes[1];
             let w = alu_off == 1;
             let size = if w { OpSize::Word } else { OpSize::Byte };
             let (rm_op, used) = match decode_modrm_rm(mb, size, &bytes[2..]) {
                 Ok(v) => v,
-                Err(_) => return unknown1(cs_ip, op0),
+                Err(_) => return unknown1(cs_ip, bytes),
             };
             let reg_op = if w {
                 Operand::Reg16(decode_modrm_reg16(mb))
@@ -1486,23 +1463,19 @@ fn decode_alu_direct(
                 Operand::Reg8(decode_modrm_reg8(mb))
             };
             let total = 2 + used;
-            insn(
-                cs_ip,
-                bytes[..total].to_vec(),
-                aluop.make_kind(rm_op, reg_op),
-            )
+            insn(cs_ip, &bytes[..total], aluop.make_kind(rm_op, reg_op))
         }
         2 | 3 => {
             // OP r, r/m
             if bytes.len() < 2 {
-                return unknown1(cs_ip, op0);
+                return unknown1(cs_ip, bytes);
             }
             let mb = bytes[1];
             let w = alu_off == 3;
             let size = if w { OpSize::Word } else { OpSize::Byte };
             let (rm_op, used) = match decode_modrm_rm(mb, size, &bytes[2..]) {
                 Ok(v) => v,
-                Err(_) => return unknown1(cs_ip, op0),
+                Err(_) => return unknown1(cs_ip, bytes),
             };
             let reg_op = if w {
                 Operand::Reg16(decode_modrm_reg16(mb))
@@ -1510,32 +1483,28 @@ fn decode_alu_direct(
                 Operand::Reg8(decode_modrm_reg8(mb))
             };
             let total = 2 + used;
-            insn(
-                cs_ip,
-                bytes[..total].to_vec(),
-                aluop.make_kind(reg_op, rm_op),
-            )
+            insn(cs_ip, &bytes[..total], aluop.make_kind(reg_op, rm_op))
         }
         4 => {
             // OP AL, imm8
             if bytes.len() < 2 {
-                return unknown1(cs_ip, op0);
+                return unknown1(cs_ip, bytes);
             }
             insn(
                 cs_ip,
-                vec![op0, bytes[1]],
+                &bytes[..2],
                 aluop.make_kind(Operand::Reg8(Reg8::AL), Operand::Imm8(bytes[1])),
             )
         }
         5 => {
             // OP AX, imm16
             if bytes.len() < 3 {
-                return unknown1(cs_ip, op0);
+                return unknown1(cs_ip, bytes);
             }
             let imm = u16::from_le_bytes([bytes[1], bytes[2]]);
             insn(
                 cs_ip,
-                vec![op0, bytes[1], bytes[2]],
+                &bytes[..3],
                 aluop.make_kind(Operand::Reg16(Reg16::AX), Operand::Imm16(imm)),
             )
         }
@@ -1544,33 +1513,33 @@ fn decode_alu_direct(
 }
 
 /// Group 1 immediates (0x80/0x81/0x82/0x83): OP r/m, imm.
-fn decode_alu_group1(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Instruction {
+fn decode_alu_group1(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Parsed<'_> {
     if bytes.len() < 2 {
-        return unknown1(cs_ip, op0);
+        return unknown1(cs_ip, bytes);
     }
     let mb = bytes[1];
     let aluop = match AluOp::from_index(modrm_reg(mb)) {
         Some(o) => o,
-        None => return unknown1(cs_ip, op0),
+        None => return unknown1(cs_ip, bytes),
     };
     // 0x80/0x82: byte form (W=0). 0x81/0x83: word form (W=1).
     let w = (op0 & 1) == 1;
     let size = if w { OpSize::Word } else { OpSize::Byte };
     let (rm_op, used) = match decode_modrm_rm(mb, size, &bytes[2..]) {
         Ok(v) => v,
-        Err(_) => return unknown1(cs_ip, op0),
+        Err(_) => return unknown1(cs_ip, bytes),
     };
     let imm_off = 2 + used;
     let (src, imm_used) = match op0 {
         0x80 | 0x82 => {
             if bytes.len() < imm_off + 1 {
-                return unknown1(cs_ip, op0);
+                return unknown1(cs_ip, bytes);
             }
             (Operand::Imm8(bytes[imm_off]), 1)
         }
         0x81 => {
             if bytes.len() < imm_off + 2 {
-                return unknown1(cs_ip, op0);
+                return unknown1(cs_ip, bytes);
             }
             (
                 Operand::Imm16(u16::from_le_bytes([bytes[imm_off], bytes[imm_off + 1]])),
@@ -1579,7 +1548,7 @@ fn decode_alu_group1(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Instruction {
         }
         0x83 => {
             if bytes.len() < imm_off + 1 {
-                return unknown1(cs_ip, op0);
+                return unknown1(cs_ip, bytes);
             }
             // sign-extended imm8 → imm16
             let v = (bytes[imm_off] as i8) as i16 as u16;
@@ -1588,7 +1557,7 @@ fn decode_alu_group1(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Instruction {
         _ => unreachable!("op0 is in 0x80..=0x83"),
     };
     let total = imm_off + imm_used;
-    insn(cs_ip, bytes[..total].to_vec(), aluop.make_kind(rm_op, src))
+    insn(cs_ip, &bytes[..total], aluop.make_kind(rm_op, src))
 }
 
 /// TEST + INC/DEC short + Group 3/4/5 (0xF6/0xF7/0xFE/0xFF).
@@ -1599,18 +1568,18 @@ fn decode_alu_group1(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Instruction {
 ///
 /// Handles every Group 5 case in one entry point, including the 0xFF reg=6 PUSH form formerly
 /// handled by `decode_push_pop`.
-fn decode_test_inc_dec_neg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> {
+fn decode_test_inc_dec_neg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Parsed<'_>> {
     // TEST r/m, r (0x84/0x85)
     if matches!(op0, 0x84 | 0x85) {
         if bytes.len() < 2 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let mb = bytes[1];
         let w = op0 == 0x85;
         let size = if w { OpSize::Word } else { OpSize::Byte };
         let (rm_op, used) = match decode_modrm_rm(mb, size, &bytes[2..]) {
             Ok(v) => v,
-            Err(_) => return Some(unknown1(cs_ip, op0)),
+            Err(_) => return Some(unknown1(cs_ip, bytes)),
         };
         let reg_op = if w {
             Operand::Reg16(decode_modrm_reg16(mb))
@@ -1620,7 +1589,7 @@ fn decode_test_inc_dec_neg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instr
         let total = 2 + used;
         return Some(insn(
             cs_ip,
-            bytes[..total].to_vec(),
+            &bytes[..total],
             InstructionKind::Test {
                 a: rm_op,
                 b: reg_op,
@@ -1631,11 +1600,11 @@ fn decode_test_inc_dec_neg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instr
     // TEST AL, imm8 (0xA8) / TEST AX, imm16 (0xA9)
     if op0 == 0xA8 {
         if bytes.len() < 2 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         return Some(insn(
             cs_ip,
-            vec![0xA8, bytes[1]],
+            &bytes[..2],
             InstructionKind::Test {
                 a: Operand::Reg8(Reg8::AL),
                 b: Operand::Imm8(bytes[1]),
@@ -1644,12 +1613,12 @@ fn decode_test_inc_dec_neg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instr
     }
     if op0 == 0xA9 {
         if bytes.len() < 3 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let imm = u16::from_le_bytes([bytes[1], bytes[2]]);
         return Some(insn(
             cs_ip,
-            vec![0xA9, bytes[1], bytes[2]],
+            &bytes[..3],
             InstructionKind::Test {
                 a: Operand::Reg16(Reg16::AX),
                 b: Operand::Imm16(imm),
@@ -1661,7 +1630,7 @@ fn decode_test_inc_dec_neg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instr
     if (0x40..=0x47).contains(&op0) {
         return Some(insn(
             cs_ip,
-            vec![op0],
+            &bytes[..1],
             InstructionKind::Inc {
                 dest: Operand::Reg16(Reg16(op0 - 0x40)),
             },
@@ -1670,7 +1639,7 @@ fn decode_test_inc_dec_neg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instr
     if (0x48..=0x4F).contains(&op0) {
         return Some(insn(
             cs_ip,
-            vec![op0],
+            &bytes[..1],
             InstructionKind::Dec {
                 dest: Operand::Reg16(Reg16(op0 - 0x48)),
             },
@@ -1684,12 +1653,12 @@ fn decode_test_inc_dec_neg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instr
 
     // Group 4 (0xFE) — INC/DEC r/m8
     if op0 == 0xFE {
-        return Some(decode_group_4(bytes, cs_ip, op0));
+        return Some(decode_group_4(bytes, cs_ip));
     }
 
     // Group 5 (0xFF) — INC/DEC r/m16, CALL/JMP indirect, PUSH r/m16
     if op0 == 0xFF {
-        return Some(decode_group_5(bytes, cs_ip, op0));
+        return Some(decode_group_5(bytes, cs_ip));
     }
 
     None
@@ -1697,9 +1666,9 @@ fn decode_test_inc_dec_neg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instr
 
 /// Group 3 (0xF6/0xF7 + ModR/M).
 /// /0 = TEST, /2 = NOT, /3 = NEG, /4-/7 = MUL/IMUL/DIV/IDIV.
-fn decode_group_3(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Instruction {
+fn decode_group_3(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Parsed<'_> {
     if bytes.len() < 2 {
-        return unknown1(cs_ip, op0);
+        return unknown1(cs_ip, bytes);
     }
     let mb = bytes[1];
     let w = op0 == 0xF7;
@@ -1709,12 +1678,12 @@ fn decode_group_3(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Instruction {
             // TEST r/m, imm
             let (rm_op, used) = match decode_modrm_rm(mb, size, &bytes[2..]) {
                 Ok(v) => v,
-                Err(_) => return unknown1(cs_ip, op0),
+                Err(_) => return unknown1(cs_ip, bytes),
             };
             let imm_off = 2 + used;
             let (src, imm_used) = if w {
                 if bytes.len() < imm_off + 2 {
-                    return unknown1(cs_ip, op0);
+                    return unknown1(cs_ip, bytes);
                 }
                 (
                     Operand::Imm16(u16::from_le_bytes([bytes[imm_off], bytes[imm_off + 1]])),
@@ -1722,21 +1691,21 @@ fn decode_group_3(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Instruction {
                 )
             } else {
                 if bytes.len() < imm_off + 1 {
-                    return unknown1(cs_ip, op0);
+                    return unknown1(cs_ip, bytes);
                 }
                 (Operand::Imm8(bytes[imm_off]), 1)
             };
             let total = imm_off + imm_used;
             insn(
                 cs_ip,
-                bytes[..total].to_vec(),
+                &bytes[..total],
                 InstructionKind::Test { a: rm_op, b: src },
             )
         }
         operation @ 2..=7 => {
             let (rm_op, used) = match decode_modrm_rm(mb, size, &bytes[2..]) {
                 Ok(v) => v,
-                Err(_) => return unknown1(cs_ip, op0),
+                Err(_) => return unknown1(cs_ip, bytes),
             };
             let total = 2 + used;
             let kind = match operation {
@@ -1748,26 +1717,26 @@ fn decode_group_3(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Instruction {
                 7 => InstructionKind::Idiv { src: rm_op },
                 _ => unreachable!(),
             };
-            insn(cs_ip, bytes[..total].to_vec(), kind)
+            insn(cs_ip, &bytes[..total], kind)
         }
-        _ => unknown1(cs_ip, op0),
+        _ => unknown1(cs_ip, bytes),
     }
 }
 
 /// Group 4 (0xFE plus ModR/M): INC/DEC r/m8. /0=INC, /1=DEC; others are invalid.
-fn decode_group_4(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Instruction {
+fn decode_group_4(bytes: &[u8], cs_ip: SegOff) -> Parsed<'_> {
     if bytes.len() < 2 {
-        return unknown1(cs_ip, op0);
+        return unknown1(cs_ip, bytes);
     }
     let mb = bytes[1];
     let is_inc = match modrm_reg(mb) {
         0 => true,
         1 => false,
-        _ => return unknown1(cs_ip, op0),
+        _ => return unknown1(cs_ip, bytes),
     };
     let (rm_op, used) = match decode_modrm_rm(mb, OpSize::Byte, &bytes[2..]) {
         Ok(v) => v,
-        Err(_) => return unknown1(cs_ip, op0),
+        Err(_) => return unknown1(cs_ip, bytes),
     };
     let total = 2 + used;
     let kind = if is_inc {
@@ -1775,7 +1744,7 @@ fn decode_group_4(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Instruction {
     } else {
         InstructionKind::Dec { dest: rm_op }
     };
-    insn(cs_ip, bytes[..total].to_vec(), kind)
+    insn(cs_ip, &bytes[..total], kind)
 }
 
 /// Group 5 (0xFF + ModR/M) — INC/DEC r/m16, CALL/JMP indirect, PUSH r/m16.
@@ -1792,18 +1761,18 @@ fn decode_group_4(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Instruction {
 ///
 /// Memory operands for `/3` and `/5` load a 32-bit far pointer (CS:IP), distinct from near
 /// indirect forms. Register forms (mod=11) are undefined.
-fn decode_group_5(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Instruction {
+fn decode_group_5(bytes: &[u8], cs_ip: SegOff) -> Parsed<'_> {
     if bytes.len() < 2 {
-        return unknown1(cs_ip, op0);
+        return unknown1(cs_ip, bytes);
     }
     let mb = bytes[1];
     let reg_field = modrm_reg(mb);
     if reg_field == 7 {
-        return unknown1(cs_ip, op0);
+        return unknown1(cs_ip, bytes);
     }
     let (rm_op, used) = match decode_modrm_rm(mb, OpSize::Word, &bytes[2..]) {
         Ok(v) => v,
-        Err(_) => return unknown1(cs_ip, op0),
+        Err(_) => return unknown1(cs_ip, bytes),
     };
     let total = 2 + used;
     let kind = match reg_field {
@@ -1818,7 +1787,7 @@ fn decode_group_5(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Instruction {
             },
             // Register form is undefined: far indirect requires a 32-bit pointer in memory.
             // Do not silently normalize it to a near form.
-            _ => return unknown1(cs_ip, op0),
+            _ => return unknown1(cs_ip, bytes),
         },
         4 => InstructionKind::Jmp {
             target: JmpTarget::IndirectNear(rm_op),
@@ -1827,12 +1796,12 @@ fn decode_group_5(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Instruction {
             Operand::Mem(m) => InstructionKind::Jmp {
                 target: JmpTarget::IndirectFar(m),
             },
-            _ => return unknown1(cs_ip, op0),
+            _ => return unknown1(cs_ip, bytes),
         },
         6 => InstructionKind::Push { src: rm_op },
         _ => unreachable!("reg_field 7 was rejected above"),
     };
-    insn(cs_ip, bytes[..total].to_vec(), kind)
+    insn(cs_ip, &bytes[..total], kind)
 }
 
 /// Phase D-4: shifts/rotates (Group 2, 0xD0-0xD3), I/O (0xE4-0xE7, 0xEC-0xEF), and
@@ -1845,11 +1814,11 @@ fn decode_group_5(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Instruction {
 /// - **I/O**: imm8 forms (0xE4-0xE7) and DX forms (0xEC-0xEF); the LSB selects AL/AX.
 /// - **LEA**: register form (mod=11) is semantically invalid and becomes Unknown.
 /// - **XCHG**: 0x91-0x97 are `XCHG AX, r16` short forms (0x90 is NOP); 0x86/0x87 are general r/m <-> r forms.
-fn decode_shift_io_lea_xchg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Instruction> {
+fn decode_shift_io_lea_xchg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Parsed<'_>> {
     // Group 2 shifts and rotates (0xD0/0xD1/0xD2/0xD3).
     if matches!(op0, 0xD0..=0xD3) {
         if bytes.len() < 2 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let mb = bytes[1];
         let w = (op0 & 1) == 1;
@@ -1861,7 +1830,7 @@ fn decode_shift_io_lea_xchg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Inst
         let size = if w { OpSize::Word } else { OpSize::Byte };
         let (rm_op, used) = match decode_modrm_rm(mb, size, &bytes[2..]) {
             Ok(v) => v,
-            Err(_) => return Some(unknown1(cs_ip, op0)),
+            Err(_) => return Some(unknown1(cs_ip, bytes)),
         };
         let total = 2 + used;
         let kind = match modrm_reg(mb) {
@@ -1874,19 +1843,19 @@ fn decode_shift_io_lea_xchg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Inst
             5 => InstructionKind::Shr { dest: rm_op, count },
             7 => InstructionKind::Sar { dest: rm_op, count },
             // /6 is reserved.
-            _ => return Some(unknown1(cs_ip, op0)),
+            _ => return Some(unknown1(cs_ip, bytes)),
         };
-        return Some(insn(cs_ip, bytes[..total].to_vec(), kind));
+        return Some(insn(cs_ip, &bytes[..total], kind));
     }
 
     // I/O — IN AL/AX, imm8 (0xE4/0xE5)
     if op0 == 0xE4 {
         if bytes.len() < 2 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         return Some(insn(
             cs_ip,
-            vec![0xE4, bytes[1]],
+            &bytes[..2],
             InstructionKind::InAl {
                 port: PortAddr::Imm8(bytes[1]),
             },
@@ -1894,11 +1863,11 @@ fn decode_shift_io_lea_xchg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Inst
     }
     if op0 == 0xE5 {
         if bytes.len() < 2 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         return Some(insn(
             cs_ip,
-            vec![0xE5, bytes[1]],
+            &bytes[..2],
             InstructionKind::InAx {
                 port: PortAddr::Imm8(bytes[1]),
             },
@@ -1907,11 +1876,11 @@ fn decode_shift_io_lea_xchg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Inst
     // OUT imm8, AL/AX (0xE6/0xE7)
     if op0 == 0xE6 {
         if bytes.len() < 2 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         return Some(insn(
             cs_ip,
-            vec![0xE6, bytes[1]],
+            &bytes[..2],
             InstructionKind::OutAl {
                 port: PortAddr::Imm8(bytes[1]),
             },
@@ -1919,11 +1888,11 @@ fn decode_shift_io_lea_xchg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Inst
     }
     if op0 == 0xE7 {
         if bytes.len() < 2 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         return Some(insn(
             cs_ip,
-            vec![0xE7, bytes[1]],
+            &bytes[..2],
             InstructionKind::OutAx {
                 port: PortAddr::Imm8(bytes[1]),
             },
@@ -1933,28 +1902,28 @@ fn decode_shift_io_lea_xchg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Inst
     if op0 == 0xEC {
         return Some(insn(
             cs_ip,
-            vec![0xEC],
+            &bytes[..1],
             InstructionKind::InAl { port: PortAddr::Dx },
         ));
     }
     if op0 == 0xED {
         return Some(insn(
             cs_ip,
-            vec![0xED],
+            &bytes[..1],
             InstructionKind::InAx { port: PortAddr::Dx },
         ));
     }
     if op0 == 0xEE {
         return Some(insn(
             cs_ip,
-            vec![0xEE],
+            &bytes[..1],
             InstructionKind::OutAl { port: PortAddr::Dx },
         ));
     }
     if op0 == 0xEF {
         return Some(insn(
             cs_ip,
-            vec![0xEF],
+            &bytes[..1],
             InstructionKind::OutAx { port: PortAddr::Dx },
         ));
     }
@@ -1962,24 +1931,24 @@ fn decode_shift_io_lea_xchg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Inst
     // LEA r16, m (0x8D /r): a register-form source (mod=11) is invalid and becomes Unknown.
     if op0 == 0x8D {
         if bytes.len() < 2 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let mb = bytes[1];
         if modrm_mod(mb) == 0b11 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let (rm_op, used) = match decode_modrm_rm(mb, OpSize::Word, &bytes[2..]) {
             Ok(v) => v,
-            Err(_) => return Some(unknown1(cs_ip, op0)),
+            Err(_) => return Some(unknown1(cs_ip, bytes)),
         };
         let mem = match rm_op {
             Operand::Mem(m) => m,
-            _ => return Some(unknown1(cs_ip, op0)),
+            _ => return Some(unknown1(cs_ip, bytes)),
         };
         let total = 2 + used;
         return Some(insn(
             cs_ip,
-            bytes[..total].to_vec(),
+            &bytes[..total],
             InstructionKind::Lea {
                 dest: decode_modrm_reg16(mb),
                 src: mem,
@@ -1991,7 +1960,7 @@ fn decode_shift_io_lea_xchg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Inst
     if (0x91..=0x97).contains(&op0) {
         return Some(insn(
             cs_ip,
-            vec![op0],
+            &bytes[..1],
             InstructionKind::Xchg {
                 a: Operand::Reg16(Reg16::AX),
                 b: Operand::Reg16(Reg16(op0 - 0x90)),
@@ -2002,14 +1971,14 @@ fn decode_shift_io_lea_xchg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Inst
     // XCHG r/m, r (0x86/0x87)
     if matches!(op0, 0x86 | 0x87) {
         if bytes.len() < 2 {
-            return Some(unknown1(cs_ip, op0));
+            return Some(unknown1(cs_ip, bytes));
         }
         let mb = bytes[1];
         let w = op0 == 0x87;
         let size = if w { OpSize::Word } else { OpSize::Byte };
         let (rm_op, used) = match decode_modrm_rm(mb, size, &bytes[2..]) {
             Ok(v) => v,
-            Err(_) => return Some(unknown1(cs_ip, op0)),
+            Err(_) => return Some(unknown1(cs_ip, bytes)),
         };
         let reg_op = if w {
             Operand::Reg16(decode_modrm_reg16(mb))
@@ -2019,7 +1988,7 @@ fn decode_shift_io_lea_xchg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Inst
         let total = 2 + used;
         return Some(insn(
             cs_ip,
-            bytes[..total].to_vec(),
+            &bytes[..total],
             InstructionKind::Xchg {
                 a: rm_op,
                 b: reg_op,
@@ -2030,7 +1999,7 @@ fn decode_shift_io_lea_xchg(bytes: &[u8], cs_ip: SegOff, op0: u8) -> Option<Inst
     None
 }
 
-fn insn(cs_ip: SegOff, bytes: Vec<u8>, kind: InstructionKind) -> Instruction {
+fn insn(cs_ip: SegOff, bytes: &[u8], kind: InstructionKind) -> Parsed<'_> {
     Instruction {
         cs_ip,
         bytes,
@@ -2039,18 +2008,20 @@ fn insn(cs_ip: SegOff, bytes: Vec<u8>, kind: InstructionKind) -> Instruction {
     }
 }
 
-fn unknown1(cs_ip: SegOff, b: u8) -> Instruction {
+fn unknown1(cs_ip: SegOff, bytes: &[u8]) -> Parsed<'_> {
     Instruction {
         cs_ip,
-        bytes: vec![b],
-        kind: InstructionKind::Unknown { raw: vec![b] },
+        bytes: &bytes[..1],
+        kind: InstructionKind::Unknown {
+            raw: vec![bytes[0]],
+        },
         prefixes: Prefixes::default(),
     }
 }
 
 /// Permissive linear sweep for source regression fixtures only.
 #[cfg(test)]
-pub fn decode_block(bytes: &[u8], start: SegOff) -> Vec<Instruction> {
+pub fn decode_block(bytes: &[u8], start: SegOff) -> Vec<Parsed<'_>> {
     let mut out = Vec::new();
     let mut pos = 0;
     let mut ip = start;
@@ -2068,7 +2039,7 @@ pub fn decode_block(bytes: &[u8], start: SegOff) -> Vec<Instruction> {
             Err(_) => {
                 out.push(Instruction {
                     cs_ip: ip,
-                    bytes: vec![bytes[pos]],
+                    bytes: &bytes[pos..pos + 1],
                     kind: InstructionKind::Unknown {
                         raw: vec![bytes[pos]],
                     },

@@ -1202,11 +1202,11 @@ pub enum InstructionKind {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// A decoded internal instruction with address, bytes, kind, and prefixes.
-pub struct Instruction {
+pub struct Instruction<B = Vec<u8>> {
     /// The segmented instruction address.
     pub cs_ip: SegOff,
     /// The exact instruction or program bytes.
-    pub bytes: Vec<u8>,
+    pub bytes: B,
     /// The typed instruction kind.
     pub kind: InstructionKind,
     /// The preserved semantic prefix sequence.

@@ -15,13 +15,16 @@ macro_rules! fixed {
             let pc = entry
                 .checked_sub(bytes.len().try_into().map_err(|_| Error::Boundary)?)
                 .ok_or(Error::Boundary)?;
-            let d = Self::decode_one(bytes, &pc).map_err(|_| Error::Boundary)?;
-            let f = Self::semantics(d.instruction(), &pc).map_err(|_| Error::Boundary)?;
-            if d.source().as_slice() != bytes
-                || Self::encode_one(d.instruction(), &pc).ok().as_ref() != Some(d.source())
+            let instruction =
+                Self::with_decoded(bytes, &pc, |op, source| (source == bytes).then_some(op))
+                    .ok()
+                    .flatten()
+                    .ok_or(Error::Boundary)?;
+            let f = Self::semantics(&instruction, &pc).map_err(|_| Error::Boundary)?;
+            if !Self::encode_one(&instruction, &pc).is_ok_and(|b| b.as_slice() == bytes)
                 || !plain::<Self>(&f)
                 || f.control_flow.fallthrough != Some(*entry)
-                || Self::delayed(d.instruction()).is_some()
+                || Self::delayed(&instruction).is_some()
             {
                 return Err(Error::Boundary);
             }

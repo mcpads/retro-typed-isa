@@ -129,15 +129,15 @@ impl<'a, P: TypedIsa> TypedSource<'a, P> {
             return Err(Failure::new("replacement differs from typed source"));
         }
         self.visit(|span| {
-            let decoded = P::decode_one(&bytes[span.offset..], &span.location)
-                .map_err(|e| Failure::new(e.to_string()))?;
-            if decoded.source() != &span.bytes || decoded.instruction() != &span.instruction {
-                return Err(Failure::new(format!(
-                    "decoded instruction differs at {:#x}",
-                    span.offset
-                )));
-            }
-            let encoded = P::encode_one(decoded.instruction(), &span.location)
+            let instruction =
+                P::with_decoded(&bytes[span.offset..], &span.location, |op, source| {
+                    (op == span.instruction && source == span.bytes.as_slice()).then_some(op)
+                })
+                .map_err(|e| Failure::new(e.to_string()))?
+                .ok_or_else(|| {
+                    Failure::new(format!("decoded instruction differs at {:#x}", span.offset))
+                })?;
+            let encoded = P::encode_one(&instruction, &span.location)
                 .map_err(|e| Failure::new(e.to_string()))?;
             if encoded != span.bytes {
                 return Err(Failure::new(format!(
@@ -149,8 +149,8 @@ impl<'a, P: TypedIsa> TypedSource<'a, P> {
                 encoded.as_slice(),
                 DecodedInstruction {
                     offset: span.offset,
-                    len: decoded.source().len().get(),
-                    canonical: (self.format)(decoded.instruction()),
+                    len: span.bytes.len().get(),
+                    canonical: (self.format)(&instruction),
                 },
             )
         })

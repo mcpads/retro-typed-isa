@@ -134,8 +134,9 @@ impl<S: MemoryProfile> PreparedImage<'_, S> {
             // Equality above establishes the installed bytes in CPU order,
             // even when neighboring addresses map to separate file ranges.
             if let Some((pc, ins)) = self.code.get(i) {
-                let decoded = S::decode_one(bytes, pc).map_err(|_| OutputError::Decode(i))?;
-                if decoded.instruction() != ins || decoded.source().as_slice() != bytes {
+                let exact = S::with_decoded(bytes, pc, |op, source| &op == ins && source == bytes)
+                    .map_err(|_| OutputError::Decode(i))?;
+                if !exact {
                     return Err(OutputError::Decode(i));
                 }
             }

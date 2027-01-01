@@ -40,8 +40,11 @@ impl<S: StaticSemantics> PathProfile<S> {
             resolve: T::semantics,
             exact: |op, at| {
                 let bytes = T::encode_one(op, at).ok()?;
-                let decoded = T::decode_one(bytes.as_slice(), at).ok()?;
-                (decoded.instruction() == op && decoded.source() == &bytes).then_some(bytes)
+                let exact = T::with_decoded(bytes.as_slice(), at, |decoded, source| {
+                    &decoded == op && source == bytes.as_slice()
+                })
+                .ok()?;
+                exact.then_some(bytes)
             },
             encode: |op, at| T::encode_one(op, at).ok().map(|bytes| bytes.len()),
         }

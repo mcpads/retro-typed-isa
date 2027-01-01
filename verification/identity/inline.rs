@@ -38,6 +38,46 @@ fn storage<E: Debug>(
     }
 }
 
+// Both the instruction and the required byte prefix are supplied by
+// the manual fixtures, independently of either codec.
+fn source<P: typed_isa_core::TypedIsa>(
+    pc: &P::CodeLocation,
+    expected: &[u8],
+    instruction: &P::Instruction,
+) {
+    let mut wire = expected.to_vec();
+    wire.extend([0x7e, 0x39, 0xd5, 0x88]);
+    let decoded = P::decode_one(&wire, pc).unwrap();
+    assert_eq!(decoded.instruction(), instruction, "{}", P::PROFILE_ID);
+    assert_eq!(decoded.source().as_slice(), expected, "{}", P::PROFILE_ID);
+    let mut calls = 0;
+    let result = P::with_decoded(&wire, pc, |op, bytes| {
+        calls += 1;
+        assert_eq!(&op, instruction, "{}", P::PROFILE_ID);
+        assert_eq!(bytes, expected, "{}", P::PROFILE_ID);
+        assert!(
+            std::ptr::eq(bytes.as_ptr(), wire.as_ptr()),
+            "{}",
+            P::PROFILE_ID
+        );
+        0x71
+    });
+    assert_eq!((calls, result.unwrap()), (1, 0x71), "{}", P::PROFILE_ID);
+    for end in 0..expected.len() {
+        let short = &wire[..end];
+        assert!(
+            P::with_decoded(short, pc, |_, _| panic!("accepted a truncated source")).is_err(),
+            "{} prefix {end}",
+            P::PROFILE_ID
+        );
+        assert!(
+            P::decode_one(&wire[..end], pc).is_err(),
+            "{} prefix {end}",
+            P::PROFILE_ID
+        );
+    }
+}
+
 struct Samples<F>(F);
 
 impl<F: FnMut(&'static str, &mut dyn FnMut())> Samples<F> {
@@ -48,6 +88,7 @@ impl<F: FnMut(&'static str, &mut dyn FnMut())> Samples<F> {
         instruction: P::Instruction,
         extra: impl Fn(&P::Instruction),
     ) {
+        source::<P>(&pc, bytes, &instruction);
         let owned = P::encode_one(&instruction, &pc).unwrap();
         assert_eq!(owned.as_slice(), bytes, "{}", P::PROFILE_ID);
         (self.0)(P::PROFILE_ID, &mut || {
@@ -251,4 +292,17 @@ fn borrowed_and_buffered_bytes_for_every_profile() {
         check();
     });
     assert_eq!(profiles.len(), 31);
+}
+
+#[test]
+fn repeated_prefixes_belong_to_the_source_even_when_lowering_shortens_it() {
+    // NEC V Series ch. 2 and V30MZ A13761, repeated REP MOVSW.
+    let pc = v30::CodeLocation {
+        seg: 0x1200,
+        off: 0x300,
+    };
+    let rep = v30::Instruction::Rep(Box::new(v30::Instruction::Movsw));
+    let wire = [0xf3, 0xf3, 0xa5];
+    source::<v30::V30>(&pc, &wire, &rep);
+    source::<v30mz::V30Mz>(&pc, &wire, &v30mz::Instruction::new(rep).unwrap());
 }

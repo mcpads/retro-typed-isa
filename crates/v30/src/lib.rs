@@ -146,6 +146,16 @@ pub enum EncodeError {
 
 /// Decode the first native-mode V30 instruction in `bytes`.
 pub fn decode_bytes(bytes: &[u8]) -> Result<DecodedInstruction, DecodeError> {
+    let (instruction, source) = decode_prefix(bytes)?;
+    Ok(DecodedInstruction {
+        instruction,
+        byte_len: source.len(),
+        prefixes: PrefixSequence(parse_prefixes(source).collect()),
+        source_bytes: source.to_vec(),
+    })
+}
+
+fn decode_prefix(bytes: &[u8]) -> Result<(Instruction, &[u8]), DecodeError> {
     if bytes.is_empty() {
         return Err(DecodeError::Truncated { needed: 1, got: 0 });
     }
@@ -167,37 +177,26 @@ pub fn decode_bytes(bytes: &[u8]) -> Result<DecodedInstruction, DecodeError> {
     }
     let canonical_bytes =
         canonical_encoding(&decoded.kind).map_err(|_| DecodeError::InvalidEncoding)?;
-    let parsed_prefixes = parse_prefixes(&decoded.bytes);
-    if let Some(effective_repeat) = parsed_prefixes.iter().rev().copied().find(|prefix| {
-        matches!(
-            prefix,
-            Prefix::Rep | Prefix::Repne | Prefix::Repc | Prefix::Repnc
-        )
-    }) && !instruction_has_prefix(&decoded.kind, effective_repeat)
+    // Only the last prefix of each class governs the instruction.
+    // Retain the full run in the source slice, even when not requested
+    // as an owned PrefixSequence.
+    let mut repeat = None;
+    let mut segment = None;
+    for prefix in parse_prefixes(decoded.bytes) {
+        match prefix {
+            Prefix::Segment(_) => segment = Some(prefix),
+            Prefix::BusLock => {}
+            Prefix::Rep | Prefix::Repne | Prefix::Repc | Prefix::Repnc => repeat = Some(prefix),
+        }
+    }
+    let canonical_segment =
+        parse_prefixes(&canonical_bytes).find(|prefix| matches!(prefix, Prefix::Segment(_)));
+    if repeat.is_some_and(|p| !instruction_has_prefix(&decoded.kind, p))
+        || segment != canonical_segment
     {
         return Err(DecodeError::InvalidEncoding);
     }
-    let canonical_prefixes = parse_prefixes(&canonical_bytes);
-    let effective_segment = parsed_prefixes
-        .iter()
-        .rev()
-        .copied()
-        .find(|prefix| matches!(prefix, Prefix::Segment(_)));
-    let canonical_segment = canonical_prefixes
-        .iter()
-        .copied()
-        .find(|prefix| matches!(prefix, Prefix::Segment(_)));
-    if effective_segment != canonical_segment {
-        return Err(DecodeError::InvalidEncoding);
-    }
-    let prefixes = PrefixSequence(parsed_prefixes);
-    let source_bytes = decoded.bytes;
-    Ok(DecodedInstruction {
-        instruction: decoded.kind,
-        byte_len: source_bytes.len(),
-        prefixes,
-        source_bytes,
-    })
+    Ok((decoded.kind, decoded.bytes))
 }
 
 fn instruction_has_prefix(instruction: &Instruction, prefix: Prefix) -> bool {
@@ -337,15 +336,21 @@ impl typed_isa_core::TypedIsa for V30 {
 
     fn decode_one(
         source: &[u8],
-        _at: &Self::CodeLocation,
+        at: &Self::CodeLocation,
     ) -> Result<typed_isa_core::DecodedInstruction<Self::Instruction>, Self::DecodeError> {
-        let decoded = decode_bytes(source)?;
-        let source = typed_isa_core::InstructionBytes::new(decoded.source_bytes().to_vec())
-            .expect("decoded V30 instructions are non-empty");
-        Ok(typed_isa_core::DecodedInstruction::new(
-            decoded.instruction,
-            source,
-        ))
+        Ok(
+            Self::with_decoded(source, at, typed_isa_core::DecodedInstruction::from_slice)?
+                .expect("a decoded instruction consumes at least one byte"),
+        )
+    }
+
+    fn with_decoded<R>(
+        source: &[u8],
+        _at: &Self::CodeLocation,
+        consume: impl FnOnce(Self::Instruction, &[u8]) -> R,
+    ) -> Result<R, Self::DecodeError> {
+        let (instruction, bytes) = decode_prefix(source)?;
+        Ok(consume(instruction, bytes))
     }
 
     fn encode_one(
@@ -412,23 +417,19 @@ impl typed_isa_core::StaticSemantics for V30 {
     }
 }
 
-fn parse_prefixes(bytes: &[u8]) -> Vec<Prefix> {
-    bytes
-        .iter()
-        .copied()
-        .map_while(|byte| match byte {
-            0x26 => Some(Prefix::Segment(SegmentRegister::ES)),
-            0x2e => Some(Prefix::Segment(SegmentRegister::CS)),
-            0x36 => Some(Prefix::Segment(SegmentRegister::SS)),
-            0x3e => Some(Prefix::Segment(SegmentRegister::DS)),
-            0xf0 => Some(Prefix::BusLock),
-            0xf2 => Some(Prefix::Repne),
-            0xf3 => Some(Prefix::Rep),
-            0x64 => Some(Prefix::Repnc),
-            0x65 => Some(Prefix::Repc),
-            _ => None,
-        })
-        .collect()
+fn parse_prefixes(bytes: &[u8]) -> impl Iterator<Item = Prefix> + '_ {
+    bytes.iter().copied().map_while(|byte| match byte {
+        0x26 => Some(Prefix::Segment(SegmentRegister::ES)),
+        0x2e => Some(Prefix::Segment(SegmentRegister::CS)),
+        0x36 => Some(Prefix::Segment(SegmentRegister::SS)),
+        0x3e => Some(Prefix::Segment(SegmentRegister::DS)),
+        0xf0 => Some(Prefix::BusLock),
+        0xf2 => Some(Prefix::Repne),
+        0xf3 => Some(Prefix::Rep),
+        0x64 => Some(Prefix::Repnc),
+        0x65 => Some(Prefix::Repc),
+        _ => None,
+    })
 }
 
 impl typed_isa_core::LocatedPoint for AnalysisPoint {

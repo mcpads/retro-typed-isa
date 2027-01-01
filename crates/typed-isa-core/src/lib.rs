@@ -91,6 +91,13 @@ impl<I> DecodedInstruction<I> {
         }
     }
 
+    /// Copy a nonempty source prefix into an owned result. This can be
+    /// passed directly to [TypedIsa::with_decoded]. Empty input yields
+    /// `None`, as for [InstructionBytes::new].
+    pub fn from_slice(instruction: I, source: &[u8]) -> Option<Self> {
+        Some(Self::new(instruction, InstructionBytes::new(source)?))
+    }
+
     /// Borrow the typed instruction identity.
     pub const fn instruction(&self) -> &I {
         &self.instruction
@@ -148,6 +155,25 @@ pub trait TypedIsa {
         source: &[u8],
         at: &Self::CodeLocation,
     ) -> Result<DecodedInstruction<Self::Instruction>, Self::DecodeError>;
+
+    /// Decode the first placed instruction and lend its exact source prefix.
+    ///
+    /// Apply the checks and error precedence of [Self::decode_one]. Invoke
+    /// `consume` once on success and never on error. Its second argument
+    /// is the nonempty prefix consumed, even if encoding the typed value
+    /// again would produce different bytes. Exclude any following input.
+    ///
+    /// Workspace profiles borrow directly from `source`. The default uses
+    /// the owned decoder for compatibility. Constructing instruction
+    /// operands may itself allocate.
+    fn with_decoded<R>(
+        source: &[u8],
+        at: &Self::CodeLocation,
+        consume: impl FnOnce(Self::Instruction, &[u8]) -> R,
+    ) -> Result<R, Self::DecodeError> {
+        let decoded = Self::decode_one(source, at)?;
+        Ok(consume(decoded.instruction, decoded.source.as_slice()))
+    }
 
     /// Lower one typed instruction to its exact bytes at `at`.
     fn encode_one(

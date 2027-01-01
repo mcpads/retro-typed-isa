@@ -217,6 +217,13 @@ fn placed_codecs_check_the_consumed_extent_in_the_selected_profile() {
             [0xb0, 42]
         );
         assert_eq!(
+            P::with_decoded(&[0xb0, 42], &at, |_, _| panic!("crossed the segment")).unwrap_err(),
+            DecodeError::LocationOverflow {
+                location: at,
+                mode: P::CODE_MODE
+            }
+        );
+        assert_eq!(
             P::decode_one(&[0xb0, 42], &at).unwrap_err(),
             DecodeError::LocationOverflow {
                 location: at,

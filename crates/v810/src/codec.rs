@@ -551,17 +551,24 @@ impl TypedIsa for V810 {
         source: &[u8],
         at: &Self::CodeLocation,
     ) -> Result<ProtocolDecodedInstruction<Self::Instruction>, Self::DecodeError> {
+        Ok(
+            Self::with_decoded(source, at, ProtocolDecodedInstruction::from_slice)?
+                .expect("a decoded instruction consumes at least one byte"),
+        )
+    }
+
+    fn with_decoded<R>(
+        source: &[u8],
+        at: &Self::CodeLocation,
+        consume: impl FnOnce(Self::Instruction, &[u8]) -> R,
+    ) -> Result<R, Self::DecodeError> {
         let location = *at;
         if location & 1 != 0 {
             return Err(DecodeError::UnalignedCodeLocation { location });
         }
         let decoded = decode_bytes(source)?;
-        let exact_source = InstructionBytes::new(source[..decoded.byte_len()].to_vec())
-            .expect("decoded V810 instructions are non-empty");
-        Ok(ProtocolDecodedInstruction::new(
-            decoded.into_instruction(),
-            exact_source,
-        ))
+        let bytes = &source[..decoded.byte_len()];
+        Ok(consume(decoded.into_instruction(), bytes))
     }
 
     fn encode_one(

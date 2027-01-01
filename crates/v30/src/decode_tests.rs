@@ -1545,7 +1545,7 @@ fn decode_string_all() {
         (0xAF, InstructionKind::Scasw),
     ];
     for (op, expected) in cases {
-        let r = decode(&[*op], ip0()).unwrap();
+        let r = decode(std::slice::from_ref(op), ip0()).unwrap();
         assert_eq!(r.kind, *expected, "opcode 0x{op:02X}");
     }
 }

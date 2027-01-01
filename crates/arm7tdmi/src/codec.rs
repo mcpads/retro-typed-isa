@@ -119,12 +119,23 @@ impl TypedIsa for Arm7TdmiArm {
         source: &[u8],
         at: &Self::CodeLocation,
     ) -> Result<DecodedInstruction<Self::Instruction>, Self::DecodeError> {
+        Ok(
+            Self::with_decoded(source, at, DecodedInstruction::from_slice)?
+                .expect("a decoded instruction consumes at least one byte"),
+        )
+    }
+
+    fn with_decoded<R>(
+        source: &[u8],
+        at: &Self::CodeLocation,
+        consume: impl FnOnce(Self::Instruction, &[u8]) -> R,
+    ) -> Result<R, Self::DecodeError> {
         require_location_alignment(*at, 4)?;
         let instruction = decode_arm_bytes(source)?;
         validate_arm_placement(&instruction, *at)
             .map_err(|_| unpredictable_arm(u32::from_le_bytes(source[..4].try_into().unwrap())))?;
-        let bytes = InstructionBytes::new(source[..4].to_vec()).expect("four bytes are non-empty");
-        Ok(DecodedInstruction::new(instruction, bytes))
+        let bytes = &source[..4];
+        Ok(consume(instruction, bytes))
     }
 
     fn encode_one(
@@ -174,6 +185,17 @@ impl TypedIsa for Arm7TdmiThumb {
         source: &[u8],
         at: &Self::CodeLocation,
     ) -> Result<DecodedInstruction<Self::Instruction>, Self::DecodeError> {
+        Ok(
+            Self::with_decoded(source, at, DecodedInstruction::from_slice)?
+                .expect("a decoded instruction consumes at least one byte"),
+        )
+    }
+
+    fn with_decoded<R>(
+        source: &[u8],
+        at: &Self::CodeLocation,
+        consume: impl FnOnce(Self::Instruction, &[u8]) -> R,
+    ) -> Result<R, Self::DecodeError> {
         require_location_alignment(*at, 2)?;
         let instruction = decode_thumb_bytes(source)?;
         require_location_alignment(*at, thumb_alignment(&instruction))?;
@@ -188,9 +210,8 @@ impl TypedIsa for Arm7TdmiThumb {
                 unpredictable_thumb(u16::from_le_bytes(source[..2].try_into().unwrap()))
             }
         })?;
-        let bytes =
-            InstructionBytes::new(source[..len].to_vec()).expect("instruction is non-empty");
-        Ok(DecodedInstruction::new(instruction, bytes))
+        let bytes = &source[..len];
+        Ok(consume(instruction, bytes))
     }
 
     fn encode_one(

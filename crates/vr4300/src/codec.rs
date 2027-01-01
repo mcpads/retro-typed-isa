@@ -1695,10 +1695,20 @@ macro_rules! implement_profile {
                 source: &[u8],
                 at: &Self::CodeLocation,
             ) -> Result<ProtocolDecodedInstruction<Self::Instruction>, Self::DecodeError> {
+                Ok(
+                    Self::with_decoded(source, at, ProtocolDecodedInstruction::from_slice)?
+                        .expect("a decoded instruction consumes at least one byte"),
+                )
+            }
+
+            fn with_decoded<R>(
+                source: &[u8],
+                at: &Self::CodeLocation,
+                consume: impl FnOnce(Self::Instruction, &[u8]) -> R,
+            ) -> Result<R, Self::DecodeError> {
                 let instruction = decode_bytes(source, *at, $status_fr)?;
-                let exact = InstructionBytes::new(source[..4].to_vec())
-                    .expect("VR4300 instructions are non-empty");
-                Ok(ProtocolDecodedInstruction::new(instruction, exact))
+                let bytes = &source[..4];
+                Ok(consume(instruction, bytes))
             }
 
             fn encode_one(

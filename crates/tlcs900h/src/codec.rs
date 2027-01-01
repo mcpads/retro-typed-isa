@@ -1757,15 +1757,22 @@ impl TypedIsa for Tlcs900H {
 
     fn decode_one(
         source: &[u8],
-        _at: &Self::CodeLocation,
+        at: &Self::CodeLocation,
     ) -> Result<ProtocolDecodedInstruction<Self::Instruction>, Self::DecodeError> {
+        Ok(
+            Self::with_decoded(source, at, ProtocolDecodedInstruction::from_slice)?
+                .expect("a decoded instruction consumes at least one byte"),
+        )
+    }
+
+    fn with_decoded<R>(
+        source: &[u8],
+        _at: &Self::CodeLocation,
+        consume: impl FnOnce(Self::Instruction, &[u8]) -> R,
+    ) -> Result<R, Self::DecodeError> {
         let decoded = decode_bytes(source)?;
-        let bytes = InstructionBytes::new(source[..decoded.byte_len()].to_vec())
-            .expect("decoded instruction is non-empty");
-        Ok(ProtocolDecodedInstruction::new(
-            decoded.into_instruction(),
-            bytes,
-        ))
+        let bytes = &source[..decoded.byte_len()];
+        Ok(consume(decoded.into_instruction(), bytes))
     }
 
     fn encode_one(

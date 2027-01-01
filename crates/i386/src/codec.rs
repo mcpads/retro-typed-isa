@@ -1866,6 +1866,17 @@ fn fixed_opcode(operation: Operation) -> Option<OpcodeEncoding> {
 ///
 /// The returned wrapper reports the exact number of source bytes consumed.
 pub fn decode_bytes(source: &[u8], code_mode: CodeMode) -> Result<DecodedInstruction, DecodeError> {
+    let (instruction, length) = decode_prefix(source, code_mode)?;
+    Ok(DecodedInstruction {
+        instruction,
+        source_bytes: source[..length].to_vec(),
+    })
+}
+
+pub(crate) fn decode_prefix(
+    source: &[u8],
+    code_mode: CodeMode,
+) -> Result<(Instruction, usize), DecodeError> {
     let mut cursor = Cursor::new(source);
     let prefixes = decode_prefixes(&mut cursor)?;
     let opcode = cursor.read_u8()?;
@@ -1891,17 +1902,16 @@ pub fn decode_bytes(source: &[u8], code_mode: CodeMode) -> Result<DecodedInstruc
     if !prefixes_are_valid(&prefixes, operation, &operands) {
         return Err(DecodeError::InvalidPrefix);
     }
-    let source_bytes = source[..cursor.offset].to_vec();
-    Ok(DecodedInstruction {
-        instruction: Instruction {
+    Ok((
+        Instruction {
             code_mode,
             prefixes,
             operation,
             operands,
             encoding,
         },
-        source_bytes,
-    })
+        cursor.offset,
+    ))
 }
 
 fn prefixes_are_valid(

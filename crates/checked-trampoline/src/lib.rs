@@ -288,18 +288,21 @@ where
         let mut n = 0;
         while n < self.original.len() {
             let loc = at(n)?.code_location();
-            let d = S::decode_one(&self.original[n..], &loc).map_err(|_| Error::Decode(n))?;
-            if S::encode_one(d.instruction(), &loc).ok().as_ref() != Some(d.source()) {
-                return Err(Error::Decode(n));
-            }
-
+            let input = &self.original[n..];
+            let (instruction, bytes) = S::with_decoded(input, &loc, |op, source| {
+                let bytes = S::encode_one(&op, &loc).ok()?;
+                (bytes.as_slice() == source && input.starts_with(source)).then_some((op, bytes))
+            })
+            .ok()
+            .flatten()
+            .ok_or(Error::Decode(n))?;
             let offset = n;
-            n += d.source().len().get();
+            n += bytes.len().get();
             displaced.push(InstructionSpan {
                 offset,
                 location: loc,
-                bytes: d.source().clone(),
-                instruction: d.into_instruction(),
+                bytes,
+                instruction,
             });
         }
         let code: Vec<_> = displaced

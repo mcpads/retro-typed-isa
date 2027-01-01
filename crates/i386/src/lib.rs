@@ -153,19 +153,25 @@ macro_rules! implement_profile {
                 at: &Self::CodeLocation,
             ) -> Result<typed_isa_core::DecodedInstruction<Self::Instruction>, Self::DecodeError>
             {
-                let decoded = decode_bytes(source, $mode)?;
-                if !at.contains_extent($mode, decoded.byte_len()) {
+                Ok(
+                    Self::with_decoded(source, at, typed_isa_core::DecodedInstruction::from_slice)?
+                        .expect("a decoded instruction consumes at least one byte"),
+                )
+            }
+
+            fn with_decoded<R>(
+                source: &[u8],
+                at: &Self::CodeLocation,
+                consume: impl FnOnce(Self::Instruction, &[u8]) -> R,
+            ) -> Result<R, Self::DecodeError> {
+                let (instruction, length) = codec::decode_prefix(source, $mode)?;
+                if !at.contains_extent($mode, length) {
                     return Err(DecodeError::LocationOverflow {
                         location: *at,
                         mode: $mode,
                     });
                 }
-                let source = typed_isa_core::InstructionBytes::new(decoded.source_bytes().to_vec())
-                    .expect("decoded Intel 80386 instructions are non-empty");
-                Ok(typed_isa_core::DecodedInstruction::new(
-                    decoded.into_instruction(),
-                    source,
-                ))
+                Ok(consume(instruction, &source[..length]))
             }
 
             fn encode_one(

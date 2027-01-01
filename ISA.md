@@ -55,6 +55,12 @@ pub trait TypedIsa {
         at: &Self::CodeLocation,
     ) -> Result<DecodedInstruction<Self::Instruction>, Self::DecodeError>;
 
+    fn with_decoded<R>(
+        source: &[u8],
+        at: &Self::CodeLocation,
+        consume: impl FnOnce(Self::Instruction, &[u8]) -> R,
+    ) -> Result<R, Self::DecodeError>;
+
     fn encode_one(
         instruction: &Self::Instruction,
         at: &Self::CodeLocation,
@@ -114,6 +120,11 @@ concept.
 `InstructionBytes` contains the non-empty bytes occupied by exactly one accepted
 instruction. `DecodedInstruction` binds one typed instruction to the exact source
 bytes consumed from the beginning of a caller-supplied slice.
+
+[`TypedIsa::with_decoded`](reference/decoding.md) applies the same checks
+as `decode_one`. It passes the instruction and its exact source prefix
+to a callback once on success and never on error. The provided method
+uses the owned decoder. Workspace profiles lend the original slice.
 
 Trailing input is allowed when decoding one instruction. Truncation, misalignment,
 address overflow, unavailable decode state, and invalid placement are structural

@@ -207,35 +207,35 @@ where
     let mut offset = 0;
     while offset < bytes.len() {
         let location = points[offset].code_location();
-        let decoded =
-            S::decode_one(&bytes[offset..], &location).map_err(|source| CheckError::Decode {
-                inventory,
-                offset,
-                source: Box::new(source),
-            })?;
-        let end = offset + decoded.source().len().get();
-        if bytes.get(offset..end) != Some(decoded.source().as_slice())
-            || S::encode_one(decoded.instruction(), &location)
-                .as_ref()
-                .ok()
-                != Some(decoded.source())
-        {
-            return Err(CheckError::Encoding { inventory, offset });
-        }
-        if let Some(spans) = spans {
-            let span = spans
-                .get(instructions.len())
-                .ok_or(CheckError::Span { offset })?;
-            if span.offset != offset
-                || span.location != location
-                || &span.bytes != decoded.source()
-                || &span.instruction != decoded.instruction()
+        let input = &bytes[offset..];
+        let (instruction, len) = S::with_decoded(input, &location, |op, source| {
+            if source.is_empty()
+                || !input.starts_with(source)
+                || !S::encode_one(&op, &location).is_ok_and(|b| b.as_slice() == source)
             {
-                return Err(CheckError::Span { offset });
+                return Err(CheckError::Encoding { inventory, offset });
             }
-        }
-        instructions.push((offset, decoded.into_instruction()));
-        offset = end;
+            if let Some(spans) = spans {
+                let span = spans
+                    .get(instructions.len())
+                    .ok_or(CheckError::Span { offset })?;
+                if span.offset != offset
+                    || span.location != location
+                    || span.bytes.as_slice() != source
+                    || span.instruction != op
+                {
+                    return Err(CheckError::Span { offset });
+                }
+            }
+            Ok((op, source.len()))
+        })
+        .map_err(|source| CheckError::Decode {
+            inventory,
+            offset,
+            source: Box::new(source),
+        })??;
+        instructions.push((offset, instruction));
+        offset += len;
     }
     if spans.is_some_and(|spans| spans.len() != instructions.len()) {
         return Err(CheckError::Span { offset });

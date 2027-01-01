@@ -5,3 +5,4 @@ mod mips;
 mod power;
 mod thumb_encode;
 mod v810;
+mod thumb_source;

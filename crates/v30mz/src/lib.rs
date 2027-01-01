@@ -221,18 +221,16 @@ const MAX_PREFIXES: usize = 7;
 
 /// Decode the first V30MZ instruction in `bytes`.
 pub fn decode_bytes(bytes: &[u8]) -> Result<DecodedInstruction, DecodeError> {
-    check_primary(bytes)?;
-    let decoded = v30::decode_bytes(bytes).map_err(base_decode_error)?;
-    let source_bytes = decoded.source_bytes().to_vec();
-    let instruction =
-        Instruction::new(decoded.instruction).map_err(|_| DecodeError::InvalidEncoding)?;
-    let prefixes = PrefixSequence(parse_prefixes(&source_bytes));
-    Ok(DecodedInstruction {
-        instruction,
-        byte_len: source_bytes.len(),
-        prefixes,
-        source_bytes,
-    })
+    V30Mz::with_decoded(
+        bytes,
+        &CodeLocation { seg: 0, off: 0 },
+        |instruction, source| DecodedInstruction {
+            instruction,
+            byte_len: source.len(),
+            prefixes: PrefixSequence(parse_prefixes(source)),
+            source_bytes: source.to_vec(),
+        },
+    )
 }
 
 // Check the original prefix run before the base decoder normalizes it.
@@ -343,15 +341,25 @@ impl TypedIsa for V30Mz {
 
     fn decode_one(
         source: &[u8],
-        _at: &Self::CodeLocation,
+        at: &Self::CodeLocation,
     ) -> Result<ProtocolDecodedInstruction<Self::Instruction>, Self::DecodeError> {
-        let decoded = decode_bytes(source)?;
-        let exact_source = InstructionBytes::new(decoded.source_bytes().to_vec())
-            .expect("decoded V30MZ instructions are non-empty");
-        Ok(ProtocolDecodedInstruction::new(
-            decoded.into_instruction(),
-            exact_source,
-        ))
+        Ok(
+            Self::with_decoded(source, at, ProtocolDecodedInstruction::from_slice)?
+                .expect("a decoded instruction consumes at least one byte"),
+        )
+    }
+
+    fn with_decoded<R>(
+        source: &[u8],
+        at: &Self::CodeLocation,
+        consume: impl FnOnce(Self::Instruction, &[u8]) -> R,
+    ) -> Result<R, Self::DecodeError> {
+        check_primary(source)?;
+        v30::V30::with_decoded(source, at, |base, bytes| {
+            let instruction = Instruction::new(base).map_err(|_| DecodeError::InvalidEncoding)?;
+            Ok(consume(instruction, bytes))
+        })
+        .map_err(base_decode_error)?
     }
 
     fn encode_one(

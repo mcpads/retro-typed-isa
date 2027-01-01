@@ -114,16 +114,23 @@ macro_rules! implement_profile {
 
             fn decode_one(
                 source: &[u8],
-                _at: &Self::CodeLocation,
+                at: &Self::CodeLocation,
             ) -> Result<typed_isa_core::DecodedInstruction<Self::Instruction>, Self::DecodeError>
             {
+                Ok(
+                    Self::with_decoded(source, at, typed_isa_core::DecodedInstruction::from_slice)?
+                        .expect("a decoded instruction consumes at least one byte"),
+                )
+            }
+
+            fn with_decoded<R>(
+                source: &[u8],
+                _at: &Self::CodeLocation,
+                consume: impl FnOnce(Self::Instruction, &[u8]) -> R,
+            ) -> Result<R, Self::DecodeError> {
                 let decoded = decode_bytes(source, $widths)?;
-                let source = typed_isa_core::InstructionBytes::new(source[..decoded.len].to_vec())
-                    .expect("decoded W65C816 instructions are non-empty");
-                Ok(typed_isa_core::DecodedInstruction::new(
-                    decoded.instruction,
-                    source,
-                ))
+                let bytes = &source[..decoded.len];
+                Ok(consume(decoded.instruction, bytes))
             }
 
             fn encode_one(

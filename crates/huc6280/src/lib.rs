@@ -51,13 +51,22 @@ impl typed_isa_core::TypedIsa for HuC6280 {
 
     fn decode_one(
         source: &[u8],
-        _at: &Self::CodeLocation,
+        at: &Self::CodeLocation,
     ) -> Result<typed_isa_core::DecodedInstruction<Self::Instruction>, Self::DecodeError> {
+        Ok(
+            Self::with_decoded(source, at, typed_isa_core::DecodedInstruction::from_slice)?
+                .expect("a decoded instruction consumes at least one byte"),
+        )
+    }
+
+    fn with_decoded<R>(
+        source: &[u8],
+        _at: &Self::CodeLocation,
+        consume: impl FnOnce(Self::Instruction, &[u8]) -> R,
+    ) -> Result<R, Self::DecodeError> {
         let instruction = decode_bytes(source)?;
-        let source =
-            typed_isa_core::InstructionBytes::new(source[..instruction.encoded_len()].to_vec())
-                .expect("decoded HuC6280 instructions are non-empty");
-        Ok(typed_isa_core::DecodedInstruction::new(instruction, source))
+        let bytes = &source[..instruction.encoded_len()];
+        Ok(consume(instruction, bytes))
     }
 
     fn encode_one(
