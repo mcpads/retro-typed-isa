@@ -168,7 +168,7 @@ fn ldar_long() {
 #[kani::unwind(8)]
 fn huc_block_fields() {
     use huc6280::{AddressingMode::BlockTransfer, HuC6280, Instruction, Mnemonic::*, Operand};
-    use typed_isa_core::TypedIsa;
+    use typed_isa_core::{InlineEncode, TypedIsa, UnplacedEncode};
     let (source, destination, length): (u16, u16, u16) = kani::any();
     let operands = Operand::BlockTransfer {
         source,
@@ -194,6 +194,9 @@ fn huc_block_fields() {
         let expected = Instruction::from_opcode(code, operands).unwrap();
         assert!(expected.mnemonic() == operation && expected.addressing_mode() == BlockTransfer);
         assert!(expected.operand() == operands);
+        assert!(huc6280::encode_bytes(&expected).unwrap().as_slice() == wire);
+        assert!(HuC6280::with_encoded(&expected, &0x8000, |bytes| bytes == wire).unwrap());
+        assert!(HuC6280::with_unplaced(&expected, |bytes| bytes == wire).unwrap());
         let encoded = HuC6280::encode_one(&expected, &0x8000).unwrap();
         assert!(encoded.as_slice() == wire);
         let decoded = HuC6280::decode_one(&wire, &0x8000).unwrap();

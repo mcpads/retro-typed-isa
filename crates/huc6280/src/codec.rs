@@ -249,18 +249,20 @@ pub(crate) fn with_bytes<R>(
 ) -> Result<R, EncodeError> {
     validate_operand(instruction)?;
     let opcode = instruction.opcode;
-    let bytes: &[u8] = match instruction.operand {
-        Operand::None => &[opcode],
-        Operand::Byte(value) => &[opcode, value],
+    // Call the consumer while each array length is still known. The
+    // owned encoder can then copy a fixed number of bytes in each arm.
+    Ok(match instruction.operand {
+        Operand::None => consume(&[opcode]),
+        Operand::Byte(value) => consume(&[opcode, value]),
         Operand::Word(value) => {
             let [lo, hi] = value.to_le_bytes();
-            &[opcode, lo, hi]
+            consume(&[opcode, lo, hi])
         }
-        Operand::Relative(displacement) => &[opcode, displacement as u8],
+        Operand::Relative(displacement) => consume(&[opcode, displacement as u8]),
         Operand::ZeroPageRelative {
             address,
             displacement,
-        } => &[opcode, address, displacement as u8],
+        } => consume(&[opcode, address, displacement as u8]),
         Operand::BlockTransfer {
             source,
             destination,
@@ -269,15 +271,14 @@ pub(crate) fn with_bytes<R>(
             let [src_lo, src_hi] = source.to_le_bytes();
             let [dst_lo, dst_hi] = destination.to_le_bytes();
             let [len_lo, len_hi] = length.to_le_bytes();
-            &[opcode, src_lo, src_hi, dst_lo, dst_hi, len_lo, len_hi]
+            consume(&[opcode, src_lo, src_hi, dst_lo, dst_hi, len_lo, len_hi])
         }
-        Operand::ImmediateZeroPage { immediate, address } => &[opcode, immediate, address],
+        Operand::ImmediateZeroPage { immediate, address } => consume(&[opcode, immediate, address]),
         Operand::ImmediateAbsolute { immediate, address } => {
             let [lo, hi] = address.to_le_bytes();
-            &[opcode, immediate, lo, hi]
+            consume(&[opcode, immediate, lo, hi])
         }
-    };
-    Ok(consume(bytes))
+    })
 }
 
 fn decode_operand(mode: AddressingMode, bytes: &[u8]) -> Operand {

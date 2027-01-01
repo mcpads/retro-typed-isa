@@ -16,6 +16,8 @@ mod direct;
 mod extensions;
 #[cfg(feature = "intel")]
 mod intel;
+#[cfg(feature = "codecs")]
+mod mos;
 #[cfg(feature = "risc")]
 mod risc;
 #[cfg(feature = "variable")]

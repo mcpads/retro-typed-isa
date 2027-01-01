@@ -16,7 +16,10 @@ use huc6280::{
     IndexRegister, Instruction, Location, MemoryAddress, MemoryLocation, Mnemonic, Operand,
     Reference, RegisterLocation, StatusLocation, TState, decode_bytes, encode_bytes,
 };
-use typed_isa_core::{AccessKind, AccessOccurrence, ControlAction, ReferenceKind, StaticSemantics};
+use typed_isa_core::{
+    AccessKind, AccessOccurrence, ControlAction, InlineEncode, ReferenceKind, StaticSemantics,
+    TypedIsa, UnplacedEncode,
+};
 
 #[path = "fixtures/opcodes.rs"]
 mod opcodes;
@@ -56,6 +59,18 @@ fn every_manual_selector_has_the_documented_form_and_exact_lowering() {
             source[..expected_len],
             "manual opcode ${opcode:02X} did not lower exactly"
         );
+        let prefix = &source[..expected_len];
+        assert_eq!(
+            HuC6280::encode_one(&expected, &0x8000).unwrap().as_slice(),
+            prefix
+        );
+        HuC6280::with_encoded(&expected, &0x8000, |b| assert_eq!(b, prefix)).unwrap();
+        HuC6280::with_unplaced(&expected, |b| assert_eq!(b, prefix)).unwrap();
+        HuC6280::with_decoded(&source, &0x8000, |op, bytes| {
+            assert_eq!(op, expected);
+            assert_eq!(bytes, prefix);
+        })
+        .unwrap();
         for t_state in [TState::Clear, TState::Set, TState::Unknown] {
             let at = AnalysisPoint::new(0x8000, t_state);
             if opcode == 0x43 {

@@ -188,16 +188,17 @@ pub(crate) fn with_bytes<R>(
 ) -> Result<R, EncodeError> {
     validate_operand(instruction)?;
     let opcode = instruction.opcode;
-    let bytes: &[u8] = match instruction.operand {
-        Operand::None => &[opcode],
-        Operand::Byte(value) => &[opcode, value],
+    // Call the consumer while each array length is still known. The
+    // owned encoder can then copy a fixed number of bytes in each arm.
+    Ok(match instruction.operand {
+        Operand::None => consume(&[opcode]),
+        Operand::Byte(value) => consume(&[opcode, value]),
         Operand::Word(value) => {
             let [lo, hi] = value.to_le_bytes();
-            &[opcode, lo, hi]
+            consume(&[opcode, lo, hi])
         }
-        Operand::Relative(displacement) => &[opcode, displacement as u8],
-    };
-    Ok(consume(bytes))
+        Operand::Relative(displacement) => consume(&[opcode, displacement as u8]),
+    })
 }
 
 fn decode_operand(mode: AddressingMode, bytes: &[u8]) -> Operand {

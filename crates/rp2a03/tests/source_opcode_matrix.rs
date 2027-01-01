@@ -13,7 +13,10 @@
 //! `opcode_is_documented`, or the production decoder.
 
 use rp2a03::{Instruction, Location, Operand, Rp2A03, StatusLocation, decode_bytes, encode_bytes};
-use typed_isa_core::{AccessKind, ControlAction, ControlBoundary, StaticSemantics};
+use typed_isa_core::{
+    AccessKind, ControlAction, ControlBoundary, InlineEncode, StaticSemantics, TypedIsa,
+    UnplacedEncode,
+};
 
 #[path = "fixtures/opcodes.rs"]
 mod opcodes;
@@ -47,6 +50,18 @@ fn every_source_selector_has_the_expected_form_status_and_exact_lowering() {
             source[..expected_len],
             "source opcode ${opcode:02X} did not lower to its exact selector"
         );
+        let prefix = &source[..expected_len];
+        assert_eq!(
+            Rp2A03::encode_one(&expected, &0x8000).unwrap().as_slice(),
+            prefix
+        );
+        Rp2A03::with_encoded(&expected, &0x8000, |b| assert_eq!(b, prefix)).unwrap();
+        Rp2A03::with_unplaced(&expected, |b| assert_eq!(b, prefix)).unwrap();
+        Rp2A03::with_decoded(&source, &0x8000, |op, bytes| {
+            assert_eq!(op, expected);
+            assert_eq!(bytes, prefix);
+        })
+        .unwrap();
     }
 }
 

@@ -79,6 +79,18 @@ enabled. The [predicate names](predicates/vr.rs) are shared by the Rust
 comparison and Kani. The [independent COP1 tests](identity/mips_float.rs)
 also assign a literal function number to each name.
 
+## Byte and word operands
+
+The [RP2A03](../crates/rp2a03/tests/source_opcode_matrix.rs) and
+[HuC6280](../crates/huc6280/tests/manual_opcode_matrix.rs) tables
+give the selector and operand form independently. For each accepted
+selector, check the exact operand bytes through raw and placed owned
+encoding, both borrowed encoders and source borrowing.
+[RP2A03 Kani checks](kani/mos.rs) take NOP, LDA immediate, LDA absolute
+and BNE as representatives of the four operand layouts, with any byte,
+word or signed displacement. The [HuC6280 checks](variable.md#z80-and-huc6280)
+vary three words simultaneously for each block transfer.
+
 ## Caller storage
 
 [Source borrowing](../reference/decoding.md) is checked with the same

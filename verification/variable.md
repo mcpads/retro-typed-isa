@@ -29,8 +29,11 @@ the cleared T flag on successors for all three input T states.
 and signed byte. BBS7 starts with T set and varies the zero-page operand.
 
 Separate [block-transfer and port harnesses](kani/variable/classic.rs)
-vary three 16-bit words together for each HuC6280 block transfer and
-check Z80 port addressing, including the B decrement before block output.
+vary three 16-bit words together for each HuC6280 block transfer.
+The five selectors and six operand bytes are checked independently
+against raw and placed owned encodings and both borrowed encoders.
+The port harness checks Z80 port addressing, including the B decrement
+before block output.
 
 The indexed BIT harness uses Zilog's [IX format](https://www.zilog.com/docs/z80/um0080.pdf#page=261)
 and [IY format](https://www.zilog.com/docs/z80/um0080.pdf#page=263).
