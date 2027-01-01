@@ -56,6 +56,11 @@ Keep implementation units reviewable: one unit establishes a complete shared cap
 
 ## Public conventions
 
+Review public API, feature and behavior changes against the
+[release compatibility policy](RELEASES.md#compatibility). Record
+corrections that change emitted bytes or previously accepted inputs
+with the affected profile and an independent regression case.
+
 - Use `Instruction` for typed instruction values and `InstructionForm` for operand-independent forms.
 - Use role-based operand names such as `Register`, `Condition`, `Address`, `Displacement`, and `Immediate`; add width or register class when ambiguity remains.
 - Use the common semantic names and meanings from [the protocol](SEMANTICS.md); profile-owned types carry architecture distinctions rather than redefining the common concepts.

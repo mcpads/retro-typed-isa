@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "allegrex"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "expected-write",
  "thiserror",
@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "arm7tdmi"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "thiserror",
  "typed-isa-core",
@@ -21,7 +21,7 @@ dependencies = [
 
 [[package]]
 name = "arm946e-s"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "arm7tdmi",
  "thiserror",
@@ -36,7 +36,7 @@ checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
 name = "checked-replacement"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "thiserror",
  "typed-isa-core",
@@ -44,7 +44,7 @@ dependencies = [
 
 [[package]]
 name = "checked-trampoline"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "checked-replacement",
  "expected-write",
@@ -59,7 +59,7 @@ dependencies = [
 
 [[package]]
 name = "expected-write"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "thiserror",
  "typed-isa-core",
@@ -67,7 +67,7 @@ dependencies = [
 
 [[package]]
 name = "huc6280"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "thiserror",
  "typed-isa-core",
@@ -75,7 +75,7 @@ dependencies = [
 
 [[package]]
 name = "i386"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "arrayvec",
  "expected-write",
@@ -116,7 +116,7 @@ dependencies = [
 
 [[package]]
 name = "m68000"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "arrayvec",
  "thiserror",
@@ -125,7 +125,7 @@ dependencies = [
 
 [[package]]
 name = "powerpc-gekko-750cl"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "thiserror",
  "typed-isa-core",
@@ -142,7 +142,7 @@ dependencies = [
 
 [[package]]
 name = "program-analysis"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "allegrex",
  "arm7tdmi",
@@ -170,7 +170,7 @@ dependencies = [
 
 [[package]]
 name = "psx-r3000a"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "thiserror",
  "typed-isa-core",
@@ -187,7 +187,7 @@ dependencies = [
 
 [[package]]
 name = "r5900"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "expected-write",
  "thiserror",
@@ -196,7 +196,7 @@ dependencies = [
 
 [[package]]
 name = "rp2a03"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "thiserror",
  "typed-isa-core",
@@ -204,7 +204,7 @@ dependencies = [
 
 [[package]]
 name = "sh2"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "thiserror",
  "typed-isa-core",
@@ -212,7 +212,7 @@ dependencies = [
 
 [[package]]
 name = "sh4"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "thiserror",
  "typed-isa-core",
@@ -220,7 +220,7 @@ dependencies = [
 
 [[package]]
 name = "sm83"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "thiserror",
  "typed-isa-core",
@@ -259,7 +259,7 @@ dependencies = [
 
 [[package]]
 name = "tlcs900h"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "arrayvec",
  "thiserror",
@@ -268,7 +268,7 @@ dependencies = [
 
 [[package]]
 name = "typed-isa-core"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "unicode-ident"
@@ -278,7 +278,7 @@ checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
 
 [[package]]
 name = "v30"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "arrayvec",
  "expected-write",
@@ -288,7 +288,7 @@ dependencies = [
 
 [[package]]
 name = "v30mz"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "expected-write",
  "thiserror",
@@ -298,7 +298,7 @@ dependencies = [
 
 [[package]]
 name = "v810"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "thiserror",
  "typed-isa-core",
@@ -306,7 +306,7 @@ dependencies = [
 
 [[package]]
 name = "vr4300"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "thiserror",
  "typed-isa-core",
@@ -314,7 +314,7 @@ dependencies = [
 
 [[package]]
 name = "w65c816"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "expected-write",
  "typed-isa-core",
@@ -322,7 +322,7 @@ dependencies = [
 
 [[package]]
 name = "z80"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "thiserror",
  "typed-isa-core",

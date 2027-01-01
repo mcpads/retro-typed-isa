@@ -39,6 +39,23 @@ add the analysis crate and copy the example into its own Cargo target.
 )
 ```
 
+## Git tag
+
+Use the same tag for the CPU and every directly imported crate. For
+example, this selection builds [checked SH-2 calls](../reference/analysis/call-regions.md)
+with just the SH-2 dependency and the shared protocol.
+
+```toml
+[dependencies]
+sh2 = { git = "https://github.com/mcpads/retro-typed-isa.git", tag = "v1.0.0" }
+program-analysis = { git = "https://github.com/mcpads/retro-typed-isa.git", tag = "v1.0.0", default-features = false, features = ["sh2-core"] }
+```
+
+When switching from a revision, replace `rev` with `tag` on all related
+dependencies. Run `cargo check` to update the application lockfile and
+`cargo tree -d` to check for duplicate packages. See the
+[compatibility policy](../RELEASES.md#compatibility) before upgrading.
+
 ## Git revision
 
 To pin the SM83 example's dependencies in a fresh project, run this

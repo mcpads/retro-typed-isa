@@ -42,8 +42,10 @@ lists the default and opt-in features and their register types.
 | Call hooks and relocation | `checked-trampoline` |
 | Final-byte verification | `expected-write` |
 
-The workspace requires Rust 1.88 or newer. Cargo registry publishing is
-currently disabled. Build the [local API reference](guides/setup.md#find-signatures-and-run-the-examples)
+The workspace requires Rust 1.88 or newer. Use a [Git tag](guides/setup.md#git-tag)
+for all related crates. See [releases and compatibility](RELEASES.md).
+Cargo registry publishing is disabled. Build the
+[local API reference](guides/setup.md#find-signatures-and-run-the-examples)
 for signatures and trait implementations.
 
 ## Analyzing placed instructions
