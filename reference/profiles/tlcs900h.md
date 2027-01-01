@@ -56,8 +56,11 @@ rules apply to static semantics and checked assembly.
 
 * [STCF, p. 145](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00123.pdf?did=7763&prodName=TMP95C061BDFG#page=31)
   leaves the byte unchanged. An index supplied by A can select either
-  half of the range, so the byte write is conditional. An immediate
-  memory selector is three bits and always fits.
+  half of the range. The selector is always consumed. C and the old
+  destination byte feed the merge only in range, as does its write.
+  A also remains an input when it is itself the destination. An
+  immediate memory selector is three bits and always fits. These
+  are data dependencies, with no claim about bus cycles.
 * [ANDCF, p. 53](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=14),
   ORCF, XORCF and LDCF specify an undefined result. The profile returns
   `SemanticError::UnsupportedByteBit`.
@@ -65,6 +68,22 @@ rules apply to static semantics and checked assembly.
   RES, SET, CHG and TSET give no rule for selecting a bit beyond the
   operand. The profile conservatively returns the same error. This
   leaves hardware behavior open.
+
+## Status fields
+
+The six active flags S, Z, H, P/V, N and C overlap F and SR. They are
+disjoint from each other and from `Location::AlternateFlags` (F′).
+[EX F,F′](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=40)
+reads and writes both bytes. A partial flag update names only the
+individual changed or undefined bits. A condition reads the fields in
+its predicate. For example, signed less-or-equal reads S, P/V and Z.
+See the [bit-level cases](../../verification/implicit.md).
+
+[RCF, CPU900H-125](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00123.pdf?did=7763&prodName=TMP95C061BDFG#page=11)
+has inconsistent prose and artwork. The flag diagram and
+[Appendix B, CPU900H-163](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00124.pdf?did=7765&prodName=TMP95C061BDFG#page=8)
+agree on clearing H, N and C and preserving P/V. The profile follows
+those two tables. No silicon observation is assumed.
 
 ## Register banks and aliases
 

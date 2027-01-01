@@ -123,4 +123,6 @@ import Proofs.NecGuards
 import Proofs.V810Guards
 import Proofs.TlcsGuards
 import Proofs.GuardDomains
+import Proofs.GuardedAccess
+import Proofs.OperandCache
 import Proofs.WideCalls

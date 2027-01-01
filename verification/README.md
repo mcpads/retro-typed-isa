@@ -56,6 +56,8 @@ verification/check.sh kani
 - `modes` runs the [routine products](modes.md) with Rust in release mode.
   Run `verification/check.sh sweep` separately for the long products.
   It is excluded from `compare`, `all` and the normal CI jobs.
+- `implicit sh4` compares only the SH-4 [implicit access cases](implicit.md).
+  Use a single group during development. The full comparison includes them.
 - `lean` builds the models, replays them with `leanchecker` and checks
   [axiom dependencies](lean/Audit.lean). Only `propext`, `Classical.choice`
   and `Quot.sound` are admitted. Proof holes and native axioms fail the check.
@@ -68,7 +70,7 @@ verification/check.sh kani
   the [instruction field checks](identity.md#field-models),
   [branch and PC-relative comparisons](addresses.md),
   [condition cases](conditions.md), [assembly cases](assembly.md), [analysis cases](analysis.md),
-  [instruction effects](effects.md),
+  [instruction effects](effects.md), [implicit reads and guarded writes](implicit.md),
   [contract cases](contracts.md) and [hook cases](hooks.md).
 - `fields`, `addresses`, `conditions`, `assembly`, `analysis`, `effects`, `contracts` and `hooks` each run the Lean checks and their respective
   comparison alone.
@@ -98,7 +100,7 @@ operand ranges that complement the public byte comparisons.
 | `extensions` | [MC68000 MOVE and 80386 memory/immediate pairs](extensions.md) |
 | `intel` | [80386](variable.md#v30-v30mz-and-80386) public encoders, condition inputs and private control flow |
 | `assembly` | [Local control targets and incoming states](assembly.md), [path worklist](paths.md) |
-| `effects` | [Register lists, stack transfers, V30MZ shift flags and SH-4 conversions](effects.md) |
+| `effects` | [Register lists, stack transfers, V30MZ shift flags and SH-4 conversions](effects.md), [ARM946E-S BKPT](../crates/arm946e-s/src/semantics/effects.rs) |
 | `analysis` | [Register choices, CPU memory operands, slots, frames and translation windows](analysis-kani.md#analysis) |
 | `profiles` | [V810, TLCS-900/H, VR4300, R5900, Gekko, 750CL and 80386 address models](operand-profiles.md#symbolic-domains), [branch conditions](branch-conditions.md) and [VR4300 and R5900 calls](wide-calls.md) |
 | `tables` | [First common byte for equal and mixed strides](analysis-kani.md#tables) |

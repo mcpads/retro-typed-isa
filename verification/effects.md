@@ -6,6 +6,8 @@ Run `verification/check.sh kani effects` for CPU implementation checks and
 Each [Lean input](lean/EffectInputs.lean) is enumerated again by the
 [Rust receiver](compare/effects/main.rs). It checks keys, result fields
 and the end of the stream. A matched row checks only the named projection.
+The [implicit access comparison](implicit.md) runs alongside these cases.
+It derives both read and write occurrence from the instruction's paths.
 No bus timing, memory contents or hardware exceptions are inferred.
 
 ## Interrupt recognition
@@ -38,8 +40,8 @@ and the count byte independently. Both change just the incoming CY.
 - For `SHL AL,imm8`, compare the two overflow results against the
   MZ carry input rule. Check the write occurrence for AL and each
   arithmetic flag. Public tests on all 256 immediate bytes construct the
-  instruction and check its final MZ flag accesses, including the writes
-  inherited from V30.
+  instruction and check its final MZ flag accesses, including the
+  [count-zero path](x86-status.md#zero-shift-count).
 - For `RCL AL,CL`, rotate the nine-bit ring and compare AL and V.
   Kani checks the public semantics at 0001:0000 with interrupts enabled.
   The byte test verifies the typed input against the constructor and

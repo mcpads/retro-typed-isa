@@ -84,6 +84,12 @@ compare_analysis() {
 compare_effects() {
     (cd lean && lake env lean -DwarningAsError=true --run EffectCases.lean) |
         cargo run --quiet --locked --features analysis --bin effects
+    compare_implicit
+}
+
+compare_implicit() {
+    (cd lean && lake env lean -DwarningAsError=true --run ImplicitCases.lean "$@") |
+        cargo run --quiet --locked --features profiles --bin implicit -- "$@"
 }
 
 compare_hooks() {
@@ -153,7 +159,7 @@ check_kani() (
                 "${run[@]}" --manifest-path "$manifest" -p w65c816 -p sh4 -p vr4300 -p arm7tdmi --harness semantics::arrival::
                 ;;
             effects)
-                "${run[@]}" --manifest-path "$manifest" -p allegrex -p arm7tdmi -p m68000 -p sh2 -p sh4 \
+                "${run[@]}" --manifest-path "$manifest" -p allegrex -p arm7tdmi -p arm946e-s -p m68000 -p sh2 -p sh4 \
                     -p tlcs900h -p v30 -p v30mz -p w65c816 --harness ::effects::
                 ;;
             analysis)
@@ -215,11 +221,11 @@ compare_all() {
 }
 
 usage() {
-    echo "Usage: $0 [identity|modes|controls|sweep|lean|fields|addresses|conditions|assembly|analysis|effects|contracts|hooks|compare|setup-kani|kani [controls|core|risc|variable|intel|direct|extensions|assembly|analysis|profiles|effects|tables|contracts|hooks|all]|all]" >&2
+    echo "Usage: $0 [identity|modes|controls|sweep|lean|fields|addresses|conditions|assembly|analysis|effects|implicit [group]|contracts|hooks|compare|setup-kani|kani [controls|core|risc|variable|intel|direct|extensions|assembly|analysis|profiles|effects|tables|contracts|hooks|all]|all]" >&2
     exit 2
 }
 
-if (( $# > 2 )) || { (( $# == 2 )) && [[ $1 != kani ]]; }; then
+if (( $# > 2 )) || { (( $# == 2 )) && [[ $1 != kani && $1 != implicit ]]; }; then
     usage
 fi
 case "${1:-all}" in
@@ -237,6 +243,11 @@ case "${1:-all}" in
     assembly) check_lean; compare_assembly ;;
     analysis) check_lean; compare_analysis ;;
     effects) check_lean; compare_effects ;;
+    implicit)
+        shift
+        (cd lean && lake build EffectInputs.Implicit)
+        compare_implicit "$@"
+        ;;
     contracts) check_lean; compare_contracts ;;
     hooks) check_lean; compare_hooks ;;
     compare) compare_all ;;

@@ -139,9 +139,22 @@ of paths. A cache hit can avoid all three.
 
 | Addressing form | Conditional effect |
 | --- | --- |
-| `CacheBlock(r)` | Read the requested block on a fill. `MemoryLocation::cache_block_start(rn)` returns its aligned effective address outside P2 and P4. |
+| `CacheBlock(r)` | Read the requested block on a fill or write it on a dirty purge or write-back. `MemoryLocation::cache_block_start(rn)` returns its aligned effective address outside P2 and P4. |
 | `EvictedCacheBlock(r)` | Write a [displaced dirty line](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=88). Its old tag cannot be recovered from Rn. |
 | `StoreQueueDestination(r)` | Write the selected [store queue](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=101). Rn bit 5 selects both the queue and QACR when translation is off. |
+
+[TAS.B](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=422)
+purges the requested line before the locked byte read and write. A dirty
+hit adds a conditional 32-byte write to `CacheBlock(r)`. A clean hit
+invalidates the line without that write.
+[MOVCA.L](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=368)
+always stores one longword. A copy-back miss allocates without a fill
+and may write a displaced dirty line to `EvictedCacheBlock(r)`, following
+[§4.3.3, case 3e](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=89).
+A write-through miss leaves the line intact. Both instructions report
+conditional cache-line reads and writes. The scalar accesses remain
+unconditional. See the [cache return proof and cases](../../verification/implicit.md#sh-4-cache-returns).
+The list describes possible effects, without a bus order.
 
 The [address tests](../../crates/sh4/tests/cache_effects.rs) use
 `store_queue_destination(0xe000_005c, 0, [12, 16])` to get

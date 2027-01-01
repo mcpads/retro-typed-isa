@@ -59,6 +59,11 @@ path = "compare/effects/main.rs"
 required-features = ["analysis"]
 
 [[bin]]
+name = "implicit"
+path = "compare/implicit/main.rs"
+required-features = ["profiles"]
+
+[[bin]]
 name = "fields"
 path = "compare/fields.rs"
 required-features = ["profiles"]
