@@ -12,6 +12,12 @@ alone and each bit cleared in an otherwise full field.
 
 ## Z80 and HuC6280
 
+[Z80 interrupt tests](../crates/z80/tests/flip_flops_and_refresh.rs)
+check IFF2 liveness at both load instructions. At any entry PC,
+[`z80_enable`](kani/variable/classic.rs) checks both flip-flop writes
+and the interrupt delay write for DI and EI, with NOP as a control.
+The check covers dependencies only. It does not prove interrupt timing.
+
 [Zilog UM0080, JR and DJNZ](https://www.zilog.com/docs/z80/um0080.pdf#page=279)
 and the [HuC6280 relative branches](https://raw.githubusercontent.com/MiSTer-devel/TurboGrafx16_MiSTer/master/docs/HuC6280%20-%20CMOS%208-bit%20Microprocessor%20Software%20Manual.pdf#page=24)
 add a signed byte to PC + 2. A [HuC6280 zero-page relative](https://raw.githubusercontent.com/MiSTer-devel/TurboGrafx16_MiSTer/master/docs/HuC6280%20-%20CMOS%208-bit%20Microprocessor%20Software%20Manual.pdf#page=14)

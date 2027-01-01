@@ -104,7 +104,7 @@ fn jr(cc: u8, d: i8, expected: Expected) {
 }
 
 fn jp(cc: u8, addr: u16, expected: Expected) {
-    use z80::{Condition as Cond, Flag, Instruction::JpCond, Location, Z80};
+    use z80::{Condition as Cond, Flag, Instruction::JpCond, Z80};
     let [lo, hi] = addr.to_le_bytes();
     let (op, facts) = decode::<Z80>(&0, &[0xc2 | cc << 3, lo, hi]);
     let JpCond(cond, destination) = op else {
@@ -128,10 +128,7 @@ fn jp(cc: u8, addr: u16, expected: Expected) {
         Flag::ParityOverflow => 16,
         other => panic!("unexpected Z80 flag {other:?}"),
     };
-    let inputs = reads(&facts.location_accesses, |loc| match loc {
-        Location::Flag(f) => bit(*f),
-        other => panic!("unexpected Z80 input {other:?}"),
-    });
+    let inputs = bit(super::flags::jp_flag(&facts.location_accesses));
     expected.check("Z80", taken, inputs);
     let (flag, value) = cond.flag_test();
     for state in 0..32 {

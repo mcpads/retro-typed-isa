@@ -151,13 +151,13 @@ pub enum Location {
     StackPointer,
     /// Interrupt-vector-base register I.
     InterruptVector,
-    /// Memory-refresh register R.
+    /// Memory-refresh register R, including opcode-fetch increments.
     Refresh,
     /// First interrupt flip-flop.
     Iff1,
     /// Second interrupt flip-flop.
     Iff2,
-    /// Delayed interrupt-enable state established by EI.
+    /// EI's delay in accepting maskable interrupts, separate from IFF1 and IFF2.
     PendingInterruptEnable,
     /// Selected interrupt mode.
     InterruptMode,
@@ -328,9 +328,18 @@ fn add_instruction_accesses(
     references: &mut Vec<StaticReference<Reference>>,
 ) {
     use Instruction::*;
+    // UM008011-0816, Memory Refresh Register. Count the dependency once
+    // per instruction. The number of M1 fetches need not equal its length.
+    // LD A,R sees the advanced R. LD R,A replaces all eight bits.
+    if !matches!(instruction, LdRA) {
+        read(accesses, Location::Refresh, AccessOccurrence::Always);
+    }
+    write(accesses, Location::Refresh, AccessOccurrence::Always);
     match *instruction {
         Nop | Halt => {}
-        Di => {
+        // UM008011-0816 Table 1. EI sets both flip-flops. Interrupt
+        // acceptance is delayed, but the next LD A,I or LD A,R sees IFF2.
+        Di | Ei => {
             write(accesses, Location::Iff1, AccessOccurrence::Always);
             write(accesses, Location::Iff2, AccessOccurrence::Always);
             write(
@@ -339,11 +348,6 @@ fn add_instruction_accesses(
                 AccessOccurrence::Always,
             );
         }
-        Ei => write(
-            accesses,
-            Location::PendingInterruptEnable,
-            AccessOccurrence::Always,
-        ),
         LdRR(destination, source) => {
             read_byte_operand(accesses, source);
             write_byte_operand(accesses, destination);
@@ -566,20 +570,15 @@ fn add_instruction_accesses(
                 AccessOccurrence::Always,
             );
         }
-        LdRA => {
-            read_byte(accesses, ByteRegister::A);
-            write(accesses, Location::Refresh, AccessOccurrence::Always);
-        }
+        LdRA => read_byte(accesses, ByteRegister::A),
         LdAI | LdAR => {
-            read(
-                accesses,
-                if matches!(instruction, LdAI) {
-                    Location::InterruptVector
-                } else {
-                    Location::Refresh
-                },
-                AccessOccurrence::Always,
-            );
+            if matches!(instruction, LdAI) {
+                read(
+                    accesses,
+                    Location::InterruptVector,
+                    AccessOccurrence::Always,
+                );
+            }
             read(accesses, Location::Iff2, AccessOccurrence::Always);
             write_byte(accesses, ByteRegister::A);
             write_flags(accesses, ALU_FLAGS_WITHOUT_CARRY);

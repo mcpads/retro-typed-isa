@@ -7,7 +7,7 @@ use typed_isa_core::{AccessKind, AccessOccurrence, StaticSemantics};
 #[kani::proof]
 #[kani::unwind(6)]
 fn jp() {
-    use z80::{Condition::*, Flag, Instruction, Location, Z80};
+    use z80::{Condition::*, Flag, Instruction, Z80};
     let cc = kani::any::<usize>() & 7;
     let addr: u16 = kani::any();
     let pc: u16 = kani::any();
@@ -21,10 +21,7 @@ fn jp() {
         Flag::ParityOverflow => 16,
         _ => panic!("unexpected JP flag"),
     };
-    let flags = reads(&facts.location_accesses, |loc| match loc {
-        Location::Flag(f) => bit(*f),
-        _ => panic!("unexpected JP input"),
-    });
+    let flags = bit(crate::inputs::jp_flag(&facts.location_accesses));
     assert_eq!(flags, ZILOG[cc >> 1]);
     let (flag, set) = cond.flag_test();
     assert_eq!(bit(flag), flags);

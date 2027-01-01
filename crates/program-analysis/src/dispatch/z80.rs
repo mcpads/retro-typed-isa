@@ -220,7 +220,9 @@ impl Z80ByteRoutes {
                 let r = match access.location {
                     Reg(r) => r,
                     Flag(_) => R::F,
-                    L::Memory { .. } => continue,
+                    // Admitted instructions cannot transfer R to or from A.
+                    // Fetch increments cannot affect the reported bytes.
+                    L::Memory { .. } | L::Refresh => continue,
                     _ => return Err(Instruction(pc)),
                 };
                 if !result.written(r) {

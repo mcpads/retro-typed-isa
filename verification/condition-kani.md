@@ -61,7 +61,8 @@ Loop unwinding assertions remain enabled.
 
 - [Z80, TLCS-900/H and HuC6280](kani/variable/conditions.rs) check
   flag reads and edges at all PCs. Vary all JP conditions and 16-bit
-  targets on Z80. Vary every JR field, signed byte and current bank
+  targets on Z80. Check the read and write of R separately from the
+  one flag deciding JP. Vary every JR field, signed byte and current bank
   on TLCS-900/H, including the always and never selectors. HuC6280
   starts with T set and clears it on both edges of all eight status
   branches for every signed byte.

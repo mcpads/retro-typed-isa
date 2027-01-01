@@ -16,6 +16,38 @@ fn djnz() {
     branch(flow, (base + i32::from(d)) as u16, Some(base as u16), None);
 }
 
+fn interrupt_writes(op: z80::Instruction, pc: u16) -> u8 {
+    use typed_isa_core::{AccessKind::Write, AccessOccurrence::Always};
+    use z80::{Location, Z80};
+    let facts = Z80::semantics(&op, &pc).unwrap();
+    let mut seen = 0;
+    for a in &facts.location_accesses {
+        let bit = match a.location {
+            Location::Iff1 => 1,
+            Location::Iff2 => 2,
+            Location::PendingInterruptEnable => 4,
+            _ => continue,
+        };
+        assert_eq!(a.kind, Write);
+        assert_eq!(a.occurrence, Always);
+        assert_eq!(seen & bit, 0);
+        seen |= bit;
+    }
+    seen
+}
+
+// UM008011-0816, Table 1. EI and DI replace both flip-flops and
+// set or clear the delay. NOP preserves the incoming flip-flops.
+#[kani::proof]
+#[kani::unwind(6)]
+fn z80_enable() {
+    use z80::Instruction::*;
+    let pc = kani::any();
+    assert_eq!(interrupt_writes(Ei, pc), 0b111);
+    assert_eq!(interrupt_writes(Di, pc), 0b111);
+    assert_eq!(interrupt_writes(Nop, pc), 0);
+}
+
 // Hudson BBS7 reads a zero-page operand before the displacement.
 #[kani::proof]
 #[kani::unwind(8)]

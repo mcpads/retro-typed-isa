@@ -189,6 +189,8 @@ fn reject_invalid_edges_unknown_effects_and_unreachable_bytes() {
     assert!(Z80ByteRoutes::from_bytes(0xffff, &[0]).is_err());
     assert!(Z80ByteRoutes::from_bytes(0x1200, &[0xcb]).is_err());
     for op in [
+        I::LdAR,
+        I::LdRA,
         I::Ret,
         I::Call(0x1234),
         I::JpHL,

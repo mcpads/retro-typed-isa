@@ -3,7 +3,7 @@
 use super::Rows;
 #[path = "../../predicates/inputs.rs"]
 mod requirements;
-pub(super) use requirements::reads;
+pub(super) use requirements::{jp_flag, reads};
 
 pub(super) const V: u32 = 0xaaaa_aaaa;
 pub(super) const C: u32 = 0xcccc_cccc;
