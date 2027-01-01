@@ -35,6 +35,11 @@ images with the changed bits selected by the public read set. T at
 entry is either known from the first byte or unknown. The check covers
 software pushes only.
 
+The [T-state test](modes/mos/hudson_state.rs) checks all 234 documented
+selectors in each of the three entry states. Hudson H8-5 limits uses of
+incoming T to AND, ORA, EOR and ADC. The software manual lists nine
+forms of each. BRK and PHP write T without consuming it.
+
 Separate [block-transfer and port harnesses](kani/variable/classic.rs)
 vary three 16-bit words together for each HuC6280 block transfer.
 The five selectors and six operand bytes are checked independently

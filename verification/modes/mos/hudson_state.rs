@@ -67,10 +67,15 @@ fn mapping_selectors() {
 #[test]
 fn t_incoming_and_next() {
     let mut count = 0;
+    let mut read_count = 0;
     for (op, row) in (0u8..=255).zip(super::hudson::MANUAL) {
-        if row.is_none() {
+        let Some((name, _)) = row else {
             continue;
-        }
+        };
+        // Hardware Manual H8-5, §2.1.5(6). Fetch clears T before
+        // BRK or PHP can stack it. Use the printed mnemonic from the
+        // software manual to identify the four consumers of incoming T.
+        let consumes = matches!(name, "AND" | "ORA" | "EOR" | "ADC");
         for state in INPUTS {
             count += 1;
             let raw = [op, 0x80, 0x7e, 1, 2, 0, 0];
@@ -87,8 +92,8 @@ fn t_incoming_and_next() {
                     }
                 }
             }
-            let consumes = op < 0x80 && matches!(op & 31, 1 | 5 | 9 | 13 | 17 | 18 | 21 | 25 | 29);
-            assert_eq!(reads, consumes || matches!(op, 0 | 8), "opcode {op:02X}");
+            assert_eq!(reads, consumes, "opcode {op:02X} {name} T={state:?}");
+            read_count += usize::from(reads);
             assert!(writes, "opcode {op:02X}");
             let flow = f.control_flow;
             if let Some(next) = flow.fallthrough {
@@ -115,6 +120,7 @@ fn t_incoming_and_next() {
         }
     }
     assert_eq!(count, 234 * 3);
+    assert_eq!(read_count, 4 * 9 * 3);
 }
 
 #[test]
