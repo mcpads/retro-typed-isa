@@ -106,7 +106,7 @@ fn profile_selection_keeps_little_endian_slots() {
     }
 }
 
-#[cfg(feature = "sm83")]
+#[cfg(feature = "sm83-core")]
 #[test]
 fn conditional_return_and_continuation_are_not_synthetic_bytes() {
     use program_analysis::calls::sm83::{Contract, verify};

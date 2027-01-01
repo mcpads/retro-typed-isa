@@ -1,7 +1,7 @@
 //! The top element in a proposed table permits unknown words. A finite
 //! offer must fit the actual tracked view, including every extra member.
 #![cfg(any(
-    feature = "sm83",
+    feature = "sm83-core",
     feature = "rp2a03",
     feature = "allegrex",
     feature = "psx-r3000a",
@@ -68,7 +68,7 @@ fn a_wide_stack_index_is_not_a_byte() {
     );
 }
 
-#[cfg(feature = "sm83")]
+#[cfg(feature = "sm83-core")]
 #[test]
 fn sm83_stack_and_general_register_widths_differ() {
     use sm83::{

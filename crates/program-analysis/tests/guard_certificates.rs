@@ -4,7 +4,7 @@
     feature = "sh2",
     feature = "z80",
     feature = "m68000",
-    feature = "sm83"
+    feature = "sm83-core"
 ))]
 use program_analysis::{
     RegisterAnalysis,
@@ -328,7 +328,7 @@ fn dbf_preserves_the_upper_word_on_every_visit() {
     ));
 }
 
-#[cfg(feature = "sm83")]
+#[cfg(feature = "sm83-core")]
 #[test]
 fn when_both_arms_share_a_destination_it_is_required_for_every_assignment() {
     use sm83::{Condition, Instruction::*, Sm83};

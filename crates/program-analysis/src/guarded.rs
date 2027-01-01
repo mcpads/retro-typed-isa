@@ -49,7 +49,7 @@ mod m68000;
 mod mips;
 #[cfg(feature = "powerpc-gekko-750cl")]
 mod powerpc;
-#[cfg(feature = "sm83")]
+#[cfg(feature = "sm83-core")]
 mod sm83;
 #[cfg(any(
     feature = "tlcs900h",
@@ -63,7 +63,7 @@ mod sm83;
     feature = "sh2",
     feature = "sh4",
     feature = "z80",
-    feature = "sm83",
+    feature = "sm83-core",
     feature = "m68000"
 ))]
 mod status;

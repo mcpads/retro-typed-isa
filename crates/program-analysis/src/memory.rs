@@ -147,7 +147,7 @@ impl<S: MemoryProfile> RegisterAnalysis<S> {
     feature = "powerpc-gekko-750cl",
     feature = "psx-r3000a",
     feature = "rp2a03",
-    feature = "sm83",
+    feature = "sm83-core",
     feature = "r5900",
     feature = "tlcs900h",
     feature = "v810",
@@ -158,12 +158,12 @@ impl<S: MemoryProfile> RegisterAnalysis<S> {
 ))]
 type Parts = (ByteSpan, Option<ByteSpan>);
 
-#[cfg(any(feature = "rp2a03", feature = "sm83", feature = "z80"))]
+#[cfg(any(feature = "rp2a03", feature = "sm83-core", feature = "z80"))]
 fn byte(n: u32) -> ByteSpan {
     ByteSpan::new(n, 1).expect("one byte")
 }
 
-#[cfg(feature = "sm83")]
+#[cfg(feature = "sm83-core")]
 impl MemoryProfile for sm83::Sm83 {
     fn operands_with<'a>(
         a: &'a RegisterAnalysis<Self>,
@@ -186,7 +186,7 @@ impl MemoryProfile for sm83::Sm83 {
     }
 }
 
-#[cfg(all(kani, feature = "sm83"))]
+#[cfg(all(kani, feature = "sm83-core"))]
 #[kani::proof]
 fn sm83_stack_byte() {
     use sm83::{Location::StackPointer, MemoryAddress as M};
@@ -270,7 +270,7 @@ impl MemoryProfile for psx_r3000a::PsxR3000A {
     feature = "powerpc-gekko-750cl",
     feature = "psx-r3000a",
     feature = "rp2a03",
-    feature = "sm83",
+    feature = "sm83-core",
     feature = "r5900",
     feature = "tlcs900h",
     feature = "v810",

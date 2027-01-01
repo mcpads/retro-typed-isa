@@ -28,7 +28,10 @@ r5900 = ["dep:r5900"]
 rp2a03 = ["dep:rp2a03"]
 sh2 = ["dep:sh2"]
 sh4 = ["dep:sh4"]
-sm83 = ["dep:sm83"]
+# Preserve SM83 buffer policies for existing consumers. The smaller
+# selection still includes the byte-addressed frame and decision analyses.
+sm83 = ["sm83-core"]
+sm83-core = ["dep:sm83"]
 tlcs900h = ["dep:tlcs900h"]
 v30 = ["dep:v30"]
 v30mz = ["v30", "dep:v30mz"]
@@ -220,7 +223,7 @@ required-features = ["sh4"]
 
 [[example]]
 name = "checked_sm83"
-required-features = ["sm83"]
+required-features = ["sm83-core"]
 
 [[example]]
 name = "checked_sm83_buffer"
@@ -228,7 +231,7 @@ required-features = ["sm83"]
 
 [[example]]
 name = "checked_sm83_frame"
-required-features = ["sm83"]
+required-features = ["sm83-core"]
 
 [[example]]
 name = "checked_sm83_mapping"
@@ -440,7 +443,7 @@ required-features = ["psx-r3000a", "v30", "w65c816"]
 
 [[test]]
 name = "fallthrough_paths"
-required-features = ["arm7tdmi", "sh2", "sh4", "sm83"]
+required-features = ["arm7tdmi", "sh2", "sh4", "sm83-core"]
 
 [[test]]
 name = "field_reads"
@@ -468,7 +471,7 @@ required-features = ["psx-r3000a", "sh2"]
 
 [[test]]
 name = "handler_paths"
-required-features = ["arm7tdmi", "sh2", "sh4", "sm83"]
+required-features = ["arm7tdmi", "sh2", "sh4", "sm83-core"]
 
 [[test]]
 name = "huc6280_operands"
@@ -512,7 +515,7 @@ required-features = ["psx-r3000a", "sh2"]
 
 [[test]]
 name = "jump_routes"
-required-features = ["psx-r3000a", "sh2", "sm83"]
+required-features = ["psx-r3000a", "sh2", "sm83-core"]
 
 [[test]]
 name = "likely_paths"
@@ -544,15 +547,15 @@ required-features = ["allegrex", "arm946e-s", "psx-r3000a", "sh2", "sh4"]
 
 [[test]]
 name = "memory_cases"
-required-features = ["allegrex", "arm946e-s", "psx-r3000a", "sh2", "sh4", "sm83", "z80"]
+required-features = ["allegrex", "arm946e-s", "psx-r3000a", "sh2", "sh4", "sm83-core", "z80"]
 
 [[test]]
 name = "memory_inventory"
-required-features = ["rp2a03", "sm83", "w65c816"]
+required-features = ["rp2a03", "sm83-core", "w65c816"]
 
 [[test]]
 name = "memory_policy"
-required-features = ["psx-r3000a", "rp2a03", "sm83", "w65c816"]
+required-features = ["psx-r3000a", "rp2a03", "sm83-core", "w65c816"]
 
 [[test]]
 name = "path_closure"
@@ -576,7 +579,7 @@ required-features = ["psx-r3000a"]
 
 [[test]]
 name = "required_writes"
-required-features = ["sm83"]
+required-features = ["sm83-core"]
 
 [[test]]
 name = "rp2a03"
@@ -624,7 +627,7 @@ required-features = ["sh4"]
 
 [[test]]
 name = "sm83"
-required-features = ["sm83"]
+required-features = ["sm83-core"]
 
 [[test]]
 name = "sm83_copies"
@@ -636,11 +639,11 @@ required-features = ["sm83"]
 
 [[test]]
 name = "sm83_frames"
-required-features = ["sm83"]
+required-features = ["sm83-core"]
 
 [[test]]
 name = "sm83_guards"
-required-features = ["sm83"]
+required-features = ["sm83-core"]
 
 [[test]]
 name = "sm83_mapping"
@@ -660,7 +663,7 @@ required-features = ["sm83"]
 
 [[test]]
 name = "sm83_write_arms"
-required-features = ["sm83"]
+required-features = ["sm83-core"]
 
 [[test]]
 name = "storage"

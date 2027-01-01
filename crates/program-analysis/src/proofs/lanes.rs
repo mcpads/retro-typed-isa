@@ -95,7 +95,7 @@ fn stack_step() {
     }
 }
 
-#[cfg(feature = "sm83")]
+#[cfg(feature = "sm83-core")]
 #[kani::proof]
 fn sm83_indirect() {
     use crate::profiles::sm83::address;

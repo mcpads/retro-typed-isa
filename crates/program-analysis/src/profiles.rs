@@ -38,7 +38,7 @@ pub(crate) mod m68000;
 mod rp2a03;
 #[cfg(feature = "sh4")]
 mod sh4;
-#[cfg(feature = "sm83")]
+#[cfg(feature = "sm83-core")]
 pub(crate) mod sm83;
 #[cfg(feature = "z80")]
 pub(crate) mod z80;

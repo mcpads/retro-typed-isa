@@ -7,39 +7,50 @@
 //!
 //! Start with [verify] for stack and register origins, [verify_with_writes]
 //! for mandatory direct stores or [verify_with_write_arms] for different
-//! obligations at each exit. Use the returned [Proof] to check individual
-//! intervals. The [buffer example](Proof::verify_word_packing) also checks
-//! a counted fill and the initial output cursor. To check all stores
-//! in a sequence of loops, see [Proof::verify_counted_stores].
-//! For a caller-defined policy, inspect [Proof::instructions]. For consecutive
-//! tags and padding, use [Proof::verify_padded_prefix].
-//! The [mapping example](Proof::verify_mapped_copy) checks both the
-//! accepted inputs and the bytes written by a second loop.
+//! obligations at each exit. Inspect [Proof::instructions] for a
+//! caller-defined policy. These checks are available with `sm83-core`.
+#![cfg_attr(
+    feature = "sm83",
+    doc = "
+The `sm83` feature adds [buffer packing](Proof::verify_word_packing),
+[counted stores](Proof::verify_counted_stores), [byte mappings](Proof::verify_mapped_copy)
+and [scan policies](crate::routines::sm83)."
+)]
 
 mod arms;
-mod counted;
 mod frame;
 mod guard;
-mod mapping;
-mod packing;
-mod prefix;
-mod stores;
 mod word;
+
+#[cfg(feature = "sm83")]
+mod counted;
+#[cfg(feature = "sm83")]
+mod mapping;
+#[cfg(feature = "sm83")]
+mod packing;
+#[cfg(feature = "sm83")]
+mod prefix;
+#[cfg(feature = "sm83")]
+mod stores;
+
+#[cfg(feature = "sm83")]
+pub use self::{
+    counted::CopyLoop,
+    packing::{PackedWord, PackingError},
+    prefix::PaddedWords,
+    stores::StoreLoop,
+};
 
 use super::installation::{Encoding, Inventory};
 use crate::writes::{self, RequiredWrites};
 use ::sm83::{Instruction, MemoryAddress, Sm83};
 pub use arms::WriteArm;
-pub use counted::CopyLoop;
 pub use frame::{Frame, Origin};
 pub use guard::{GuardError, Step};
-pub use packing::{PackedWord, PackingError};
-pub use prefix::PaddedWords;
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
 };
-pub use stores::StoreLoop;
 use typed_isa_core::{ControlAction, ControlTarget, FlowGraph, PathAction, PathError};
 
 /// Assumptions for a single external CALL or RST, including its return.

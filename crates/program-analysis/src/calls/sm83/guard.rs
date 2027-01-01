@@ -86,6 +86,7 @@ impl Proof {
 
     /// A prefix begins at routine entry, with no predecessors even for
     /// its first instruction. Internal loops are still permitted.
+    #[cfg(feature = "sm83")]
     pub(super) fn verify_entry_prefix(&self, interval: Range<u16>) -> Result<(), GuardError> {
         use GuardError::Invalid;
         if interval.start != self.entry {

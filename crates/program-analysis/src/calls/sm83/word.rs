@@ -55,8 +55,7 @@ impl Group {
 impl Proof {
     /// Check the first exit for every 16-bit input with the high byte in
     /// A and the low byte in `low` at entry. The caller establishes where
-    /// those bytes came from. [Self::verify_padded_words] verifies the loads
-    /// and the surrounding loop for a length-delimited array.
+    /// those bytes came from and verifies the surrounding loop separately.
     ///
     /// Admit CP immediate, loading A from the low register, NOP and forward
     /// JR/JP decisions. A load preserves the comparison that set the flags.

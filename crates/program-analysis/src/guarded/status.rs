@@ -18,7 +18,7 @@ use typed_isa_core::ProfileSemantics;
     feature = "m68000",
     feature = "tlcs900h",
     feature = "z80",
-    feature = "sm83",
+    feature = "sm83-core",
     feature = "v810",
     feature = "v30",
     feature = "i386"

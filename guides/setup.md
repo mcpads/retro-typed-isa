@@ -86,6 +86,26 @@ enables `arm7tdmi` for its base instruction types. Likewise `v30mz` enables
 `v30` for shared addressing types. With defaults disabled
 and no CPU features, only the shared analysis APIs are available.
 
+### SM83 with or without buffer routines
+
+Keep `sm83` for existing consumers. It includes `sm83-core` and the
+[buffer policies](sm83.md) for copies, fills, mappings, packing, counted
+stores and scans. To supply all buffer checks in the caller, use the
+smaller selection below. It retains register, memory, image, guarded
+path, frame and byte and word routing checks, including
+[`Proof::instructions`](../reference/analysis/sm83.md#sm83-call-frames).
+
+```toml
+[dependencies]
+program-analysis = { path = "../retro-typed-isa/crates/program-analysis", default-features = false, features = ["sm83-core"] }
+sm83 = { path = "../retro-typed-isa/crates/sm83" }
+```
+
+Both selections use the same CPU package. If another dependency enables
+`sm83` in the same build, Cargo includes the buffer policies too.
+
+### Check the dependency graph
+
 From this repository, check one profile in isolation and run its example.
 
 ```sh

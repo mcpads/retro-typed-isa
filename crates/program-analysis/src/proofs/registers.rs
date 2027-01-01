@@ -146,7 +146,7 @@ fn hidden_b() {
     assert_eq!(got, hi.map(|n| 256 * u32::from(n) + u32::from(lo)));
 }
 
-#[cfg(all(feature = "z80", feature = "sm83"))]
+#[cfg(all(feature = "z80", feature = "sm83-core"))]
 #[kani::proof]
 fn carry_into_b() {
     use crate::RegisterProfile;

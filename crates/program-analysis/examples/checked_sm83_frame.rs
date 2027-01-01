@@ -32,6 +32,14 @@ fn restores_c(restore: bool) -> bool {
     };
     let proof = verify(&code, program.origin(), &contract, |_, _| false).unwrap();
     assert_eq!(proof.peak_bytes(), 4);
+    // The caller requires C at the top of the stack on arrival at RST.
+    let dispatch = proof
+        .instructions(program.origin()..0x304)
+        .unwrap()
+        .find(|step| step.pc == call.site)
+        .unwrap();
+    assert_eq!(dispatch.instruction, I::Restart(RestartVector::H08));
+    assert_eq!(dispatch.frame.stack(0), Some(Origin::Input(R::C)));
     let exit = proof.before(0x304).unwrap();
     assert_eq!(exit.depth(), 2);
     assert_eq!(exit.stack(0), Some(Origin::Input(R::C)));

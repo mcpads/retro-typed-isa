@@ -1,6 +1,6 @@
 //! Manual examples and result partitions in verification/counted-branches.md.
 //! Edges are addressed by their original indices, independent of graph order.
-#![cfg(any(feature = "z80", feature = "sm83", feature = "m68000"))]
+#![cfg(any(feature = "z80", feature = "sm83-core", feature = "m68000"))]
 use program_analysis::{ByteSpan, RegisterAnalysis, memory::Policy};
 
 #[cfg(feature = "z80")]
@@ -83,7 +83,7 @@ mod zilog {
     }
 }
 
-#[cfg(feature = "sm83")]
+#[cfg(feature = "sm83-core")]
 mod game_boy {
     use super::*;
     use sm83::{

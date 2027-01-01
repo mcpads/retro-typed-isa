@@ -1,5 +1,5 @@
 #![cfg_attr(
-    feature = "sm83",
+    feature = "sm83-core",
     doc = "See [sm83] for byte-addressed stacks and inline hooks.\n"
 )]
 //! The word-oriented checks verify conventions over a closed set of typed functions and explicit
@@ -36,7 +36,7 @@ mod region;
 mod routes;
 #[cfg(feature = "sh4")]
 mod setup;
-#[cfg(feature = "sm83")]
+#[cfg(feature = "sm83-core")]
 pub mod sm83;
 mod stack;
 pub mod storage;

@@ -114,6 +114,7 @@ impl Frame {
             .and_then(|b| b.value)
     }
 
+    #[cfg(feature = "sm83")]
     pub(super) fn pushed_word(&self, pc: u16, prior_depth: u16) -> Option<u16> {
         let index = usize::from(prior_depth);
         self.bytes
@@ -123,6 +124,7 @@ impl Frame {
             .then(|| self.depth() - prior_depth - 2)
     }
 
+    #[cfg(feature = "sm83")]
     pub(super) fn hl_stack_offset(&self) -> Option<u16> {
         let Hl::Stack(index) = self.hl else {
             return None;

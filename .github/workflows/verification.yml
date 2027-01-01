@@ -25,6 +25,8 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install 1.88.0 --profile minimal --component clippy,rustfmt
       - run: cargo fmt --all --check
+      - name: Check SM83 frame analysis without buffer routines
+        run: cargo check --locked -p program-analysis --no-default-features --features sm83-core --example checked_sm83_frame
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: Resolve links in the analysis API for all profiles
         env:

@@ -89,7 +89,7 @@ groups. [Separate tests](../crates/program-analysis/tests/sm83_words.rs)
 check its two predicates and the register supplying each word byte.
 
 [Kani](../crates/program-analysis/src/routines/sm83/proofs.rs) checks
-the two and four live roles against the [r8 selectors](https://gbdev.io/pandocs/CPU_Instruction_Set.html)
+the two and four live roles against the [r8 selectors](https://github.com/gbdev/pandocs/blob/master/src/CPU_Instruction_Set.md)
 and the capacity and exclusion of the rejection PC against wider
 arithmetic. The model does not prove an arbitrary loop equivalent to
 a scan, the memory mapping, or stability between the reads.

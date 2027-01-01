@@ -26,7 +26,7 @@ mod entries;
     feature = "rp2a03",
     feature = "sh2",
     feature = "sh4",
-    feature = "sm83",
+    feature = "sm83-core",
     feature = "w65c816",
     feature = "z80"
 ))]
@@ -50,7 +50,7 @@ mod strings;
     feature = "rp2a03",
     feature = "sh2",
     feature = "sh4",
-    feature = "sm83",
+    feature = "sm83-core",
     feature = "w65c816",
     feature = "z80"
 ))]

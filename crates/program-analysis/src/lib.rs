@@ -8,6 +8,8 @@
 //! [bounds] for object layout and [memory::Policy] for permitted reads
 //! and writes at reachable instructions. CPU features are additive.
 //! Select `arm7tdmi` with defaults disabled for ARM and Thumb on ARM7TDMI.
+//! Select `sm83-core` for SM83 analysis without the buffer routines or
+//! `sm83` for the full set, including those routines.
 //! The optional profiles are `huc6280`, `i386`, `powerpc-gekko-750cl`,
 //! `r5900`, `tlcs900h`, `v30mz`, `v810` and `vr4300`.
 #![cfg_attr(
@@ -40,7 +42,7 @@ use choices::Tracked;
 ))]
 pub mod calls;
 #[cfg(all(
-    any(feature = "sm83", feature = "vr4300", feature = "r5900"),
+    any(feature = "sm83-core", feature = "vr4300", feature = "r5900"),
     not(any(
         feature = "allegrex",
         feature = "psx-r3000a",
@@ -53,7 +55,7 @@ pub mod calls {
     #[cfg(any(feature = "vr4300", feature = "r5900"))]
     mod dependencies;
     mod installation;
-    #[cfg(feature = "sm83")]
+    #[cfg(feature = "sm83-core")]
     pub mod sm83;
     #[cfg(any(feature = "vr4300", feature = "r5900"))]
     pub mod wide;
@@ -90,7 +92,7 @@ pub mod frames;
     feature = "rp2a03",
     feature = "w65c816",
     feature = "z80",
-    feature = "sm83",
+    feature = "sm83-core",
     feature = "m68000"
 ))]
 pub mod guarded;
@@ -309,7 +311,7 @@ impl Overlap {
     feature = "rp2a03",
     feature = "w65c816",
     feature = "z80",
-    feature = "sm83",
+    feature = "sm83-core",
     feature = "m68000",
     feature = "v30"
 ))]

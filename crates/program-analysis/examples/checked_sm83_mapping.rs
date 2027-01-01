@@ -3,11 +3,13 @@
 use program_analysis::{
     ByteSpan,
     calls::sm83::{Contract, CopyLoop, GuardError, verify},
+    routines::sm83::Scan,
 };
 use sm83::{
     AluOperation::{Add, Cp, Or, Xor},
     Assembler,
-    ByteOperand::{A, B, C, IndirectHl},
+    ByteOperand::{A, B, D, E, IndirectHl},
+    ByteRegister,
     Condition::{self, Nz, Z},
     IndirectAddress, Instruction as I, MemoryAddress,
     Register16::{De, Hl},
@@ -16,27 +18,27 @@ use sm83::{
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut a = Assembler::new();
     let read = I::LoadAFromIndirect(IndirectAddress::HlIncrement);
-    a.emit(I::Load16Immediate(Hl, 0xc100))
-        .emit(I::Load8Immediate(B, 3))
-        .emit(I::Load8Immediate(C, 0))
+    a.emit(I::Load8Immediate(E, 0))
+        .emit(I::Load16Immediate(Hl, 0xc100))
+        .emit(I::Load8Immediate(D, 3))
         .label("tag")
-        .emit(I::Load8(A, C))
+        .emit(I::Load8(A, E))
         .emit(I::AluImmediate(Add, 0x30))
         .emit(I::Alu8(Cp, IndirectHl))
         .jump_relative_if(Nz, "pad")
-        .emit(I::Increment8(C))
-        .emit(I::Increment16(Hl))
-        .emit(I::Decrement8(B))
+        .emit(I::Increment8(E))
+        .emit(I::Decrement8(D))
+        .emit(I::Increment16(Hl)) // preserves Z from DEC D
         .jump_relative_if(Nz, "tag")
         .jump_relative("length")
         .label("pad") // include the first mismatch
         .emit(read)
         .emit(I::AluImmediate(Cp, 0xff))
         .jump_relative_if(Nz, "reject")
-        .emit(I::Decrement8(B))
+        .emit(I::Decrement8(D))
         .jump_relative_if(Nz, "pad")
         .label("length")
-        .emit(I::Load8(A, C))
+        .emit(I::Load8(A, E))
         .emit(I::Alu8(Or, A))
         .jump_relative_if(Z, "reject")
         .label("copy")
@@ -78,13 +80,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // The format accepts 30, 30 31, or 30 31 32 followed by FF padding.
     let source = ByteSpan::new(0xc100, 3).unwrap();
-    proof.verify_padded_prefix(
-        program.origin()..pc("copy"),
+    Scan {
         source,
-        0x30,
-        0xff,
-        pc("reject"),
-    )?;
+        remaining: ByteRegister::D,
+        length: ByteRegister::E,
+        reject: pc("reject"),
+    }
+    .verify_prefix(&proof, program.origin()..pc("copy"), 0x30, 0xff)?;
     let copy = CopyLoop {
         head: pc("byte"),
         destination: ByteSpan::new(0xc200, 3).unwrap(),
