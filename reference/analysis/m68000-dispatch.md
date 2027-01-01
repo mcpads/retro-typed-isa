@@ -2,6 +2,21 @@
 
 [Indexed lookup](dispatch.md#mc68000-indexed-longwords) · [Frame contracts](frames.md#mc68000) · [Worked example](../../crates/program-analysis/examples/checked_m68000_dispatch_calls.rs)
 
+## Choose the endpoint
+
+| Last verified step | API | Evidence |
+| --- | --- | --- |
+| Indexed load | `M68000WordTable::verify` | Exact read address and width for each admitted ID |
+| JMP | [`verify_prefix`](../../crates/program-analysis/src/dispatch/mc68000/calls/prefix.rs) | Ordered logical targets, code and table bus extents, register demand at entry |
+| Root returns | `verify_calls` | The same prefix plus closed routines, register contracts and stack reservations |
+
+Call `verify_prefix(code, bytes, expected, privilege)` with a known mode.
+The result keeps each 32-bit destination even when two addresses share
+a bus location. Use `live_in(mask)` for the demand supplied at the JMP
+destination. The caller still owns target entry, bus mapping, separation
+and any continuation. `M68000Dispatch::prefix()` returns the evidence
+used to close the call graph.
+
 ## Selector and destinations
 
 Use [`M68000WordTable::verify_calls`](../../crates/program-analysis/src/dispatch/mc68000/calls.rs)

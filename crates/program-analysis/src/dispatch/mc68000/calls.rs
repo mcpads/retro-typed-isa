@@ -2,15 +2,16 @@
 use super::{M68000TableError, M68000WordTable};
 use crate::{ByteSpan, frames, memory::StorageWindow};
 use m68000::{
-    AddressRegister, AnalysisPoint, CodeLocation, EffectiveAddress as Ea, Instruction as I,
-    Mc68000, PrivilegeMode, Register, RegisterMask, SemanticError,
+    AnalysisPoint, CodeLocation, Instruction as I, Mc68000, PrivilegeMode, Register, RegisterMask,
+    SemanticError,
 };
 use std::collections::HashMap;
-use typed_isa_core::FlowGraph;
 
 mod demand;
+mod prefix;
 mod storage;
 use demand::Demand;
+pub use prefix::M68000Prefix;
 
 /// One complete body. Call indices in the frame contract refer to this
 /// body's original instruction slice, independently of discovery order.
@@ -66,7 +67,7 @@ pub enum M68000DispatchError {
         /// Expected logical address.
         expected: u32,
     },
-    /// A row does not name a declared entry with the right context.
+    /// A target is odd or does not name a declared entry with the right context.
     #[error("no MC68000 routine at {target:#010x} for ID {id}")]
     Target {
         /// Zero-based selector.
@@ -116,15 +117,20 @@ struct Root {
 /// Closed local dispatch, indexed by the original low-word selector.
 #[derive(Debug)]
 pub struct M68000Dispatch {
-    cases: Vec<u32>,
+    prefix: M68000Prefix,
     rows: Vec<Root>,
     largest: frames::StackReservation,
 }
 
 impl M68000Dispatch {
+    /// Local evidence checked before following the destinations.
+    pub fn prefix(&self) -> &M68000Prefix {
+        &self.prefix
+    }
+
     /// Logical destinations in ID order, including repeated rows.
     pub fn cases(&self) -> &[u32] {
-        &self.cases
+        self.prefix.cases()
     }
 
     /// Original routine index selected by this ID, or None outside the table.
@@ -184,32 +190,13 @@ impl M68000WordTable {
         routines: &[M68000Routine<'_>],
         contract: &M68000DispatchContract<'_>,
     ) -> Result<M68000Dispatch, Error> {
-        self.check_layout()?;
-        let (words, rest) = bytes.as_chunks::<4>();
-        if !rest.is_empty()
-            || words.len() != expected.len()
-            || expected.len() != self.entries as usize
-        {
-            return Err(Error::Length);
-        }
-        let selector = self.selector(code, contract)?;
-        let cases = words
-            .iter()
-            .zip(expected)
-            .enumerate()
-            .map(|(i, (&word, &target))| {
-                let actual = u32::from_be_bytes(word);
-                if actual == target {
-                    Ok(actual)
-                } else {
-                    Err(Error::Destination {
-                        id: i as u32,
-                        actual,
-                        expected: target,
-                    })
-                }
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let prefix = self.bind(
+            code,
+            bytes,
+            expected,
+            contract.privilege,
+            contract.preserves,
+        )?;
         let bodies = routines
             .iter()
             .enumerate()
@@ -226,10 +213,10 @@ impl M68000WordTable {
             .enumerate()
             .map(|(i, r)| (r.entry, i))
             .collect();
-        let mut rows = Vec::with_capacity(cases.len());
+        let mut rows = Vec::with_capacity(prefix.cases().len());
         let mut roots = vec![None; routines.len()];
         let mut work = Vec::new();
-        for (id, &target) in cases.iter().enumerate() {
+        for (id, &target) in prefix.cases().iter().enumerate() {
             let at = AnalysisPoint::new(CodeLocation::new(target), contract.privilege);
             let &i = entries.get(&at).ok_or(Error::Target {
                 id: id as u32,
@@ -246,7 +233,7 @@ impl M68000WordTable {
                 }
             }
             let peak = bounds.peak(i).expect("certified body");
-            let demand = demand::entry(selector, root).ok_or(Error::Flow(i))?;
+            let demand = demand::entry(prefix.demand, root).ok_or(Error::Flow(i))?;
             let evidence = Root {
                 routine: i,
                 peak,
@@ -256,7 +243,7 @@ impl M68000WordTable {
             rows.push(evidence);
             work.push(i);
         }
-        let largest = storage::place(self, code, &bounds, &work, routines, contract)?;
+        let largest = storage::place(&prefix, &bounds, &work, routines, contract)?;
         let mut reached = vec![false; routines.len()];
         while let Some(i) = work.pop() {
             if !std::mem::replace(&mut reached[i], true) {
@@ -273,44 +260,9 @@ impl M68000WordTable {
             return Err(Error::Detached(i));
         }
         Ok(M68000Dispatch {
-            cases,
+            prefix,
             rows,
             largest,
         })
-    }
-
-    fn selector(
-        self,
-        code: &[(CodeLocation, I)],
-        contract: &M68000DispatchContract<'_>,
-    ) -> Result<Demand, Error> {
-        let jump = I::Jump {
-            target: Ea::AddressIndirect(self.destination),
-        };
-        if code.len() != 4 || code[3].1 != jump || contract.privilege == PrivilegeMode::Unknown {
-            return Err(Error::Selector);
-        }
-        self.verify(&code[..3])?;
-        let entry = AnalysisPoint::new(code[0].0, contract.privilege);
-        let graph = FlowGraph::<Mc68000>::propagate(code, entry).map_err(|_| Error::Selector)?;
-        if graph.input_index(3) != Some(3) {
-            return Err(Error::Selector);
-        }
-        let mut required = RegisterMask::EMPTY;
-        for &r in contract.preserves {
-            let location = demand::whole(entry, r);
-            if required.contains(r)
-                || r == Register::Address(AddressRegister::A7)
-                || graph
-                    .facts()
-                    .instructions()
-                    .iter()
-                    .any(|item| item.semantics.may_write::<Mc68000>(&location))
-            {
-                return Err(Error::Preserve(r));
-            }
-            required.insert(r);
-        }
-        Ok(demand::selector(&graph))
     }
 }

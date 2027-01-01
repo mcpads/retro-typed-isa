@@ -1,13 +1,15 @@
-use crate::{ByteSpan, RegisterAnalysis, alignment};
+use crate::{RegisterAnalysis, RegisterProfile, alignment, bounds::Table};
 use m68000::{
     AddressRegister, AddressSize, AnalysisPoint, CodeLocation, DataRegister,
     EffectiveAddress as Ea, IndexRegister, IndexSize, Instruction as I, Location as L, Mc68000,
     OperandSize, PrivilegeMode, Register, ShiftCount, ShiftDirection, ShiftOperation,
 };
-use typed_isa_core::AccessKind;
+use typed_isa_core::{AccessKind, AccessOccurrence, InlineEncode};
 
 mod calls;
-pub use calls::{M68000Dispatch, M68000DispatchContract, M68000DispatchError, M68000Routine};
+pub use calls::{
+    M68000Dispatch, M68000DispatchContract, M68000DispatchError, M68000Prefix, M68000Routine,
+};
 
 /// A consecutive longword table selected by an unsigned ID in the low
 /// word of a data register. The address and entry count come from the
@@ -65,7 +67,7 @@ pub enum M68000TableError {
 }
 
 impl M68000WordTable {
-    fn check_layout(self) -> Result<(), M68000TableError> {
+    fn check_layout(self) -> Result<Table, M68000TableError> {
         use M68000TableError::Layout;
         let layout = Layout {
             table: self.table,
@@ -74,11 +76,11 @@ impl M68000WordTable {
         if !(1..=8192).contains(&self.entries) || self.table & 1 != 0 {
             return Err(layout);
         }
-        let span = ByteSpan::indexed(self.table, 0..=self.entries - 1, 4, 4).ok_or(layout)?;
-        if span.first() >> 24 != span.last() >> 24 {
+        let table = Table::new(self.table, self.entries, 4).map_err(|_| layout)?;
+        if table.bytes().first() >> 24 != table.bytes().last() >> 24 {
             return Err(layout);
         }
-        Ok(())
+        Ok(table)
     }
 
     /// Check LSL.W #n,Dn and MOVEA.L #base,An (either order), then
@@ -88,70 +90,138 @@ impl M68000WordTable {
     /// caller owns ID admission, bus mapping, table contents and liveness.
     #[doc = concat!("\n```rust\n", include_str!("../../examples/checked_m68000_table.rs"), "\n```")]
     pub fn verify(self, code: &[(CodeLocation, I)]) -> Result<(), M68000TableError> {
-        use M68000TableError::*;
         self.check_layout()?;
-        let [first, second, (load_pc, load)] = code else {
+        if code.len() != 3 {
+            return Err(M68000TableError::Sequence);
+        }
+        self.analyze(code, PrivilegeMode::Unknown).map(|_| ())
+    }
+
+    // Match roles, independent of which setup instruction comes first.
+    fn scale(self, code: &[(CodeLocation, I)]) -> Result<(CodeLocation, I), M68000TableError> {
+        use M68000TableError::Sequence;
+        let [first, second, (_, load), ..] = code else {
             return Err(Sequence);
         };
-        let shift = |op: I| {
-            matches!(op,I::ShiftRegister{
-            operation:ShiftOperation::Logical,direction:ShiftDirection::Left,
-            size:OperandSize::Word,count:ShiftCount::Immediate(_),destination
-        } if destination==self.index)
+        let (scale, base) = if matches!(first.1, I::ShiftRegister { .. }) {
+            (first, second)
+        } else {
+            (second, first)
         };
-        let base = |op: I| {
-            matches!(op,I::MoveAddress{
-            size:AddressSize::Long,source:Ea::Immediate(_),destination
-        } if destination==self.base)
+        let I::ShiftRegister {
+            operation: ShiftOperation::Logical,
+            direction: ShiftDirection::Left,
+            size: OperandSize::Word,
+            count: ShiftCount::Immediate(_),
+            destination: index,
+        } = scale.1
+        else {
+            return Err(Sequence);
         };
-        if !(shift(first.1) && base(second.1) || base(first.1) && shift(second.1))
-            || [self.base, self.destination].contains(&AddressRegister::A7)
-            || !matches!(load,I::MoveAddress{
-                size:AddressSize::Long,
-                source:Ea::AddressIndex{register,index:IndexRegister{register:Register::Data(r),size:IndexSize::Word},..},
-                destination
-            } if *register==self.base && *r==self.index && *destination==self.destination)
+        let I::MoveAddress {
+            size: AddressSize::Long,
+            source: Ea::Immediate(_),
+            destination: origin,
+        } = base.1
+        else {
+            return Err(Sequence);
+        };
+        let I::MoveAddress {
+            size: AddressSize::Long,
+            source:
+                Ea::AddressIndex {
+                    register,
+                    index:
+                        IndexRegister {
+                            register: Register::Data(r),
+                            size: IndexSize::Word,
+                        },
+                    ..
+                },
+            destination,
+        } = *load
+        else {
+            return Err(Sequence);
+        };
+        if index != self.index
+            || r != index
+            || origin != self.base
+            || register != origin
+            || destination != self.destination
+            || [origin, destination].contains(&AddressRegister::A7)
         {
             return Err(Sequence);
         }
-        let mut next = first.0.logical_address();
-        for (pc, op) in code {
+        Ok(*scale)
+    }
+
+    // The caller checks the shape of the optional final JMP. Resolve the
+    // invariant address register and scalar load once for the entire table.
+    fn analyze(
+        self,
+        code: &[(CodeLocation, I)],
+        privilege: PrivilegeMode,
+    ) -> Result<RegisterAnalysis<Mc68000>, M68000TableError> {
+        use M68000TableError::*;
+        let scale = self.scale(code)?;
+        let entry = AnalysisPoint::new(code[0].0, privilege);
+        let mut next = code[0].0.logical_address();
+        for (pc, op) in &code[..3] {
             if pc.logical_address() != next {
                 return Err(Sequence);
             }
-            let len = m68000::encode_bytes(op).map_err(|_| Sequence)?.len();
-            next = next.checked_add(len as u32).ok_or(Sequence)?;
+            let len = Mc68000::with_encoded(op, pc, |b| b.len() as u32).map_err(|_| Sequence)?;
+            next = next.checked_add(len).ok_or(Sequence)?;
         }
-        let entry = AnalysisPoint::new(first.0, PrivilegeMode::Unknown);
-        let at = AnalysisPoint::new(*load_pc, entry.privilege);
+        let base = L::AddressRegister(entry.address_register(self.base));
+        let analysis =
+            RegisterAnalysis::<Mc68000>::analyze(code, entry, &[base]).map_err(|_| Sequence)?;
+        let graph = analysis.graph();
+        if graph.input_index(2) != Some(2) {
+            return Err(Sequence);
+        }
+        let origin = analysis
+            .before(2, &base)
+            .and_then(|r| r.constant)
+            .ok_or(Sequence)?;
+        let step = &graph.facts().instructions()[2];
+        let mut accesses = step
+            .semantics
+            .location_accesses
+            .iter()
+            .filter_map(|access| {
+                let L::Memory(m) = access.location else {
+                    return None;
+                };
+                Some((access.kind, access.occurrence, m))
+            });
+        let Some((AccessKind::Read, AccessOccurrence::Always, m)) = accesses.next() else {
+            return Err(Sequence);
+        };
+        if accesses.next().is_some() || m.element_count != 1 || m.element_byte_len != 4 {
+            return Err(Sequence);
+        }
+        // Only the low word is an input. Computing a constant for the full
+        // data register would silently assume the high word was also known.
         let index = L::DataRegister {
             register: self.index,
-            byte_len: 4,
+            byte_len: 2,
         };
-        let registers = [index, L::AddressRegister(entry.address_register(self.base))];
-        let pc = load_pc.logical_address();
+        let shift_at = AnalysisPoint::new(scale.0, privilege);
+        let pc = code[2].0.logical_address();
         for id in 0..self.entries {
-            let analysis = RegisterAnalysis::<Mc68000>::analyze_with_inputs(
-                code,
-                entry,
-                &registers,
-                &[(index, id)],
-            )
-            .map_err(|_| Sequence)?;
-            if analysis.graph().input_index(2) != Some(2) {
-                return Err(Sequence);
-            }
-            let accesses = alignment::verify_m68000(load, at, |l| analysis.before(2, &l)?.constant)
-                .map_err(|source| Access { pc, id, source })?;
-            let [
-                alignment::Access {
-                    kind: AccessKind::Read,
-                    bytes,
-                },
-            ] = accesses.as_slice()
-            else {
-                return Err(Sequence);
-            };
+            let shifted =
+                Mc68000::constant(&scale.1, &shift_at, &index, |l| (*l == index).then_some(id))
+                    .ok_or(Sequence)?;
+            let bytes = alignment::mc68000::layout(step.point, m, |l| {
+                if l == base {
+                    Some(origin)
+                } else {
+                    (l == index).then_some(shifted)
+                }
+            })
+            .map_err(|source| Access { pc, id, source })?
+            .extent();
             let expected = self.table + 4 * id;
             if bytes.first() != expected || bytes.last() != expected + 3 {
                 return Err(Slot {
@@ -162,7 +232,7 @@ impl M68000WordTable {
                 });
             }
         }
-        Ok(())
+        Ok(analysis)
     }
 }
 

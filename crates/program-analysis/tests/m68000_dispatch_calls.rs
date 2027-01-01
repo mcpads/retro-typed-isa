@@ -158,6 +158,7 @@ fn same_address_register_and_repeated_high_targets_keep_full_logical_identity() 
         .verify_calls(&selector, &bytes, &rows, &bodies, &ENTRY)
         .unwrap();
     assert_eq!(proof.cases(), rows);
+    assert_eq!(proof.prefix().destination(1), Some(0x0100_3000));
     assert_eq!(proof.routine(1), Some(0));
     let low = code(0x3000, &[0x4e75]);
     assert!(matches!(
@@ -175,6 +176,50 @@ fn same_address_register_and_repeated_high_targets_keep_full_logical_identity() 
             expected: 0x3000
         })
     ));
+}
+
+#[test]
+fn prefix_keeps_logical_pcs_and_checks_bus_extents_without_bodies() {
+    // The table is even, but need not be four-byte aligned. The jump
+    // targets have distinct high bytes and the same 24-bit bus address.
+    let selector = code(
+        0x0100_1000,
+        &[0xe548, 0x207c, 0x0200, 0x2000, 0x2270, 2, 0x4ed1],
+    );
+    let select = M68000WordTable {
+        table: 0x0200_2002,
+        ..TABLE
+    };
+    let targets = [0x0300_3000, 0x0400_3000];
+    let bytes = [3, 0, 0x30, 0, 4, 0, 0x30, 0];
+    let prefix = select
+        .verify_prefix(&selector, &bytes, &targets, User)
+        .unwrap();
+    assert_eq!(prefix.jump(), CodeLocation::new(0x0100_100c));
+    assert_eq!(prefix.code_bus(), ByteSpan::new(0x1000, 14).unwrap());
+    assert_eq!(prefix.table_bus(), ByteSpan::new(0x2002, 8).unwrap());
+    assert_eq!(prefix.cases(), targets);
+    assert_eq!(prefix.destination(1), Some(0x0400_3000));
+    assert_eq!(prefix.destination(2), None);
+    assert_eq!(prefix.live_in(RegisterMask::EMPTY).bits(), 1);
+    assert_eq!(
+        prefix.live_in(RegisterMask::from_bits(u16::MAX)).bits(),
+        0xfcff
+    );
+    let odd = [3, 0, 0x30, 0, 4, 0, 0x30, 1];
+    assert!(matches!(
+        select.verify_prefix(&selector, &odd, &[targets[0], targets[1] + 1], User),
+        Err(Error::Target {
+            id: 1,
+            target: 0x0400_3001
+        })
+    ));
+    let split = code(0x00ff_fff4, &LOOKUP);
+    assert!(
+        TABLE
+            .verify_prefix(&split, &BYTES, &EXPECTED, User)
+            .is_err()
+    );
 }
 
 #[test]

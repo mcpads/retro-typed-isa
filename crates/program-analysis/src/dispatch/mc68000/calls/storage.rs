@@ -1,30 +1,25 @@
 //! Every dispatch root inherits the same A7 and incoming RTS record.
-use super::{CodeLocation, Error, I, M68000DispatchContract, M68000Routine, M68000WordTable};
+use super::{CodeLocation, Error, M68000DispatchContract, M68000Prefix, M68000Routine, Mc68000};
 use crate::{
     ByteSpan,
     frames::{StackBounds, StackError, StackReservation},
     memory::ImageAddress,
 };
+use typed_isa_core::UnplacedEncode;
 
-fn bus(at: CodeLocation, width: u32) -> Option<ByteSpan> {
+pub(super) fn bus(at: CodeLocation, width: u32) -> Option<ByteSpan> {
     at.instruction_bytes(width)?;
     ByteSpan::new(at.bus_address(), width)
 }
 
 pub(super) fn place(
-    table: M68000WordTable,
-    selector: &[(CodeLocation, I)],
+    selector: &M68000Prefix,
     bounds: &StackBounds,
     roots: &[usize],
     routines: &[M68000Routine<'_>],
     contract: &M68000DispatchContract<'_>,
 ) -> Result<StackReservation, Error> {
-    // The final JMP is adjacent by graph reachability. Check the entire
-    // selector together so even a bus wrap *between* opcodes fails.
-    let width = |op: &I| m68000::encode_bytes(op).expect("checked instruction").len() as u32;
-    let length = selector.iter().map(|(_, op)| width(op)).sum();
-    let prefix = bus(selector[0].0, length).ok_or(Error::Selector)?;
-    let words = bus(CodeLocation::new(table.table), table.entries * 4).expect("checked table");
+    let (prefix, words) = (selector.code_bus(), selector.table_bus());
     let mut protected = contract.protected.to_vec();
     protected.extend([prefix, words]);
 
@@ -63,7 +58,9 @@ pub(super) fn place(
     let mut fixed = Vec::new();
     for body in routines {
         for &(pc, ref op) in body.code {
-            fixed.push(bus(pc, width(op)).expect("certified instruction span"));
+            let width =
+                Mc68000::with_unplaced(op, |b| b.len() as u32).expect("certified instruction");
+            fixed.push(bus(pc, width).expect("certified instruction span"));
         }
     }
     fixed.extend([prefix, words]);

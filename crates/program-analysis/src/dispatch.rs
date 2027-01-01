@@ -25,8 +25,8 @@ mod z80;
 pub use choice::{Sh2ChoiceError, Sh2LongwordChoice};
 #[cfg(feature = "m68000")]
 pub use mc68000::{
-    M68000Dispatch, M68000DispatchContract, M68000DispatchError, M68000Routine, M68000TableError,
-    M68000WordTable,
+    M68000Dispatch, M68000DispatchContract, M68000DispatchError, M68000Prefix, M68000Routine,
+    M68000TableError, M68000WordTable,
 };
 #[cfg(feature = "psx-r3000a")]
 pub use paths::{PsxCallError, PsxCalls, PsxPathContract, PsxPathError, PsxPaths, PsxTable};
