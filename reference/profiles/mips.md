@@ -127,7 +127,17 @@ The decoder reports `ReservedEncoding` and the encoder reports
 `ReservedCop0Register`. [Numbers 16–31](https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/#cop0r16-r31-na)
 remain encodable. They have no COP0 storage and a read leaves the GPR
 unchanged. Writes to TAR, BadA, EPC and PRID have no COP0 destination.
-CAUSE bits 8–9 are writable. See the [selector matrix](../../crates/psx-r3000a/tests/cop0_transfers.rs).
+[CAUSE](https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/#cop0r13-cause-read-only-except-bit8-9-are-rw)
+is tracked as a whole register. MTC0 replaces only Sw at bits 8–9,
+preserving ExcCode. SYSCALL and BREAK replace ExcCode while retaining
+Sw. All three [read and write CAUSE](../../crates/psx-r3000a/tests/cop0_transfers.rs).
+
+**Delay-slot traps.** [TAR](https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/#cop0r6-tar-target-address-r)
+receives the destination when a taken branch's slot traps. A standalone
+PC does not identify the previous branch or its outcome, so SYSCALL and
+BREAK report a [conditional write](../../crates/psx-r3000a/tests/cop0_target.rs)
+to `Cop0Register::TAR`. Ordinary branches do not write TAR. This scope
+excludes asynchronous interrupts and incidental faults.
 
 **Locations and flow.** Locations cover each GPR, HI, LO, implemented COP0 registers
 and status fields, GTE data and control registers, and symbolic memory. Register

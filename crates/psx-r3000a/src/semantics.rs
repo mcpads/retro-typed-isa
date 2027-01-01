@@ -31,6 +31,8 @@ pub enum Boundary {
 pub struct Cop0Register(u8);
 
 impl Cop0Register {
+    /// Target address of a taken branch when its delay slot traps.
+    pub const TAR: Self = Self(6);
     /// Bad virtual address register.
     pub const BAD_VADDR: Self = Self(8);
     /// Processor status register.
@@ -489,9 +491,10 @@ fn add_instruction_accesses(
         }
         Mtc0 { rt, rd } => {
             read_gpr(accesses, rt);
-            // Debug controls and SR are writable. CAUSE has
-            // software interrupt bits, unlike TAR, BadA, EPC and PRID.
-            if matches!(rd, 3 | 5 | 7 | 9 | 11..=13) {
+            if rd == Cop0Register::CAUSE.index() {
+                update_cause(accesses);
+            } else if matches!(rd, 3 | 5 | 7 | 9 | 11 | 12) {
+                // Debug controls and SR. TAR, BadA, EPC and PRID are read-only.
                 write(accesses, Location::Cop0(cop0(rd)), AccessOccurrence::Always);
             }
         }
@@ -551,6 +554,14 @@ fn add_instruction_accesses(
     }
 }
 
+// PSX-SPX, COP0 r13. MTC0 replaces only Sw (bits 9:8). Exception
+// entry replaces ExcCode but preserves Sw. Both need the old word.
+fn update_cause(accesses: &mut Vec<LocationAccess<Location>>) {
+    let cause = Location::Cop0(Cop0Register::CAUSE);
+    read(accesses, cause, AccessOccurrence::Always);
+    write(accesses, cause, AccessOccurrence::Always);
+}
+
 fn add_exception_accesses(accesses: &mut Vec<LocationAccess<Location>>) {
     read(
         accesses,
@@ -567,15 +578,18 @@ fn add_exception_accesses(accesses: &mut Vec<LocationAccess<Location>>) {
         Location::Cop0Status(Cop0StatusField::ModeStack),
         AccessOccurrence::Always,
     );
-    write(
-        accesses,
-        Location::Cop0(Cop0Register::CAUSE),
-        AccessOccurrence::Always,
-    );
+    update_cause(accesses);
     write(
         accesses,
         Location::Cop0(Cop0Register::EPC),
         AccessOccurrence::Always,
+    );
+    // TAR is saved for an exception in a taken branch's delay slot.
+    // The standalone instruction point carries neither BD nor BT.
+    write(
+        accesses,
+        Location::Cop0(Cop0Register::TAR),
+        AccessOccurrence::Conditional,
     );
 }
 

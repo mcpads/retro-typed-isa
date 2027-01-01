@@ -41,11 +41,21 @@ def main : IO Unit := do
         let ps1 := MipsControl.transfer (if write then 0x204 else 0x200) rt rd false
         row "ps1-cop0" [rt, rd, flag write]
           [ps1, flag (MipsControl.ps1Traps rd), flag (MipsControl.ps1Present rd),
-           flag (MipsControl.ps1Writable rd)]
+           flag (MipsControl.readsControl rd write), flag (write && MipsControl.ps1Writable rd)]
         for interlock in [false, true] do
           let ee := MipsControl.transfer (if write then 0x246 else 0x242) rt rd interlock
           row "ee-vu0" [rt, rd, flag write, flag interlock]
             [ee, flag (MipsControl.possible write rd)]
+
+  -- SYSCALL and BREAK. Compare old Sw and old ExcCode separately.
+  -- Collect possible and mandatory TAR writes across legal BD/BT pairs.
+  for (word, code) in [(12,8), (13,9)] do
+    let project := fun c => MipsControl.trapFields c code
+    let slots := [(false,false), (true,false), (true,true)]
+    let writes := slots.map fun (bd,bt) => (MipsControl.tarWrite bd bt 0xbfc00010).isSome
+    row "ps1-trap" [word]
+      [flag (project 0 != project 256 && project 0 != project 512), flag (project 0 != 0),
+       flag (writes.any id), flag (writes.all id)]
 
   for d in [:8] do
     for n in [:8] do

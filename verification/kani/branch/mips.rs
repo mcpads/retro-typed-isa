@@ -147,3 +147,37 @@ fn ps1_cop0_selectors() {
     let unused = (kani::any::<u32>() & 2047).max(1);
     assert!(psx_r3000a::decode_word(word + unused, 0).is_err());
 }
+
+fn check_trap_registers(op: Ps1, pc: u32) {
+    use psx_r3000a::{Location, PsxR3000A};
+    use typed_isa_core::{
+        AccessKind::{Read, Write},
+        AccessOccurrence::{Always, Conditional},
+        StaticSemantics,
+    };
+    let f = PsxR3000A::semantics(&op, &pc).unwrap();
+    let mut seen = [0u8; 4];
+    for a in &f.location_accesses {
+        if let Location::Cop0(r) = a.location {
+            match (r.index(), a.kind, a.occurrence) {
+                (13, Read, Always) => seen[0] += 1,
+                (13, Write, Always) => seen[1] += 1,
+                (6, Write, Conditional) => seen[2] += 1,
+                (14, Write, Always) => seen[3] += 1,
+                _ => panic!("unexpected exception register access"),
+            }
+        }
+    }
+    assert_eq!(seen, [1, 1, 1, 1]);
+}
+
+// PSX-SPX, CAUSE.Sw and TAR. A diagnostic code cannot turn a
+// synchronous trap into a full overwrite of either register.
+#[kani::proof]
+#[kani::unwind(9)]
+fn ps1_trap_inputs() {
+    let pc = kani::any::<u32>() & !3;
+    let code = kani::any::<u32>() & 0x000f_ffff;
+    check_trap_registers(Ps1::Syscall { code }, pc);
+    check_trap_registers(Ps1::Break { code }, pc);
+}

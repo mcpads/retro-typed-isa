@@ -1,9 +1,6 @@
 //! Match the PS1 and EE transfer diagrams in Proofs.MipsControl.
 use super::Rows;
-use typed_isa_core::{
-    AccessKind::{Read, Write},
-    StaticSemantics,
-};
+use typed_isa_core::{AccessKind::Write, AccessOccurrence::Always, StaticSemantics};
 
 pub(super) fn transfers(rows: &mut Rows) {
     for t in 0..32u8 {
@@ -16,12 +13,15 @@ pub(super) fn transfers(rows: &mut Rows) {
             }
         }
     }
+    for word in [0x0c, 0x0d] {
+        trap(rows, word);
+    }
 }
 
 fn ps1(rows: &mut Rows, t: u8, rd: u8, write: bool) {
     use psx_r3000a::{Instruction as I, Location, PsxR3000A, Register, decode_word, encode_word};
     let input = [u32::from(t), u32::from(rd), u32::from(write)];
-    let [word, trap, present, writable]: [u32; 4] =
+    let [word, trap, present, reads, writes]: [u32; 5] =
         rows.expected("ps1-cop0", &input).try_into().unwrap();
     let rt = Register::new(t).unwrap();
     let typed = if write {
@@ -46,19 +46,40 @@ fn ps1(rows: &mut Rows, t: u8, rd: u8, write: bool) {
     }
     assert_eq!(encoded.unwrap(), word, "{input:?}");
     assert_eq!(raw.unwrap(), typed, "{input:?}");
-    let expected = if write {
-        (writable == 1).then_some(Write)
-    } else {
-        (present == 1).then_some(Read)
-    };
-    let mut actual = None;
+    let mut actual = [0; 2];
     for access in facts.unwrap().location_accesses {
         if let Location::Cop0(reg) = access.location {
             assert_eq!(reg.index(), rd, "{input:?}");
-            assert!(actual.replace(access.kind).is_none());
+            assert_eq!(access.occurrence, Always, "{input:?}");
+            actual[usize::from(access.kind == Write)] += 1;
         }
     }
-    assert_eq!(actual, expected, "{input:?}");
+    assert_eq!(actual, [reads, writes], "{input:?}");
+}
+
+fn trap(rows: &mut Rows, word: u32) {
+    use psx_r3000a::{Location, PsxR3000A};
+    let (_, facts) = PsxR3000A::decode_with_semantics(&word.to_le_bytes(), &0xbfc0_0004).unwrap();
+    let mut actual = [0; 4];
+    for a in facts.location_accesses {
+        let Location::Cop0(r) = a.location else {
+            continue;
+        };
+        match r.index() {
+            13 => {
+                assert_eq!(a.occurrence, Always);
+                actual[usize::from(a.kind == Write)] += 1;
+            }
+            6 => {
+                assert_eq!(a.kind, Write);
+                actual[2] += 1;
+                actual[3] += u32::from(a.occurrence == Always);
+            }
+            14 => {}
+            _ => panic!("unexpected trap register {r:?}"),
+        }
+    }
+    rows.check("ps1-trap", &[word], actual);
 }
 
 fn vu(rows: &mut Rows, t: u8, d: u8, write: bool, wait: bool) {

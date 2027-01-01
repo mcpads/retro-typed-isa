@@ -37,6 +37,50 @@ theorem ps1Partition (rd : Nat) :
   simp [ps1Present, ps1Traps, ps1Writable]
   omega
 
+-- PSX-SPX, COP0 r13. Sw is bits 9:8 and ExcCode is bits 6:2.
+-- MTC0 keeps both sides of Sw. Exception entry is projected onto
+-- these two fields, leaving all other sources of CAUSE out of scope.
+def sw (c : Nat) := c / 256 % 4
+def excCode (c : Nat) := c / 4 % 32
+def mtcCause (old src : Nat) := old / 1024 * 1024 + sw src * 256 + old % 256
+def trapFields (old code : Nat) := sw old * 256 + code * 4
+
+theorem causeFields (old src code : Nat) (hc : code < 32) :
+    sw (mtcCause old src) = sw src ∧ excCode (mtcCause old src) = excCode old ∧
+    sw (trapFields old code) = sw old ∧ excCode (trapFields old code) = code := by
+  unfold excCode mtcCause trapFields sw
+  omega
+
+-- Vary the previous exception between Syscall (8) and Break (9).
+-- For a transfer to a control register we observe only the part of
+-- the written result that depends on the old register. An ignored
+-- transfer has no result. MFC0 observes the control source directly.
+def priorBits (rd : Nat) (write : Bool) (old : Nat) :=
+  if write then (if rd = 13 then mtcCause old 0 else 0)
+  else if ps1Present rd then old else 0
+
+def readsControl (rd : Nat) (write : Bool) :=
+  priorBits rd write 0x20 != priorBits rd write 0x24
+
+theorem witness (rd : Nat) (write : Bool) :
+    readsControl rd write = true ↔ ∃ a b, priorBits rd write a ≠ priorBits rd write b := by
+  constructor
+  · exact fun h => ⟨0x20, 0x24, by simpa [readsControl] using h⟩
+  · intro h
+    cases write
+    · by_cases p : ps1Present rd = true <;> simp_all [readsControl, priorBits]
+    · by_cases p : rd = 13 <;> simp_all [readsControl, priorBits, mtcCause, sw]
+
+-- PSX-SPX, COP0 r6 and CAUSE.BD/BT. Outside a delay slot the branch
+-- outcome has no meaning, even if BT was set by an earlier exception.
+def tarWrite (bd bt : Bool) (target : Nat) : Option Nat :=
+  if bd && bt then some target else none
+
+theorem tarCases (target : Nat) :
+    tarWrite true true target = some target ∧ tarWrite true false target = none ∧
+    ∀ bt, tarWrite false bt target = none := by
+  simp [tarWrite]
+
 -- The arrows refer to the CPU's move direction. The operating
 -- column includes the accesses marked with a timing asterisk.
 def vu (running write : Bool) (rd : Nat) : Bool :=
