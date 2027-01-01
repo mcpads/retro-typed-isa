@@ -2,6 +2,22 @@
 //! Sources: IDT R30xx Software Reference Manual, Hitachi SH-1/SH-2 Programming
 //! Manual, WDC W65C816S data sheet and NEC V-series User's Manual.
 //! Additional sources are listed in the corresponding profile modules.
+
+// All workspace profiles implement InlineEncode. Keep that extra bound
+// local to their implementations so owned-only downstream profiles work.
+#[allow(unused_macros)] // No profile is built with all CPU features off.
+macro_rules! inline_encoding {
+    () => {
+        fn with_instruction_bytes<R>(
+            instruction: &Self::Instruction,
+            at: &Self::CodeLocation,
+            inspect: impl FnOnce(&[u8]) -> R,
+        ) -> Result<R, Self::EncodeError> {
+            <Self as typed_isa_core::InlineEncode>::with_encoded(instruction, at, inspect)
+        }
+    };
+}
+
 #[cfg(feature = "allegrex")]
 mod allegrex;
 #[cfg(feature = "arm7tdmi")]
@@ -327,6 +343,8 @@ pub fn pending_load(i: &p::Instruction) -> Option<p::Register> {
 
 #[cfg(feature = "psx-r3000a")]
 impl RegisterProfile for p::PsxR3000A {
+    inline_encoding!();
+
     const RETAIN_INSTRUCTIONS: bool = true;
 
     fn tracks(l: &p::Location) -> bool {
@@ -474,6 +492,8 @@ impl RegisterProfile for p::PsxR3000A {
 
 #[cfg(feature = "sh2")]
 impl RegisterProfile for h::Sh2 {
+    inline_encoding!();
+
     const RETAIN_INSTRUCTIONS: bool = true;
     fn literal(
         i: &h::Instruction,

@@ -133,6 +133,21 @@ pub trait RegisterProfile: StaticSemantics {
     /// the same Rust address type but have different bus widths.
     const MAX_IMAGE_BYTE: u32 = u32::MAX;
 
+    /// Check placement and lend the exact instruction bytes to an analysis.
+    ///
+    /// Match [typed_isa_core::TypedIsa::encode_one], calling `inspect` once
+    /// on success and never on error. The default supports profiles with
+    /// only an owned encoder. Profiles that implement
+    /// [typed_isa_core::InlineEncode] can delegate to its `with_encoded`.
+    fn with_instruction_bytes<R>(
+        instruction: &Self::Instruction,
+        at: &Self::CodeLocation,
+        inspect: impl FnOnce(&[u8]) -> R,
+    ) -> Result<R, Self::EncodeError> {
+        let bytes = Self::encode_one(instruction, at)?;
+        Ok(inspect(bytes.as_slice()))
+    }
+
     /// Whether this location is a supported integer register or flag.
     fn tracks(location: &Self::Location) -> bool;
     /// Fixed architectural value on entry, such as the MIPS zero register.
@@ -539,7 +554,7 @@ where
             0
         });
         for (i, item) in items.iter().enumerate() {
-            S::encode_one(ins(i), &item.point.code_location())
+            S::with_instruction_bytes(ins(i), &item.point.code_location(), |_| ())
                 .and_then(|_| S::form(ins(i)))
                 .map_err(|_| AnalysisError::Encoding(graph.input_index(i).unwrap()))?;
             delayed.push(S::delayed(ins(i)));

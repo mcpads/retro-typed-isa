@@ -254,18 +254,21 @@ fn validate_projected<S: RegisterProfile>(
         }
     }
     for (index, (pc, ins)) in code.iter().enumerate() {
-        let invalid = AnalysisError::Encoding(index);
-        let encoded = S::encode_one(ins, pc).map_err(|_| AnalysisError::Encoding(index))?;
-        let span = u32::try_from(encoded.len().get())
-            .ok()
-            .and_then(|n| project(pc, n))
-            .filter(|s| s.last() <= S::MAX_IMAGE_BYTE)
-            .filter(|s| (s.last() - s.first()) as usize == encoded.len().get() - 1)
-            .ok_or(invalid)?;
-        if let Some((&at, _)) = pool.range((span.first() & !3)..=span.last()).next() {
-            return Err(AnalysisError::Literal(at));
-        }
-        instruction(span, encoded.as_slice());
+        S::with_instruction_bytes(ins, pc, |bytes| {
+            let span = u32::try_from(bytes.len())
+                .ok()
+                .filter(|&n| n != 0)
+                .and_then(|n| project(pc, n))
+                .filter(|s| s.last() <= S::MAX_IMAGE_BYTE)
+                .filter(|s| (s.last() - s.first()) as usize == bytes.len() - 1)
+                .ok_or(AnalysisError::Encoding(index))?;
+            if let Some((&at, _)) = pool.range((span.first() & !3)..=span.last()).next() {
+                return Err(AnalysisError::Literal(at));
+            }
+            instruction(span, bytes);
+            Ok(())
+        })
+        .map_err(|_| AnalysisError::Encoding(index))??;
     }
     Ok(pool)
 }

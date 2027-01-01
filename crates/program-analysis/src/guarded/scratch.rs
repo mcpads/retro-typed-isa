@@ -97,7 +97,8 @@ where
         // PendingRead uses inventory indices, unlike the liveness query.
         let observed: BTreeSet<_> = self.pending_reads().iter().map(|r| r.producer).collect();
         for (step, ins) in fragment.iter().enumerate() {
-            S::encode_one(ins, &at.code_location()).map_err(|_| InvalidInstruction(step))?;
+            S::with_instruction_bytes(ins, &at.code_location(), |_| ())
+                .map_err(|_| InvalidInstruction(step))?;
             let facts = S::semantics(ins, &at).map_err(|_| InvalidInstruction(step))?;
             let flow = facts.control_flow;
             // A statically false branch-likely can fold to Continue

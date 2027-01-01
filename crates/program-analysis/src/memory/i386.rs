@@ -95,8 +95,8 @@ impl Segments {
                 return Err(invalid);
             }
             let at = item.point.location;
-            let bytes = S::encode_one(ins, &at).map_err(|_| invalid)?;
-            let width = u32::try_from(bytes.len().get()).map_err(|_| invalid)?;
+            let len = S::with_instruction_bytes(ins, &at, <[u8]>::len).map_err(|_| invalid)?;
+            let width = u32::try_from(len).map_err(|_| invalid)?;
             self.instruction_bytes::<S>(at, width)
                 .map_err(|e| (input, e))?;
             if S::changes_mapping(ins) {

@@ -88,6 +88,8 @@ where
 macro_rules! profile {
     ($cpu:ty) => {
         impl RegisterProfile for $cpu {
+            inline_encoding!();
+
             const RETAIN_INSTRUCTIONS: bool = true;
             fn tracks(l: &Location) -> bool {
                 tracked(l)

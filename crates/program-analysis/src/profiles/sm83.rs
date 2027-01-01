@@ -90,6 +90,8 @@ fn alu(
 }
 
 impl RegisterProfile for Sm83 {
+    inline_encoding!();
+
     const RETAIN_INSTRUCTIONS: bool = true;
 
     fn tracks(l: &Location) -> bool {

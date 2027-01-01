@@ -7,6 +7,8 @@ use ::rp2a03::{
 };
 
 impl RegisterProfile for Rp2A03 {
+    inline_encoding!();
+
     const RETAIN_INSTRUCTIONS: bool = true;
 
     fn tracks(location: &Location) -> bool {

@@ -193,6 +193,8 @@ fn overlap(
 macro_rules! native {
     ($cpu:ty) => {
         impl RegisterProfile for $cpu {
+            inline_encoding!();
+
             const RETAIN_INSTRUCTIONS: bool = true;
 
             fn tracks(l: &w::Location) -> bool {

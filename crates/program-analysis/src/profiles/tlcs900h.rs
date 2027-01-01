@@ -15,6 +15,8 @@ type Value = Option<u32>;
 pub(crate) const LAST_BYTE: u32 = 0xff_ffff;
 
 impl RegisterProfile for Tlcs900H {
+    inline_encoding!();
+
     const RETAIN_INSTRUCTIONS: bool = true;
     const MAX_IMAGE_BYTE: u32 = LAST_BYTE;
 

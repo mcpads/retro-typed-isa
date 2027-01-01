@@ -497,6 +497,8 @@ fn address(op: I, at: Point, dest: Bank, get: impl Fn(&L) -> RegisterValue<L>) -
 }
 
 impl RegisterProfile for Mc68000 {
+    inline_encoding!();
+
     const RETAIN_INSTRUCTIONS: bool = true;
 
     fn tracks(l: &L) -> bool {

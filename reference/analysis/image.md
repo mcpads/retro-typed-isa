@@ -16,6 +16,13 @@ intervals must be disjoint. A region exception must be inside its region
 and disjoint from all fixed bytes. The prepared inventory can be reused
 with different initial registers. Every entry starts a new graph.
 
+A custom `RegisterProfile` can rely on `TypedIsa::encode_one` through
+the default `with_instruction_bytes`. An implementation that already has
+`InlineEncode` can forward this method to `with_encoded` to avoid a
+temporary byte vector. The callback must receive the entire nonempty
+encoding once, after the placement checks. An encoding error must leave
+it uncalled. See the [owned-only profile](../../crates/program-analysis/tests/placed_bytes.rs).
+
 ## Segment and bank placement
 
 For V30 and V30MZ the graph keeps segmented PCs and the inventory uses

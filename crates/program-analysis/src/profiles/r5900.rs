@@ -31,6 +31,8 @@ pub(crate) fn view(l: &L) -> Option<(R, bool)> {
 }
 
 impl RegisterProfile for R5900 {
+    inline_encoding!();
+
     const RETAIN_INSTRUCTIONS: bool = true;
 
     fn tracks(l: &L) -> bool {

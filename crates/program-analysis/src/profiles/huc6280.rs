@@ -12,6 +12,8 @@ use ::huc6280::{
 };
 
 impl RegisterProfile for HuC6280 {
+    inline_encoding!();
+
     const RETAIN_INSTRUCTIONS: bool = true;
 
     fn tracks(l: &Location) -> bool {

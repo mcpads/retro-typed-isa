@@ -222,6 +222,8 @@ pub(crate) fn replace(target: G, written: G, value: u32, read: impl Fn(&L) -> Va
 macro_rules! profile {
     ($cpu:ty) => {
         impl RegisterProfile for $cpu {
+            inline_encoding!();
+
             const RETAIN_INSTRUCTIONS: bool = true;
 
             fn tracks(l: &L) -> bool {

@@ -77,6 +77,8 @@ fn register(op: Op, source: R, dest: R, output: R, read: impl Fn(R) -> Value) ->
 }
 
 impl RegisterProfile for V810 {
+    inline_encoding!();
+
     // The two directions of bit-string search have the same storage facts.
     const RETAIN_INSTRUCTIONS: bool = true;
 

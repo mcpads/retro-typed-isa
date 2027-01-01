@@ -129,6 +129,8 @@ fn value(i: &Instruction, pc: u32, out: L, read: impl Fn(&L) -> Value) -> Value 
 macro_rules! registers {
     ($profile:ty) => {
         impl RegisterProfile for $profile {
+            inline_encoding!();
+
             const RETAIN_INSTRUCTIONS: bool = true;
 
             fn tracks(l: &L) -> bool {

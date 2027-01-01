@@ -147,6 +147,8 @@ pub(crate) fn evaluate(c: Condition, read: impl Fn(F) -> Option<u32>) -> Option<
 }
 
 impl RegisterProfile for Z80 {
+    inline_encoding!();
+
     const RETAIN_INSTRUCTIONS: bool = true;
 
     fn tracks(l: &L) -> bool {

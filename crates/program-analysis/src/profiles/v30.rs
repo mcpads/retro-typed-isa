@@ -83,6 +83,8 @@ pub(crate) fn replace(l: &L, written: &L, n: u32, read: impl Fn(&L) -> Value) ->
 }
 
 impl RegisterProfile for V30 {
+    inline_encoding!();
+
     const RETAIN_INSTRUCTIONS: bool = true;
 
     fn tracks(l: &L) -> bool {
@@ -191,6 +193,8 @@ impl RegisterProfile for V30 {
 // register expressions shared by those writes are delegated.
 #[cfg(feature = "v30mz")]
 impl RegisterProfile for v30mz::V30Mz {
+    inline_encoding!();
+
     const RETAIN_INSTRUCTIONS: bool = true;
 
     fn tracks(l: &L) -> bool {

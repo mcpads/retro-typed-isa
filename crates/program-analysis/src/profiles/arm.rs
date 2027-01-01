@@ -500,6 +500,8 @@ fn fold_thumb(
 macro_rules! arm_profile {
     ($cpu:ty, $fold:ident, $load:ident, $mask:ident) => {
         impl RegisterProfile for $cpu {
+            inline_encoding!();
+
             const RETAIN_INSTRUCTIONS: bool = true;
 
             fn tracks(l: &Location) -> bool {
