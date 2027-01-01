@@ -22,6 +22,16 @@ writes PC and SR to the eight-byte R15 frame and reads a longword handler
 pointer at `VBR + 4 * imm`. The vector read is a memory access. The pointer
 value remains an indirect control target.
 
+[RTE](https://www.renesas.com/en/document/mas/sh-1sh-2sh-dsp-software-manual#page=245)
+reads PC and SR from the incoming R15 and R15 + 4. For the **same**
+incoming R15 its `ExceptionReturnFrame` is disjoint from the
+[`ExceptionFrame` written by TRAPA](https://www.renesas.com/en/document/mas/sh-1sh-2sh-dsp-software-manual#page=278)
+at R15 − 8. Across instructions use `MemoryLocation::exception_frame_start`
+with each entry R15. [Returning from the trap](../../crates/sh2/tests/exception_frame_alias.rs)
+with R15 already decremented by eight reads the saved frame. This
+address calculation does not authorize exception handling in the
+ordinary [memory policy](../analysis/memory.md#superh-address-updates).
+
 **References and classification.** PC-relative loads and MOVA produce static
 references under the architecture's alignment rules. Direct branches and linked
 transfers produce code targets. Every 16-bit word has an exact assigned-or-reserved

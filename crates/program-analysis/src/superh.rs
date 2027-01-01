@@ -66,6 +66,7 @@ pub(crate) fn sh2(m: sh2::MemoryLocation) -> Option<Address<sh2::Location>> {
         Location::{Gbr, Register as Reg},
     };
     address!(m, Reg, Reg(sh2::Register::R0), Gbr,
+        ExceptionReturnFrame => return None,
         TrapVector(imm) => Base(sh2::Location::Vbr, 4 * i32::from(imm)))
 }
 

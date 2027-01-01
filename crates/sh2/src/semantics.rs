@@ -4,8 +4,9 @@
 mod effects;
 
 use typed_isa_core::{
-    AccessKind, AccessOccurrence, ControlAction, ControlBoundary, ControlTarget, DelaySlot,
-    DelaySlotExecution, LocationAccess, ReferenceKind, StaticReference, StorageRelation,
+    AccessKind, AccessOccurrence, ByteSelection, ControlAction, ControlBoundary, ControlTarget,
+    DelaySlot, DelaySlotExecution, LocationAccess, ReferenceKind, RelativeBytes, StaticReference,
+    StorageRelation,
 };
 
 use crate::{CodeLocation, Instruction, Register};
@@ -75,8 +76,10 @@ pub enum Addressing {
     PcRelative(u32),
     /// Longword handler pointer read at `VBR + 4 * imm` by TRAPA.
     TrapVector(u8),
-    /// Two-longword exception frame addressed through R15.
+    /// TRAPA writes two longwords starting at the incoming R15 minus eight.
     ExceptionFrame,
+    /// RTE reads two longwords starting at the incoming R15.
+    ExceptionReturnFrame,
 }
 
 /// Symbolic SH-2 memory storage.
@@ -86,6 +89,30 @@ pub struct MemoryLocation {
     pub addressing: Addressing,
     /// Access width in bytes.
     pub byte_len: u8,
+}
+
+impl MemoryLocation {
+    // SH-1/SH-2/SH-DSP §§6.1.51 and 6.1.69. Each frame holds PC
+    // followed by SR. Only the push decrements R15 before the transfer.
+    fn frame_bytes(self) -> Option<RelativeBytes> {
+        let displacement = match (self.addressing, self.byte_len) {
+            (Addressing::ExceptionFrame, 8) => -8,
+            (Addressing::ExceptionReturnFrame, 8) => 0,
+            _ => return None,
+        };
+        Some(RelativeBytes {
+            displacement,
+            width: self.byte_len,
+            selection: ByteSelection::Contiguous,
+        })
+    }
+
+    /// First byte of the saved PC for TRAPA or RTE, using that
+    /// instruction's incoming R15. This is wrapping address arithmetic.
+    /// It does not check alignment, mapping or permission.
+    pub fn exception_frame_start(self, entry_r15: u32) -> Option<u32> {
+        Some(entry_r15.wrapping_add_signed(i32::from(self.frame_bytes()?.displacement)))
+    }
 }
 
 /// Architectural SH-2 storage location.
@@ -554,7 +581,7 @@ fn add_instruction_accesses(
             read(
                 accesses,
                 Location::Memory(MemoryLocation {
-                    addressing: Addressing::ExceptionFrame,
+                    addressing: Addressing::ExceptionReturnFrame,
                     byte_len: 8,
                 }),
             );
@@ -961,6 +988,11 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
     match (left, right) {
         (Location::Sr, Location::SrField(_)) | (Location::SrField(_), Location::Sr) => Overlapping,
         (Location::Memory(left), Location::Memory(right)) => {
+            // Symbolic comparison assumes the same incoming R15. For
+            // successive instructions, resolve each at its own entry.
+            if let (Some(a), Some(b)) = (left.frame_bytes(), right.frame_bytes()) {
+                return a.relation(b, None);
+            }
             match (left.addressing, right.addressing) {
                 (Addressing::PcRelative(left_address), Addressing::PcRelative(right_address)) => {
                     if ranges_overlap(left_address, left.byte_len, right_address, right.byte_len) {

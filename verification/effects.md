@@ -93,6 +93,14 @@ exercise every signed branch byte at both halfword alignments across
 wraparound, with literal fields zero and 255. [Kani](../crates/sh2/src/semantics/effects.rs)
 quantifies over aligned destinations and all literal fields.
 
+For [SH-2 TRAPA and RTE](../crates/sh2/tests/exception_frame_alias.rs),
+decode both words and check which frame each accesses. The
+[frame proof](../crates/sh2/src/semantics/effects.rs) lays out SR and PC
+as two longwords in wider arithmetic. It checks every pair of byte
+offsets at a shared entry R15, including address wrap, and checks that
+using the decremented R15 on return recovers the saved PC address.
+This does not establish that an intervening handler preserves R15.
+
 ## Stack and frame operations
 
 [StackEffects](lean/Proofs/StackEffects.lean) and the

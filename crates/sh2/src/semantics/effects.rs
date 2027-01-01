@@ -2,6 +2,37 @@
 //! slot is two bytes past the next instruction to execute.
 use super::*;
 
+// §§6.1.51 and 6.1.69. Lay out two separate longword transfers and
+// compare every pair of byte positions, including across address zero.
+#[kani::proof]
+#[kani::unwind(3)]
+fn exception_frame() {
+    let sp: u32 = kani::any();
+    let i = kani::any::<u32>() & 7;
+    let j = kani::any::<u32>() & 7;
+    let push = MemoryLocation {
+        addressing: Addressing::ExceptionFrame,
+        byte_len: 8,
+    };
+    let pop = MemoryLocation {
+        addressing: Addressing::ExceptionReturnFrame,
+        byte_len: 8,
+    };
+    let sr = u64::from(sp) + (1u64 << 32) - 4;
+    let pc = sr - 4;
+    let a = push.exception_frame_start(sp).unwrap();
+    let b = pop.exception_frame_start(sp).unwrap();
+    assert_eq!(a, pc as u32);
+    assert_eq!(a.wrapping_add(4), sr as u32);
+    assert_eq!(b, sp);
+    assert_ne!(a.wrapping_add(i), b.wrapping_add(j));
+    assert_eq!(pop.exception_frame_start(pc as u32), Some(a));
+    assert_eq!(
+        storage_relation(&Location::Memory(push), &Location::Memory(pop)),
+        StorageRelation::Disjoint
+    );
+}
+
 #[kani::proof]
 fn literal_pc() {
     let disp = kani::any::<u8>();

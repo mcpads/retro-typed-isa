@@ -441,7 +441,7 @@ impl Machine for h::Sh2 {
             PreDecrement(r) | PostIncrement(r) | Displacement { base: r, .. } if alias(r) => Alias,
             IndexedR0(r) if alias(r) || alias(R::R0) => Alias,
             GbrIndexedR0 if alias(R::R0) => Alias,
-            ExceptionFrame => Alias,
+            ExceptionFrame | ExceptionReturnFrame => Alias,
             _ => Other,
         })
     }
