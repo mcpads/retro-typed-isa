@@ -18,6 +18,7 @@ def main : IO Unit := do
   storeProfiles
   frameWords
   callArguments
+  callRegions
   immediateMoves
   leafAccess
   m68kDispatch

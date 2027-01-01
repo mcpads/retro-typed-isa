@@ -220,13 +220,14 @@ fn grant<L>(
 }
 
 impl<L: Copy + Eq, A: Fn(Store<'_, L>) -> Permit> Policy<'_, L, A> {
-    pub(super) fn admit(
+    pub(super) fn admit<S: Machine<Location = L>>(
         &self,
         store: Store<'_, L>,
         span: Option<ByteSpan>,
         full: bool,
         source: Option<Origin<L>>,
     ) -> Result<Option<WordStore<L>>, Violation<L>> {
+        let entry = store.entry;
         let pc = store.pc;
         let location = *store.location;
         let fact = grant(
@@ -247,6 +248,12 @@ impl<L: Copy + Eq, A: Fn(Store<'_, L>) -> Permit> Policy<'_, L, A> {
         {
             return Err(Violation::Store(location));
         }
+        self.stores.borrow_mut().record(
+            entry,
+            pc,
+            S::store_bytes(&location, span),
+            fact.map(|s| s.address),
+        );
         Ok(fact)
     }
 }

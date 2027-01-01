@@ -2,6 +2,7 @@
 mod call_aliases;
 mod call_arguments;
 mod call_limits;
+mod call_regions;
 mod call_storage;
 mod counted;
 mod cursor;
@@ -41,6 +42,7 @@ fn main() {
     store_profiles::compare(&mut rows);
     frame_words::compare(&mut rows);
     call_arguments::compare(&mut rows);
+    call_regions::compare(&mut rows);
     immediate_moves::compare(&mut rows);
     leaf_access::compare(&mut rows);
     m68k_dispatch::compare(&mut rows);

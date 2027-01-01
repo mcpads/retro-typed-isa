@@ -20,7 +20,7 @@ pub struct CallbackCall {
 #[derive(Debug)]
 pub struct Proof {
     dependencies: Dependencies<u32>,
-    literals: BTreeMap<u32, [u8; 4]>,
+    pub(super) literals: BTreeMap<u32, [u8; 4]>,
     callbacks: BTreeMap<u32, Vec<CallbackCall>>,
     pub(super) layout: super::storage::Layout,
     pub(super) tracked: Option<super::word_writes::Inventory>,

@@ -198,7 +198,60 @@ fn revisited_store_bytes() {
     }
 }
 
+// Sorted, non-overlapping, inclusive code intervals.
+fn conflicting_instruction(code: &[(ByteSpan, StackTarget)], first: u32, last: u32) -> Option<u32> {
+    let i = code.partition_point(|(span, _)| span.last() < first);
+    let start = code.get(i)?.0.first();
+    (start <= last).then_some(start)
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(6)]
+fn store_against_instructions() {
+    // Independently enumerate each affected instruction byte.
+    let pcs: [u32; 3] = kani::any();
+    let width = if kani::any() { 2 } else { 4 };
+    kani::assume(pcs[0] < pcs[1] && pcs[1] < pcs[2]);
+    let code = pcs.map(|pc| {
+        kani::assume(pc % width == 0);
+        (
+            ByteSpan::new(pc, width).unwrap(),
+            StackTarget::Instruction(pc),
+        )
+    });
+    let first: u32 = kani::any();
+    let last: u32 = kani::any();
+    kani::assume(first <= last);
+    let count = kani::any::<usize>();
+    kani::assume(count <= pcs.len());
+    let expected = pcs[..count]
+        .iter()
+        .copied()
+        .find(|pc| (0..width).any(|i| (first..=last).contains(&(pc + i))));
+    assert_eq!(
+        conflicting_instruction(&code[..count], first, last),
+        expected
+    );
+}
+
 impl Proof {
+    // For reuse, reject even a granted store if its known CPU span
+    // intersects code. Unknown pointers and mirrors still require the
+    // consumer's disjointness proof. Layout starts with the instruction
+    // intervals in increasing address order, followed by data.
+    pub(super) fn check_code_stores<F, L>(&self) -> Result<(), super::Error<F, L>> {
+        let fixed = &self.layout.fixed;
+        let code =
+            &fixed[..fixed.partition_point(|(_, t)| matches!(t, StackTarget::Instruction(_)))];
+        for (first, last) in self.layout.stores.0.iter().filter_map(|store| store.range) {
+            if let Some(pc) = conflicting_instruction(code, first, last) {
+                return Err(super::Error::Inventory(pc));
+            }
+        }
+        Ok(())
+    }
+
     /// Check a closed root, including all concrete callees, against the
     /// complete fixed inventory, reserved stack and additional protection.
     /// Distinct ordinary stores may overlap each other or themselves.

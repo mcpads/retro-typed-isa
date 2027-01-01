@@ -1,7 +1,9 @@
-//! Register operands on the paths from an entry through verified callees
-//! to an ordinary continuation. The enclosing routine need not be a leaf.
+//! Register operands and post-slot arguments within a checked caller.
 
-use super::{Error, Function, Machine, Proof, Store, ordinary, verify_observed};
+use super::{
+    Error, Function, Inputs, Machine, Proof, RegionExit, Store, VerifiedCallees, ordinary,
+    verify_scope,
+};
 use crate::RegisterValues;
 #[cfg(feature = "psx-r3000a-core")]
 use psx_r3000a as psx;
@@ -29,9 +31,17 @@ pub struct RegionProof<L> {
     /// The region is the root. Its entry is never a callable target.
     pub graph: Proof,
     operands: BTreeMap<u32, RegisterValues<L>>,
+    inputs: BTreeMap<u32, Inputs<L>>,
 }
 
 impl<L> RegionProof<L> {
+    /// Register and stack arguments at a caller's linked instruction,
+    /// after its slot and before the callee may change them. Includes
+    /// the final call, if any. A site inside a callee returns [None].
+    pub fn inputs(&self, site: u32) -> Option<&Inputs<L>> {
+        self.inputs.get(&site)
+    }
+
     /// Register operands immediately before a region instruction, joined
     /// over all arrivals. Unread or untracked locations return unknown
     /// from [RegisterValues::get]. A PC outside the region returns `None`.
@@ -40,7 +50,7 @@ impl<L> RegionProof<L> {
     }
 }
 
-type Checked<F, L> = Result<RegionProof<L>, Error<F, L>>;
+pub(super) type Checked<F, L> = Result<RegionProof<L>, Error<F, L>>;
 
 /// Apply the [super::verify_allegrex] scalar convention to a caller
 /// region with a declared fallthrough and a closed set of callees.
@@ -115,33 +125,49 @@ fn verify<S: Machine>(
     alignment: u32,
     literals: &[(u32, [u8; 4])],
     allow: impl Fn(Store<'_, S::Location>) -> bool,
-) -> Checked<S::SemanticError, S::Location>
-where
-    S::Instruction: Clone,
-{
-    if let Some(f) = callees
-        .iter()
-        .find(|f| f.code.is_none() || !f.exit_jumps.is_empty() || !f.callbacks.is_empty())
-    {
+) -> Checked<S::SemanticError, S::Location> {
+    let mut root = Function::new(region.entry, region.code, Default::default());
+    root.region_exit = Some(RegionExit::Fallthrough(region.continuation));
+    check::<S>(root, callees, None, alignment, literals, allow)
+}
+
+pub(super) fn closed<I, L, F>(functions: &[Function<'_, I, L>]) -> Result<(), Error<F, L>> {
+    if let Some(f) = functions.iter().find(|f| {
+        f.code.is_none()
+            || !f.exit_jumps.is_empty()
+            || !f.callbacks.is_empty()
+            || !f.captures.is_empty()
+    }) {
         return Err(Error::Contract(f.entry));
     }
+    Ok(())
+}
+
+pub(super) fn check<S: Machine>(
+    root: Function<'_, S::Instruction, S::Location>,
+    callees: &[Function<'_, S::Instruction, S::Location>],
+    imported: Option<&VerifiedCallees<'_, S>>,
+    alignment: u32,
+    literals: &[(u32, [u8; 4])],
+    allow: impl Fn(Store<'_, S::Location>) -> bool,
+) -> Checked<S::SemanticError, S::Location> {
+    let entry = root.entry;
     let mut functions = Vec::with_capacity(1 + callees.len());
-    let mut root = Function::new(region.entry, region.code, Default::default());
-    root.continuation = Some(region.continuation);
     functions.push(root);
     functions.extend_from_slice(callees);
-
+    closed(&functions)?;
     let operands = RefCell::new(BTreeMap::new());
-    let checked = verify_observed::<S>(
+    let mut checked = verify_scope::<S>(
         &functions,
         alignment,
         literals,
         None,
         |s| ordinary(allow(s)),
-        |entry, _, step, values| {
-            if entry == region.entry {
-                // The worklist revisits a node with its joined state. Keep
-                // only actual operands, whose readiness was checked here.
+        imported,
+        |owner, _, step, values| {
+            if entry == owner {
+                // Only the checked reads are known to be ready here.
+                // The last visit includes all previous arrivals.
                 let mut reads = values.clone();
                 reads.0.retain(|(l, _)| step.semantics.may_read::<S>(l));
                 operands
@@ -150,8 +176,25 @@ where
             }
         },
     )?;
+    let inputs = checked
+        .graph
+        .calls(entry)
+        .expect("region root")
+        .iter()
+        .map(|call| {
+            (
+                call.site,
+                checked
+                    .observations
+                    .inputs
+                    .remove(&call.site)
+                    .expect("checked call"),
+            )
+        })
+        .collect();
     Ok(RegionProof {
         graph: checked.graph,
         operands: operands.into_inner(),
+        inputs,
     })
 }

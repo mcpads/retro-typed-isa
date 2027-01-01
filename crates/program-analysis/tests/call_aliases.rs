@@ -72,6 +72,88 @@ fn leaf(op: u32, permit: Permit) -> Proof {
 }
 
 #[test]
+fn a_reused_return_slot_store_must_be_safe_for_each_caller_and_its_pool() {
+    use program_analysis::ReadyError;
+    use program_analysis::calls::{Error, RegionExit, VerifiedCallees, Violation};
+    use typed_isa_core::PathError;
+    let leaf = code(ROOT, [JR, SW]);
+    let f = Function::new(ROOT, &leaf, Contract::default());
+    let verified = VerifiedCallees::<psx_r3000a::PsxR3000A>::verify(&[f], 8, &[], |s| {
+        s.entry == ROOT && s.pc == ROOT + 4
+    })
+    .unwrap();
+    let caller = code(0x80, [0x0c00_0040, 0]); // JAL 0x100, NOP
+    let check = |grant: bool, pool: &[(u32, [u8; 4])]| {
+        verified.verify_region(
+            Function::new(0x80, &caller, Contract::default()),
+            RegionExit::Call {
+                site: 0x80,
+                resume: 0x88,
+            },
+            pool,
+            |s| grant && s.entry == ROOT && s.pc == ROOT + 4,
+        )
+    };
+    // Denying the old store and protecting its destination via
+    // a new literal both require another decision at the original site.
+    for res in [check(false, &[]), check(true, &[(0x1700, [0; 4])])] {
+        assert!(matches!(
+            res,
+            Err(Error::Path {
+                entry: ROOT,
+                source: PathError::Rejected(1, ReadyError::Policy(Violation::Store(_)))
+            })
+        ));
+    }
+    // At a different placement that same store targets the caller
+    // slot directly. No physical map is needed for this contradiction.
+    let intersecting = code(0x16fc, [0x0c00_0040, 0]);
+    let conflict = verified.verify_region(
+        Function::new(0x16fc, &intersecting, Contract::default()),
+        RegionExit::Call {
+            site: 0x16fc,
+            resume: 0x1704,
+        },
+        &[],
+        |_| true,
+    );
+    assert!(
+        matches!(conflict, Err(Error::Inventory(0x1700))),
+        "{conflict:?}"
+    );
+    let proof = check(true, &[(0x600, [0; 4])]).unwrap();
+    let verify = |offset| {
+        proof
+            .graph
+            .verify_store_aliases(0x80, 0, place(&mirror(offset)))
+    };
+    assert_eq!(
+        verify(0x1700).unwrap().stores,
+        [StoreSpan {
+            entry: ROOT,
+            site: 0x104,
+            bytes: bytes(0x1700, 4),
+            word: None,
+        }]
+    );
+    for (offset, other, target) in [
+        (0x84, 0x84, Target::Instruction(0x84)),
+        (0x5fd, 0x600, Target::Literal(0x600)),
+    ] {
+        assert_eq!(
+            verify(offset),
+            Err(E::Alias {
+                entry: ROOT,
+                site: 0x104,
+                address: 0x1700 + other - offset,
+                other,
+                target,
+            })
+        );
+    }
+}
+
+#[test]
 fn every_byte_of_code_pool_and_words_uses_physical_identity() {
     let proof = leaf(SW, Permit::Disjoint);
     proof.verify_words_untouched(ROOT, &[WORD]).unwrap();

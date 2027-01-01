@@ -23,6 +23,7 @@ pub use allegrex::{verify_allegrex, verify_allegrex_with_words};
 mod architecture;
 #[cfg(any(feature = "psx-r3000a", feature = "sh2", feature = "sh4"))]
 pub(crate) mod arms;
+mod callees;
 mod comparison;
 mod contract;
 mod cursor;
@@ -54,8 +55,10 @@ pub mod word_writes;
 mod words;
 
 pub use arguments::StackWord;
+pub use callees::{CallProfile, InstalledRegionError, VerifiedCallees};
 pub use contract::Contract;
 pub use dependencies::StackUsage;
+pub use typed_isa_core::RegionExit;
 /// A word-profile call with u32 site and target, including unannotated
 /// struct literals. Depth counts bytes live after the slot.
 pub type Call = dependencies::Call<u32>;
@@ -100,7 +103,7 @@ pub struct Function<'a, I, L> {
     entry: u32,
     code: Option<&'a [(u32, I)]>,
     // Only the region checker can supply a root with no subroutine return.
-    continuation: Option<u32>,
+    region_exit: Option<RegionExit<u32>>,
     contract: Contract<'a, L>,
     scratch: u32,
     indirect: &'a [(u32, u32)],
@@ -181,7 +184,7 @@ impl<'a, I, L> Function<'a, I, L> {
         Self {
             entry,
             code: None,
-            continuation: None,
+            region_exit: None,
             contract,
             scratch: 0,
             indirect: &[],
@@ -532,11 +535,41 @@ fn verify_observed<S: Machine>(
         &RegisterValues<S::Location>,
     ),
 ) -> Verified<S::SemanticError, S::Location> {
-    let inventory =
-        inventory::Inventory::<S, _>::new(functions, alignment, literals, words, allow)?;
+    verify_scope::<S>(functions, alignment, literals, words, allow, None, observe)
+}
+
+fn verify_scope<S: Machine>(
+    functions: &[Function<'_, S::Instruction, S::Location>],
+    alignment: u32,
+    literals: &[(u32, [u8; 4])],
+    words: Option<&[u32]>,
+    allow: impl Fn(Store<'_, S::Location>) -> Permit,
+    imported: Option<&VerifiedCallees<'_, S>>,
+    observe: impl Fn(
+        u32,
+        &[(u32, S::Instruction)],
+        &typed_isa_core::PathStep<'_, S>,
+        &RegisterValues<S::Location>,
+    ),
+) -> Verified<S::SemanticError, S::Location> {
+    // Only the immutable definitions held by a closed proof can skip
+    // the body walk. Every fresh declaration is checked, even at a
+    // known address. Inventory validation covers the combined program.
+    let mut combined;
+    let all = if let Some(prior) = imported {
+        combined = functions.to_vec();
+        combined.extend_from_slice(prior.definitions());
+        &combined[..]
+    } else {
+        functions
+    };
+    let inventory = inventory::Inventory::<S, _>::new(all, alignment, literals, words, allow)?;
     let policy = &inventory.policy;
     let registers = &inventory.registers;
     let mut graph = graph::Graph::default();
+    if let Some(prior) = imported {
+        prior.include(&inventory, &mut graph)?;
+    }
     for f in functions {
         let entry = f.entry;
         let Some(body) = inventory.body(f)? else {
@@ -549,19 +582,29 @@ fn verify_observed<S: Machine>(
         // decision. Revisited slots record the same edge and depth.
         let usage = RefCell::new(graph::Local::default());
         #[cfg(feature = "field-routines")]
-        let routes = RefCell::new(routes::checks::<S>(f)?);
+        let field_routes = RefCell::new(routes::checks::<S>(f)?);
         let refine = |src: usize, dst: usize, frame: &mut Frame<S::Location>| {
             frame.refine(code[src].0, code[dst].0);
         };
-        let edges = match f.continuation {
-            Some(next) => paths::Edges::Fallthrough(S::point(next)),
-            None => paths::Edges::Routine(PathRoutes {
-                local_jumps: &body.local_jumps,
-                policy: typed_isa_core::PathPolicy {
-                    indirect: &body.indirect,
-                    refine: Some(&refine),
+        let routes = PathRoutes {
+            local_jumps: &body.local_jumps,
+            policy: typed_isa_core::PathPolicy {
+                indirect: &body.indirect,
+                // Keep the direct-only convenience region's original
+                // branch policy. Explicit callers can refine as functions do.
+                refine: if f.region_exit.is_none() || imported.is_some() {
+                    Some(&refine)
+                } else {
+                    None
                 },
+            },
+        };
+        let edges = match f.region_exit {
+            Some(exit) => paths::Edges::Region(typed_isa_core::RegionPaths {
+                exit: exit.map(S::point),
+                routes,
             }),
+            None => paths::Edges::Routine(routes),
         };
         paths::verify_pending::<S, _, _>(
             code,
@@ -573,14 +616,23 @@ fn verify_observed<S: Machine>(
             |step, frame| {
                 observe(entry, code, &step, &frame.values);
                 #[cfg(feature = "field-routines")]
-                for route in routes.borrow_mut().iter_mut() {
+                for route in field_routes.borrow_mut().iter_mut() {
                     route.observe::<S>(code, &step, frame);
                 }
                 let action = frame.step::<S>(&step, &body, policy, &usage)?;
                 usage.borrow_mut().observe(frame.depth());
-                if f.continuation.is_some() && step.successors.is_empty() {
-                    // The path checker accepts only ordinary fallthrough here.
-                    frame.check_exit(&f.contract)?;
+                if let Some(exit) = f.region_exit
+                    && step.successors.is_empty()
+                {
+                    // The graph separately binds the exact owner and
+                    // continuation. Never waive the final call's checks.
+                    match (exit, action) {
+                        (RegionExit::Fallthrough(_), typed_isa_core::PathAction::Continue) => {
+                            frame.check_exit(&f.contract)?;
+                        }
+                        (RegionExit::Call { .. }, typed_isa_core::PathAction::ResumeCall) => {}
+                        _ => return Err(Violation::Transfer),
+                    }
                     return Ok(typed_isa_core::PathAction::Exit);
                 }
                 Ok(action)
@@ -588,28 +640,28 @@ fn verify_observed<S: Machine>(
         )
         .map_err(|source| Error::Path { entry, source })?;
         #[cfg(feature = "field-routines")]
-        for route in routes.into_inner() {
+        for route in field_routes.into_inner() {
             route.verify(entry)?;
         }
         graph.add(entry, usage.into_inner());
     }
     let policy = inventory.policy;
-    let layout = storage::Layout::new(functions, &inventory.sites, S::WIDTH, &policy);
-    let installed = installation::Inventory::capture::<S>(functions.iter().filter_map(|f| f.code));
+    let layout = storage::Layout::new(all, &inventory.sites, S::WIDTH, &policy);
+    let installed = installation::Inventory::capture::<S>(all.iter().filter_map(|f| f.code));
     let mut graph = graph.finish(layout, installed, policy.literals)?;
-    let observations = if let Some(log) = policy.observations {
-        let log = log.into_inner();
-        // Keep the scope, validated site owners and stores together even
-        // when the public graph is moved out of the word proof.
+    let observations = policy
+        .observations
+        .map(RefCell::into_inner)
+        .unwrap_or_default();
+    if words.is_some() {
+        // A region also records call inputs, but it carries no tracked
+        // word permissions or claims about tracked stores.
         graph.tracked = Some(word_writes::Inventory::new(
             policy.words,
             &inventory.sites,
-            &log,
+            &observations,
         ));
-        log
-    } else {
-        Observations::default()
-    };
+    }
     Ok(WordProof {
         graph,
         observations,

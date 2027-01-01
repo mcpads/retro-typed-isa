@@ -318,13 +318,7 @@ impl<L: Copy + Eq> Frame<L> {
                             before: &self.values,
                         };
                         let source = operand.and_then(|r| self.memory.origin(&self.values, r));
-                        let fact = policy.admit(store, span, operand.is_some(), source)?;
-                        policy.stores.borrow_mut().record(
-                            function.entry,
-                            step.point.code_location(),
-                            S::store_bytes(&access.location, span),
-                            fact.map(|s| s.address),
-                        );
+                        let fact = policy.admit::<S>(store, span, operand.is_some(), source)?;
                         if let Some(fact) = fact {
                             memory.store(fact.address, fact.source);
                         }

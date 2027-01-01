@@ -14,7 +14,7 @@ type Failure<S> = Error<<S as StaticSemantics>::SemanticError, <S as StaticSeman
 
 pub(super) struct Site {
     pub(super) entry: u32,
-    index: usize,
+    pub(super) index: usize,
 }
 
 pub(super) type Sites = BTreeMap<u32, Site>;
@@ -87,7 +87,7 @@ impl<'a, S: Machine, A> Inventory<'a, S, A> {
             }
         }
         for f in functions {
-            if !f.exit_jumps.is_empty() || f.continuation.is_some() {
+            if !f.exit_jumps.is_empty() || f.region_exit.is_some() {
                 detours.insert(f.entry);
             }
             let summary = Summary {
@@ -158,7 +158,10 @@ impl<'a, S: Machine, A> Inventory<'a, S, A> {
                 return Err(Error::Inventory(at));
             }
         }
-        for next in functions.iter().filter_map(|f| f.continuation) {
+        for next in functions
+            .iter()
+            .filter_map(|f| f.region_exit.map(|end| *end.continuation()))
+        {
             if sites.contains_key(&next)
                 || entries.contains_key(&next)
                 || pool.contains_key(&(next & !3))
@@ -172,7 +175,8 @@ impl<'a, S: Machine, A> Inventory<'a, S, A> {
             literals: pool,
             words: tracked,
             stores: RefCell::default(),
-            observations: words.map(|_| RefCell::default()),
+            observations: (words.is_some() || functions.iter().any(|f| f.region_exit.is_some()))
+                .then(RefCell::default),
             alignment,
             allow,
         };

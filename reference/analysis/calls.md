@@ -166,6 +166,9 @@ independent callee assumptions see [private stack frames](frames.md).
 
 ## Register operands across calls in a region
 
+For register-indirect calls, reusable definitions or a region ending
+at a call, see [values across checked calls](call-regions.md).
+
 The policies for PSX R3000A, Allegrex, SH-2 and the four SH-4 PR/SZ
 profiles can check a region and all of its callees in one proof. This
 lets a consumer check a prefix of an interrupt routine without giving
@@ -176,7 +179,9 @@ as a callee. All callees must have definitions. Their existing call,
 stack, store, literal, preservation and return obligations still apply.
 The continuation is separate from the supplied bodies and literals.
 
-The proof reports the region's register operands by instruction address.
+The proof reports register operands by instruction address. Use
+`RegionProof::inputs(site)` for register and stack inputs to calls
+in the caller. Use the address of the linked instruction.
 A register read sees the joined value before the instruction. Unread
 locations have no value in that observation. This excludes unavailable
 pending results on PSX. A call samples the target at the owner, applies

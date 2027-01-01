@@ -121,6 +121,10 @@ name = "checked_call_region"
 required-features = ["sh4-core"]
 
 [[example]]
+name = "checked_region_inputs"
+required-features = ["sh2-core"]
+
+[[example]]
 name = "checked_calls"
 required-features = ["psx-r3000a-core"]
 
@@ -419,6 +423,14 @@ required-features = ["psx-r3000a-core"]
 [[test]]
 name = "call_regions"
 required-features = ["psx-r3000a-core", "sh2-core", "sh4-core"]
+
+[[test]]
+name = "verified_callees"
+required-features = ["sh2-core"]
+
+[[test]]
+name = "verified_mips_calls"
+required-features = ["psx-r3000a-core", "allegrex-core"]
 
 [[test]]
 name = "comparison_edges"

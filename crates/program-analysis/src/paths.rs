@@ -105,7 +105,7 @@ pub(crate) enum Edges<'a, P, T> {
         feature = "sh2-core",
         feature = "sh4-core"
     ))]
-    Fallthrough(P),
+    Region(typed_isa_core::RegionPaths<'a, P, T>),
 }
 
 // Without an explicit register domain, require exact agreement. With a
@@ -171,46 +171,50 @@ where
         }
         Ok(action)
     };
-    match edges {
+    let (routes, exit) = match edges {
         #[cfg(any(
             feature = "allegrex-core",
             feature = "psx-r3000a-core",
             feature = "sh2-core",
             feature = "sh4-core"
         ))]
-        Edges::Fallthrough(next) => FlowGraph::<S>::verify_fallthrough_paths(
+        Edges::Region(region) => (region.routes, Some(region.exit)),
+        Edges::Routine(routes) => (routes, None),
+    };
+    let PathRoutes {
+        policy,
+        local_jumps,
+    } = routes;
+    let refine = |src, dst, state: &mut State<T>| {
+        if let Some(update) = policy.refine {
+            update(src, dst, &mut state.0);
+        }
+    };
+    let routes = PathRoutes {
+        local_jumps,
+        policy: PathPolicy {
+            indirect: policy.indirect,
+            refine: policy.refine.map(|_| &refine as _),
+        },
+    };
+    match exit {
+        Some(exit) => FlowGraph::<S>::verify_region_paths(
             code,
             entry,
             S::slot,
             start,
             merge,
-            next,
+            typed_isa_core::RegionPaths { exit, routes },
             check,
         ),
-        Edges::Routine(PathRoutes {
-            policy,
-            local_jumps,
-        }) => {
-            let refine = |src, dst, state: &mut State<T>| {
-                if let Some(update) = policy.refine {
-                    update(src, dst, &mut state.0);
-                }
-            };
-            FlowGraph::<S>::verify_paths_with_routes(
-                code,
-                entry,
-                S::slot,
-                start,
-                merge,
-                PathRoutes {
-                    local_jumps,
-                    policy: PathPolicy {
-                        indirect: policy.indirect,
-                        refine: policy.refine.map(|_| &refine as _),
-                    },
-                },
-                check,
-            )
-        }
+        None => FlowGraph::<S>::verify_paths_with_routes(
+            code,
+            entry,
+            S::slot,
+            start,
+            merge,
+            routes,
+            check,
+        ),
     }
 }

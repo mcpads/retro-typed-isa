@@ -3,6 +3,60 @@
 use program_analysis::{RegisterValue::*, calls::*};
 
 #[test]
+fn local_routes_and_a_terminal_jsr_share_the_checked_sh4_profile() {
+    use sh4::{GeneralRegisterLocation::Primary, Location::General, Register, Sh4Profile};
+    fn check<
+        S: CallProfile<
+                Instruction = sh4::Instruction,
+                Location = sh4::Location,
+                SemanticError = sh4::SemanticError,
+            > + Sh4Profile,
+    >() {
+        let code = |pc, words: &[u16]| {
+            words
+                .iter()
+                .enumerate()
+                .map(|(i, &word)| (pc + 2 * i as u32, sh4::decode_word(word, S::FPSCR).unwrap()))
+                .collect::<Vec<_>>()
+        };
+        let leaf = code(64, &[0x000b, 0x0009]);
+        let verified = VerifiedCallees::<S>::verify(
+            &[Function::new(64, &leaf, Contract::default())],
+            4,
+            &[],
+            |_| false,
+        )
+        .unwrap();
+        // Jump via R0, reuse it in the slot for the callee, then
+        // overwrite it again in the call slot.
+        let mut caller = code(0, &[0xe010, 0x402b, 0xe040]);
+        caller.extend(code(16, &[0x400b, 0xe00c]));
+        let run = |jump| {
+            verified.verify_region(
+                Function::new(0, &caller, Contract::default())
+                    .with_local_jumps(&[(2, jump)])
+                    .with_indirect_calls(&[(16, 64)]),
+                RegionExit::Call {
+                    site: 16,
+                    resume: 20,
+                },
+                &[],
+                |_| false,
+            )
+        };
+        let proof = run(16).unwrap();
+        let r0 = General(Primary(Register::R0));
+        assert_eq!(proof.operands(16).unwrap().get(&r0), Constant(64));
+        assert_eq!(proof.inputs(16).unwrap().registers().get(&r0), Constant(12));
+        assert!(run(18).is_err());
+    }
+    check::<sh4::Sh4Pr0Sz0>();
+    check::<sh4::Sh4Pr0Sz1>();
+    check::<sh4::Sh4Pr1Sz0>();
+    check::<sh4::Sh4Pr1Sz1>();
+}
+
+#[test]
 fn an_aligned_fmov_does_not_prove_a_region_under_reserved_fpscr() {
     use sh4::{Sh4Pr0Sz1, Sh4Pr1Sz1, Sh4Profile};
 

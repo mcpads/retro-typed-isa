@@ -123,6 +123,19 @@ For your own path invariant,
 [`FlowGraph::verify_fallthrough_paths`](../reference/analysis/paths.md#a-region-with-an-ordinary-continuation)
 checks the exit and joins. You supply the call summaries and slot policy.
 
+### Recover an argument at a later call
+
+Use [verified callees](../reference/analysis/call-regions.md) to reuse
+the same checked bodies across caller fragments. The
+[SH-2 example](../crates/program-analysis/examples/checked_region_inputs.rs)
+follows two indirect calls to the same target. The first callee must
+preserve R9. At the second call the register holds 1, but the copy
+already pushed onto the stack still holds 48.
+
+```sh
+cargo run --locked -p program-analysis --no-default-features --features sh2-core --example checked_region_inputs
+```
+
 ### Check an SM83 restart frame
 
 For an [SM83 call frame](../reference/analysis/sm83.md#sm83-call-frames), name the saved
