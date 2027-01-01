@@ -220,9 +220,12 @@ impl Proof {
     ) -> Result<CheckedStores, AliasError> {
         let scope = self.reachable(root).ok_or(AliasError::UnknownRoot(root))?;
         let entries = self.closed_entries(scope).map_err(AliasError::Open)?;
-        let stack = self.verify_stack_storage(root, limit, &[], placement)?;
+        let report = self
+            .verify_stack_limit(root, limit, &[])
+            .map_err(PlacementError::from)?;
+        let (stack, index) = self.place_stack(report, placement)?;
         let stores = self.layout.stores.within(&entries)?;
-        placement.check_stores(&self.layout.fixed, &stack, &stores)?;
+        index.check_stores(&stores)?;
         Ok(CheckedStores { stack, stores })
     }
 

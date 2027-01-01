@@ -14,7 +14,7 @@ use super::{
 };
 use crate::{
     ByteSpan,
-    memory::{StorageError, StorageWindow},
+    memory::{StorageError, StorageWindow, image::storage::stack::StackIndex},
 };
 use std::collections::BTreeMap;
 
@@ -196,7 +196,7 @@ impl LimitCertificate {
         placement: StackPlacement<'_>,
     ) -> Result<PlacedStack, PlacementError> {
         let report = self.check(proof, root, limit, budgets)?;
-        proof.place_stack(report, placement)
+        proof.place_stack(report, placement).map(|(stack, _)| stack)
     }
 }
 
@@ -217,14 +217,14 @@ impl Proof {
         placement: StackPlacement<'_>,
     ) -> Result<PlacedStack, PlacementError> {
         let report = self.verify_stack_limit(root, limit, budgets)?;
-        self.place_stack(report, placement)
+        self.place_stack(report, placement).map(|(stack, _)| stack)
     }
 
-    fn place_stack(
+    pub(super) fn place_stack(
         &self,
         report: StackReport,
         placement: StackPlacement<'_>,
-    ) -> Result<PlacedStack, PlacementError> {
+    ) -> Result<(PlacedStack, StackIndex<StackTarget>), PlacementError> {
         let alignment = self.layout.alignment;
         if !placement.sp.is_multiple_of(alignment) {
             return Err(PlacementError::Alignment {
@@ -244,13 +244,16 @@ impl Proof {
             .into_iter()
             .chain(arguments)
             .chain(saves.iter().copied());
-        placement.check_storage(&self.layout.fixed, reserved)?;
-        Ok(PlacedStack {
-            report,
-            private,
-            arguments,
-            saves,
-        })
+        let index = placement.check_storage(&self.layout.fixed, reserved)?;
+        Ok((
+            PlacedStack {
+                report,
+                private,
+                arguments,
+                saves,
+            },
+            index,
+        ))
     }
 }
 

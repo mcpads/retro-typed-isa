@@ -1,6 +1,6 @@
 //! Frame and call contracts share the same physical separation rule.
 //! Use the same logical windows and physical pieces as image checks.
-use super::{ByteSpan, StorageError, StorageWindow, Windows};
+use super::{ByteSpan, Piece, StorageError, StorageWindow, Windows};
 
 #[derive(Clone, Copy)]
 enum Other<T> {
@@ -9,14 +9,31 @@ enum Other<T> {
     Protected(usize),
 }
 
+// Only a successful placement yields this index. Keep the checked map
+// and exact pieces together for later accesses under that placement.
+pub(crate) struct StackIndex<T> {
+    map: Windows,
+    fixed: Vec<(Piece, Other<T>)>,
+    protected: Vec<(Piece, Other<T>)>,
+}
+
+// Both start and end must be monotone. Fixed pieces are disjoint.
+// The protection index discards covered pieces to meet the same rule.
+fn overlap<T: Copy>(targets: &[(Piece, T)], piece: Piece) -> Option<(u32, u32, T)> {
+    let i = targets.partition_point(|(p, _)| p.end() < piece.start());
+    let &(other, target) = targets.get(i)?;
+    let (address, other) = piece.overlap(other)?;
+    Some((address, other, target))
+}
+
 fn check<T: Copy, E: From<StorageError>>(
     windows: &[StorageWindow],
     fixed: impl Iterator<Item = (ByteSpan, T)>,
     reserved: impl Iterator<Item = ByteSpan>,
     protected: &[ByteSpan],
     alias: impl Fn(u32, u32, Other<T>) -> E,
-) -> Result<(), E> {
-    use Other::{Fixed, Protected, Stack};
+) -> Result<StackIndex<T>, E> {
+    use Other::{Fixed, Stack};
     let map = Windows::new(windows)?;
     let mut places = Vec::with_capacity(fixed.size_hint().0);
     let fixed = fixed.map(|(span, owner)| (span, Fixed(owner)));
@@ -39,20 +56,51 @@ fn check<T: Copy, E: From<StorageError>>(
         }
     }
 
-    // Protected regions can overlap each other or fixed inventory. The
-    // stack pieces are now disjoint, so their ends are also sorted.
-    places.retain(|&(_, owner)| matches!(owner, Stack));
-    for (i, &span) in protected.iter().enumerate() {
-        for p in map.project(span).map_err(StorageError::Unmapped)? {
-            let j = places.partition_point(|(s, _)| s.end() < p.start());
-            if let Some((s, _)) = places.get(j)
-                && let Some((address, other)) = s.overlap(p)
-            {
-                return Err(alias(address, other, Protected(i)));
+    let mut index = StackIndex {
+        map,
+        fixed: places,
+        protected: Vec::new(),
+    };
+    index.protect(protected, alias)?;
+    Ok(index)
+}
+
+impl<T: Copy> StackIndex<T> {
+    // Other protected ranges may overlap fixed bytes and each other.
+    // Only the stack must already be disjoint from those ranges.
+    fn protect<E: From<StorageError>>(
+        &mut self,
+        protected: &[ByteSpan],
+        alias: impl Fn(u32, u32, Other<T>) -> E,
+    ) -> Result<(), E> {
+        if protected.is_empty() {
+            return Ok(());
+        }
+        let stack: Vec<_> = self
+            .fixed
+            .iter()
+            .copied()
+            .filter(|(_, owner)| matches!(owner, Other::Stack))
+            .collect();
+        for (i, &span) in protected.iter().enumerate() {
+            for p in self.map.project(span).map_err(StorageError::Unmapped)? {
+                if let Some((other, address, _)) = overlap(&stack, p) {
+                    return Err(alias(address, other, Other::Protected(i)));
+                }
+                self.protected.push((p, Other::Protected(i)));
             }
         }
+        self.protected.sort_by_key(|(p, _)| p.start());
+        let mut end = None;
+        self.protected.retain(|(p, _)| {
+            if end.is_some_and(|last| p.end() <= last) {
+                return false;
+            }
+            end = Some(p.end());
+            true
+        });
+        Ok(())
     }
-    Ok(())
 }
 
 #[cfg(any(
@@ -71,7 +119,7 @@ mod frames {
             windows: &[StorageWindow],
             code: &[ByteSpan],
             protected: &[ByteSpan],
-        ) -> Result<(), StackError> {
+        ) -> Result<StackIndex<usize>, StackError> {
             let instructions = code.iter().enumerate().map(|(i, &s)| (s, i));
             let reserved = self.private.into_iter().chain(self.incoming);
             check(
@@ -103,71 +151,22 @@ mod frames {
     feature = "sh4-core"
 ))]
 mod calls {
-    use super::super::Piece;
     use super::*;
     use crate::calls::{
         aliases::{AliasError, StoreSpan},
-        storage::{PlacedStack, PlacementError, StackPlacement, StackTarget},
+        storage::{PlacementError, StackPlacement, StackTarget},
     };
 
-    type Targets = Vec<(Piece, StackTarget)>;
-
-    fn overlap(targets: &Targets, piece: Piece) -> Option<(u32, u32, StackTarget)> {
-        let i = targets.partition_point(|(p, _)| p.end() < piece.start());
-        let &(other, target) = targets.get(i)?;
-        let (address, other) = piece.overlap(other)?;
-        Some((address, other, target))
+    fn target(owner: Other<StackTarget>) -> StackTarget {
+        match owner {
+            Other::Fixed(t) => t,
+            Other::Protected(i) => StackTarget::Protected(i),
+            Other::Stack => StackTarget::Stack,
+        }
     }
 
-    impl StackPlacement<'_> {
-        // The same placement has already passed check_storage, so fixed and
-        // reserved pieces are disjoint. Extra regions may cover either set
-        // and must also be checked for an authorized tracked-word store.
-        pub(crate) fn check_stores(
-            &self,
-            fixed: &[(ByteSpan, StackTarget)],
-            stack: &PlacedStack,
-            stores: &[StoreSpan],
-        ) -> Result<(), AliasError> {
-            if stores.is_empty() {
-                return Ok(());
-            }
-            let map = Windows::new(self.windows).map_err(PlacementError::from)?;
-            let reserved = stack
-                .private
-                .into_iter()
-                .chain(stack.arguments)
-                .chain(stack.saves.iter().copied());
-            let project = |bytes| {
-                map.project(bytes)
-                    .map_err(|a| PlacementError::Storage(StorageError::Unmapped(a)))
-            };
-            let mut targets = Targets::with_capacity(fixed.len());
-            for (bytes, target) in fixed
-                .iter()
-                .copied()
-                .chain(reserved.map(|b| (b, StackTarget::Stack)))
-            {
-                targets.extend(project(bytes)?.map(|p| (p, target)));
-            }
-            targets.sort_by_key(|(p, _)| p.start());
-
-            let mut extra = Targets::new();
-            for (i, &bytes) in self.protected.iter().enumerate() {
-                extra.extend(project(bytes)?.map(|p| (p, StackTarget::Protected(i))));
-            }
-            // Discard nested pieces only in the extra index. This preserves
-            // their union and makes ends monotone for the interval lookup.
-            extra.sort_by_key(|(p, _)| p.start());
-            let mut end = None;
-            extra.retain(|(p, _)| {
-                if end.is_some_and(|last| p.end() <= last) {
-                    return false;
-                }
-                end = Some(p.end());
-                true
-            });
-
+    impl StackIndex<StackTarget> {
+        pub(crate) fn check_stores(&self, stores: &[StoreSpan]) -> Result<(), AliasError> {
             for &StoreSpan {
                 entry,
                 site,
@@ -175,49 +174,50 @@ mod calls {
                 word,
             } in stores
             {
-                let parts = map.project(bytes).map_err(|address| AliasError::Unmapped {
-                    entry,
-                    site,
-                    address,
-                })?;
+                let parts = self
+                    .map
+                    .project(bytes)
+                    .map_err(|address| AliasError::Unmapped {
+                        entry,
+                        site,
+                        address,
+                    })?;
                 for piece in parts {
-                    let hit = overlap(&targets, piece)
+                    let hit = overlap(&self.fixed, piece)
                         .filter(|&(address, other, target)| {
-                            !matches!(target, StackTarget::Word(w)
+                            !matches!(target, Other::Fixed(StackTarget::Word(w))
                                 if word == Some(w) && Some(bytes) == ByteSpan::new(w, 4)
                                     && address == other)
                         })
-                        .or_else(|| overlap(&extra, piece));
-                    if let Some((address, other, target)) = hit {
+                        .or_else(|| overlap(&self.protected, piece));
+                    if let Some((address, other, owner)) = hit {
                         return Err(AliasError::Alias {
                             entry,
                             site,
                             address,
                             other,
-                            target,
+                            target: target(owner),
                         });
                     }
                 }
             }
             Ok(())
         }
+    }
 
+    impl StackPlacement<'_> {
         pub(crate) fn check_storage(
             &self,
             fixed: &[(ByteSpan, StackTarget)],
             reserved: impl Iterator<Item = ByteSpan>,
-        ) -> Result<(), PlacementError> {
+        ) -> Result<StackIndex<StackTarget>, PlacementError> {
             check(
                 self.windows,
                 fixed.iter().copied(),
                 reserved,
                 self.protected,
                 |address, other, conflict| {
-                    let target = match conflict {
-                        Other::Fixed(t) => t,
-                        Other::Protected(i) => StackTarget::Protected(i),
-                        Other::Stack => StackTarget::Stack,
-                    };
+                    let target = target(conflict);
                     PlacementError::Alias {
                         address,
                         other,

@@ -19,7 +19,7 @@ pub(super) mod pages;
     feature = "w65c816",
     feature = "z80-core"
 ))]
-mod stack;
+pub(crate) mod stack;
 mod windows;
 use windows::{Piece, Windows};
 

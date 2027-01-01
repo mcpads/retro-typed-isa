@@ -38,7 +38,7 @@ pub use segmented::{MappedSegmentedImage, SegmentedImage};
 pub(crate) mod output;
 #[cfg(any(feature = "z80-core", feature = "w65c816"))]
 mod repeats;
-mod storage;
+pub(crate) mod storage;
 #[cfg(feature = "v30")]
 mod strings;
 #[cfg(any(
