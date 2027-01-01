@@ -150,6 +150,17 @@ both long and short branches and a bank change to 0.
 [Additional tests](../crates/program-analysis/tests/tlcs900h/guards.rs)
 include JP, unknown banks, POP F and incoming carry contracts.
 
+For [JP and CALL with automatic updates](../reference/profiles/tlcs900h.md#branches-with-automatic-address-updates),
+`TlcsGuards.branch_update_agreement` compares updating on address calculation
+with updating on a taken transfer. For a signed step of at most four bytes,
+the two addresses agree on the 24-bit bus for every flag assignment exactly
+when the step is zero or the condition code is 8. This establishes the
+boundary of agreement. It does not select the behavior of a physical CPU.
+The [Kani check](../crates/tlcs900h/src/semantics/effects.rs) checks the
+typed admission rule with symbolic selectors, steps, transfer types and
+conditions. The [public API tests](../crates/tlcs900h/tests/branch_updates.rs)
+separately check byte preservation, the diagnostic and checked assembly.
+
 Swapping CP operands, inverting SCC, using low-byte parity, fixing long
 parity, selecting the current bank, testing the old count, copying Z
 directly or omitting the low bus span each failed in a temporary copy.

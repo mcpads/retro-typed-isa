@@ -1,6 +1,55 @@
-//! Toshiba CPU900H-57/58/119/123/127. Check symbolic call control and
-//! the stack primitive. Decoded operation selection is checked by Lean.
+//! Toshiba CPU900H-43/44/57/58/119/123/127. Symbolic checks for typed
+//! effects. Public byte-to-effect tests also exercise instruction selection.
 use super::*;
+
+// CPU900H-43/44. TlcsGuards.branch_update_agreement derives the
+// admission rule from the bus addresses of the two possible updates.
+#[kani::proof]
+fn branch_updates() {
+    use DestinationMemoryInstruction::{Call, Jump, LoadImmediateByte};
+
+    let selector: u8 = kani::any();
+    let register = GeneralRegister::new(selector & 0xfc);
+    let step = crate::Step::from_code(selector & 3);
+    assert_eq!(register.is_ok(), selector < 0x40 || selector >= 0xd0);
+    assert_eq!(step.is_some(), selector & 3 != 3);
+    let (Ok(register), Some(step)) = (register, step) else {
+        return;
+    };
+    let distance = 1i32 << (selector & 3);
+    assert_eq!(i32::from(step.bytes()), distance);
+    let mode = kani::any::<u8>() & 3;
+    let (destination, delta) = match mode {
+        0 => (OperandAddress::Register(register), 0),
+        1 => (OperandAddress::PostIncrement { register, step }, distance),
+        2 => (OperandAddress::PreDecrement { register, step }, -distance),
+        _ => (OperandAddress::Direct8(selector), 0),
+    };
+    let cc = kani::any::<u8>() & 15;
+    let condition = Condition::from_code(cc);
+    assert_eq!(condition as u8, cc);
+    let check = |instruction| {
+        check_effects(&Instruction::DestinationMemory(
+            DestinationMemoryOperation {
+                destination,
+                instruction,
+            },
+        ))
+    };
+    let result = check(if kani::any() {
+        Call(condition)
+    } else {
+        Jump(condition)
+    });
+    if delta == 0 || cc == 8 {
+        assert!(result.is_ok());
+    } else {
+        assert!(
+            matches!(result, Err(SemanticError::UnresolvedBranchUpdate { condition: c }) if c as u8 == cc)
+        );
+    }
+    assert!(check(LoadImmediateByte(0)).is_ok());
+}
 
 #[kani::proof]
 fn guarded_call() {

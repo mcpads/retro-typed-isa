@@ -213,6 +213,13 @@ pub enum Reference {
 /// Failure to form sound TLCS-900/H static facts.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SemanticError {
+    /// An untaken JP or CALL may still update its address register.
+    /// The raw encoding is valid, but the profile cannot decide this effect.
+    #[error("unresolved address update on an untaken JP or CALL (condition {condition:?})")]
+    UnresolvedBranchUpdate {
+        /// Transfer predicate, including the always-false condition.
+        condition: Condition,
+    },
     /// The four-bit selector does not name a bit of the byte operand.
     #[error("{operation:?} has no defined byte result for bit {bit}")]
     UnsupportedByteBit {
@@ -238,11 +245,21 @@ pub type InstructionSemantics = typed_isa_core::InstructionSemantics<
     Reference,
 >;
 
-pub(crate) fn semantics(
-    instruction: &Instruction,
-    at: AnalysisPoint,
-) -> Result<InstructionSemantics, SemanticError> {
-    let bytes = crate::codec::encoded_bytes(instruction)?;
+// The codec admits these operands. Only publish facts if the profile
+// can account for the effects on every path.
+fn check_effects(instruction: &Instruction) -> Result<(), SemanticError> {
+    use DestinationMemoryInstruction::{Call, Jump};
+    // CPU900H-17/18, -43/44, -57 and -85 specify the address update
+    // and the transfer separately. A missed transfer does not push a
+    // return address, but it is unclear whether it updates the pointer.
+    if let Instruction::DestinationMemory(DestinationMemoryOperation {
+        destination: OperandAddress::PreDecrement { .. } | OperandAddress::PostIncrement { .. },
+        instruction: Jump(condition) | Call(condition),
+    }) = *instruction
+        && condition != Condition::True
+    {
+        return Err(SemanticError::UnresolvedBranchUpdate { condition });
+    }
     // The #4 field is valid for both sizes (CPU900H-163). The notes
     // for the carry operations distinguish an undefined result from
     // STCF's unchanged byte. Do not wrap the index modulo eight or
@@ -259,6 +276,15 @@ pub(crate) fn semantics(
     {
         return Err(SemanticError::UnsupportedByteBit { operation, bit });
     }
+    Ok(())
+}
+
+pub(crate) fn semantics(
+    instruction: &Instruction,
+    at: AnalysisPoint,
+) -> Result<InstructionSemantics, SemanticError> {
+    let bytes = crate::codec::encoded_bytes(instruction)?;
+    check_effects(instruction)?;
     let next = AnalysisPoint {
         location: at.location.wrapping_add(bytes.len() as u32) & 0x00ff_ffff,
         current_bank: successor_bank(instruction, at.current_bank),

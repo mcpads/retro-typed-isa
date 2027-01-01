@@ -66,4 +66,34 @@ theorem both_ends : ∀ z : Bool,
     stack z (· < 2) = z ∧ stack z (· ≥ 0xfffffe) = z ∧
     stack z (fun _ => true) = true := by decide
 
+-- CPU900H-17/18, -43/44, -57 and -85. The condition controls the
+-- transfer. Compare two interpretations of the address operand alone:
+-- update on address calculation, or update only on a taken transfer.
+-- Neither interpretation is assumed to describe the physical chip.
+theorem always_taken : ∀ cc : Fin 16,
+    (∀ f : Fin 16, FlagTests.toshiba cc.val f.val = true) ↔ cc.val = 8 := by
+  decide
+
+-- Even after projection onto A0..A23 a nonzero step of at most four
+-- bytes is visible on a subsequent store. This also covers wrapping.
+theorem branch_update_agreement (cc : Fin 16) (p delta : Int)
+    (step : -4 ≤ delta ∧ delta ≤ 4) :
+    (∀ f : Fin 16, (p + delta) % 16777216 =
+      (if FlagTests.toshiba cc.val f.val then p + delta else p) % 16777216)
+      ↔ delta = 0 ∨ cc.val = 8 := by
+  rw [← always_taken cc]
+  constructor
+  · intro h
+    by_cases d : delta = 0
+    · exact Or.inl d
+    right
+    intro f
+    specialize h f
+    split at h
+    · assumption
+    · omega
+  · rintro (rfl | taken) f
+    · simp
+    · rw [if_pos (taken f)]
+
 end TlcsGuards

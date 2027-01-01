@@ -174,8 +174,31 @@ For [CALL](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_200
 access and the XSP update. Code 0 only falls through. Code 8 always takes
 the transfer. The other fourteen codes test flags and can do either.
 An indirect CALL or [JP](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00121.pdf?did=7761&prodName=TMP95C061BDFG#page=4)
-uses its target register on the taken path. The fixed first byte `B0`
-of `RET cc` encodes no address register.
+with a plain register target uses the register on the taken path.
+The fixed first byte `B0` of `RET cc` encodes no address register.
+
+### Branches with automatic address updates
+
+[Pre-decrement and post-increment](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00115.pdf?did=7755&prodName=TMP95C061BDFG#page=17)
+change an address register. The [step field](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00119.pdf?did=7759&prodName=TMP95C061BDFG#page=4)
+selects one, two or four bytes. The [JP and CALL table](https://toshiba.semicon-storage.com/info/TMP95C061BDFG_catalog_en_20010316_ALT00124.pdf?did=7765&prodName=TMP95C061BDFG#page=11)
+conditions the control transfer and return-address push. It leaves open
+whether a missed transfer still performs the address update.
+
+| Operand and condition | Static result |
+| --- | --- |
+| `F4` or `F5` addressing on JP or CALL, cc = 8 | Always transfer and update the pointer. CALL pushes four bytes. |
+| Same addressing, cc = 0 or a flag test | `SemanticError::UnresolvedBranchUpdate { condition }`, including `F5 F1 D0` and `F4 F1 E0`. |
+| Plain indirect JP or CALL, RET, automatic updates on data operands | Existing operand and condition rules apply. |
+
+`decode_bytes` and `encode_bytes` preserve the valid encodings in both
+addressing modes. `decode_with_semantics` wraps the error in
+`SourceSemanticsError::Semantics` and checked assembly returns
+`AssemblerError::Semantics`. The analysis point carries no flag assignment
+that could rule out a missed transfer. Reporting a conditional access
+would assert an instruction-defined guard that the manual has not established.
+See the [downstream example](../analysis/tlcs900h.md#conditional-paths)
+and [proof scope](../../verification/branch-conditions.md#tlcs-900h).
 
 ## Address operands
 

@@ -81,6 +81,16 @@ An opaque exit remains a boundary, even when its stack access is ruled
 out. Check structural coverage separately before relying on the result
 for a whole image. See [worked verification cases](../../verification/branch-conditions.md#tlcs-900h).
 
+For [automatic address updates on JP or CALL](../profiles/tlcs900h.md#branches-with-automatic-address-updates),
+the instruction profile first needs an unambiguous pointer effect. A
+condition other than always true returns `UnresolvedBranchUpdate` while
+building the graph, before entry flags or memory permissions can be used.
+For example, `F5 F1 D0 B4 41` is `JP F,(XIX+)` followed by `LD (XIX),A`.
+With XIX at `4000h`, the two interpretations give `4000h` and `4002h`
+for the store. Neither address can be certified from this sequence.
+In the [plain JP control](../../crates/program-analysis/tests/tlcs900h/guards.rs),
+`B4 D0 B4 41`, the store is reachable and uses `4000h`.
+
 ## Addresses and effects
 
 `memory_operands` retains the source, direction and occurrence of each

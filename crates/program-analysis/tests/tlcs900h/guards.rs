@@ -3,6 +3,55 @@
 use super::*;
 
 #[test]
+fn a_missed_transfer_cannot_certify_a_later_store_at_the_old_pointer() {
+    use tlcs900h::{Condition, SemanticError};
+    use typed_isa_core::{FlowError, SequenceError};
+
+    // JP F,(XIX+) / LD (XIX),A could write at 4000h or 4002h.
+    // CALL F,(-XSP) / PUSH A could write at 6FFFh or 6FFDh.
+    // No return address is saved on either missed path.
+    let xix = compact(Known(0), 4, Long);
+    let inputs = [(xix, 0x4000), (SP, 0x7000), (L::CarryFlag, 0)];
+    for (bytes, cc) in [
+        (&[0xf5, 0xf1, 0xd0, 0xb4, 0x41][..], Condition::False),
+        (&[0xf4, 0xfd, 0xe0, 0x14], Condition::False),
+        (&[0xf4, 0xf1, 0xe7, 0xb4, 0x41], Condition::Carry),
+        (&[0xf5, 0xfd, 0xd7, 0x14], Condition::Carry),
+    ] {
+        let result =
+            Analysis::analyze_with_inputs(&code(bytes), BANK0, &[xix, SP, L::CarryFlag], &inputs);
+        let Err(AnalysisError::Flow(FlowError::Semantics(SequenceError::Semantics {
+            index,
+            source,
+        }))) = result
+        else {
+            panic!("expected a semantic failure for {bytes:02x?}");
+        };
+        assert_eq!(index, 0);
+        assert_eq!(
+            source,
+            SemanticError::UnresolvedBranchUpdate { condition: cc }
+        );
+    }
+
+    // A plain false JP does not modify XIX. The following store is
+    // reachable and still requires exactly the original byte.
+    let a = analyze(BANK0, &[0xb4, 0xd0, 0xb4, 0x41], &[], &inputs);
+    assert_eq!(effects(&a, 1), [(Write, Always, Ok(span(0x4000, 1)))]);
+    let g = a.guarded();
+    assert!(g.reachable(1));
+    for (addr, allowed) in [(0x4000, true), (0x4002, false)] {
+        let p = Policy {
+            writable: &[span(addr, 1)],
+            ..Policy::default()
+        };
+        assert_eq!(a.verify_memory(&p).is_ok(), allowed);
+        assert_eq!(g.verify_memory(&p).is_ok(), allowed);
+        assert_eq!(g.certificate().check(&a, &p).is_ok(), allowed);
+    }
+}
+
+#[test]
 fn adc_and_sbc_use_the_incoming_carry_and_different_bytes_of_xwa() {
     let xwa = compact(Known(0), 0, Long);
     let base = analyze(
