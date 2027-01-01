@@ -220,6 +220,7 @@ fn slot_writes_keep_their_input_index_and_cache_effects_cannot_be_authorized() {
         I::Ocbwb { rn: R::R8 },
         I::Ocbi { rn: R::R8 },
         I::MovcaL { rn: R::R8 },
+        I::Tas { rn: R::R8 },
     ] {
         let a = analyze(&[op], &[(R::R8, 0x1000)], Bank::Primary);
         assert!(matches!(
@@ -343,4 +344,35 @@ fn fmov_memory_formats_cover_all_selectors_in_each_pr_sz_profile() {
     })
     .unwrap();
     assert_eq!(integer.memory_operands(0).unwrap()[0].bytes, Ok(span(8, 4)));
+}
+
+// §9.99. The byte at the end of the line is allowed. A dirty hit may
+// write the protected first byte of the line back before the locked pair.
+#[test]
+fn the_locked_pair_does_not_bound_a_tas_purge() {
+    let address = 0x8c00_001f;
+    let byte = span(address, 1);
+    let a = analyze(&[I::Tas { rn: R::R4 }], &[(R::R4, address)], Bank::Primary);
+    assert!(matches!(
+        a.verify_memory(&Policy {
+            readable: &[byte],
+            writable: &[byte],
+            protected: &[span(0x8c00_0000, 1)]
+        }),
+        Err(Violation::Operand {
+            reason: Reason::Address(Error::Unsupported),
+            ..
+        })
+    ));
+    let ops = a.memory_operands(0).unwrap();
+    for kind in [Read, Write] {
+        assert_eq!(
+            ops.iter()
+                .filter(|o| o.source.kind == kind
+                    && o.bytes == Ok(byte)
+                    && o.source.occurrence == AccessOccurrence::Always)
+                .count(),
+            1
+        );
+    }
 }

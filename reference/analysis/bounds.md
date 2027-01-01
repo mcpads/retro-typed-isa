@@ -96,7 +96,12 @@ SH-4's 8-byte register-pair transfers. Check pre-decrement at the
 decremented address and post-increment at the old address. Two MAC
 reads through the same register cover successive operands. Results are
 an inventory, without an execution-order guarantee. Cache and store
-queue operations and exception frames are outside this policy. See the
+queue operations and exception frames are outside this policy. In particular,
+`verify_sh4` returns `Error::Unsupported` for TAS.B as well as MOVCA.L.
+The locked byte pair alone cannot account for a possible 32-byte
+[cache write-back](../profiles/superh.md#sh-4). To check only a known
+scalar layout, use `alignment::check`. This gives no permission for a
+cache write-back. See the
 [SH-2 address error sources](https://www.renesas.com/en/document/mah/sh-2-sh7047-group-hardware-manual?r=1054726#page=105)
 and
 [SH-4 Software Manual, Data Address Error](https://www.renesas.com/en/document/mas/sh-4-software-manual?language=en#page=126).

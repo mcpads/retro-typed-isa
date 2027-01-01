@@ -158,6 +158,8 @@ An unknown VBR leaves that read unresolved. R0 indexing uses the bank at the sit
 Preserve both sides of read-modify-write instructions. Report unknown
 banks, exception frames and cache effects as unresolved or unsupported.
 The graph retains its existing [slot rules](../../crates/program-analysis/tests/superh_slots.rs).
+On SH-4, [TAS.B and MOVCA.L](../profiles/superh.md#sh-4) each add a
+conditional block write. A scalar grant cannot cover that write.
 The standalone alignment checks still require every operand to resolve.
 
 ### ARM7TDMI access when executed

@@ -214,7 +214,7 @@ pub enum Addressing {
     PcRelative(u32),
     /// The 32-byte block containing Rn, starting at Rn & !31 before translation.
     CacheBlock(GeneralRegisterLocation),
-    /// A dirty line displaced by a PREF miss. Rn selects the index,
+    /// A dirty line displaced by PREF or MOVCA.L. Rn selects the index,
     /// but the old line's tag supplies the write-back address.
     EvictedCacheBlock(GeneralRegisterLocation),
     /// External PREF destination selected by Rn, using QACR or the UTLB.
@@ -946,60 +946,49 @@ fn add_instruction_accesses(
             );
         }
         Tas { rn } => {
-            read_general(accesses, at, rn);
+            // §9.99: purge a matching line before the locked byte pair.
+            let r = operand_cache(accesses, at, rn);
+            cache_transfer(accesses, Addressing::CacheBlock(r), AccessKind::Write);
             let memory = memory_register(at, rn, 1);
             read(accesses, memory);
             write(accesses, memory);
             write_sr(accesses, SrField::T);
         }
-        Pref { rn } | Ocbi { rn } | Ocbp { rn } | Ocbwb { rn } => {
-            read_general(accesses, at, rn);
-            let register = general_location(at.general_bank, rn);
-            let line = Location::CacheLine(register);
-            let block = |addressing| {
-                Location::Memory(MemoryLocation {
-                    addressing,
-                    byte_len: 32,
-                })
-            };
-            let external = block(Addressing::CacheBlock(register));
-            let mut conditional = |location, kind| {
-                access_with_occurrence(accesses, location, kind, AccessOccurrence::Conditional)
-            };
-            // §§4.3.9, 9.70–9.72, 9.74. Cacheable accesses consult the tag
-            // and state. Maintenance can miss. A PREF hit needs no fill.
-            conditional(Location::Ccr, AccessKind::Read);
-            conditional(Location::Mmucr, AccessKind::Read);
-            conditional(Location::Tlb, AccessKind::Read);
-            conditional(line, AccessKind::Read);
-            conditional(line, AccessKind::Write);
-            if matches!(instruction, Pref { .. }) {
-                conditional(external, AccessKind::Read);
-                // §4.3.2, case 3c. A miss can write the old dirty line
-                // back to a different block while installing the new one.
-                conditional(
-                    block(Addressing::EvictedCacheBlock(register)),
-                    AccessKind::Write,
-                );
-                // §4.6.3. A store-queue transfer bypasses the operand cache.
-                conditional(Location::StoreQueue(register), AccessKind::Read);
-                conditional(Location::Qacr(register), AccessKind::Read);
-                conditional(
-                    block(Addressing::StoreQueueDestination(register)),
-                    AccessKind::Write,
-                );
-            } else if matches!(instruction, Ocbp { .. } | Ocbwb { .. }) {
-                // Write back only on a dirty hit.
-                conditional(external, AccessKind::Write);
+        MovcaL { rn } => {
+            // §§4.3.3, 9.61: a copy-back miss can displace a dirty
+            // victim. The new line is allocated without a block read.
+            let r = operand_cache(accesses, at, rn);
+            cache_transfer(
+                accesses,
+                Addressing::EvictedCacheBlock(r),
+                AccessKind::Write,
+            );
+            read_general(accesses, at, Register::R0);
+            write(accesses, memory_register(at, rn, 4));
+        }
+        Ocbi { rn } | Ocbp { rn } | Ocbwb { rn } => {
+            let r = operand_cache(accesses, at, rn);
+            if !matches!(instruction, Ocbi { .. }) {
+                cache_transfer(accesses, Addressing::CacheBlock(r), AccessKind::Write);
             }
         }
-        MovcaL { rn } => {
-            read_general(accesses, at, Register::R0);
-            read_general(accesses, at, rn);
-            write(accesses, memory_register(at, rn, 4));
-            write(
+        Pref { rn } => {
+            let r = operand_cache(accesses, at, rn);
+            // §4.3.2: a fill and a dirty victim need distinct addresses.
+            cache_transfer(accesses, Addressing::CacheBlock(r), AccessKind::Read);
+            cache_transfer(
                 accesses,
-                Location::CacheLine(general_location(at.general_bank, rn)),
+                Addressing::EvictedCacheBlock(r),
+                AccessKind::Write,
+            );
+            // §4.6.3: store queue transfer bypasses the operand cache.
+            for location in [Location::StoreQueue(r), Location::Qacr(r)] {
+                access_with_occurrence(accesses, location, AccessKind::Read, Conditional);
+            }
+            cache_transfer(
+                accesses,
+                Addressing::StoreQueueDestination(r),
+                AccessKind::Write,
             );
         }
         Fldi0 { frn } | Fldi1 { frn } => write_float(accesses, at, frn),
@@ -1247,6 +1236,45 @@ fn opposite_general_location(
             Register::new(register.index()).expect("banked register index is below eight"),
         ),
     }
+}
+
+// Only instructions that explicitly operate on the cache use this path.
+// A non-cacheable access can bypass lookup. A miss need not modify a line.
+fn operand_cache(
+    accesses: &mut Vec<LocationAccess<Location>>,
+    at: AnalysisPoint,
+    rn: Register,
+) -> GeneralRegisterLocation {
+    let r = at.general_register(rn);
+    read(accesses, Location::General(r));
+    let line = Location::CacheLine(r);
+    for location in [Location::Ccr, Location::Mmucr, Location::Tlb, line] {
+        access_with_occurrence(
+            accesses,
+            location,
+            AccessKind::Read,
+            AccessOccurrence::Conditional,
+        );
+    }
+    access_with_occurrence(
+        accesses,
+        line,
+        AccessKind::Write,
+        AccessOccurrence::Conditional,
+    );
+    r
+}
+
+fn cache_transfer(
+    accesses: &mut Vec<LocationAccess<Location>>,
+    addressing: Addressing,
+    kind: AccessKind,
+) {
+    let block = Location::Memory(MemoryLocation {
+        addressing,
+        byte_len: 32,
+    });
+    access_with_occurrence(accesses, block, kind, AccessOccurrence::Conditional);
 }
 
 fn read_general(
@@ -1833,6 +1861,15 @@ fn access_with_occurrence(
 
 pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRelation {
     use StorageRelation::*;
+    // Register equality alone does not determine the tag displaced
+    // from an operand-cache index, even for identical selectors.
+    if let (Location::Memory(a), Location::Memory(b)) = (left, right)
+        && [a, b]
+            .iter()
+            .any(|m| matches!(m.addressing, Addressing::EvictedCacheBlock(_)))
+    {
+        return Unknown;
+    }
     if left == right {
         return Same;
     }

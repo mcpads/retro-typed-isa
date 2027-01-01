@@ -1,4 +1,4 @@
-//! SH-4 Software Manual REJ09B0318-0600, §§4.3.9, 4.6, 9.70–9.72 and 9.74.
+//! SH-4 Software Manual REJ09B0318-0600, §§4.3, 4.6, 9.61, 9.70–9.72, 9.74 and 9.99.
 //! https://www.renesas.com/en/document/mas/sh-4-software-manual#page=377
 use sh4::{
     Addressing::{CacheBlock, EvictedCacheBlock, StoreQueueDestination},
@@ -111,8 +111,48 @@ fn block(addressing: sh4::Addressing) -> MemoryLocation {
 }
 
 #[test]
+fn tas_purges_the_addressed_line_but_movca_can_replace_a_different_line() {
+    // The bus operation can be skipped. The architectural scalar transfer cannot.
+    for (word, rn, width, returned, start) in [
+        (0x411b, 0x8c00_001f, 1, CacheBlock(r1()), Some(0x8c00_0000)),
+        (0x01c3, 0x8c00_001c, 4, EvictedCacheBlock(r1()), None),
+    ] {
+        let accesses = effects(word);
+        let mut memory = Vec::new();
+        let mut line = Vec::new();
+        for a in accesses {
+            match a.location {
+                Location::Memory(m) => memory.push((m, a.kind, a.occurrence)),
+                Location::CacheLine(r) => line.push((r, a.kind, a.occurrence)),
+                _ => {}
+            }
+        }
+        let scalar = MemoryLocation {
+            addressing: sh4::Addressing::Register(r1()),
+            byte_len: width,
+        };
+        assert_eq!(line.len(), 2);
+        for kind in [Read, Write] {
+            assert!(line.contains(&(r1(), kind, Conditional)));
+        }
+        assert!(memory.contains(&(scalar, Write, Always)));
+        if width == 1 {
+            assert!(memory.contains(&(scalar, Read, Always)));
+        }
+        assert!(memory.contains(&(block(returned), Write, Conditional)));
+        assert_eq!(memory.len(), if width == 1 { 3 } else { 2 });
+        assert_eq!(block(returned).cache_block_start(rn), start);
+    }
+}
+
+#[test]
 fn only_a_requested_cache_block_uses_the_aligned_effective_address() {
     let requested = block(CacheBlock(r1()));
+    let victim = Location::Memory(block(EvictedCacheBlock(r1())));
+    assert_eq!(
+        Sh4Pr0Sz0::storage_relation(&victim, &victim),
+        StorageRelation::Unknown
+    );
     for (word, kind) in [(0x01b3, Write), (0x01a3, Write), (0x0183, Read)] {
         assert!(effects(word).contains(&LocationAccess {
             location: Location::Memory(requested),

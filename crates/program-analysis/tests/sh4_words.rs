@@ -405,3 +405,81 @@ fn guarded_jsr_requires_the_nonzero_arm_and_checks_arguments_after_its_slot() {
         Violation::CallbackArgument(10, _)
     ));
 }
+
+// §§4.3, 9.61, 9.99. Raw scalar stores are the controls for both the
+// permission check and the physical alias windows. Only the two explicit
+// cache operations can return a dirty line under this profile.
+#[test]
+fn scalar_permission_and_placement_do_not_cover_a_cache_return() {
+    use program_analysis::{
+        ByteSpan,
+        calls::{aliases::AliasError, storage::StackPlacement},
+        memory::StorageWindow,
+    };
+    const ENTRY: u32 = 0xac00_0110;
+    let windows = [0x8c00_0000, 0xac00_0000].map(|start| StorageWindow {
+        logical: ByteSpan::new(start, 0x0100_0000).unwrap(),
+        space: 0,
+        offset: 0,
+    });
+    for (op, control, address, width, protected) in [
+        (0x441b, 0x2400, 0x8c00_001f, 1, 0xac00_0000),
+        (0x04c3, 0x2402, 0x8c00_001c, 4, 0xac00_4000),
+    ] {
+        let run = |word, deny| {
+            let ops = body(ENTRY, &[word, RTS, NOP], MODE);
+            let requires = [(reg(R::R4), address..=address)];
+            let f = Function::new(
+                ENTRY,
+                &ops,
+                Contract {
+                    requires: &requires,
+                    ..Default::default()
+                },
+            );
+            verify_sh4_with_words(&[f], MODE, 4, &[], &[], |s| match *s.location {
+                L::Memory(m) if m.byte_len == deny => Permit::Reject,
+                L::Memory(_) => Permit::Disjoint,
+                _ => panic!("unexpected store"),
+            })
+        };
+        for deny in [width, 32] {
+            assert!(matches!(
+                violation(run(op, deny)),
+                Violation::Store(L::Memory(m)) if m.byte_len == deny
+            ));
+        }
+        let place = StackPlacement {
+            sp: 0x8c00_8000,
+            allocation: ByteSpan::ALL,
+            windows: &windows,
+            protected: &[ByteSpan::new(protected, 1).unwrap()],
+        };
+        let plain = run(control, 32).unwrap().graph;
+        assert_eq!(
+            plain
+                .verify_store_aliases(ENTRY, 0, place)
+                .unwrap()
+                .stores
+                .len(),
+            1
+        );
+        let alias = [ByteSpan::new(address | 0x2000_0000, 1).unwrap()];
+        assert!(matches!(
+            plain.verify_store_aliases(
+                ENTRY,
+                0,
+                StackPlacement {
+                    protected: &alias,
+                    ..place
+                }
+            ),
+            Err(AliasError::Alias { site: ENTRY, .. })
+        ));
+        let cached = run(op, 0).unwrap().graph;
+        assert!(matches!(
+            cached.verify_store_aliases(ENTRY, 0, place),
+            Err(AliasError::Unresolved { site: ENTRY, .. })
+        ));
+    }
+}

@@ -168,7 +168,8 @@ pub fn verify_sh2(
 
 /// Check ordinary SH-4 data accesses at an explicit PR/SZ and bank context.
 /// Supply pre-instruction register values. Unknown address banks and cache
-/// operations are rejected. As for `verify_sh2`, establish any slot context
+/// operations (including the purge in TAS.B) are rejected. As for
+/// `verify_sh2`, establish any slot context
 /// separately. See SH-4 Software Manual §§2.5, 5 (Data Address Error), 9.
 #[cfg(feature = "sh4")]
 pub fn verify_sh4<P>(

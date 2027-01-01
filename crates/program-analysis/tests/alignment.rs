@@ -88,9 +88,15 @@ fn the_same_base_is_legal_for_a_halfword_but_not_a_longword() {
         verify_sh4::<Sh4Pr0Sz0>(&load(0x8551), point(), val).unwrap(),
         [access(Read, 0x2004, 2)]
     );
-    let byte = I::Tas { rn: R::R5 };
+    // OR.B #1,@(R0,GBR) is a pure byte read-modify-write.
+    let byte = load(0xcf01);
+    let addr = |l| match l {
+        L::Gbr => Some(5),
+        L::General(G::Primary(R::R0)) => Some(2),
+        _ => None,
+    };
     assert_eq!(
-        verify_sh4::<Sh4Pr0Sz0>(&byte, point(), |_| Some(7)).unwrap(),
+        verify_sh4::<Sh4Pr0Sz0>(&byte, point(), addr).unwrap(),
         [access(Read, 7, 1), access(Write, 7, 1)]
     );
 }
@@ -249,6 +255,7 @@ fn rejects_cache_frames_and_non_memory_instructions() {
         I::Pref { rn: R::R8 },
         I::Ocbp { rn: R::R8 },
         I::MovcaL { rn: R::R8 },
+        I::Tas { rn: R::R8 },
     ] {
         assert_eq!(
             verify_sh4::<Sh4Pr0Sz0>(&op, point(), |_| Some(0)),
