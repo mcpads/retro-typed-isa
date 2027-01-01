@@ -705,7 +705,12 @@ fn add_instruction_accesses<P: crate::W65C816Profile>(
         Bmi | Bpl => read_status(accesses, StatusLocation::Negative),
         Bvc | Bvs => read_status(accesses, StatusLocation::Overflow),
         Bra | Brl | Nop | Wdm | Wai | Stp => {}
-        Jmp | Jml => add_indirect_control_access::<P>(instruction, accesses),
+        Jmp | Jml => {
+            add_indirect_control_access::<P>(instruction, accesses);
+            if instruction.mnemonic == Jml {
+                write_register(accesses, RegisterLocation::ProgramBank);
+            }
+        }
         Jsr | Jsl => {
             add_indirect_control_access::<P>(instruction, accesses);
             if instruction.mnemonic == Jsl {
@@ -718,9 +723,15 @@ fn add_instruction_accesses<P: crate::W65C816Profile>(
                 AccessKind::Write,
                 if instruction.mnemonic == Jsl { 3 } else { 2 },
             );
+            if instruction.mnemonic == Jsl {
+                write_register(accesses, RegisterLocation::ProgramBank);
+            }
         }
         Rts => stack::access(instruction, mode, accesses, AccessKind::Read, 2),
-        Rtl => stack::access(instruction, mode, accesses, AccessKind::Read, 3),
+        Rtl => {
+            stack::access(instruction, mode, accesses, AccessKind::Read, 3);
+            write_register(accesses, RegisterLocation::ProgramBank);
+        }
         Rti => {
             stack::access(
                 instruction,
@@ -730,6 +741,9 @@ fn add_instruction_accesses<P: crate::W65C816Profile>(
                 if mode == CpuMode::Emulation { 3 } else { 4 },
             );
             write_pulled_status(accesses, mode);
+            if mode != CpuMode::Emulation {
+                write_register(accesses, RegisterLocation::ProgramBank);
+            }
         }
         Brk | Cop => {
             if mode != CpuMode::Emulation {
@@ -743,6 +757,8 @@ fn add_instruction_accesses<P: crate::W65C816Profile>(
                 if mode == CpuMode::Emulation { 3 } else { 4 },
             );
             read_pushed_status(accesses, mode);
+            // Both software vectors enter bank zero, including emulation.
+            write_register(accesses, RegisterLocation::ProgramBank);
             write_statuses(accesses, &[InterruptDisable, Decimal]);
             let kind = if instruction.mnemonic == Brk {
                 Boundary::Break
@@ -827,7 +843,15 @@ fn add_instruction_accesses<P: crate::W65C816Profile>(
             if matches!(mode, CpuMode::Native(_)) {
                 // Entry into emulation depends on the incoming carry.
                 write_index_high_bytes(accesses, AccessOccurrence::Conditional);
-                conditional_write_register(accesses, RegisterLocation::StackPointer);
+                // S is one location. Entering emulation replaces only S.high.
+                for kind in [AccessKind::Read, AccessKind::Write] {
+                    access(
+                        accesses,
+                        Location::Register(RegisterLocation::StackPointer),
+                        kind,
+                        AccessOccurrence::Conditional,
+                    );
+                }
                 conditional_write_status(accesses, StatusLocation::AccumulatorWidth);
                 conditional_write_status(accesses, StatusLocation::IndexWidth);
             }
@@ -1034,18 +1058,6 @@ fn write_register(accesses: &mut Vec<LocationAccess<Location>>, register: Regist
         Location::Register(register),
         AccessKind::Write,
         AccessOccurrence::Always,
-    );
-}
-
-fn conditional_write_register(
-    accesses: &mut Vec<LocationAccess<Location>>,
-    register: RegisterLocation,
-) {
-    access(
-        accesses,
-        Location::Register(register),
-        AccessKind::Write,
-        AccessOccurrence::Conditional,
     );
 }
 

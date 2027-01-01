@@ -756,6 +756,14 @@ fn add_trap_accesses(accesses: &mut Vec<LocationAccess<Location>>, state: Option
     let nonfatal = if state.is_some() { Always } else { Conditional };
     access(accesses, Location::Psw(Ep), AccessKind::Read, nonfatal);
     exception_frame(accesses, AccessKind::Write, state.map(|s| s.ep));
+    // U10082E §§2.2.3, 6.1: only EICC or FECC is replaced. ECR is
+    // one location, so its other half is an input to the saved result.
+    access(
+        accesses,
+        Location::SystemRegister(SystemRegister::Ecr),
+        AccessKind::Read,
+        nonfatal,
+    );
     for loc in [
         Location::SystemRegister(SystemRegister::Ecr),
         Location::Psw(InterruptDisable),

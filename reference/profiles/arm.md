@@ -114,6 +114,11 @@ semantic helpers under the same explicit processor-mode context. ARMv5TE DSP sta
 effects, enhanced multiply forms, doubleword transfers, CLZ, BKPT, BLX, and admitted
 coprocessor forms receive explicit entries. BLX carries its direct or indirect
 instruction-set-state transition, and BKPT is a synchronous trap boundary.
+A debug override can take over an [ARM BKPT](https://kib.kiev.ua/x86docs/ARM/ARMARMv5/DDI0100I.pdf#page=164)
+or [Thumb BKPT](https://kib.kiev.ua/x86docs/ARM/ARMARMv5/DDI0100I.pdf#page=540). Without that override, Prefetch Abort
+entry saves CPSR to SPSR_abt, installs LR_abt and updates CPSR. These
+four accesses are conditional even for the unpredicated encodings.
+The boundary leaves debug disposition and vector selection open.
 
 **References and classification.** ARM words use exact classification and Thumb uses
 selector classification under the same rules as ARM7TDMI. An encoding inherited from

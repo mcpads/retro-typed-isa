@@ -1,10 +1,14 @@
 //! Complete static meaning for ARMv5TE ARM and Thumb execution states.
 
+#[cfg(kani)]
+mod effects;
+
 use arm7tdmi::{
     AddressOffset, AddressingMode2, AddressingMode3, AnalysisPoint, Condition, ControlBit,
     Coprocessor, CoprocessorOpcode, CoprocessorRegister, ExecutionState, Flag, HalfwordOffset,
     HalfwordOffsetLocation, IndexMode, IndirectTarget, Location, MemoryAddress, MemoryLocation,
-    MemoryWidth, Reference, Register,
+    MemoryWidth, ProcessorMode, Reference, Register, RegisterBank, RegisterLocation,
+    StatusLocation,
 };
 use typed_isa_core::{
     AccessKind, AccessOccurrence, ControlAction, ControlBoundary, ControlTarget, LocationAccess,
@@ -318,7 +322,8 @@ fn arm_extension_accesses(
     let occurrence = arm_occurrence(condition);
     read_condition(accesses, condition);
     match *instruction {
-        Armv4T(_) | Breakpoint { .. } => {}
+        Armv4T(_) => {}
+        Breakpoint { .. } => breakpoint_accesses(accesses),
         BranchLinkExchangeImmediate { .. } => {
             write_register(accesses, at, Register::LINK, occurrence);
             write(
@@ -558,7 +563,8 @@ fn thumb_extension_accesses(
     accesses: &mut Vec<LocationAccess<Location>>,
 ) {
     match *instruction {
-        ThumbInstruction::Armv4T(_) | ThumbInstruction::Breakpoint { .. } => {}
+        ThumbInstruction::Armv4T(_) => {}
+        ThumbInstruction::Breakpoint { .. } => breakpoint_accesses(accesses),
         ThumbInstruction::BranchLinkExchangeRegister { target } => {
             read_register(accesses, at, target, AccessOccurrence::Always);
             write_register(accesses, at, Register::LINK, AccessOccurrence::Always);
@@ -584,6 +590,24 @@ fn arm_occurrence(condition: Condition) -> AccessOccurrence {
         AccessOccurrence::Always
     } else {
         AccessOccurrence::Conditional
+    }
+}
+
+// DDI 0100I, ARM and Thumb BKPT. Debug hardware can override the
+// Prefetch Abort. Its exception frame belongs to Abort, not the caller.
+fn breakpoint_accesses(accesses: &mut Vec<LocationAccess<Location>>) {
+    let guard = AccessOccurrence::Conditional;
+    let current = Location::Status(StatusLocation::Current);
+    read(accesses, current, guard);
+    for location in [
+        Location::Register(RegisterLocation::Banked {
+            register: Register::LINK,
+            bank: RegisterBank::Abort,
+        }),
+        Location::Status(StatusLocation::Saved(ProcessorMode::Abort)),
+        current,
+    ] {
+        write(accesses, location, guard);
     }
 }
 
