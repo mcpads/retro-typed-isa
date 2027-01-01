@@ -6,6 +6,7 @@ mod counted;
 mod cursor;
 mod frame_words;
 mod image;
+mod immediate_moves;
 mod installation;
 mod interfaces;
 mod m68k_dispatch;
@@ -37,6 +38,7 @@ fn main() {
     call_aliases::compare(&mut rows);
     store_profiles::compare(&mut rows);
     frame_words::compare(&mut rows);
+    immediate_moves::compare(&mut rows);
     m68k_dispatch::compare(&mut rows);
     psx_call_paths::compare(&mut rows);
     superh_dispatch::compare(&mut rows);

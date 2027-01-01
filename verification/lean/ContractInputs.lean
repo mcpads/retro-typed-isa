@@ -11,6 +11,7 @@ import ContractInputs.CallStorage
 import ContractInputs.CallAliases
 import ContractInputs.StoreProfiles
 import ContractInputs.FrameWords
+import ContractInputs.ImmediateMoves
 import ContractInputs.M68kDispatch
 import ContractInputs.PsxCallPaths
 import ContractInputs.SuperHDispatch

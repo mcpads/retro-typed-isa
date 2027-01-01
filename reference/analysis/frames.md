@@ -131,6 +131,13 @@ exception returns, are rejected.
 The convention tracks D0–D7 and A0–A6. A7 is implicit and even at each
 step. MOVE.B with predecrement or postincrement of A7 steps by two.
 Only a complete longword can recover an arbitrary register identity.
+[MOVE.B/W/L and MOVEA.W/L](https://www.nxp.com/docs/en/reference-manual/M68000PRM.pdf#page=220)
+with an immediate source can overwrite a tracked register. A byte or
+word replacement loses the full Dn identity. MOVEA.W sign extends to the
+whole An. A constant push reserves space without saving an entry value.
+Setting A7 to a constant or accessing unrelated data memory fails the
+ordinary frame check. See the [preservation tests](../../crates/program-analysis/tests/m68000_frames.rs).
+
 [MOVEM predecrement](movem.md) writes from A7 toward D0. Postincrement reads in
 the other direction and leaves the updated base in A7 even if A7 is
 selected. Word loads sign extend. LINK with a nonpositive displacement

@@ -5,7 +5,11 @@ use m68000::{
     AddressRegister as A, AnalysisPoint as P, CodeLocation as Pc, DataRegister as D,
     Instruction as I, PrivilegeMode as M, Register as R,
 };
-use program_analysis::frames::{Call, Contract, m68000::verify};
+use program_analysis::frames::{
+    Call, Contract, Error, Violation,
+    m68000::{certify, verify},
+};
+use typed_isa_core::PathError;
 fn entry(mode: M) -> P {
     P::new(Pc::new(0x1000), mode)
 }
@@ -40,6 +44,83 @@ fn push(n: usize) -> u16 {
 fn pop(n: usize) -> u16 {
     (if n < 8 { 0x201f } else { 0x205f }) | ((n % 8) as u16) << 9
 }
+
+// M68000PRM pp. 4-116 to 4-120. The immediate EA is 111 100.
+// A constant in even the low byte disproves identity for some input.
+#[test]
+fn immediate_moves_lose_only_the_destination_identity() {
+    let d0 = R::Data(D::D0);
+    let a2 = R::Address(A::A2);
+    for bank in [M::User, M::Supervisor] {
+        let at = entry(bank);
+        for (words, changed, kept) in [
+            (&[0x103c, 0x00ff, RTS][..], d0, a2),
+            (&[0x303c, 123, RTS], d0, a2),
+            (&[0x203c, 0x1234, 0x5678, RTS], d0, a2),
+            (&[0x347c, 0x8000, RTS], a2, d0),
+            (&[0x247c, 0, 0, RTS], a2, d0),
+        ] {
+            let code = body(words);
+            let proof = verify(&code, at, &leaf(&[kept])).unwrap();
+            assert_eq!(proof.peak, 0);
+            assert_eq!(proof.exits, [1]);
+            assert_eq!(certify(&code, at, &leaf(&[kept])).unwrap().local(), &proof);
+            assert!(matches!(
+                verify(&code, at, &leaf(&[kept, changed])),
+                Err(Error::Path(PathError::Rejected(1, Violation::Preserve(1))))
+            ));
+        }
+        // Save the entire D0 before a partial overwrite. Restore it on return.
+        let saved = body(&[push(0), 0x303c, 123, pop(0), RTS]);
+        assert_eq!(verify(&saved, at, &leaf(&[d0])).unwrap().peak, 4);
+        // Overwriting a LINK pointer cannot establish the old stack depth.
+        let lost = body(&[0x4e52, 0xfffc, 0x347c, 4, 0x4e5a, RTS]);
+        assert!(matches!(
+            verify(&lost, at, &leaf(&[])),
+            Err(Error::Path(PathError::Rejected(2, Violation::Stack)))
+        ));
+    }
+}
+
+#[test]
+fn immediate_push_charges_a7_without_saving_a_register() {
+    for (words, peak) in [
+        (&[0x1f3c, 1, 0x101f, RTS][..], 2),
+        (&[0x3f3c, 1, 0x301f, RTS], 2),
+        (&[0x2f3c, 0, 1, 0x201f, RTS], 4),
+    ] {
+        let code = body(words);
+        let at = entry(M::Supervisor);
+        assert_eq!(verify(&code, at, &leaf(&[reg(10)])).unwrap().peak, peak);
+        assert!(matches!(
+            verify(&code, at, &leaf(&[reg(0)])),
+            Err(Error::Path(PathError::Rejected(2, Violation::Preserve(0))))
+        ));
+    }
+}
+
+#[test]
+fn immediate_sources_do_not_justify_an_sp_reset_or_external_memory() {
+    let at = entry(M::Supervisor);
+    for words in [&[0x3e7c, 4, RTS][..], &[0x2e7c, 0, 4, RTS]] {
+        assert!(matches!(
+            verify(&body(words), at, &leaf(&[])),
+            Err(Error::Path(PathError::Rejected(0, Violation::Stack)))
+        ));
+    }
+    for words in [
+        &[0x13fc, 1, 0x00aa, 0x1235, RTS][..], // MOVE.B #1,abs.l
+        &[0x3039, 0x0012, 0x3456, RTS],        // MOVE.W abs.l,D0
+        &[0x3012, RTS],                        // MOVE.W (A2),D0
+        &[0x1ebc, 1, RTS],                     // MOVE.B #1,(A7)
+    ] {
+        assert!(matches!(
+            verify(&body(words), at, &leaf(&[])),
+            Err(Error::Path(PathError::Rejected(0, Violation::Unsupported)))
+        ));
+    }
+}
+
 #[test]
 fn register_pairs_in_both_directions_follow_the_manual_bit_order() {
     for mode in [M::User, M::Supervisor] {

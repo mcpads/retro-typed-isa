@@ -16,10 +16,15 @@ use ::m68000::{
 use typed_isa_core::PathStep;
 type Frame = State<R>;
 
+#[cfg(kani)]
+mod proofs;
+
 /// Check a routine entered with a four-byte subroutine return record at
 /// the selected A7. The caller supplies a known bank, an even SP and
 /// one declaration per external BSR or direct JSR. Only D0-D7 and A0-A6
 /// can be listed in the register contracts. Code uses the 24-bit bus.
+/// Immediate MOVE and MOVEA can replace a register or push a value.
+/// No constant establishes an arbitrary incoming register identity.
 pub fn verify(
     code: &[(CodeLocation, I)],
     entry: AnalysisPoint,
@@ -95,11 +100,19 @@ fn movement(s: &mut Frame, size: Size, src: Ea, dst: Ea) -> Result<(), Violation
         Size::Byte => 1,
     };
     let step = width.max(2);
+    // Immediate data comes from the instruction stream. It has no data
+    // address to authorize and cannot carry a register or frame pointer.
+    let direct = |from| match from {
+        Ea::Immediate(value) if value.size() == size => Ok(None),
+        _ => register(from)
+            .map(|r| s.get(r))
+            .ok_or(Violation::Unsupported),
+    };
     match (src, dst) {
         (from, Ea::AddressPredecrement(A7)) => {
-            let r = register(from).ok_or(Violation::Unsupported)?;
+            let value = direct(from)?;
             s.reserve(step)?;
-            s.store(0, width, s.get(r).filter(|_| width == 4))
+            s.store(0, width, value.filter(|_| width == 4))
         }
         (_, Ea::AddressRegister(A7)) => Err(Violation::Stack),
         (src, to) => {
@@ -109,7 +122,7 @@ fn movement(s: &mut Frame, size: Size, src: Ea, dst: Ea) -> Result<(), Violation
                 s.release(step)?;
                 v
             } else {
-                s.get(register(src).ok_or(Violation::Unsupported)?)
+                direct(src)?
             };
             s.set(r, value.filter(|_| width == 4));
             Ok(())
