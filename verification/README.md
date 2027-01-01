@@ -84,9 +84,12 @@ verification/check.sh kani
 - `kani` runs all groups sequentially. To run one group use, for example,
   `verification/check.sh kani risc`. The groups are listed below.
 - `verification/check.sh all` runs the Lean checks, all comparisons and
-  all Kani groups after setup. [CI](../.github/workflows/verification.yml)
-  runs the groups in separate jobs and checks formatting, Clippy and
-  all-feature tests in the parent Rust workspace.
+  all Kani groups after setup. [Release verification](../.github/workflows/verification.yml)
+  runs the groups in separate jobs and checks formatting, Clippy, API
+  compatibility and all-feature tests in the parent Rust workspace.
+  [Development checks](../.github/workflows/development.yml) select a
+  smaller set from the changed packages. See the
+  [release guide](../guides/releasing.md) for when each workflow runs.
 
 See [condition checks by group](condition-kani.md) for the symbolic
 operand ranges that complement the public byte comparisons.

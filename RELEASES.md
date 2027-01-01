@@ -6,6 +6,12 @@ crates. Use [one tag for the entire dependency graph](guides/setup.md#git-tag).
 Published tags stay at their original commits. The separate verification
 workspace and Lean project are development tools with independent metadata.
 
+Development goes to `next`. The stable branch `main` advances to verified
+commits and may include maintenance changes since the last tag. Use
+[GitHub Releases](https://github.com/mcpads/retro-typed-isa/releases) to
+choose a published version. See [the release guide](guides/releasing.md)
+for promotion and tag checks.
+
 ## Compatibility
 
 We follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html)

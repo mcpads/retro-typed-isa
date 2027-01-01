@@ -1,17 +1,51 @@
-name: Static analysis verification
+name: Release verification
 
 on:
-  pull_request:
-    paths-ignore: ['**/*.md']
+  workflow_dispatch:
+  # Exercise changes to the gate itself before promoting its definition.
   push:
-    branches: [main]
-    paths-ignore: ['**/*.md']
+    branches: [next, 'hotfix/**']
+    paths:
+      - .github/workflows/verification.yml
+      - .github/ci/release.py
 
 permissions:
   contents: read
 
 jobs:
+  compatibility:
+    name: Cargo API compatibility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      # cargo-semver-checks needs a newer rustdoc. Keep the workspace
+      # tests below on the supported minimum Rust version.
+      RUSTUP_TOOLCHAIN: 1.96.0
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a promotion candidate based on main
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/next|refs/heads/hotfix/*) ;;
+            *) echo "Select next or a hotfix branch" >&2; exit 1 ;;
+          esac
+          git merge-base --is-ancestor origin/main HEAD
+      - run: rustup toolchain install 1.96.0 --profile minimal
+      - name: Install cargo-semver-checks
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --location --retry 3 -o semver.tar.gz \
+            https://github.com/obi1kenobi/cargo-semver-checks/releases/download/v0.52.0/cargo-semver-checks-x86_64-unknown-linux-gnu.tar.gz
+          echo "3240d156a489369b42e17dddced9cb4bb3e976dc4a84ab1d93e46e47115e0e4b  semver.tar.gz" | sha256sum -c -
+          tar -xzf semver.tar.gz cargo-semver-checks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: python3 .github/ci/release.py compare
+
   workspace:
+    needs: compatibility
     name: Workspace tests and lint
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -41,6 +75,7 @@ jobs:
       - run: cargo test --locked --workspace --all-features
 
   models:
+    needs: compatibility
     name: Lean proofs and Rust comparison
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -71,6 +106,7 @@ jobs:
       - run: verification/check.sh compare
 
   rust:
+    needs: compatibility
     name: Kani on Rust implementations (${{ matrix.group }})
     strategy:
       fail-fast: false
@@ -85,3 +121,17 @@ jobs:
           persist-credentials: false
       - run: verification/check.sh setup-kani
       - run: verification/check.sh kani ${{ matrix.group }}
+
+  promotion:
+    name: Ready for main
+    if: always()
+    needs: [compatibility, workspace, models, rust]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require every prerequisite to have succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$RESULTS"
+          echo "Verified $GITHUB_SHA for fast-forward promotion" >> "$GITHUB_STEP_SUMMARY"

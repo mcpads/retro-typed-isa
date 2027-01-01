@@ -30,6 +30,7 @@ lists the default and opt-in features and their register types.
 | Which instruction fields and modes are tested together? | [Encoding coverage](verification/modes.md) and [variable lengths](verification/operands.md) |
 | How are the analysis algorithms verified? | [Lean proofs, Rust comparisons and Kani](verification/README.md) |
 | How do I add or change a profile? | [Contributing](CONTRIBUTING.md) |
+| Which branch should I use? | [Branches, tags and releases](guides/releasing.md) |
 
 ## Crates
 

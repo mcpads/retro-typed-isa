@@ -1,5 +1,9 @@
 # Contributing
 
+Base development on `next` and target it with pull requests. Use
+[the release guide](guides/releasing.md) for the checks required to
+fast-forward `main` or to ship a fix from the stable branch.
+
 Read [Design principles](DESIGN.md), the [typed ISA protocol](ISA.md), the common [static semantics protocol](SEMANTICS.md), and the relevant [CPU profile design](PROFILE_SEMANTICS.md) before adding or changing an ISA profile.
 
 ## Profile boundary
