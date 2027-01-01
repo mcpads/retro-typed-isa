@@ -46,6 +46,17 @@ pair MOVEM with individual MOVE.L instructions. LINK A6 requires the
 callee to preserve A6 if UNLK relies on it. A frame with a saved
 four-byte A6, sixteen local bytes and a JSR has a local peak of 24 bytes.
 
+For a leaf with absolute MOVE operands, supply the entry A7, stack
+allocation, data permissions and storage windows to
+[`verify_leaf_with_memory`](../reference/analysis/frames.md#absolute-data-in-an-mc68000-leaf).
+The [example](../crates/program-analysis/examples/checked_m68000_leaf.rs)
+changes a single storage offset. The same permitted byte store then
+overwrites the last byte of the return record.
+
+```sh
+cargo run --locked -p program-analysis --no-default-features --features m68000-core --example checked_m68000_leaf
+```
+
 ## W65C816
 
 Use `frames::w65c816::verify` with an explicit entry mode and bank.

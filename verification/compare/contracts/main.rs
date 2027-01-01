@@ -9,6 +9,7 @@ mod image;
 mod immediate_moves;
 mod installation;
 mod interfaces;
+mod leaf_access;
 mod m68k_dispatch;
 mod outputs;
 mod psx_call_paths;
@@ -39,6 +40,7 @@ fn main() {
     store_profiles::compare(&mut rows);
     frame_words::compare(&mut rows);
     immediate_moves::compare(&mut rows);
+    leaf_access::compare(&mut rows);
     m68k_dispatch::compare(&mut rows);
     psx_call_paths::compare(&mut rows);
     superh_dispatch::compare(&mut rows);

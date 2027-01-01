@@ -65,7 +65,7 @@ where
     Family: StaticSemantics<AnalysisPoint = S::AnalysisPoint>,
 {
     let bytes = vec![std::cell::OnceCell::new(); code.len()];
-    let checked = inspect::<S>(code, entry, contract, Some(&bytes))?;
+    let checked = inspect::<S>(code, entry, contract, Some(&bytes), S::effect)?;
     let mut sites: Vec<_> = contract.calls.iter().zip(checked.records).collect();
     // The local proof reports calls by original instruction index,
     // independently of the order in which contracts were declared.

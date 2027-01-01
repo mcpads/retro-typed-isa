@@ -100,6 +100,7 @@ import Proofs.StackStorage
 import Proofs.StoreProfiles
 import Proofs.FrameWords
 import Proofs.ImmediateMoves
+import Proofs.LeafAccess
 import Proofs.StringCertificates
 import Proofs.StringFlags
 import Proofs.StringPaths

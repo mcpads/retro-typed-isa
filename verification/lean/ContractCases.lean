@@ -18,6 +18,7 @@ def main : IO Unit := do
   storeProfiles
   frameWords
   immediateMoves
+  leafAccess
   m68kDispatch
   psxCallPaths
   superHDispatch

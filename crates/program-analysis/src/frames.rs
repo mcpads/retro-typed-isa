@@ -177,7 +177,7 @@ fn verify<S: Machine>(
     entry: S::AnalysisPoint,
     contract: &Interface<'_, S>,
 ) -> Result<Proof, Error<S::SemanticError>> {
-    Ok(inspect::<S>(code, entry, contract, None)?.proof)
+    Ok(inspect::<S>(code, entry, contract, None, S::effect)?.proof)
 }
 
 // Keep the bytes and architectural records from the actual checked
@@ -194,6 +194,12 @@ fn inspect<S: Machine>(
     entry: S::AnalysisPoint,
     contract: &Interface<'_, S>,
     retain: Option<&[OnceCell<Option<InstructionBytes>>]>,
+    effect: impl Fn(
+        S::AnalysisPoint,
+        S::Kind,
+        &PathStep<'_, S>,
+        &mut State<S::Reg>,
+    ) -> Result<Effect<S::Kind>, Violation>,
 ) -> Result<Checked, Error<S::SemanticError>> {
     let registers = S::domain(entry).ok_or(Error::Contract)?;
     let valid = |regs: &[S::Reg]| {
@@ -223,7 +229,7 @@ fn inspect<S: Machine>(
         bytes.borrow_mut()[i] =
             Some(S::span(&step, retain.map(|cells| &cells[i])).ok_or(Violation::Placement)?);
         let flow = &step.semantics.control_flow;
-        let action = match (S::effect(entry, contract.returns, &step, s)?, &flow.action) {
+        let action = match (effect(entry, contract.returns, &step, s)?, &flow.action) {
             (
                 Effect::Ordinary,
                 ControlAction::Continue

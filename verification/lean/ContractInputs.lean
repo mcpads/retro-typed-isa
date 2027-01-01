@@ -12,6 +12,7 @@ import ContractInputs.CallAliases
 import ContractInputs.StoreProfiles
 import ContractInputs.FrameWords
 import ContractInputs.ImmediateMoves
+import ContractInputs.LeafAccess
 import ContractInputs.M68kDispatch
 import ContractInputs.PsxCallPaths
 import ContractInputs.SuperHDispatch

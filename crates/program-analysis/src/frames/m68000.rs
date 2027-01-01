@@ -16,6 +16,9 @@ use ::m68000::{
 use typed_isa_core::PathStep;
 type Frame = State<R>;
 
+mod memory;
+pub use memory::{MemoryError, MemoryPlacement, MemoryProof, verify_leaf_with_memory};
+
 #[cfg(kani)]
 mod proofs;
 
@@ -25,6 +28,7 @@ mod proofs;
 /// can be listed in the register contracts. Code uses the 24-bit bus.
 /// Immediate MOVE and MOVEA can replace a register or push a value.
 /// No constant establishes an arbitrary incoming register identity.
+/// See [verify_leaf_with_memory] for absolute data operands.
 pub fn verify(
     code: &[(CodeLocation, I)],
     entry: AnalysisPoint,

@@ -113,6 +113,37 @@ mod frames {
     use super::*;
     use crate::frames::{StackError, StackReservation, StackTarget};
 
+    fn target(conflict: Other<usize>) -> StackTarget {
+        match conflict {
+            Other::Fixed(i) => StackTarget::Code(i),
+            Other::Protected(i) => StackTarget::Protected(i),
+            Other::Stack => StackTarget::Stack,
+        }
+    }
+
+    #[cfg(feature = "m68000-core")]
+    impl StackIndex<usize> {
+        pub(crate) fn data_conflict(
+            &self,
+            bytes: ByteSpan,
+            write: bool,
+        ) -> Result<Option<(u32, u32, StackTarget)>, u32> {
+            for p in self.map.project(bytes)? {
+                let hit = overlap(&self.fixed, p).or_else(|| {
+                    if write {
+                        overlap(&self.protected, p)
+                    } else {
+                        None
+                    }
+                });
+                if let Some((at, other, owner)) = hit {
+                    return Ok(Some((at, other, target(owner))));
+                }
+            }
+            Ok(None)
+        }
+    }
+
     impl StackReservation {
         pub(crate) fn check_storage(
             self,
@@ -127,17 +158,10 @@ mod frames {
                 instructions,
                 reserved,
                 protected,
-                |address, other, conflict| {
-                    let target = match conflict {
-                        Other::Fixed(i) => StackTarget::Code(i),
-                        Other::Protected(i) => StackTarget::Protected(i),
-                        Other::Stack => StackTarget::Stack,
-                    };
-                    StackError::Alias {
-                        address,
-                        other,
-                        target,
-                    }
+                |address, other, conflict| StackError::Alias {
+                    address,
+                    other,
+                    target: target(conflict),
                 },
             )
         }

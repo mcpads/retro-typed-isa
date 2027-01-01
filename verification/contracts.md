@@ -1,7 +1,7 @@
 # Checking register, call and write contracts
 
 Run `verification/check.sh contracts` from the repository root. It checks
-[the proofs](lean/Proofs.lean), then pipes [48,879 cases](lean/ContractCases.lean)
+[the proofs](lean/Proofs.lean), then pipes [49,131 cases](lean/ContractCases.lean)
 to the [Rust comparison](compare/contracts/main.rs). Rust independently
 enumerates the inputs in order. The [receiver](compare/rows.rs) checks
 the tag, arguments, result and end of input. Each row counts once even
@@ -26,6 +26,7 @@ when several profiles or input permutations are checked. See the
 | [SH and PSP slots](call-aliases.md#stores-in-superh-and-allegrex-slots) | [StoreProfiles](lean/ContractInputs/StoreProfiles.lean) | [Mapped bytes](compare/contracts/store_profiles.rs) | 228 |
 | [SuperH frame words](lean/Proofs/FrameWords.lean) | [FrameWords](lean/ContractInputs/FrameWords.lean) | [SH-2 and SH-4](compare/contracts/frame_words.rs) | 672 |
 | [MC68000 immediate moves](lean/Proofs/ImmediateMoves.lean) | [ImmediateMoves](lean/ContractInputs/ImmediateMoves.lean) | [Preservation and frame depth](compare/contracts/immediate_moves.rs) | 152 |
+| [MC68000 leaf storage](lean/Proofs/LeafAccess.lean) | [LeafAccess](lean/ContractInputs/LeafAccess.lean) | [Byte aliases](compare/contracts/leaf_access.rs) | 252 |
 | [MC68000 dispatch](dispatch-calls.md#mc68000) | [M68kDispatch](lean/ContractInputs/M68kDispatch.lean) | [Selections and storage](compare/contracts/m68k_dispatch.rs) | 201 |
 | [PS1 calls](dispatch-calls.md#ps1) | [PsxCallPaths](lean/ContractInputs/PsxCallPaths.lean) | [Call and return slots](compare/contracts/psx_call_paths.rs) | 79 |
 | [SuperH dispatch](dispatch-calls.md#superh) | [SuperHDispatch](lean/ContractInputs/SuperHDispatch.lean) | [Slots and calls](compare/contracts/superh_dispatch.rs) | 320 |
@@ -110,6 +111,24 @@ the register transfer. The claims concern identity, not numerical results
 or flags.
 
 See the [function contracts](../reference/analysis/calls.md) for caller obligations.
+
+## MC68000 leaf storage
+
+Assume a legal placement and logical permission for one absolute MOVE.
+[The model](lean/Proofs/LeafAccess.lean) checks each byte's storage key
+against the forbidden keys. It proves the condition for arbitrary byte
+maps. The [receiver](compare/contracts/leaf_access.rs) constructs a push,
+absolute transfer, pop and RTS. For every byte of each transfer width,
+test both directions at 16 physical offsets, a gap and a different
+storage space. The receiver checks the conflicting byte and its alias.
+Ignoring the second byte of a word must fail on a code mirror. Omitting
+write protection must fail even on a single byte.
+
+[Kani](../crates/program-analysis/src/memory/m68000.rs) checks all
+32-bit starts and widths against the next 16 MiB boundary. This includes
+intervals that circle the bus and have ordered low endpoints. Actual
+instruction widths are much smaller. [Directed tests](../crates/program-analysis/tests/m68000_frames/memory.rs)
+also vary permissions, branch paths and register preservation.
 
 ## Dispatch
 

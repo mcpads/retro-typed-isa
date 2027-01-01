@@ -10,6 +10,10 @@ use program_analysis::frames::{
     m68000::{certify, verify},
 };
 use typed_isa_core::PathError;
+
+#[path = "m68000_frames/memory.rs"]
+mod memory;
+
 fn entry(mode: M) -> P {
     P::new(Pc::new(0x1000), mode)
 }

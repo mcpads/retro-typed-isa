@@ -153,6 +153,10 @@ name = "checked_m68000_memory"
 required-features = ["m68000-core"]
 
 [[example]]
+name = "checked_m68000_leaf"
+required-features = ["m68000-core"]
+
+[[example]]
 name = "checked_m68000_movem"
 required-features = ["m68000-core"]
 

@@ -145,6 +145,33 @@ establishes a frame pointer. A complete longword save can preserve
 the frame pointer itself across a call or nested LINK. UNLK needs
 that exact pointer and a complete live stack slot. See M68000PRM sections 2.2 and 4.
 
+### Absolute data in an MC68000 leaf
+
+Use [`frames::m68000::verify_leaf_with_memory`](../../crates/program-analysis/examples/checked_m68000_leaf.rs)
+for a call-free routine. It adds MOVE from an immediate or register to
+an absolute word or long address, and MOVE or MOVEA from such an address
+to D0–D7 or A0–A6. Each load discards the destination's identity. The
+ordinary frame rules still govern stack pushes, pops and calls. Keep
+`Contract::calls` empty. An indirect data address, two data operands
+or a load into A7 cannot use this extension.
+
+In `MemoryPlacement`, supply the full entry A7. Use **bus addresses**
+for the stack allocation, data policy and [storage windows](image.md#storage-aliases).
+An absolute short address is sign extended before projection. Require
+an even address for a word or longword and one nonwrapping interval on
+the 24-bit bus. Every external access must fit a single permission of
+the correct direction. Include storage identities for all accessed
+bytes, the entire code, protected ranges, peak private stack and the
+incoming four-byte record. Even a leaf with zero peak needs that record.
+
+No external read or write may touch code or reserved stack. Writes and
+the stack must also miss protected bytes. The check includes aliases
+through different windows. The caller establishes that these identities
+hold throughout the body, including across device writes. The result
+lists input indices and data accesses in inventory order. It establishes
+no device behavior, data values or sequence of runtime events and cannot
+serve as a nested-call certificate. See the [comparison model](../../verification/contracts.md#mc68000-leaf-storage).
+
 ## W65C816
 
 Select the encoder and semantics at every full point using
