@@ -735,6 +735,10 @@ name = "v30_memory"
 required-features = ["v30"]
 
 [[test]]
+name = "v30mz"
+required-features = ["v30mz"]
+
+[[test]]
 name = "value_closure"
 required-features = ["psx-r3000a"]
 

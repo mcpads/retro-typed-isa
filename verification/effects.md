@@ -22,6 +22,32 @@ two ordered instructions and a final NOP. For each step,
 and recognition values separately. These checks assume normal completion.
 They do not predict delivery, protected-mode faults, NMI or debug events.
 
+## WonderSwan shift and rotate inputs
+
+The [V30MZ flag rules](../reference/profiles/x86.md#nec-v30mz) use
+the [WonderSwan CPU tests](https://github.com/FluBBaOfWard/WSCpuTest/blob/33e0d3b50b244659c423d64858ea7cf15a089d93/README.md#rol)
+where the NEC summary leaves the result open or disagrees with the
+individual instructions. [Byte cases](../crates/v30mz/tests/shift_flags.rs)
+check both semantic entry points. The CL cases compare the intersection
+of the zero and nonzero effects with unconditional accesses and their
+symmetric difference with conditional accesses.
+
+The [two Kani checks](../crates/v30mz/src/semantics/effects.rs) vary AL
+and the count byte independently. Both change just the incoming CY.
+
+- For `SHL AL,imm8`, compare the two overflow results against the
+  MZ carry input rule. Check the write occurrence for AL and each
+  arithmetic flag. Public tests on all 256 immediate bytes construct the
+  instruction and check its final MZ flag accesses, including the writes
+  inherited from V30.
+- For `RCL AL,CL`, rotate the nine-bit ring and compare AL and V.
+  Kani checks the public semantics at 0001:0000 with interrupts enabled.
+  The byte test verifies the typed input against the constructor and
+  the `D2 D0` decoding.
+
+The arithmetic supplies an independent test of input dependence. These
+checks cover static accesses. They do not certify runtime flag values.
+
 ## SH-2 and SH-4
 
 [Renesas SH-4 Table 7.10 and §§9.28–9.29](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=182)

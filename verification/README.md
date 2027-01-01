@@ -98,7 +98,7 @@ operand ranges that complement the public byte comparisons.
 | `extensions` | [MC68000 MOVE and 80386 memory/immediate pairs](extensions.md) |
 | `intel` | [80386](variable.md#v30-v30mz-and-80386) public encoders, condition inputs and private control flow |
 | `assembly` | [Local control targets and incoming states](assembly.md), [path worklist](paths.md) |
-| `effects` | [Register lists, stack transfers and SH-4 conversions](effects.md) |
+| `effects` | [Register lists, stack transfers, V30MZ shift flags and SH-4 conversions](effects.md) |
 | `analysis` | [Register choices, CPU memory operands, slots, frames and translation windows](analysis-kani.md#analysis) |
 | `profiles` | [V810, TLCS-900/H, VR4300, R5900, Gekko, 750CL and 80386 address models](operand-profiles.md#symbolic-domains), [branch conditions](branch-conditions.md) and [VR4300 and R5900 calls](wide-calls.md) |
 | `tables` | [First common byte for equal and mixed strides](analysis-kani.md#tables) |

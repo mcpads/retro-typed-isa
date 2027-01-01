@@ -12,6 +12,11 @@
 //! coverage oracle. The V30MZ selector census is derived independently from
 //! the NEC manuals.
 //!
+//! For shift and rotate flags this WonderSwan profile uses the V Series
+//! instruction tables and [WSCpuTest 0.7.6][shift-flags]. Rotates preserve
+//! AC, P, S and Z. Even at a masked count of zero, V is replaced and left
+//! operations use the incoming CY to compute it.
+//!
 //! To inspect an original instruction, keep its consumed extent. The
 //! zero displacement below takes an extra byte in the source image.
 //!
@@ -33,6 +38,7 @@
 //!
 //! [hardware-manual]: https://www.renesas.com/en/document/lbr/v30mztm-hardware-preliminary
 //! [instruction-manual]: https://www.renesas.com/en/document/mah/16-bit-v-seriestm-instruction
+//! [shift-flags]: https://github.com/FluBBaOfWard/WSCpuTest/blob/33e0d3b50b244659c423d64858ea7cf15a089d93/README.md#rol
 
 #![deny(missing_docs)]
 

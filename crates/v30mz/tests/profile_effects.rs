@@ -158,24 +158,35 @@ fn cl_can_select_zero_but_cannot_suppress_a_memory_write() {
 }
 
 #[test]
-fn mz_rotate_flags_follow_the_mz_psw_description() {
-    // p. 28, (d) and (e) explicitly include rotates. P on p. 27 only
-    // lists shifts. No value is assumed for the undefined auxiliary carry.
-    for m in 0xc0..=0xdf {
-        let f = facts(&[0xd0, m]);
-        for flag in [Flag::Zero, Flag::Sign, Flag::Carry, Flag::Overflow] {
-            assert!(
-                f.location_accesses
-                    .iter()
-                    .any(|a| a.location == L::Flag(flag)
-                        && a.kind == Write
-                        && a.occurrence == Always)
-            );
-        }
+fn locked_rcl_uses_the_address_even_if_cl_selects_zero() {
+    use v30mz::{Register16, SegmentRegister};
+    // BUSLOCK ROLC byte ptr ES:[BX+SI],CL. Both the read and the
+    // writeback need the effective address for every value of CL.
+    let f = facts(&[0xf0, 0x26, 0xd2, 0x10]);
+    for (location, kind) in [
+        (L::Register16(Register16::BX), Read),
+        (L::Register16(Register16::SI), Read),
+        (L::SegmentRegister(SegmentRegister::ES), Read),
+        (L::Register8(Register8::CL), Read),
+        (L::Flag(Flag::Carry), Read),
+        (L::Flag(Flag::Overflow), Write),
+        (L::BusLock, Write),
+    ] {
+        let occurrences: Vec<_> = f
+            .location_accesses
+            .iter()
+            .filter(|a| a.location == location && a.kind == kind)
+            .map(|a| a.occurrence)
+            .collect();
+        assert_eq!(occurrences, [Always], "{location:?}");
+    }
+    for kind in [Read, Write] {
         assert!(
-            !f.location_accesses
+            f.location_accesses
                 .iter()
-                .any(|a| a.location == L::Flag(Flag::Parity) && a.kind == Write)
+                .any(|a| matches!(a.location, L::Memory(_))
+                    && a.kind == kind
+                    && a.occurrence == Always)
         );
     }
 }
