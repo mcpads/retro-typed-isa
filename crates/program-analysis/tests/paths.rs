@@ -111,6 +111,51 @@ fn both_branch_arms_inherit_the_slot_and_must_agree_at_return() {
 }
 
 #[test]
+fn each_delayed_branch_edge_refines_its_own_post_slot_state() {
+    // Both sides have distinct exits and never join. Refining one side
+    // must not change the state observed on the other, in either order.
+    let code = [
+        (0x100, H::Bts { disp: 2 }),
+        (0x102, H::Nop),
+        (0x104, H::Rts),
+        (0x106, H::Nop),
+        (0x108, H::Rts),
+        (0x10a, H::Nop),
+    ];
+    let exits = std::cell::Cell::new(0);
+    FlowGraph::<Sh2>::verify_paths_with_policy(
+        &code,
+        0x100,
+        Sh2::slot,
+        Vec::new(),
+        |_, _| None,
+        typed_isa_core::PathPolicy {
+            indirect: &[],
+            refine: Some(&|src, dst, path: &mut Vec<usize>| {
+                if src == 1 {
+                    assert_eq!(path, &[1]);
+                    path.push(dst);
+                }
+            }),
+        },
+        |step, path| {
+            if let Some(owner) = step.slot_owner {
+                if owner == 0 {
+                    path.push(step.index);
+                } else {
+                    assert_eq!(path, &[1, owner]);
+                    exits.set(exits.get() | (1 << owner));
+                    return Ok::<_, ()>(Exit);
+                }
+            }
+            Ok(Continue)
+        },
+    )
+    .unwrap();
+    assert_eq!(exits.get(), (1 << 2) | (1 << 4));
+}
+
+#[test]
 fn backedges_check_the_entry_and_each_component_needs_an_exit_path() {
     let mut code = vec![
         (

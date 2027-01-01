@@ -557,8 +557,10 @@ where
                 reaches_exit[node] = true;
                 exits.push(node);
             }
-            for &dst in &graph.successors[node] {
-                let mut edge = state.clone();
+            // The worklist keeps the incoming state. This post-step
+            // state belongs to the last successor, so a straight line
+            // needs no extra copy of the register and stack snapshots.
+            let mut forward = |dst: usize, mut edge: T| {
                 if let Some(refine) = policy.refine {
                     refine(i, graph.input[dst], &mut edge);
                 }
@@ -569,7 +571,13 @@ where
                     graph.predecessors[dst].len(),
                     &join,
                 )
-                .map_err(|()| PathError::Conflict(graph.input[dst]))?;
+                .map_err(|()| PathError::Conflict(graph.input[dst]))
+            };
+            if let Some((&last, others)) = graph.successors[node].split_last() {
+                for &dst in others {
+                    forward(dst, state.clone())?;
+                }
+                forward(last, state)?;
             }
         }
 
