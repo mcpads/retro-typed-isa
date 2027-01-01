@@ -513,7 +513,7 @@ fn add_instruction_accesses(
         }
         Brk => {
             add_stack_access(accesses, AccessKind::Write, 3);
-            read_stacked_status(accesses, Brk);
+            read_stacked_status(accesses);
             write_statuses(
                 accesses,
                 &[StatusLocation::Break, Decimal, InterruptDisable],
@@ -579,7 +579,7 @@ fn add_instruction_accesses(
             add_stack_access(accesses, AccessKind::Write, 1);
         }
         Php => {
-            read_stacked_status(accesses, Php);
+            read_stacked_status(accesses);
             add_stack_access(accesses, AccessKind::Write, 1);
         }
         Pla | Plx | Ply => {
@@ -1115,13 +1115,16 @@ fn write_status(
     );
 }
 
-fn read_stacked_status(accesses: &mut Vec<LocationAccess<Location>>, op: Mnemonic) {
+// Hudson Hardware Manual §2.1.5(5–6). BRK and PHP stack B=1 and T=0.
+// An interrupt between instructions can save T=1, unlike either opcode.
+fn read_stacked_status(accesses: &mut Vec<LocationAccess<Location>>) {
     for status in status_locations() {
-        // Hudson S8-30. BRK supplies a literal one in the stacked B bit.
-        if op == Mnemonic::Brk && status == StatusLocation::Break {
-            continue;
+        if !matches!(
+            status,
+            StatusLocation::MemoryOperation | StatusLocation::Break
+        ) {
+            read_status(accesses, status);
         }
-        read_status(accesses, status);
     }
 }
 

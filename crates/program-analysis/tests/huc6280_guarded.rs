@@ -137,6 +137,19 @@ fn memory_bit_branches_never_use_nzcv_as_a_substitute() {
 }
 
 #[test]
+fn php_after_set_does_not_consume_the_pending_t_as_stack_data() {
+    // Hudson H8-5. PHP pushes the incoming carry but fixed B and T.
+    // ADC instead uses T to select its accumulator.
+    let push = analyze(&[0xf4, 0x08], TState::Clear);
+    let add = analyze(&[0xf4, 0x69, 1], TState::Clear);
+    for bit in [Break, MemoryOperation] {
+        assert!(!push.graph().live_in(&Status(bit), |_| false)[1]);
+    }
+    assert!(push.graph().live_in(&Status(Carry), |_| false)[1]);
+    assert!(add.graph().live_in(&Status(MemoryOperation), |_| false)[1]);
+}
+
+#[test]
 fn insertion_cannot_consume_a_pending_set_or_switch_the_page() {
     let check = |t, bytes: &[u8], outputs: &[Location]| {
         analyze(&[0xea], t).verify_scratch_before(

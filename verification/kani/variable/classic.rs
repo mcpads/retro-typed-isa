@@ -40,6 +40,50 @@ fn bbs() {
     branch(flow, clear(base + i32::from(d)), Some(clear(base)), None);
 }
 
+// Hudson H8-4..5. Compare two arbitrary status bytes. Exactly the
+// incoming bits that differ in the stacked images must be reported.
+#[kani::proof]
+#[kani::unwind(16)]
+fn hudson_stacked_inputs() {
+    use huc6280::{
+        AnalysisPoint, HuC6280, Instruction, Location, Operand, StatusLocation::*, TState,
+    };
+    use typed_isa_core::{AccessKind::Read, AccessOccurrence::Always};
+
+    let stacked = |p: u8| (p & 0xc0) | 0x10 | (p & 0xf); // NV, T=0, B=1, DIZC
+    let (p, q): (u8, u8) = kani::any();
+    let t = if kani::any() {
+        TState::Unknown
+    } else if p & 32 == 0 {
+        TState::Clear
+    } else {
+        TState::Set
+    };
+    let at = AnalysisPoint::new(kani::any(), t);
+    for opcode in [0x00, 0x08] {
+        let op = Instruction::from_opcode(opcode, Operand::None).unwrap();
+        let facts = HuC6280::semantics(&op, &at).unwrap();
+        let mut inputs = 0u8;
+        for a in &facts.location_accesses {
+            if let (Location::Status(s), Read) = (a.location, a.kind) {
+                assert_eq!(a.occurrence, Always);
+                inputs |= 1
+                    << match s {
+                        Negative => 7,
+                        Overflow => 6,
+                        MemoryOperation => 5,
+                        Break => 4,
+                        Decimal => 3,
+                        InterruptDisable => 2,
+                        Zero => 1,
+                        Carry => 0,
+                    };
+            }
+        }
+        assert_eq!((p ^ q) & inputs, stacked(p) ^ stacked(q));
+    }
+}
+
 // Toshiba CPU900H-58. CALR retains the current register bank even when
 // the PC crosses a 24-bit address boundary.
 #[kani::proof]

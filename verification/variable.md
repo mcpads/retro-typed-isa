@@ -28,6 +28,13 @@ the cleared T flag on successors for all three input T states.
 [Kani](kani/variable/classic.rs) checks DJNZ and BBS7 with every PC
 and signed byte. BBS7 starts with T set and varies the zero-page operand.
 
+For [BRK and PHP](../reference/profiles/6502.md#huc6280),
+[`hudson_stacked_inputs`](kani/variable/classic.rs) varies the PC and
+two status bytes. It compares the difference between their stacked
+images with the changed bits selected by the public read set. T at
+entry is either known from the first byte or unknown. The check covers
+software pushes only.
+
 Separate [block-transfer and port harnesses](kani/variable/classic.rs)
 vary three 16-bit words together for each HuC6280 block transfer.
 The five selectors and six operand bytes are checked independently
