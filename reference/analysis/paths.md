@@ -101,6 +101,25 @@ handler checks and changes no encoding or semantic coverage gate. The
 caller establishes the extent of the region, any independent entries,
 slot safety and the code at the continuation.
 
+### Regions with declared calls
+
+`FlowGraph::verify_region_paths` combines the routes of a routine with
+one explicit `RegionExit` for any located profile. Use `Fallthrough(next)`
+for the ordinary boundary above. Use `Call { site, resume }` to stop at
+the transfer to a callee after checking its inputs. Both points include
+the architectural context. The only exit must be the specified
+unconditional linked owner, after its executed slot if present, with
+exactly that external return point. An ordinary edge to the same point
+does not qualify. No path to the continuation is analyzed.
+
+The visitor must prove each proposed target on entry to the owner,
+before a slot can change it. Check the interface after any slot and
+acknowledge the final transfer with `Exit`. Interior calls require
+`ResumeCall` and a local return site. A region accepts only concrete
+indirect call targets. Local jump obligations, joins, reachability,
+encoding and slot checks apply throughout. Declaring a destination
+does not establish its identity or any register guarantee.
+
 ### Additional routine policies
 
 `FlowGraph::verify_paths_with_join` admits a second kind of proof over the

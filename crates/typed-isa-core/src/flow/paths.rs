@@ -7,9 +7,11 @@ use crate::{
 use std::{fmt, hash::Hash};
 
 mod profile;
+mod region;
 mod work;
 pub use profile::PathProfile;
 use profile::Selector;
+pub use region::{RegionExit, RegionPaths};
 
 /// Required evidence for a register-indirect linked owner. Neither case
 /// supplies an edge to normal graph or liveness queries.
@@ -72,7 +74,7 @@ enum Paths<'a, S: StaticSemantics, T> {
     Routine(PathRoutes<'a, S::AnalysisPoint, T>),
     Profiles(&'a Selector<'a, S>),
     Handler(&'a [(usize, HandlerExit<S::AnalysisPoint>)]),
-    Fallthrough(S::AnalysisPoint),
+    Region(RegionPaths<'a, S::AnalysisPoint, T>),
 }
 
 /// Disposition *after* an instruction. A delayed transfer continues
@@ -234,13 +236,19 @@ where
         next: S::AnalysisPoint,
         visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
     ) -> Result<(), PathError<S::SemanticError, E>> {
-        Self::check_paths(
+        Self::verify_region_paths(
             code,
             entry,
             admits,
             initial,
             join,
-            Paths::Fallthrough(next),
+            RegionPaths {
+                exit: RegionExit::Fallthrough(next),
+                routes: PathRoutes {
+                    policy: PathPolicy::default(),
+                    local_jumps: &[],
+                },
+            },
             visit,
         )
     }
@@ -395,14 +403,16 @@ where
         visit: impl Fn(PathStep<'_, S>, &mut T) -> Result<PathAction, E>,
     ) -> Result<(), PathError<S::SemanticError, E>> {
         let mut selector = None;
-        let (policy, local_jumps, handler, continuation) = match paths {
+        let (policy, local_jumps, handler, boundary) = match paths {
             Paths::Profiles(select) => {
                 selector = Some(select);
                 (PathPolicy::default(), &[][..], None, None)
             }
             Paths::Routine(routes) => (routes.policy, routes.local_jumps, None, None),
             Paths::Handler(exits) => (PathPolicy::default(), &[][..], Some(exits), None),
-            Paths::Fallthrough(end) => (PathPolicy::default(), &[][..], None, Some(end)),
+            Paths::Region(RegionPaths { routes, exit }) => {
+                (routes.policy, routes.local_jumps, None, Some(exit))
+            }
         };
         let resolved = policy.indirect;
         let unencodable = std::cell::OnceCell::new();
@@ -474,7 +484,11 @@ where
             }
         }
 
-        for (index, &(site, _)) in resolved.iter().enumerate() {
+        for (index, (site, call)) in resolved.iter().enumerate() {
+            let site = *site;
+            if boundary.is_some() && matches!(call, IndirectCall::External) {
+                return Err(PathError::Unsupported(site));
+            }
             let Some(node) = graph.input.iter().position(|&i| i == site) else {
                 return Err(PathError::Unsupported(site));
             };
@@ -509,7 +523,7 @@ where
             }
             // A conditional call can also have an external fallthrough.
             // Its opaque arm still prevents a closed path proof.
-            if graph.opaque[node] && (continuation.is_some() || !graph.exits[node].is_empty()) {
+            if graph.opaque[node] && (boundary.is_some() || !graph.exits[node].is_empty()) {
                 return Err(PathError::Unsupported(i));
             }
             let expected = if graph.exits[node].is_empty() {
@@ -517,12 +531,9 @@ where
                     .disposition(node, approved.as_deref())
                     .ok_or(PathError::Unsupported(i))?
             } else {
-                let flow = &facts.semantics.control_flow;
-                if continuation.is_none()
-                    || graph.slot_owner(node).is_some()
-                    || !matches!(flow.action, ControlAction::Continue)
-                    || flow.delay_slot.is_some()
-                    || flow.fallthrough != continuation
+                if !boundary
+                    .as_ref()
+                    .is_some_and(|end| graph.permits_exit(node, end))
                 {
                     return Err(PathError::Outside(i));
                 }

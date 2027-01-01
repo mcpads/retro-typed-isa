@@ -19,7 +19,7 @@ pub use encoding::{EncodeIntoError, InlineEncode, UnplacedEncode};
 mod flow;
 pub use flow::{
     FlowError, FlowGraph, HandlerExit, IndirectCall, PathAction, PathError, PathPolicy,
-    PathProfile, PathRoutes, PathStep,
+    PathProfile, PathRoutes, PathStep, RegionExit, RegionPaths,
 };
 mod query;
 mod sequence;
