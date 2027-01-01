@@ -1,6 +1,6 @@
 //! Compare main memory permissions and the image checkers with explicit
 //! instruction words. Each test states the visible value or edge in advance.
-#![cfg(any(feature = "psx-r3000a", feature = "allegrex"))]
+#![cfg(any(feature = "psx-r3000a-core", feature = "allegrex-core"))]
 use program_analysis::{
     ByteSpan, RegisterAnalysis,
     memory::{
@@ -21,7 +21,7 @@ fn site(input: usize) -> ExitSite {
     }
 }
 
-#[cfg(feature = "allegrex")]
+#[cfg(feature = "allegrex-core")]
 #[test]
 fn only_the_annulled_store_can_skip_the_final_protected_byte() {
     use allegrex::{
@@ -146,7 +146,7 @@ fn only_the_annulled_store_can_skip_the_final_protected_byte() {
     }
 }
 
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 mod psx {
     use super::*;
     use program_analysis::{PendingRead, alignment::Error, memory::CompletionError};
@@ -312,7 +312,7 @@ mod psx {
     }
 }
 
-#[cfg(feature = "allegrex")]
+#[cfg(feature = "allegrex-core")]
 #[test]
 fn a_folded_likely_branch_is_not_a_straight_line_insertion() {
     use allegrex::{

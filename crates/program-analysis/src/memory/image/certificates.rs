@@ -55,28 +55,28 @@ mod sealed {
             feature = "v30",
             feature = "v810",
             feature = "tlcs900h",
-            feature = "allegrex",
+            feature = "allegrex-core",
             feature = "arm7tdmi",
-            feature = "psx-r3000a",
-            feature = "sh2",
-            feature = "sh4",
-            feature = "m68000",
+            feature = "psx-r3000a-core",
+            feature = "sh2-core",
+            feature = "sh4-core",
+            feature = "m68000-core",
             feature = "sm83-core",
             feature = "huc6280",
             feature = "rp2a03",
             feature = "w65c816",
-            feature = "z80"
+            feature = "z80-core"
         ))]
         crate::guarded::GuardedProfile,
         crate::guarded::GuardedCertificate
     );
     checker!(
-        #[cfg(any(feature = "z80", feature = "w65c816"))]
+        #[cfg(any(feature = "z80-core", feature = "w65c816"))]
         crate::memory::block::RepeatProfile,
         crate::memory::block::RepeatCertificate
     );
     checker!(
-        #[cfg(any(feature = "z80", feature = "w65c816"))]
+        #[cfg(any(feature = "z80-core", feature = "w65c816"))]
         crate::memory::block::RepeatProfile,
         crate::memory::block::GuardedRepeatCertificate
     );

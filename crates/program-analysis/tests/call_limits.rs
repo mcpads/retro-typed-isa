@@ -2,7 +2,7 @@
 //! Reference Manual, p. 22 and Appendix A, JAL and JALR. Each call suspends
 //! the frame after its slot. The original Proof still distinguishes checked
 //! code from assumed external implementations.
-#![cfg(feature = "psx-r3000a")]
+#![cfg(feature = "psx-r3000a-core")]
 use program_analysis::calls::{
     Callback, Contract, Function, Permit, Proof,
     limits::{

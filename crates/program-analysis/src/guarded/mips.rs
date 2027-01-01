@@ -6,7 +6,11 @@ use typed_isa_core::ProfileSemantics;
 
 // Integer branches have no implicit status inputs. Zero is a constant
 // even when the caller omitted it from the tracked locations.
-#[cfg(any(feature = "allegrex", feature = "psx-r3000a", feature = "vr4300"))]
+#[cfg(any(
+    feature = "allegrex-core",
+    feature = "psx-r3000a-core",
+    feature = "vr4300"
+))]
 fn registers<R: Eq, L>(
     zero: R,
     location: fn(R) -> L,
@@ -21,7 +25,11 @@ fn registers<R: Eq, L>(
     }
 }
 
-#[cfg(any(feature = "allegrex", feature = "psx-r3000a", feature = "vr4300"))]
+#[cfg(any(
+    feature = "allegrex-core",
+    feature = "psx-r3000a-core",
+    feature = "vr4300"
+))]
 fn equal<R: Eq>(left: R, right: R, reg: impl Fn(R) -> Option<u32>) -> Option<bool> {
     Some(left == right || reg(left)? == reg(right)?)
 }
@@ -54,7 +62,7 @@ macro_rules! integer_state {
     };
 }
 
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 impl Guard for psx_r3000a::PsxR3000A {
     integer_state!(psx_r3000a::Location::Gpr);
 
@@ -94,7 +102,7 @@ impl Guard for psx_r3000a::PsxR3000A {
 
 // A known VR4300 word represents a complete sign-extended GPR.
 // Equality and signed order relative to zero survive this embedding.
-#[cfg(any(feature = "allegrex", feature = "vr4300"))]
+#[cfg(any(feature = "allegrex-core", feature = "vr4300"))]
 macro_rules! word_branches {
     ($isa:ident) => {
         integer_state!($isa::Location::GeneralRegister);
@@ -149,7 +157,7 @@ impl Guard for vr4300::Vr4300Fr1 {
     word_branches!(vr4300);
 }
 
-#[cfg(feature = "allegrex")]
+#[cfg(feature = "allegrex-core")]
 impl Guard for allegrex::Allegrex {
     word_branches!(allegrex);
 
@@ -203,10 +211,10 @@ impl Guard for allegrex::Allegrex {
 #[cfg(feature = "r5900")]
 mod ee;
 
-#[cfg(all(kani, any(feature = "allegrex", feature = "psx-r3000a")))]
+#[cfg(all(kani, any(feature = "allegrex-core", feature = "psx-r3000a-core")))]
 mod proofs;
 
-#[cfg(all(test, any(feature = "allegrex", feature = "psx-r3000a")))]
+#[cfg(all(test, any(feature = "allegrex-core", feature = "psx-r3000a-core")))]
 mod tests;
 
 #[cfg(all(kani, any(feature = "vr4300", feature = "r5900")))]

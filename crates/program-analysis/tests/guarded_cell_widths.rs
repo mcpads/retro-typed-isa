@@ -3,9 +3,9 @@
 #![cfg(any(
     feature = "sm83-core",
     feature = "rp2a03",
-    feature = "allegrex",
-    feature = "psx-r3000a",
-    feature = "m68000"
+    feature = "allegrex-core",
+    feature = "psx-r3000a-core",
+    feature = "m68000-core"
 ))]
 use program_analysis::{
     RegisterAnalysis,
@@ -30,7 +30,7 @@ where
     );
 }
 
-#[cfg(feature = "m68000")]
+#[cfg(feature = "m68000-core")]
 #[test]
 fn word_views_cannot_offer_a_longword() {
     use m68000::{
@@ -86,7 +86,7 @@ fn sm83_stack_and_general_register_widths_differ() {
     }
 }
 
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 #[test]
 fn psx_zero_only_denotes_zero() {
     use psx_r3000a::{Instruction, Location::Gpr, PsxR3000A, Register};
@@ -101,7 +101,7 @@ fn psx_zero_only_denotes_zero() {
     );
 }
 
-#[cfg(feature = "allegrex")]
+#[cfg(feature = "allegrex-core")]
 #[test]
 fn allegrex_zero_only_denotes_zero() {
     use allegrex::{

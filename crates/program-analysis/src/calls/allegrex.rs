@@ -191,6 +191,7 @@ impl Machine for Allegrex {
                 .add_signed(i32::from(m.address.offset))
         })
     }
+    #[cfg(feature = "field-routines")]
     fn field_delta(i: &I, operand: L) -> Option<i32> {
         match *i {
             I::ImmediateArithmetic {

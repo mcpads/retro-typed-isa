@@ -1,14 +1,14 @@
 //! Independently assigned physical addresses. A read comes before the
 //! write of its own iteration. See verification/mapped-transfers.md.
-#![cfg(any(feature = "z80", feature = "w65c816", feature = "huc6280"))]
+#![cfg(any(feature = "z80-core", feature = "w65c816", feature = "huc6280"))]
 use program_analysis::ByteSpan;
-#[cfg(any(feature = "z80", feature = "huc6280"))]
+#[cfg(any(feature = "z80-core", feature = "huc6280"))]
 use program_analysis::memory::{
     Policy,
     block::{MappedViolation, Phase},
 };
 
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 use program_analysis::memory::StorageError;
 use program_analysis::memory::{StorageWindow, block::Block};
 
@@ -23,7 +23,7 @@ fn window(first: u32, n: u32, space: u32, offset: u32) -> StorageWindow {
     }
 }
 
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 mod zilog {
     use super::*;
     use program_analysis::memory::{Image, ImagePart, MappedError, StorageTarget, block::Z80Entry};

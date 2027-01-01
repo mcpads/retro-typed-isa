@@ -17,6 +17,32 @@ without extending the instruction protocol, claiming broader profile
 coverage or changing the meaning of a frame or register fact. Unsupported
 sequences fail that policy. Other analyses can still use the instructions.
 
+## Choosing features
+
+Existing CPU names and the default selection include the same checks as
+before. To use only the analyses in the middle column, disable defaults
+and select the feature on the left. Each includes register and memory
+analysis for its CPU. See the [setup examples](../../guides/setup.md#calls-and-frames-without-routine-policies).
+
+| Feature | Also available in this profile | Added by the CPU name without `-core` |
+| --- | --- | --- |
+| `allegrex-core` | Word calls, field reads and regions | `field-routines` |
+| `psx-r3000a-core` | Word calls, field reads, regions and load delays | `field-routines` and [PSX dispatch](dispatch.md) |
+| `sh2-core` | Word calls, field reads, regions and literal loads | `field-routines`, [dispatch](superh-dispatch.md), longword choices and word-store fragments |
+| `sh4-core` | Word calls, field reads, regions and literal loads | `field-routines`, [dispatch](superh-dispatch.md) and [call setups](fields.md#sh-4-call-arguments-and-converted-fields) |
+| `m68000-core` | Frames and guarded paths | [Indexed longword dispatch](dispatch.md#mc68000-indexed-longwords) |
+| `z80-core` | Frames and guarded paths | Byte routes |
+| `sm83-core` | Frames, guarded paths and byte and word decisions | [Buffer routines](sm83.md#sm83-mapped-copies-and-padded-prefixes) |
+
+`field-routines` adds [field updates and route declarations](fields.md#object-field-updates)
+to the shared word-call API. It selects no CPU on its own. SuperH route
+instructions still require a SuperH profile. For example, use
+`["sh2-core", "field-routines"]` to check a field decision without a
+jump table. Selecting `["sh2-core", "sh4"]` also enables field routines
+on SH-2, but only SH-4 gets dispatch. Cargo combines features across
+dependencies. Include a fallback when matching call errors across
+configurations because the optional checks add diagnostics.
+
 ## Adding a check
 
 1. Start from declarations independent of the instructions being checked.

@@ -208,7 +208,7 @@ impl Proof {
     /// This also works on proofs built without word tracking. Every store
     /// must have a bounded, fully mapped byte range. External calls and
     /// callbacks are rejected even if their final values are constrained.
-    #[cfg_attr(feature = "psx-r3000a", doc = concat!(
+    #[cfg_attr(feature = "psx-r3000a-core", doc = concat!(
         "\n# Return-slot store through a mirror\n\n```rust\n",
         include_str!("../../examples/checked_call_aliases.rs"), "\n```"
     ))]

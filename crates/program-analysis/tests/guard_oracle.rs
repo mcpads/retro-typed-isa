@@ -3,8 +3,8 @@
 
 #![cfg(any(
     feature = "arm7tdmi",
-    feature = "sh2",
-    feature = "sh4",
+    feature = "sh2-core",
+    feature = "sh4-core",
     feature = "rp2a03",
     feature = "w65c816"
 ))]
@@ -142,7 +142,7 @@ mod arm {
     }
 }
 
-#[cfg(any(feature = "sh2", feature = "sh4"))]
+#[cfg(any(feature = "sh2-core", feature = "sh4-core"))]
 #[test]
 fn delayed_stores_see_the_post_slot_base_on_either_arm() {
     // SH-2 §6, SH-4 §9. The slot adds four on either route. The
@@ -188,7 +188,7 @@ fn delayed_stores_see_the_post_slot_base_on_either_arm() {
             }
         }};
     }
-    #[cfg(feature = "sh2")]
+    #[cfg(feature = "sh2-core")]
     {
         use sh2::{Location, Register, Sh2, SrField};
         let decode = |w: u16| sh2::decode_bytes(&w.to_be_bytes()).unwrap();
@@ -200,7 +200,7 @@ fn delayed_stores_see_the_post_slot_base_on_either_arm() {
             Location::SrField(SrField::T)
         );
     }
-    #[cfg(feature = "sh4")]
+    #[cfg(feature = "sh4-core")]
     {
         use sh4::{
             AnalysisPoint, BankedRegister, FloatBank, GeneralRegisterBank, GeneralRegisterLocation,

@@ -68,7 +68,7 @@ pub enum RouteError {
 use RouteError::Invalid;
 
 #[cfg_attr(
-    not(any(feature = "sh2", feature = "sh4")),
+    not(any(feature = "sh2-core", feature = "sh4-core")),
     expect(
         dead_code,
         reason = "only SuperH supplies relations to the shared route checker"
@@ -84,7 +84,7 @@ pub(crate) enum Relation {
 }
 
 #[cfg_attr(
-    not(any(feature = "sh2", feature = "sh4")),
+    not(any(feature = "sh2-core", feature = "sh4-core")),
     expect(dead_code, reason = "the PSX route decoder always yields Other")
 )]
 pub(crate) enum Op<L> {
@@ -97,7 +97,7 @@ pub(crate) enum Op<L> {
     Other,
 }
 
-#[cfg(any(feature = "sh2", feature = "sh4"))]
+#[cfg(any(feature = "sh2-core", feature = "sh4-core"))]
 macro_rules! superh {
     ($isa:ident, $reg:path) => {
         fn route_op(i: &Self::Instruction) -> super::routes::Op<Self::Location> {
@@ -128,7 +128,7 @@ macro_rules! superh {
         }
     };
 }
-#[cfg(any(feature = "sh2", feature = "sh4"))]
+#[cfg(any(feature = "sh2-core", feature = "sh4-core"))]
 pub(super) use superh;
 
 #[derive(Clone, Copy)]
@@ -192,7 +192,7 @@ pub(super) fn checks<'a, S: Machine>(
 ) -> Result<Vec<Check<'a, S::Location>>, RouteError> {
     let mut seen = BTreeSet::new();
     let mut checks = Vec::new();
-    for &claim in f.routes {
+    for &claim in f.claims.routes {
         let load = match claim.input {
             FieldInput::Loaded(pc) | FieldInput::Updated(pc) => pc,
         };
@@ -207,7 +207,8 @@ pub(super) fn checks<'a, S: Machine>(
         let update = match claim.input {
             FieldInput::Loaded(_) => None,
             FieldInput::Updated(_) => Some(
-                *f.updates
+                *f.claims
+                    .updates
                     .iter()
                     .find(|u| u.load == load)
                     .ok_or(Invalid(load, "undeclared field update"))?,
@@ -237,7 +238,7 @@ pub(super) fn checks<'a, S: Machine>(
             nodes: BTreeMap::new(),
         });
     }
-    for &claim in f.comparisons {
+    for &claim in f.claims.comparisons {
         let pair = Pair::new::<S>(claim, f.code.unwrap_or_default())?;
         checks.push(Check {
             load: pair.first(),

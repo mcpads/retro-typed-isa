@@ -11,7 +11,7 @@ fn test(value: Option<u32>, set: bool) -> Option<bool> {
 }
 
 // SH-1/SH-2 §6, SH-4 §9. Each caller supplies the physical operand bank.
-#[cfg(any(feature = "sh2", feature = "sh4"))]
+#[cfg(any(feature = "sh2-core", feature = "sh4-core"))]
 macro_rules! superh {
     ($isa:ident, $producer:ident, $branch:ident, $($cpu:ident),+) => {
         pub(super) fn $producer(
@@ -62,9 +62,9 @@ macro_rules! superh {
     };
 }
 
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 superh!(sh2, sh2_t, sh2_taken, Sh2);
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 superh!(
     sh4, sh4_t, sh4_taken, Sh4Pr0Sz0, Sh4Pr0Sz1, Sh4Pr1Sz0, Sh4Pr1Sz1
 );

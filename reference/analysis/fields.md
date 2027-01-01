@@ -27,6 +27,9 @@ on every invocation or what a later computation does with the value.
 
 ## Object field updates
 
+Field reads are available in each word-call profile. Updates and the
+SuperH routes below use the shared [`field-routines` feature](policies.md#choosing-features).
+
 `Function::with_field_updates` links a declared field read to a particular
 store. Between the two, the loaded register may undergo explicit constant
 additions. A SuperH test may read this register and other general registers

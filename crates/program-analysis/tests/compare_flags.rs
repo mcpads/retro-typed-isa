@@ -1,7 +1,7 @@
 //! Branch decisions observe incoming status in graph order.
 //! Both successors remain present even when the predicate is known.
 
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 mod sh2_tests {
     use program_analysis::RegisterAnalysis;
     use sh2::{Instruction::*, Location, Register, Sh2, SrField};
@@ -69,7 +69,7 @@ mod sh2_tests {
     }
 }
 
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 #[test]
 fn sh4_reads_the_selected_bank_and_requires_known_operands() {
     use program_analysis::RegisterAnalysis;

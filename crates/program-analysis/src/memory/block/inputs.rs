@@ -6,7 +6,7 @@ use super::{
 use crate::alignment::Error;
 
 /// Register pairs at a Z80 repeat instruction.
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Z80Entry {
     /// Source byte address.
@@ -31,14 +31,14 @@ pub struct W65Entry {
     pub y: u16,
 }
 
-#[cfg(any(feature = "z80", feature = "huc6280"))]
+#[cfg(any(feature = "z80-core", feature = "huc6280"))]
 fn count(word: u16) -> u32 {
     if word == 0 { 65536 } else { word.into() }
 }
 
 impl Block {
     /// Model LDIR, LDDR, CPIR or CPDR. Repeated port I/O is unsupported.
-    #[cfg(feature = "z80")]
+    #[cfg(feature = "z80-core")]
     pub fn z80(op: &z80::Instruction, entry: Z80Entry) -> Result<Self, Error> {
         use z80::Instruction::*;
         let motion = match op {

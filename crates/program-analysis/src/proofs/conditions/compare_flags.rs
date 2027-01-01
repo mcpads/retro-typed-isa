@@ -122,7 +122,7 @@ mod wdc_modes {
     wdc!(m16x16, W65C816M16X16, CpuMode::NATIVE_M16_X16, false, false);
 }
 
-#[cfg(any(feature = "sh2", feature = "sh4"))]
+#[cfg(any(feature = "sh2-core", feature = "sh4-core"))]
 macro_rules! sh {
     ($isa:ident, $cpu:ty, $taken:ident, $at:expr, $reg:expr) => {{
         use $isa::{Instruction::*, Location, Register, SrField};
@@ -176,14 +176,14 @@ macro_rules! sh {
     }};
 }
 
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 #[kani::proof]
 #[kani::unwind(5)]
 fn sh2_compare() {
     sh!(sh2, sh2::Sh2, sh2_taken, 0, sh2::Location::Register);
 }
 
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 #[kani::proof]
 #[kani::unwind(5)]
 fn sh4_compare() {

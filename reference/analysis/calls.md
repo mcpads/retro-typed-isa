@@ -126,7 +126,8 @@ of incoming arguments respectively, absent explicit output slots.
 Later pushes move the live lower bound without moving R14. The frame
 pointer can also restore SP within the live frame. An indexed access
 through a known stack alias stays unresolved and cannot be authorized
-by the external store callback.
+by the external store callback. The [SH-2 stack tests](../../crates/program-analysis/tests/sh2_stack.rs)
+exercise both bases with only [`sh2-core`](policies.md#choosing-features) enabled.
 
 Partial writes invalidate an entire
 saved word. Dropping a frame, lending an outgoing argument area or exposing

@@ -66,7 +66,7 @@ impl Proof {
     /// Repeated calls use their own depths. All sums must fit in a u32.
     /// Return a conditional [StackReport] without changing the closed bounds
     /// established by [super::super::StackUsage::bound].
-    #[cfg_attr(feature = "psx-r3000a", doc = concat!(
+    #[cfg_attr(feature = "psx-r3000a-core", doc = concat!(
         "\n# Two PSX calls and a mirrored stack\n\n```rust\n",
         include_str!("../../../examples/checked_call_limits.rs"), "\n```"
     ))]

@@ -5,19 +5,19 @@ use super::{
 };
 use std::hash::Hash;
 
-#[cfg(any(feature = "z80", feature = "w65c816", feature = "huc6280"))]
+#[cfg(any(feature = "z80-core", feature = "w65c816", feature = "huc6280"))]
 mod blocks;
 #[cfg(feature = "huc6280")]
 pub(super) mod pages;
 #[cfg(any(
-    feature = "allegrex",
+    feature = "allegrex-core",
     feature = "arm7tdmi",
-    feature = "m68000",
-    feature = "psx-r3000a",
-    feature = "sh2",
-    feature = "sh4",
+    feature = "m68000-core",
+    feature = "psx-r3000a-core",
+    feature = "sh2-core",
+    feature = "sh4-core",
     feature = "w65c816",
-    feature = "z80"
+    feature = "z80-core"
 ))]
 mod stack;
 mod windows;

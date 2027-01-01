@@ -282,7 +282,7 @@ impl GuardedRepeatCertificate {
 
 // Compare the checker's relation with the residual 16-bit counter and
 // the three possible classes of final subtraction (zero, positive, negative).
-#[cfg(all(kani, feature = "z80"))]
+#[cfg(all(kani, feature = "z80-core"))]
 #[kani::proof]
 fn certificate_stop_coverage() {
     use crate::memory::block::Z80Entry;

@@ -57,9 +57,9 @@ fn check<T: Copy, E: From<StorageError>>(
 
 #[cfg(any(
     feature = "arm7tdmi",
-    feature = "m68000",
+    feature = "m68000-core",
     feature = "w65c816",
-    feature = "z80"
+    feature = "z80-core"
 ))]
 mod frames {
     use super::*;
@@ -97,10 +97,10 @@ mod frames {
 }
 
 #[cfg(any(
-    feature = "allegrex",
-    feature = "psx-r3000a",
-    feature = "sh2",
-    feature = "sh4"
+    feature = "allegrex-core",
+    feature = "psx-r3000a-core",
+    feature = "sh2-core",
+    feature = "sh4-core"
 ))]
 mod calls {
     use super::super::Piece;

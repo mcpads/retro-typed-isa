@@ -2,14 +2,14 @@
 //! assignment i = 8*N + 4*Z + 2*C + V. P/V occupies V on the Z80.
 //! Select all compatible assignments before consulting the condition.
 #[cfg(any(
-    feature = "sh2",
-    feature = "sh4",
+    feature = "sh2-core",
+    feature = "sh4-core",
     feature = "huc6280",
     feature = "rp2a03",
     feature = "w65c816"
 ))]
 mod compare_flags;
-#[cfg(any(feature = "m68000", feature = "z80"))]
+#[cfg(any(feature = "m68000-core", feature = "z80-core"))]
 use crate::RegisterProfile;
 
 const N: u16 = 0xff00;
@@ -39,7 +39,7 @@ fn consensus(
 }
 
 // M68000PRM table 3-19. Pair complements are sets over all 16 states.
-#[cfg(feature = "m68000")]
+#[cfg(feature = "m68000-core")]
 #[kani::proof]
 fn ccr() {
     use m68000::{Condition::*, ConditionCode as F};
@@ -72,7 +72,7 @@ fn ccr() {
     assert_eq!(actual, consensus(truth, n, z, c, v));
 }
 
-#[cfg(feature = "m68000")]
+#[cfg(feature = "m68000-core")]
 #[kani::proof]
 #[kani::unwind(5)]
 fn cmpi() {
@@ -132,7 +132,7 @@ fn cmpi() {
 
 // Zilog UM0080, JP cc,nn and CP. Observe the actual CP result through
 // each of the eight conditions, including the polarity of P/V.
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 #[kani::proof]
 fn cp() {
     use z80::{AluOperation, ByteRegister, Condition as Q, Flag, Instruction, Location, Z80};

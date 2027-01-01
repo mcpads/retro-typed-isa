@@ -1,8 +1,8 @@
-//! Entry-relative word loads, named consumers and straight-line updates.
+//! Entry-relative word loads and their named consumers.
 
-use super::{Function, Machine, RegisterValue, RegisterValues, Violation, architecture::Address};
+use super::{Machine, RegisterValue, RegisterValues, Violation, architecture::Address};
 use std::collections::BTreeSet;
-use typed_isa_core::{AccessKind, AccessOccurrence, ControlAction, LocatedPoint, PathStep};
+use typed_isa_core::{AccessKind, AccessOccurrence, LocatedPoint, PathStep};
 
 /// Require a 32-bit load from an aligned field of a valid entry object.
 /// Supports PSX LW and SuperH register, displacement and R0-indexed MOV.L.
@@ -26,6 +26,7 @@ pub struct FieldRead<'a, L> {
     pub uses: &'a [u32],
 }
 
+#[cfg(feature = "field-routines")]
 /// From a declared [FieldRead] through a store to the same object field.
 /// Intervening instructions must be NOPs, non-trapping immediate additions
 /// to the loaded register or SuperH tests of it that only write T.
@@ -43,7 +44,6 @@ pub struct FieldUpdate {
 
 pub(super) fn valid<S: Machine>(
     reads: &[FieldRead<'_, S::Location>],
-    updates: &[FieldUpdate],
     domain: &[S::Location],
     owns: impl Fn(u32) -> bool,
 ) -> bool {
@@ -59,17 +59,10 @@ pub(super) fn valid<S: Machine>(
                 .iter()
                 .enumerate()
                 .all(|(j, &pc)| pc != r.site && owns(pc) && !r.uses[..j].contains(&pc))
-    }) && updates.iter().enumerate().all(|(i, u)| {
-        u.load < u.store
-            && reads.iter().any(|r| r.site == u.load)
-            && owns(u.store)
-            && updates[..i]
-                .iter()
-                .all(|p| p.store < u.load || u.store < p.load)
     })
 }
 
-#[cfg(any(feature = "sh2", feature = "sh4"))]
+#[cfg(any(feature = "sh2-core", feature = "sh4-core"))]
 pub(super) fn address<L: Eq + Copy>(
     terms: crate::superh::Address<L>,
     values: &RegisterValues<L>,
@@ -93,7 +86,7 @@ pub(super) fn required<S: Machine>(
         .any(|a| a.location == reg && a.kind == kind && a.occurrence == AccessOccurrence::Always)
 }
 
-fn address_at<S: Machine>(
+pub(super) fn address_at<S: Machine>(
     step: &PathStep<'_, S>,
     values: &RegisterValues<S::Location>,
     reg: S::Location,
@@ -147,6 +140,7 @@ pub(super) fn check<S: Machine>(
     Ok(())
 }
 
+#[cfg(feature = "field-routines")]
 pub(super) fn test_only<S: Machine>(step: &PathStep<'_, S>, reg: S::Location) -> bool {
     let Some(flag) = S::TEST_FLAG else {
         return false;
@@ -161,69 +155,4 @@ pub(super) fn test_only<S: Machine>(step: &PathStep<'_, S>, reg: S::Location) ->
                 AccessKind::Read => S::entry_base(&a.location),
                 AccessKind::Write => a.location == flag,
             })
-}
-
-pub(super) fn update<S: Machine>(
-    function: &Function<'_, S::Instruction, S::Location>,
-    pending: &mut Option<(u32, i32)>,
-    step: &PathStep<'_, S>,
-    values: &RegisterValues<S::Location>,
-) -> Result<(), Violation<S::Location>> {
-    let pc = step.point.code_location();
-    let error = |why| Violation::FieldUpdate(pc, why);
-    let Some(u) = function
-        .updates
-        .iter()
-        .find(|u| (u.load..=u.store).contains(&pc))
-    else {
-        return if pending.is_none() {
-            Ok(())
-        } else {
-            Err(error("left interval early"))
-        };
-    };
-    if step.slot_owner.is_some() {
-        return Err(error("delay slot"));
-    }
-    let flow = &step.semantics.control_flow;
-    if !matches!(flow.action, ControlAction::Continue)
-        || flow.delay_slot.is_some()
-        || flow.fallthrough.map(|p| p.code_location()) != pc.checked_add(S::WIDTH)
-    {
-        return Err(error("expected straight-line code"));
-    }
-    if pc == u.load {
-        // check() has established both the load address and its destination.
-        *pending = Some((pc, 0));
-        return Ok(());
-    }
-    let Some((load, delta)) = pending.take().filter(|(site, _)| *site == u.load) else {
-        return Err(error("entry without load"));
-    };
-    let r = function
-        .reads
-        .iter()
-        .find(|r| r.site == load)
-        .ok_or(error("undeclared load"))?;
-    if pc != u.store {
-        let add = S::field_delta(step.instruction, r.destination)
-            .or_else(|| test_only(step, r.destination).then_some(0))
-            .ok_or(error(
-                "expected an in-place immediate add, register test or NOP",
-            ))?;
-        *pending = Some((load, delta.wrapping_add(add)));
-        return Ok(());
-    }
-    let target = address_at(step, values, r.destination, AccessKind::Write);
-    if !required(step, r.destination, AccessKind::Read)
-        || target.as_ref().and_then(|v| v.offset_from(&r.base)) != Some(r.offset)
-    {
-        return Err(error(
-            "expected a word store from the loaded register to the same field",
-        ));
-    }
-    if delta != u.delta {
-        return Err(Violation::FieldDelta(pc, u.delta, delta));
-    }
-    Ok(())
 }

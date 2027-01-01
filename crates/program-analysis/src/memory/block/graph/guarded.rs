@@ -14,7 +14,7 @@ use typed_isa_core::{DirectControlKind, LocatedPoint};
 
 mod certificate;
 pub use certificate::{GuardedRepeatCertificate, GuardedRepeatState};
-#[cfg(all(kani, feature = "z80"))]
+#[cfg(all(kani, feature = "z80-core"))]
 mod proofs;
 #[cfg(test)]
 mod tests;

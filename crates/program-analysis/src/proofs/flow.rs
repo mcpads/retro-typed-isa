@@ -1,6 +1,6 @@
 //! Forwarding is operand-specific. An executing SH-4 slot updates
 //! the architectural context, never the branch destination.
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 #[kani::proof]
 fn forwarding() {
     use crate::{RegisterProfile, paths::forwards};
@@ -47,7 +47,7 @@ fn forwarding() {
     ));
 }
 
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 #[kani::proof]
 fn after_slot() {
     use sh4::{

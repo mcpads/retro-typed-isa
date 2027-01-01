@@ -3,7 +3,7 @@
 //! bits. No predicate receives a binding for register zero.
 use super::Guard;
 use crate::RegisterProfile;
-#[cfg(feature = "allegrex")]
+#[cfg(feature = "allegrex-core")]
 use typed_isa_core::StaticSemantics;
 
 struct Inputs {
@@ -50,7 +50,7 @@ impl Inputs {
     }
 }
 
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 #[kani::proof]
 fn psx_integer_branches() {
     use psx_r3000a::{Instruction::*, Location, PsxR3000A, Register};
@@ -74,7 +74,7 @@ fn psx_integer_branches() {
     assert_eq!(test(Bgezal { rs, target }), input.negative().map(|b| !b));
 }
 
-#[cfg(feature = "allegrex")]
+#[cfg(feature = "allegrex-core")]
 #[kani::proof]
 fn allegrex_integer_branches() {
     use allegrex::{
@@ -146,7 +146,7 @@ fn mips_branch_links() {
     let pc = kani::any::<u32>() & !3;
     let expected = Some((u64::from(pc) + 8) as u32);
     let negative: bool = kani::any();
-    #[cfg(feature = "psx-r3000a")]
+    #[cfg(feature = "psx-r3000a-core")]
     {
         use psx_r3000a::{Instruction::*, Location::Gpr, PsxR3000A, Register};
         let rs = Register::RA;
@@ -157,7 +157,7 @@ fn mips_branch_links() {
         };
         assert_eq!(PsxR3000A::constant(&ins, &pc, &Gpr(rs), |_| None), expected);
     }
-    #[cfg(feature = "allegrex")]
+    #[cfg(feature = "allegrex-core")]
     {
         use allegrex::{
             Allegrex, AnalysisPoint, GeneralRegister as R, Instruction,
@@ -182,7 +182,7 @@ fn mips_branch_links() {
 // MIPS32 Vol. II MOVZ and MOVN. Three arbitrary words and r0 realize
 // every alias pattern among rs, rt and rd. Hide any subset of the inputs
 // and require each claimed output to agree with the concrete selection.
-#[cfg(feature = "allegrex")]
+#[cfg(feature = "allegrex-core")]
 #[kani::proof]
 #[kani::unwind(5)]
 fn allegrex_conditional_moves() {
@@ -228,7 +228,7 @@ fn allegrex_conditional_moves() {
 // PS1 COP0 register selector bit 4 chooses the absent bank. For all
 // load forms, suppressing the destination at r0 also suppresses its
 // readiness obligation. This does not erase a memory operand.
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 #[kani::proof]
 fn psx_delayed_destination() {
     use psx_r3000a::{Instruction::*, Register};
@@ -256,7 +256,7 @@ fn psx_delayed_destination() {
 
 // A forwarded merge input changes only rt. Changing the base to that
 // same register must not make the address eligible for forwarding.
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 #[kani::proof]
 fn psx_merge_only() {
     use psx_r3000a::{Instruction::*, PsxR3000A, Register};

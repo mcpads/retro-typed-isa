@@ -2,8 +2,8 @@
 //! verification/stack-storage.md. The storage map is independent of the code.
 #![cfg(any(
     feature = "arm7tdmi",
-    feature = "m68000",
-    feature = "z80",
+    feature = "m68000-core",
+    feature = "z80-core",
     feature = "w65c816"
 ))]
 
@@ -23,7 +23,7 @@ fn span(first: u32, bytes: u32) -> ByteSpan {
     ByteSpan::new(first, bytes).unwrap()
 }
 
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 mod zilog {
     use super::*;
     use program_analysis::{
@@ -295,7 +295,7 @@ fn thumb_push_lr_and_pop_pc_reserve_one_word() {
     assert_eq!(result.incoming, None);
 }
 
-#[cfg(feature = "m68000")]
+#[cfg(feature = "m68000-core")]
 #[test]
 fn rts_restores_full_a7_but_storage_uses_the_address_bus() {
     use m68000::{AnalysisPoint, CodeLocation, PrivilegeMode::User, verify_placed_program};

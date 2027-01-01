@@ -104,6 +104,31 @@ sm83 = { path = "../retro-typed-isa/crates/sm83" }
 Both selections use the same CPU package. If another dependency enables
 `sm83` in the same build, Cargo includes the buffer policies too.
 
+### Calls and frames without routine policies
+
+The same choice is available for `allegrex`, `psx-r3000a`, `sh2`, `sh4`,
+`m68000` and `z80`. For example, a caller checking saved registers and
+[stack arguments](../reference/analysis/calls.md#stack-ownership-and-peak-depth)
+with `calls::verify_sh2_with_literals` can use
+
+```toml
+[dependencies]
+program-analysis = { path = "../retro-typed-isa/crates/program-analysis", default-features = false, features = ["sh2-core"] }
+sh2 = { path = "../retro-typed-isa/crates/sh2" }
+```
+
+Run the [displaced access checks](../crates/program-analysis/tests/sh2_stack.rs)
+from this repository with
+
+```sh
+cargo test --locked -p program-analysis --no-default-features --features sh2-core --test sh2_stack
+```
+
+The [policy table](../reference/analysis/policies.md#choosing-features)
+lists the extra APIs each CPU name enables. The `-core` selection changes
+what is compiled inside `program-analysis`. For the same CPU it uses the
+same dependency packages.
+
 ### Check the dependency graph
 
 From this repository, check one profile in isolation and run its example.

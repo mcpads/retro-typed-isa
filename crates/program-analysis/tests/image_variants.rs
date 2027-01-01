@@ -1,5 +1,5 @@
 //! Exit addresses, byte spans and failure order from verification/entry-checks.md.
-#![cfg(any(feature = "z80", feature = "w65c816"))]
+#![cfg(any(feature = "z80-core", feature = "w65c816"))]
 use program_analysis::{
     ByteSpan,
     memory::{
@@ -19,7 +19,7 @@ fn site(entry: usize, input: usize) -> ExitSite {
     }
 }
 
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 mod zilog {
     use super::*;
     use program_analysis::memory::{ImageError, Reason, StorageWindow, Violation};

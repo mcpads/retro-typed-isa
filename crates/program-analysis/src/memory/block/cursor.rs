@@ -20,7 +20,7 @@ pub(super) struct Cursor {
 }
 
 impl Cursor {
-    #[cfg(any(feature = "z80", feature = "huc6280"))]
+    #[cfg(any(feature = "z80-core", feature = "huc6280"))]
     pub fn word(start: u16, motion: Motion) -> Self {
         Self {
             start: start.into(),

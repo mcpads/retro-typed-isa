@@ -10,7 +10,7 @@ use typed_isa_core::LocationAccess;
 
 // Select the same primary-bank CPU for standalone and closed checks.
 // FpscrState carries both PR and SZ, including the PR=SZ=1 combination.
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 macro_rules! with_sh4_profile {
     ($mode:ident, $run:ident($($arg:expr),* $(,)?)) => {{
         use sh4::{FpuPrecision as P, FpuTransferSize as T};
@@ -22,7 +22,7 @@ macro_rules! with_sh4_profile {
         }
     }};
 }
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 pub(crate) use with_sh4_profile;
 
 /// One ordered fragment with no wrap, gaps or PC-relative wraparound.
@@ -76,7 +76,7 @@ macro_rules! address {
     };
 }
 
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 pub(crate) fn sh2(m: sh2::MemoryLocation) -> Option<Address<sh2::Location>> {
     use sh2::{
         Addressing::*,
@@ -87,7 +87,7 @@ pub(crate) fn sh2(m: sh2::MemoryLocation) -> Option<Address<sh2::Location>> {
         TrapVector(imm) => Base(sh2::Location::Vbr, 4 * i32::from(imm)))
 }
 
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 pub(crate) fn sh4(
     m: sh4::MemoryLocation,
     r0: sh4::GeneralRegisterLocation,
@@ -140,7 +140,7 @@ fn operands<L>(
     })
 }
 
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 pub(crate) fn sh2_operands(
     pc: u32,
     accesses: &[LocationAccess<sh2::Location>],
@@ -153,7 +153,7 @@ pub(crate) fn sh2_operands(
     })
 }
 
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 pub(crate) fn sh4_operands(
     at: sh4::AnalysisPoint,
     accesses: &[LocationAccess<sh4::Location>],
@@ -194,15 +194,15 @@ macro_rules! profile {
     };
 }
 
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 profile!(sh2::Sh2, sh2_operands);
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 profile!(sh4::Sh4Pr0Sz0, sh4_operands);
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 profile!(sh4::Sh4Pr0Sz1, sh4_operands);
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 profile!(sh4::Sh4Pr1Sz0, sh4_operands);
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 profile!(sh4::Sh4Pr1Sz1, sh4_operands);
 
 // MOV @Rm+,Rn suppresses increment when the transfer replaces the
@@ -234,12 +234,12 @@ macro_rules! update {
     }};
 }
 
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 pub(crate) fn sh2_update(op: &sh2::Instruction, pc: &u32, r: sh2::Register) -> Option<i32> {
     update!(sh2, sh2::Sh2, op, pc, r)
 }
 
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 pub(crate) fn sh4_update<P>(
     op: &sh4::Instruction,
     at: &sh4::AnalysisPoint,

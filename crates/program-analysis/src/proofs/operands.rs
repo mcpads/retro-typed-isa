@@ -1,5 +1,5 @@
 //! Check storage against widened address equations, using pre-instruction inputs.
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 #[kani::proof]
 #[kani::unwind(3)]
 fn sh4_predecrement() {
@@ -45,7 +45,7 @@ fn sh4_predecrement() {
     }
 }
 
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 #[kani::proof]
 #[kani::unwind(3)]
 fn sh2_mac() {
@@ -77,7 +77,7 @@ fn sh2_mac() {
     mac_reads(reads, Some(base), byte_len);
 }
 
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 #[kani::proof]
 #[kani::unwind(3)]
 fn sh4_mac() {
@@ -124,7 +124,7 @@ fn sh4_mac() {
     );
 }
 
-#[cfg(any(feature = "sh2", feature = "sh4"))]
+#[cfg(any(feature = "sh2-core", feature = "sh4-core"))]
 fn mac_reads<'a, L: 'a>(
     mut reads: impl Iterator<Item = crate::memory::Operand<'a, L>>,
     base: Option<u32>,

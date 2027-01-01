@@ -1,7 +1,7 @@
 //! Independent checks at the boundary between a symbolic memory operand
 //! and the footprint submitted for storage translation.
 use super::RegisterValue;
-#[cfg(any(feature = "allegrex", feature = "sh2", feature = "sh4"))]
+#[cfg(any(feature = "allegrex-core", feature = "sh2-core", feature = "sh4-core"))]
 use super::{ByteSpan, Machine, RegisterValues};
 
 // For every choice of inputs and every written byte, the 32-bit address
@@ -25,7 +25,7 @@ fn indexed_byte() {
     assert!(actual.first() <= byte && byte <= actual.last());
 }
 
-#[cfg(any(feature = "allegrex", feature = "sh2", feature = "sh4"))]
+#[cfg(any(feature = "allegrex-core", feature = "sh2-core", feature = "sh4-core"))]
 fn project<S: Machine>(base: S::Location, value: u32, memory: S::Location) -> ByteSpan {
     let registers = RegisterValues(vec![(base, RegisterValue::Constant(value))]);
     S::store_bytes(&memory, S::span(&memory, &registers)).unwrap()
@@ -35,7 +35,7 @@ fn project<S: Machine>(base: S::Location, value: u32, memory: S::Location) -> By
 // and SH-4 software manual, addressing modes. On normal completion
 // the last byte is one below the original base. An unaligned crossing
 // that cannot be covered by one interval must include both endpoints.
-#[cfg(any(feature = "sh2", feature = "sh4"))]
+#[cfg(any(feature = "sh2-core", feature = "sh4-core"))]
 fn before(base: u32, width: u8, bytes: ByteSpan) {
     let first = (i64::from(base) - i64::from(width)) as u32;
     let last = (i64::from(base) - 1) as u32;
@@ -46,7 +46,7 @@ fn before(base: u32, width: u8, bytes: ByteSpan) {
     }
 }
 
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 #[kani::proof]
 #[kani::unwind(3)]
 fn sh2_before_store() {
@@ -65,7 +65,7 @@ fn sh2_before_store() {
     before(value, byte_len, span);
 }
 
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 #[kani::proof]
 #[kani::unwind(3)]
 fn sh4_before_store() {
@@ -84,7 +84,7 @@ fn sh4_before_store() {
 // Use entry-relative byte ownership, independent of the verifier's
 // live-SP displacement. The encoded field counts longwords. The last
 // byte must fit before the exclusive signed displacement limit.
-#[cfg(any(feature = "sh2", feature = "sh4"))]
+#[cfg(any(feature = "sh2-core", feature = "sh4-core"))]
 fn frame_word<S: Machine>(base: S::Location, memory: impl FnOnce(u16) -> S::Location) {
     use crate::calls::{Contract, stack::Slot};
     let (sp, fp, field, args, out): (i32, i32, u8, u32, u32) = kani::any();
@@ -134,7 +134,7 @@ fn frame_word<S: Machine>(base: S::Location, memory: impl FnOnce(u16) -> S::Loca
     }
 }
 
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 #[kani::proof]
 #[kani::unwind(4)]
 fn superh_stack_sh2() {
@@ -148,7 +148,7 @@ fn superh_stack_sh2() {
     });
 }
 
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 #[kani::proof]
 #[kani::unwind(4)]
 fn superh_stack_sh4() {
@@ -164,7 +164,7 @@ fn superh_stack_sh4() {
 
 // ALLEGREX Instruction Manual pp. 88, 90. Number bytes in increasing
 // address order. SWL ends at the effective byte and SWR starts there.
-#[cfg(feature = "allegrex")]
+#[cfg(feature = "allegrex-core")]
 #[kani::proof]
 #[kani::unwind(3)]
 fn allegrex_store_lanes() {

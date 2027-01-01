@@ -10,9 +10,9 @@
 //! from the ordering query [Block::first_mapped_dependency].
 
 mod cursor;
-#[cfg(any(feature = "z80", feature = "w65c816"))]
+#[cfg(any(feature = "z80-core", feature = "w65c816"))]
 mod graph;
-#[cfg(any(feature = "z80", feature = "w65c816"))]
+#[cfg(any(feature = "z80-core", feature = "w65c816"))]
 pub use graph::{
     GuardedRepeatAnalysis, GuardedRepeatCertificate, GuardedRepeatState, RepeatAnalysis,
     RepeatCertificate, RepeatProfile, RepeatState,
@@ -27,7 +27,7 @@ use crate::ByteSpan;
 use cursor::Cursor;
 #[cfg(feature = "w65c816")]
 pub use inputs::W65Entry;
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 pub use inputs::Z80Entry;
 use std::ops::RangeInclusive;
 pub use trace::{Dependency, Event, Phase, Saved};
@@ -172,5 +172,5 @@ impl Block {
     }
 }
 
-#[cfg(all(kani, feature = "z80", feature = "w65c816", feature = "huc6280"))]
+#[cfg(all(kani, feature = "z80-core", feature = "w65c816", feature = "huc6280"))]
 mod proofs;

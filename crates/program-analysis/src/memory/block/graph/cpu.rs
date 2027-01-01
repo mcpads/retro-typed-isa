@@ -18,7 +18,7 @@ pub trait Model: MemoryProfile {
     fn exit_flags(ins: &Self::Instruction, flags: u8, exit: Option<Exit>) -> u16;
 }
 
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 impl Model for z80::Z80 {
     fn block(
         op: &z80::Instruction,

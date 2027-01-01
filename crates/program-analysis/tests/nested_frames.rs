@@ -1,16 +1,16 @@
 //! Stack observations from the listings and manual record widths in
 //! verification/nested-frames.md. Inputs deliberately permute the calls.
-#[cfg(any(feature = "arm7tdmi", feature = "m68000", feature = "w65c816"))]
+#[cfg(any(feature = "arm7tdmi", feature = "m68000-core", feature = "w65c816"))]
 use program_analysis::frames::Call;
 #[cfg(any(
     feature = "arm7tdmi",
-    feature = "m68000",
+    feature = "m68000-core",
     feature = "w65c816",
-    feature = "z80"
+    feature = "z80-core"
 ))]
 use program_analysis::frames::{CallError, Contract, verify_calls};
 
-#[cfg(any(feature = "arm7tdmi", feature = "m68000", feature = "w65c816"))]
+#[cfg(any(feature = "arm7tdmi", feature = "m68000-core", feature = "w65c816"))]
 fn claims(root: u32, child: u32) -> program_analysis::frames::CallCertificate {
     use program_analysis::frames::{CallCertificate, StackClaim};
     CallCertificate {
@@ -27,7 +27,7 @@ fn claims(root: u32, child: u32) -> program_analysis::frames::CallCertificate {
     }
 }
 
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 mod zilog {
     use super::*;
     use program_analysis::frames::z80::{Routine, certify};
@@ -146,7 +146,7 @@ mod zilog {
     }
 }
 
-#[cfg(feature = "m68000")]
+#[cfg(feature = "m68000-core")]
 #[test]
 fn local_high_water_mark_and_call_depth_are_different() {
     use m68000::{AnalysisPoint as P, CodeLocation as Pc, PrivilegeMode::Supervisor};

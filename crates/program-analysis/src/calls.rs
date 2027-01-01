@@ -15,9 +15,9 @@
 //! external contracts and the caller's non-stack store policy.
 
 pub mod aliases;
-#[cfg(feature = "allegrex")]
+#[cfg(feature = "allegrex-core")]
 mod allegrex;
-#[cfg(feature = "allegrex")]
+#[cfg(feature = "allegrex-core")]
 pub use allegrex::{verify_allegrex, verify_allegrex_with_words};
 mod architecture;
 #[cfg(any(feature = "psx-r3000a", feature = "sh2", feature = "sh4"))]
@@ -26,6 +26,8 @@ mod comparison;
 mod contract;
 mod cursor;
 mod dependencies;
+#[cfg(feature = "field-routines")]
+mod field_routines;
 mod fields;
 mod graph;
 mod guard;
@@ -33,6 +35,7 @@ mod installation;
 pub mod limits;
 mod memory;
 mod region;
+#[cfg(feature = "field-routines")]
 mod routes;
 #[cfg(feature = "sh4")]
 mod setup;
@@ -40,7 +43,7 @@ mod setup;
 pub mod sm83;
 mod stack;
 pub mod storage;
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 mod superh4;
 mod transfer;
 #[cfg(any(feature = "vr4300", feature = "r5900"))]
@@ -53,30 +56,33 @@ pub use dependencies::StackUsage;
 /// A word-profile call with u32 site and target, including unannotated
 /// struct literals. Depth counts bytes live after the slot.
 pub type Call = dependencies::Call<u32>;
-pub use fields::{FieldRead, FieldUpdate};
+pub use fields::FieldRead;
+#[cfg(feature = "field-routines")]
+pub use fields::FieldUpdate;
 pub use graph::{CallbackCall, Proof};
-#[cfg(feature = "allegrex")]
+#[cfg(feature = "allegrex-core")]
 pub use region::verify_allegrex_region;
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 pub use region::verify_psx_region;
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 pub use region::verify_sh2_region;
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 pub use region::verify_sh4_region;
 pub use region::{Region, RegionProof};
+#[cfg(feature = "field-routines")]
 pub use routes::{ComparisonLoad, ComparisonRoutes, FieldInput, FieldRoutes, RouteError};
 #[cfg(feature = "sh4")]
 pub use setup::{
     SetupError, Sh4CallSetup, Sh4InitializedCall, Sh4Input, Sh4Integer, verify_sh4_call_setups,
     verify_sh4_initialized_calls,
 };
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 pub use superh4::{verify_sh4_with_literals, verify_sh4_with_words};
 pub use words::{Callback, Inputs, Origin, Permit, WordContract, WordProof, WordStore};
 
 use self::{architecture::Machine, contract::Bounds, stack::Frame, transfer::Transfer};
 use crate::{ReadyError, RegisterValue, RegisterValues, paths};
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 use psx_r3000a as psx;
 use std::{
     cell::RefCell,
@@ -102,9 +108,59 @@ pub struct Function<'a, I, L> {
     captures: &'a [(u32, u32)],
     cursors: &'a [(L, L, u32)],
     reads: &'a [FieldRead<'a, L>],
-    updates: &'a [FieldUpdate],
-    routes: &'a [FieldRoutes<'a>],
-    comparisons: &'a [ComparisonRoutes],
+    #[cfg(feature = "field-routines")]
+    claims: field_routines::Claims<'a>,
+}
+
+#[cfg(feature = "field-routines")]
+impl<'a, I, L> Function<'a, I, L> {
+    /// Require straight-line [FieldUpdate]s of words named by [FieldRead]s.
+    #[must_use]
+    pub fn with_field_updates(mut self, updates: &'a [FieldUpdate]) -> Self {
+        self.claims.updates = updates;
+        self
+    }
+
+    /// Check SuperH first destinations for every word of each [FieldInput].
+    ///
+    /// Pair each input with a [FieldRead]. An [updated word](FieldInput::Updated)
+    /// also requires a [FieldUpdate]. Pass the completed function to
+    /// `verify_sh2` or `verify_sh4_with_literals`. [RouteError::Mismatch]
+    /// identifies a tested word and the two destinations.
+    #[cfg_attr(
+        feature = "sh4-core",
+        doc = concat!(
+            "\n# SH-4 example\n\n",
+            "Check the loaded mode and the incremented counter against independent ranges, ",
+            "then invert a branch and change the comparison.\n\n```rust\n",
+            include_str!("../examples/checked_field_routes.rs"),
+            "\n```"
+        )
+    )]
+    #[must_use]
+    pub fn with_field_routes(mut self, routes: &'a [FieldRoutes<'a>]) -> Self {
+        self.claims.routes = routes;
+        self
+    }
+
+    /// Check the first destination for every ordering of two independently
+    /// loaded SuperH values. The caller verifies both effective addresses.
+    /// See [ComparisonRoutes] for the admitted operations and assumptions.
+    #[cfg_attr(
+        feature = "sh4-core",
+        doc = concat!(
+            "\n# SH-4 example\n\n",
+            "Check a strict comparison and identify an equality case ",
+            "that takes the wrong branch.\n\n```rust\n",
+            include_str!("../examples/checked_comparison.rs"),
+            "\n```"
+        )
+    )]
+    #[must_use]
+    pub fn with_comparison_routes(mut self, routes: &'a [ComparisonRoutes]) -> Self {
+        self.claims.comparisons = routes;
+        self
+    }
 }
 
 impl<'a, I, L> Function<'a, I, L> {
@@ -133,9 +189,8 @@ impl<'a, I, L> Function<'a, I, L> {
             captures: &[],
             cursors: &[],
             reads: &[],
-            updates: &[],
-            routes: &[],
-            comparisons: &[],
+            #[cfg(feature = "field-routines")]
+            claims: Default::default(),
         }
     }
 
@@ -162,54 +217,6 @@ impl<'a, I, L> Function<'a, I, L> {
     /// This requires a checked body and does not assume any field value.
     pub fn with_field_reads(mut self, reads: &'a [FieldRead<'a, L>]) -> Self {
         self.reads = reads;
-        self
-    }
-
-    /// Require straight-line [FieldUpdate]s of words named by [FieldRead]s.
-    #[must_use]
-    pub fn with_field_updates(mut self, updates: &'a [FieldUpdate]) -> Self {
-        self.updates = updates;
-        self
-    }
-
-    /// Check SuperH first destinations for every word of each [FieldInput].
-    ///
-    /// Pair each input with a [FieldRead]. An [updated word](FieldInput::Updated)
-    /// also requires a [FieldUpdate]. Pass the completed function to
-    /// `verify_sh2` or `verify_sh4_with_literals`. [RouteError::Mismatch]
-    /// identifies a tested word and the two destinations.
-    #[cfg_attr(
-        feature = "sh4",
-        doc = concat!(
-            "\n# SH-4 example\n\n",
-            "Check the loaded mode and the incremented counter against independent ranges, ",
-            "then invert a branch and change the comparison.\n\n```rust\n",
-            include_str!("../examples/checked_field_routes.rs"),
-            "\n```"
-        )
-    )]
-    #[must_use]
-    pub fn with_field_routes(mut self, routes: &'a [FieldRoutes<'a>]) -> Self {
-        self.routes = routes;
-        self
-    }
-
-    /// Check the first destination for every ordering of two independently
-    /// loaded SuperH values. The caller verifies both effective addresses.
-    /// See [ComparisonRoutes] for the admitted operations and assumptions.
-    #[cfg_attr(
-        feature = "sh4",
-        doc = concat!(
-            "\n# SH-4 example\n\n",
-            "Check a strict comparison and identify an equality case ",
-            "that takes the wrong branch.\n\n```rust\n",
-            include_str!("../examples/checked_comparison.rs"),
-            "\n```"
-        )
-    )]
-    #[must_use]
-    pub fn with_comparison_routes(mut self, routes: &'a [ComparisonRoutes]) -> Self {
-        self.comparisons = routes;
         self
     }
 
@@ -280,6 +287,10 @@ pub struct Store<'a, L> {
 }
 
 /// A failed call, frame or return obligation.
+///
+/// With only core profiles, allow for additional diagnostics when
+/// another dependency enables `field-routines`.
+#[cfg_attr(not(feature = "field-routines"), non_exhaustive)]
 #[derive(Debug, thiserror::Error)]
 pub enum Violation<L> {
     /// A word load did not read the declared field into the named register.
@@ -290,9 +301,11 @@ pub enum Violation<L> {
     FieldUse(u32, L, u32),
     /// A field update has an unsupported operation, entry or store.
     #[error("invalid field update at {0:#010x}: {1}")]
+    #[cfg(feature = "field-routines")]
     FieldUpdate(u32, &'static str),
     /// The accumulated signed change does not match the declared change.
     #[error("field update at {0:#010x} expected delta {1:+}, found {2:+}")]
+    #[cfg(feature = "field-routines")]
     FieldDelta(u32, i32, i32),
     /// SP changed in an unsupported way, an access is out of bounds,
     /// the stack is unbalanced, or the call alignment is wrong.
@@ -343,6 +356,10 @@ pub enum Violation<L> {
 }
 
 /// No proof is issued on any failure.
+///
+/// The available diagnostics depend on the selected CPU and routine
+/// features. Keep a fallback when matching errors across configurations.
+#[cfg_attr(not(feature = "field-routines"), non_exhaustive)]
 #[derive(Debug, thiserror::Error)]
 pub enum Error<F, L> {
     /// No definitions, or invalid call alignment.
@@ -356,6 +373,7 @@ pub enum Error<F, L> {
     Contract(u32),
     /// A SuperH first destination could not be proved.
     #[error(transparent)]
+    #[cfg(feature = "field-routines")]
     Route(#[from] RouteError),
     /// A required call argument or field could not be proved.
     #[error(transparent)]
@@ -381,7 +399,7 @@ pub enum Error<F, L> {
 /// alignment in bytes at each call. Use `|_| false` to forbid all stores
 /// outside verified stack forms. The stack grows down, with signed ADDIU
 /// adjustments and ordinary byte, halfword and word accesses through SP.
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 pub fn verify_psx(
     functions: &[Function<'_, psx::Instruction, psx::Location>],
     alignment: u32,
@@ -397,7 +415,7 @@ pub fn verify_psx(
 /// paired longword pre-decrement and post-increment saves of GPRs, PR and SR.
 /// Plain and displaced MOV.L can use R15 or a proven frame pointer.
 /// The entire aligned word must be live or explicitly declared at entry.
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 pub fn verify_sh2(
     functions: &[Function<'_, sh2::Instruction, sh2::Location>],
     alignment: u32,
@@ -410,7 +428,7 @@ pub fn verify_sh2(
 /// to PC-relative MOV.L loads at their exact pool addresses. Literal
 /// bytes must not overlap code. The caller establishes their contents
 /// throughout execution, including disjointness from all possible writes.
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 pub fn verify_sh2_with_literals(
     functions: &[Function<'_, sh2::Instruction, sh2::Location>],
     alignment: u32,
@@ -436,7 +454,7 @@ fn ordinary(allowed: bool) -> Permit {
 /// An external callback requires BEQ against zero on the loaded register
 /// and JALR on the guarded fallthrough. The caller owns physical aliases
 /// and must account for asynchronous interference and reentrant writes.
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 pub fn verify_psx_with_words(
     functions: &[Function<'_, psx::Instruction, psx::Location>],
     alignment: u32,
@@ -451,7 +469,7 @@ pub fn verify_psx_with_words(
 /// `verify_psx_with_words`. Use register-indirect MOV.L. A guarded JSR
 /// requires TST Rn,Rn followed immediately by BT or BT/S to skip zero.
 /// Writable words must be separate from immutable literal pools.
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 pub fn verify_sh2_with_words(
     functions: &[Function<'_, sh2::Instruction, sh2::Location>],
     alignment: u32,
@@ -612,19 +630,23 @@ fn verify_observed<S: Machine>(
                 || !f.captures.is_empty()
                 || !f.cursors.is_empty()
                 || !f.reads.is_empty()
-                || !f.updates.is_empty()
-                || !f.routes.is_empty()
-                || !f.comparisons.is_empty()
                 || f.scratch != 0
             {
+                return Err(Error::Contract(entry));
+            }
+            #[cfg(feature = "field-routines")]
+            if !f.claims.is_empty() {
                 return Err(Error::Contract(entry));
             }
             graph.assume(entry);
             continue;
         };
-        if !fields::valid::<S>(f.reads, f.updates, &registers, |pc| {
-            owners.get(&pc) == Some(&entry)
-        }) {
+        let owns = |pc| owners.get(&pc) == Some(&entry);
+        if !fields::valid::<S>(f.reads, &registers, owns) {
+            return Err(Error::Contract(entry));
+        }
+        #[cfg(feature = "field-routines")]
+        if !f.claims.valid_updates(f.reads, owns) {
             return Err(Error::Contract(entry));
         }
         let mut local_jumps = Vec::with_capacity(f.local_jumps.len());
@@ -684,6 +706,7 @@ fn verify_observed<S: Machine>(
         // The observation is idempotent. It never influences a path
         // decision. Revisited slots record the same edge and depth.
         let usage = RefCell::new(graph::Local::default());
+        #[cfg(feature = "field-routines")]
         let routes = RefCell::new(routes::checks::<S>(f)?);
         let refine = |src: usize, dst: usize, frame: &mut Frame<S::Location>| {
             frame.refine(code[src].0, code[dst].0);
@@ -707,6 +730,7 @@ fn verify_observed<S: Machine>(
             edges,
             |step, frame| {
                 observe(entry, code, &step, &frame.values);
+                #[cfg(feature = "field-routines")]
                 for route in routes.borrow_mut().iter_mut() {
                     route.observe::<S>(code, &step, frame);
                 }
@@ -721,6 +745,7 @@ fn verify_observed<S: Machine>(
             },
         )
         .map_err(|source| Error::Path { entry, source })?;
+        #[cfg(feature = "field-routines")]
         for route in routes.into_inner() {
             route.verify(entry)?;
         }

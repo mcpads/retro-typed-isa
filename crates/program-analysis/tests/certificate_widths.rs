@@ -1,6 +1,6 @@
 //! A proposed state may carry more rows than a generated witness. Check
 //! the stored register width on every row before evaluating addresses.
-#![cfg(any(feature = "w65c816", feature = "z80"))]
+#![cfg(any(feature = "w65c816", feature = "z80-core"))]
 use program_analysis::{
     RegisterAnalysis,
     memory::{
@@ -92,7 +92,7 @@ fn extra_rows_cannot_shift_a_bank_or_wrap_a_host_addition() {
     }
 }
 
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 #[test]
 fn a_wide_z80_byte_cannot_be_a_second_candidate() {
     use z80::{

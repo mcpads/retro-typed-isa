@@ -14,20 +14,30 @@ default = [
     "allegrex", "arm7tdmi", "arm946e-s", "m68000", "psx-r3000a",
     "rp2a03", "sh2", "sh4", "sm83", "v30", "w65c816", "z80",
 ]
-allegrex = ["dep:allegrex"]
+# The short CPU names include the existing routine policies. A -core
+# profile keeps effects, data flow, memory and frame or call analysis.
+# Straight-line updates and SuperH route declarations are shared by
+# the word-call profiles. This option adds no CPU dependency by itself.
+field-routines = []
+allegrex = ["allegrex-core", "field-routines"]
+allegrex-core = ["dep:allegrex"]
 arm7tdmi = ["dep:arm7tdmi"]
 # This profile inherits the base ARMv4T types and instruction model.
 arm946e-s = ["dep:arm946e-s", "arm7tdmi"]
 # Optional CPU profiles keep the default dependency graph unchanged.
 huc6280 = ["dep:huc6280"]
 i386 = ["dep:i386"]
-m68000 = ["dep:m68000"]
+m68000 = ["m68000-core"]
+m68000-core = ["dep:m68000"]
 powerpc-gekko-750cl = ["dep:powerpc-gekko-750cl"]
-psx-r3000a = ["dep:psx-r3000a"]
+psx-r3000a = ["psx-r3000a-core", "field-routines"]
+psx-r3000a-core = ["dep:psx-r3000a"]
 r5900 = ["dep:r5900"]
 rp2a03 = ["dep:rp2a03"]
-sh2 = ["dep:sh2"]
-sh4 = ["dep:sh4"]
+sh2 = ["sh2-core", "field-routines"]
+sh2-core = ["dep:sh2"]
+sh4 = ["sh4-core", "field-routines"]
+sh4-core = ["dep:sh4"]
 # Preserve SM83 buffer policies for existing consumers. The smaller
 # selection still includes the byte-addressed frame and decision analyses.
 sm83 = ["sm83-core"]
@@ -38,7 +48,8 @@ v30mz = ["v30", "dep:v30mz"]
 v810 = ["dep:v810"]
 vr4300 = ["dep:vr4300"]
 w65c816 = ["dep:w65c816"]
-z80 = ["dep:z80"]
+z80 = ["z80-core"]
+z80-core = ["dep:z80"]
 
 [dependencies]
 allegrex = { path = "../allegrex", optional = true }
@@ -75,15 +86,15 @@ workspace = true
 
 [[example]]
 name = "checked_alignment"
-required-features = ["sh4"]
+required-features = ["sh4-core"]
 
 [[example]]
 name = "checked_allegrex"
-required-features = ["allegrex"]
+required-features = ["allegrex-core"]
 
 [[example]]
 name = "checked_allegrex_slot"
-required-features = ["allegrex"]
+required-features = ["allegrex-core"]
 
 [[example]]
 name = "checked_arm7_memory"
@@ -95,35 +106,35 @@ required-features = ["arm7tdmi"]
 
 [[example]]
 name = "checked_call_aliases"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[example]]
 name = "checked_call_limits"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[example]]
 name = "checked_word_writes"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[example]]
 name = "checked_call_region"
-required-features = ["sh4"]
+required-features = ["sh4-core"]
 
 [[example]]
 name = "checked_calls"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[example]]
 name = "checked_compare_flags"
-required-features = ["sh2", "rp2a03"]
+required-features = ["sh2-core", "rp2a03"]
 
 [[example]]
 name = "checked_comparison"
-required-features = ["sh4"]
+required-features = ["sh4-core", "field-routines"]
 
 [[example]]
 name = "checked_field_routes"
-required-features = ["sh4"]
+required-features = ["sh4-core", "field-routines"]
 
 [[example]]
 name = "checked_psx_dispatch_calls"
@@ -135,15 +146,15 @@ required-features = ["psx-r3000a"]
 
 [[example]]
 name = "checked_image"
-required-features = ["sh4"]
+required-features = ["sh4-core"]
 
 [[example]]
 name = "checked_m68000_memory"
-required-features = ["m68000"]
+required-features = ["m68000-core"]
 
 [[example]]
 name = "checked_m68000_movem"
-required-features = ["m68000"]
+required-features = ["m68000-core"]
 
 [[example]]
 name = "checked_m68000_dispatch_calls"
@@ -159,7 +170,7 @@ required-features = ["arm7tdmi"]
 
 [[example]]
 name = "checked_guarded_repeat"
-required-features = ["z80"]
+required-features = ["z80-core"]
 
 [[example]]
 name = "checked_huc6280_pages"
@@ -183,23 +194,23 @@ required-features = ["huc6280"]
 
 [[example]]
 name = "checked_memory"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[example]]
 name = "checked_nested"
-required-features = ["z80"]
+required-features = ["z80-core"]
 
 [[example]]
 name = "checked_paths"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[example]]
 name = "checked_psx_insertion"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[example]]
 name = "checked_repeat"
-required-features = ["z80"]
+required-features = ["z80-core"]
 
 [[example]]
 name = "checked_superh_dispatch_calls"
@@ -247,7 +258,7 @@ required-features = ["sm83"]
 
 [[example]]
 name = "checked_table"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[example]]
 name = "checked_thumb"
@@ -307,7 +318,7 @@ required-features = ["v30"]
 
 [[example]]
 name = "checked_z80_memory"
-required-features = ["z80"]
+required-features = ["z80-core"]
 
 [[example]]
 name = "checked_z80_routes"
@@ -315,27 +326,27 @@ required-features = ["z80"]
 
 [[example]]
 name = "guarded_callback"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[example]]
 name = "installed_image"
-required-features = ["sh4"]
+required-features = ["sh4-core"]
 
 [[test]]
 name = "alignment"
-required-features = ["sh2", "sh4"]
+required-features = ["sh2-core", "sh4-core"]
 
 [[test]]
 name = "allegrex"
-required-features = ["allegrex"]
+required-features = ["allegrex-core"]
 
 [[test]]
 name = "allegrex_calls"
-required-features = ["allegrex"]
+required-features = ["allegrex-core"]
 
 [[test]]
 name = "allegrex_memory"
-required-features = ["allegrex"]
+required-features = ["allegrex-core"]
 
 [[test]]
 name = "arm"
@@ -383,43 +394,43 @@ required-features = ["arm7tdmi"]
 
 [[test]]
 name = "call_closure"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[test]]
 name = "call_graph"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[test]]
 name = "call_aliases"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[test]]
 name = "call_limits"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[test]]
 name = "call_storage"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[test]]
 name = "call_regions"
-required-features = ["psx-r3000a", "sh2", "sh4"]
+required-features = ["psx-r3000a-core", "sh2-core", "sh4-core"]
 
 [[test]]
 name = "comparison_edges"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[test]]
 name = "comparison_routes"
-required-features = ["sh2", "sh4"]
+required-features = ["sh2-core", "sh4-core", "field-routines"]
 
 [[test]]
 name = "cursor_bounds"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[test]]
 name = "dataflow"
-required-features = ["psx-r3000a", "sh2", "v30", "w65c816"]
+required-features = ["psx-r3000a-core", "sh2-core", "v30", "w65c816"]
 
 [[test]]
 name = "psx_dispatch_calls"
@@ -435,43 +446,43 @@ required-features = ["psx-r3000a"]
 
 [[test]]
 name = "edge_refinement"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[test]]
 name = "entry_values"
-required-features = ["psx-r3000a", "v30", "w65c816"]
+required-features = ["psx-r3000a-core", "v30", "w65c816"]
 
 [[test]]
 name = "fallthrough_paths"
-required-features = ["arm7tdmi", "sh2", "sh4", "sm83-core"]
+required-features = ["arm7tdmi", "sh2-core", "sh4-core", "sm83-core"]
 
 [[test]]
 name = "field_reads"
-required-features = ["psx-r3000a", "sh2", "sh4"]
+required-features = ["psx-r3000a-core", "sh2-core", "sh4-core"]
 
 [[test]]
 name = "field_routes"
-required-features = ["sh2", "sh4"]
+required-features = ["sh2-core", "sh4-core", "field-routines"]
 
 [[test]]
 name = "field_updates"
-required-features = ["psx-r3000a", "sh2", "sh4"]
+required-features = ["psx-r3000a-core", "sh2-core", "sh4-core", "field-routines"]
 
 [[test]]
 name = "function_calls"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[test]]
 name = "guarded_repeat_certificates"
-required-features = ["z80"]
+required-features = ["z80-core"]
 
 [[test]]
 name = "guarded_callbacks"
-required-features = ["psx-r3000a", "sh2"]
+required-features = ["psx-r3000a-core", "sh2-core"]
 
 [[test]]
 name = "handler_paths"
-required-features = ["arm7tdmi", "sh2", "sh4", "sm83-core"]
+required-features = ["arm7tdmi", "sh2-core", "sh4-core", "sm83-core"]
 
 [[test]]
 name = "huc6280_operands"
@@ -503,27 +514,27 @@ required-features = ["huc6280"]
 
 [[test]]
 name = "image_completion"
-required-features = ["allegrex", "psx-r3000a"]
+required-features = ["allegrex-core", "psx-r3000a-core"]
 
 [[test]]
 name = "image_entries"
-required-features = ["sh4"]
+required-features = ["sh4-core"]
 
 [[test]]
 name = "indirect_calls"
-required-features = ["psx-r3000a", "sh2"]
+required-features = ["psx-r3000a-core", "sh2-core"]
 
 [[test]]
 name = "jump_routes"
-required-features = ["psx-r3000a", "sh2", "sm83-core"]
+required-features = ["psx-r3000a-core", "sh2-core", "sm83-core"]
 
 [[test]]
 name = "likely_paths"
-required-features = ["allegrex"]
+required-features = ["allegrex-core"]
 
 [[test]]
 name = "link_slots"
-required-features = ["allegrex", "psx-r3000a"]
+required-features = ["allegrex-core", "psx-r3000a-core"]
 
 [[test]]
 name = "m68000_dispatch_calls"
@@ -531,23 +542,23 @@ required-features = ["m68000"]
 
 [[test]]
 name = "m68000"
-required-features = ["m68000"]
+required-features = ["m68000-core"]
 
 [[test]]
 name = "m68000_frames"
-required-features = ["m68000"]
+required-features = ["m68000-core"]
 
 [[test]]
 name = "m68000_memory"
-required-features = ["m68000"]
+required-features = ["m68000-core"]
 
 [[test]]
 name = "masked_values"
-required-features = ["allegrex", "arm946e-s", "psx-r3000a", "sh2", "sh4"]
+required-features = ["allegrex-core", "arm946e-s", "psx-r3000a-core", "sh2-core", "sh4-core"]
 
 [[test]]
 name = "memory_cases"
-required-features = ["allegrex", "arm946e-s", "psx-r3000a", "sh2", "sh4", "sm83-core", "z80"]
+required-features = ["allegrex-core", "arm946e-s", "psx-r3000a-core", "sh2-core", "sh4-core", "sm83-core", "z80-core"]
 
 [[test]]
 name = "memory_inventory"
@@ -555,27 +566,27 @@ required-features = ["rp2a03", "sm83-core", "w65c816"]
 
 [[test]]
 name = "memory_policy"
-required-features = ["psx-r3000a", "rp2a03", "sm83-core", "w65c816"]
+required-features = ["psx-r3000a-core", "rp2a03", "sm83-core", "w65c816"]
 
 [[test]]
 name = "path_closure"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[test]]
 name = "paths"
-required-features = ["psx-r3000a", "sh2", "v30", "w65c816"]
+required-features = ["psx-r3000a-core", "sh2-core", "v30", "w65c816"]
 
 [[test]]
 name = "psx_memory"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[test]]
 name = "psx_merges"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[test]]
 name = "psx_products"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[test]]
 name = "required_writes"
@@ -599,7 +610,11 @@ required-features = ["sh2"]
 
 [[test]]
 name = "sh2_memory"
-required-features = ["sh2"]
+required-features = ["sh2-core"]
+
+[[test]]
+name = "sh2_stack"
+required-features = ["sh2-core"]
 
 [[test]]
 name = "sh2_word_store"
@@ -607,7 +622,7 @@ required-features = ["sh2"]
 
 [[test]]
 name = "sh4_calls"
-required-features = ["sh4"]
+required-features = ["sh4-core"]
 
 [[test]]
 name = "sh4_initializers"
@@ -615,7 +630,7 @@ required-features = ["sh4"]
 
 [[test]]
 name = "sh4_memory"
-required-features = ["sh4"]
+required-features = ["sh4-core"]
 
 [[test]]
 name = "sh4_setups"
@@ -623,7 +638,7 @@ required-features = ["sh4"]
 
 [[test]]
 name = "sh4_words"
-required-features = ["sh4"]
+required-features = ["sh4-core"]
 
 [[test]]
 name = "sm83"
@@ -671,19 +686,15 @@ required-features = ["arm7tdmi"]
 
 [[test]]
 name = "superh_memory"
-required-features = ["sh2", "sh4"]
+required-features = ["sh2-core", "sh4-core"]
 
 [[test]]
 name = "superh_registers"
-required-features = ["sh2", "sh4"]
+required-features = ["sh2-core", "sh4-core"]
 
 [[test]]
 name = "superh_slots"
-required-features = ["sh2", "sh4"]
-
-[[test]]
-name = "superh_stack"
-required-features = ["sh2", "sh4"]
+required-features = ["sh2-core", "sh4-core"]
 
 [[test]]
 name = "thumb"
@@ -747,11 +758,11 @@ required-features = ["v30mz"]
 
 [[test]]
 name = "value_closure"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[test]]
 name = "values"
-required-features = ["psx-r3000a", "sh2"]
+required-features = ["psx-r3000a-core", "sh2-core"]
 
 [[test]]
 name = "w65c816"
@@ -767,27 +778,27 @@ required-features = ["w65c816"]
 
 [[test]]
 name = "word_contracts"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[test]]
 name = "word_writes"
-required-features = ["psx-r3000a"]
+required-features = ["psx-r3000a-core"]
 
 [[test]]
 name = "word_literals"
-required-features = ["psx-r3000a", "sh2"]
+required-features = ["psx-r3000a-core", "sh2-core"]
 
 [[test]]
 name = "z80"
-required-features = ["z80"]
+required-features = ["z80-core"]
 
 [[test]]
 name = "z80_frames"
-required-features = ["z80"]
+required-features = ["z80-core"]
 
 [[test]]
 name = "z80_memory"
-required-features = ["z80"]
+required-features = ["z80-core"]
 
 [[test]]
 name = "power_guards"

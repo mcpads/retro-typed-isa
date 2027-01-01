@@ -50,7 +50,7 @@ fn join_retains_witnesses() {
     }
 }
 
-#[cfg(feature = "allegrex")]
+#[cfg(feature = "allegrex-core")]
 #[kani::proof]
 #[kani::unwind(4)]
 fn annul_or_resume() {

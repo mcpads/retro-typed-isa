@@ -130,7 +130,9 @@ macro_rules! primary {
         impl Machine for $cpu {
             const SP: L = SP;
             const LINK: L = L::Pr;
+            #[cfg(feature = "field-routines")]
             const TEST_FLAG: Option<L> = Some(L::SrField(sh4::SrField::T));
+            #[cfg(feature = "field-routines")]
             super::routes::superh!(sh4, reg);
             const WIDTH: u32 = 2;
             const LOAD_ABSOLUTE_LITERAL: bool = false;
@@ -216,6 +218,7 @@ macro_rules! primary {
                 }
                 super::fields::address(crate::superh::sh4(*m, G::Primary(R::R0))?, values)
             }
+            #[cfg(feature = "field-routines")]
             fn field_delta(i: &I, operand: L) -> Option<i32> {
                 match *i {
                     I::AddImm { rn, imm } if operand == reg(rn) => Some(i32::from(imm)),

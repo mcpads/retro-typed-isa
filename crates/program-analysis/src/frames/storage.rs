@@ -90,7 +90,7 @@ impl StackConvention {
         pointer_mask: u32::MAX,
     };
 
-    #[cfg(feature = "m68000")]
+    #[cfg(feature = "m68000-core")]
     pub(super) const MC68000: Self = Self {
         first: 0,
         last: 0xff_ffff,
@@ -100,7 +100,7 @@ impl StackConvention {
         pointer_mask: 0xff_ffff,
     };
 
-    #[cfg(feature = "z80")]
+    #[cfg(feature = "z80-core")]
     pub(super) const Z80: Self = Self {
         first: 0,
         last: 0xffff,
@@ -163,8 +163,8 @@ impl StackConvention {
 #[cfg(all(
     kani,
     feature = "arm7tdmi",
-    feature = "m68000",
+    feature = "m68000-core",
     feature = "w65c816",
-    feature = "z80"
+    feature = "z80-core"
 ))]
 mod proofs;

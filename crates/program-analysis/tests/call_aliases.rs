@@ -2,7 +2,7 @@
 //! IDT R30xx Software Reference Manual, Appendix A, SW, SWL, SWR, JAL and
 //! JR. The little-endian left store writes through the selected byte, the
 //! right store from it. Delay-slot stores execute before control transfers.
-#![cfg(feature = "psx-r3000a")]
+#![cfg(feature = "psx-r3000a-core")]
 use program_analysis::{
     ByteSpan,
     calls::{
@@ -536,7 +536,7 @@ fn psx_merge_lanes() {
     check_merge(|op| leaf(op, Permit::Disjoint));
 }
 
-#[cfg(feature = "allegrex")]
+#[cfg(feature = "allegrex-core")]
 #[test]
 fn allegrex_merge_lanes() {
     use program_analysis::calls::verify_allegrex;
@@ -554,7 +554,7 @@ fn allegrex_merge_lanes() {
     });
 }
 
-#[cfg(any(feature = "sh2", feature = "sh4"))]
+#[cfg(any(feature = "sh2-core", feature = "sh4-core"))]
 fn check_slot(proof: Proof, width: u32) {
     let checked = proof
         .verify_store_aliases(ROOT, 0, place(&mirror(0x704)))
@@ -580,7 +580,7 @@ fn check_slot(proof: Proof, width: u32) {
     );
 }
 
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 #[test]
 fn sh2_predecrement_slot_uses_the_new_pointer() {
     use program_analysis::calls::verify_sh2_with_words;
@@ -604,7 +604,7 @@ fn sh2_predecrement_slot_uses_the_new_pointer() {
     check_slot(proof.graph, 4);
 }
 
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 #[test]
 fn sh4_all_primary_profiles_and_fmov_size() {
     use program_analysis::calls::verify_sh4_with_words;

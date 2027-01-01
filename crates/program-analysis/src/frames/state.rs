@@ -23,7 +23,7 @@ impl<R> Save<R> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Value<R> {
     Entry(R),
-    #[cfg(feature = "m68000")]
+    #[cfg(feature = "m68000-core")]
     FramePointer(u32),
 }
 
@@ -58,11 +58,11 @@ impl<R: Copy + Eq> State<R> {
     pub fn get(&self, r: R) -> Option<Value<R>> {
         self.registers.iter().find(|(reg, _)| *reg == r)?.1
     }
-    #[cfg(feature = "m68000")]
+    #[cfg(feature = "m68000-core")]
     pub fn mark(&mut self, r: R) {
         self.set(r, Some(Value::FramePointer(self.depth)))
     }
-    #[cfg(feature = "m68000")]
+    #[cfg(feature = "m68000-core")]
     pub fn unwind(&mut self, r: R) -> Result<(), Violation> {
         let Some((_, Some(Value::FramePointer(depth)))) =
             self.registers.iter().find(|(reg, _)| *reg == r)

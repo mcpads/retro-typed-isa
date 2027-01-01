@@ -156,7 +156,7 @@ impl Proof {
     /// Check that none of the named tracked words is written by this
     /// definition or its transitive callees. Reject duplicates and addresses
     /// absent from the original inventory. Reads are allowed.
-    #[cfg_attr(feature = "psx-r3000a", doc = concat!(
+    #[cfg_attr(feature = "psx-r3000a-core", doc = concat!(
         "\n# Restore in a PSX return slot\n\n```rust\n",
         include_str!("../../examples/checked_word_writes.rs"), "\n```"
     ))]

@@ -1,6 +1,6 @@
 //! Explicit entry values, instruction addresses and storage identities
 //! from verification/guarded-image.md, independent of graph traversal.
-#![cfg(any(feature = "arm7tdmi", feature = "sh2"))]
+#![cfg(any(feature = "arm7tdmi", feature = "sh2-core"))]
 
 use program_analysis::{
     ByteSpan,
@@ -287,7 +287,7 @@ mod arm {
     }
 }
 
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 #[test]
 fn a_mandatory_slot_can_write_the_skipped_fallthrough() {
     use sh2::{Location, Register, Sh2};

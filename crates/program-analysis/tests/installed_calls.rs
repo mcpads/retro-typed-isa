@@ -1,7 +1,7 @@
 //! Expectations are manual encodings or fixed words from the architecture
 //! cases. No expected image is produced by the encoder being checked.
 
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 #[test]
 fn one_mapping_covers_every_definition_slot_and_literal() {
     use program_analysis::{
@@ -75,7 +75,7 @@ fn one_mapping_covers_every_definition_slot_and_literal() {
     );
 }
 
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 #[test]
 fn profile_selection_keeps_little_endian_slots() {
     use program_analysis::calls::{Function, verify_sh4_with_literals};
@@ -151,7 +151,7 @@ fn conditional_return_and_continuation_are_not_synthetic_bytes() {
     assert!(inline.check_output(&[0xc3, 0, 0x51], map).is_err());
 }
 
-#[cfg(feature = "allegrex")]
+#[cfg(feature = "allegrex-core")]
 #[test]
 fn exact_source_requires_the_declared_instruction_even_for_aliases() {
     use allegrex::{GeneralRegister as R, Instruction as I, ShiftOperation};
@@ -188,7 +188,7 @@ fn exact_source_requires_the_declared_instruction_even_for_aliases() {
     );
 }
 
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 #[test]
 fn the_same_call_site_and_contract_cannot_substitute_a_different_callee_body() {
     use program_analysis::{

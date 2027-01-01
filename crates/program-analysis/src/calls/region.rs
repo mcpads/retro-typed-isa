@@ -3,7 +3,7 @@
 
 use super::{Error, Function, Machine, Proof, Store, ordinary, verify_observed};
 use crate::RegisterValues;
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 use psx_r3000a as psx;
 use std::{cell::RefCell, collections::BTreeMap};
 use typed_isa_core::LocatedPoint;
@@ -45,7 +45,7 @@ type Checked<F, L> = Result<RegionProof<L>, Error<F, L>>;
 /// Apply the [super::verify_allegrex] scalar convention to a caller
 /// region with a declared fallthrough and a closed set of callees.
 /// LW at a declared absolute literal imports a little-endian word.
-#[cfg(feature = "allegrex")]
+#[cfg(feature = "allegrex-core")]
 pub fn verify_allegrex_region(
     region: Region<'_, ::allegrex::Instruction>,
     callees: &[Function<'_, ::allegrex::Instruction, ::allegrex::Location>],
@@ -60,7 +60,7 @@ pub fn verify_allegrex_region(
 /// closed set of definitions. Word literals use the [super::verify_psx_with_words]
 /// rules. No pending load can cross a call or leave the region.
 /// See `verify_sh2_region` for the common obligations.
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 pub fn verify_psx_region(
     region: Region<'_, psx::Instruction>,
     callees: &[Function<'_, psx::Instruction, psx::Location>],
@@ -81,7 +81,7 @@ pub fn verify_psx_region(
 /// literals independently. Justify each non-stack write with `allow`, including
 /// disjointness from all protected storage and physical aliases. No value
 /// carries over to an independent entry or beyond the checked interval.
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 pub fn verify_sh2_region(
     region: Region<'_, sh2::Instruction>,
     callees: &[Function<'_, sh2::Instruction, sh2::Location>],
@@ -97,7 +97,7 @@ pub fn verify_sh2_region(
 /// hold throughout the region, all definitions and the continuation.
 ///
 #[doc = concat!("```rust\n", include_str!("../../examples/checked_call_region.rs"), "\n```")]
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 pub fn verify_sh4_region(
     region: Region<'_, sh4::Instruction>,
     callees: &[Function<'_, sh4::Instruction, sh4::Location>],

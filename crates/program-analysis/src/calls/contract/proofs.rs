@@ -20,7 +20,7 @@ fn all_arguments() {
     assert!(!accepts(EntryOffset { base: 0, offset: 0 }));
 }
 
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 #[kani::proof]
 #[kani::unwind(5)]
 fn parallel_returns() {
@@ -59,7 +59,7 @@ fn parallel_returns() {
     );
 }
 
-#[cfg(feature = "allegrex")]
+#[cfg(feature = "allegrex-core")]
 #[kani::proof]
 #[kani::unwind(5)]
 fn summarized_slot() {

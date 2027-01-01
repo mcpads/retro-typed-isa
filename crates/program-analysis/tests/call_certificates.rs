@@ -1,6 +1,6 @@
 //! The numbers are observations on the listing in verification/call-certificates.md.
 //! Only the producer round trip obtains proposed bounds from the solver.
-#![cfg(feature = "z80")]
+#![cfg(feature = "z80-core")]
 use program_analysis::{
     ByteSpan,
     frames::{

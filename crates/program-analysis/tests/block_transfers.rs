@@ -1,6 +1,6 @@
 //! Fixed expectations for whole instructions from Zilog UM008011-0816,
 //! W65C816S §§3.5.9, 7.8.3.2, 7.18 and Hudson's block transfer tables.
-#![cfg(any(feature = "z80", feature = "w65c816", feature = "huc6280"))]
+#![cfg(any(feature = "z80-core", feature = "w65c816", feature = "huc6280"))]
 
 use program_analysis::{
     ByteSpan,
@@ -23,7 +23,7 @@ fn all() -> Policy<'static> {
     }
 }
 
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 mod zilog {
     use super::*;
     use program_analysis::memory::{Reason, block::Z80Entry};

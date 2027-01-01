@@ -91,7 +91,7 @@ fn v30_halves() {
     );
 }
 
-#[cfg(feature = "m68000")]
+#[cfg(feature = "m68000-core")]
 #[kani::proof]
 fn data_register() {
     use crate::RegisterProfile;
@@ -146,7 +146,7 @@ fn hidden_b() {
     assert_eq!(got, hi.map(|n| 256 * u32::from(n) + u32::from(lo)));
 }
 
-#[cfg(all(feature = "z80", feature = "sm83-core"))]
+#[cfg(all(feature = "z80-core", feature = "sm83-core"))]
 #[kani::proof]
 fn carry_into_b() {
     use crate::RegisterProfile;

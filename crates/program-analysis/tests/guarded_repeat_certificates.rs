@@ -1,6 +1,6 @@
 //! Direct proposals independent of the worklist. Zilog UM008011-0816,
 //! CPIR (pp. 139–140), jump, call and return groups.
-#![cfg(feature = "z80")]
+#![cfg(feature = "z80-core")]
 use program_analysis::{
     ByteSpan, RegisterAnalysis,
     memory::{

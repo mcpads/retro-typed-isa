@@ -8,12 +8,14 @@
 //! [bounds] for object layout and [memory::Policy] for permitted reads
 //! and writes at reachable instructions. CPU features are additive.
 //! Select `arm7tdmi` with defaults disabled for ARM and Thumb on ARM7TDMI.
-//! Select `sm83-core` for SM83 analysis without the buffer routines or
-//! `sm83` for the full set, including those routines.
+//! For `allegrex`, `m68000`, `psx-r3000a`, `sh2`, `sh4`, `sm83` and `z80`,
+//! append `-core` to keep the profile analyses without their optional
+//! routine policies. For example, `sh2-core` includes call and frame checks.
+//! Add `field-routines` for word updates and SuperH route declarations.
 //! The optional profiles are `huc6280`, `i386`, `powerpc-gekko-750cl`,
 //! `r5900`, `tlcs900h`, `v30mz`, `v810` and `vr4300`.
 #![cfg_attr(
-    feature = "psx-r3000a",
+    feature = "psx-r3000a-core",
     doc = "\nSee [pending_load] for a load across a PSX branch slot."
 )]
 #![cfg_attr(
@@ -21,7 +23,10 @@
     doc = "\nFor SM83 buffers see [calls::sm83::Proof::verify_word_packing]."
 )]
 #![cfg_attr(
-    any(feature = "sh2", feature = "sh4"),
+    all(
+        feature = "field-routines",
+        any(feature = "sh2-core", feature = "sh4-core")
+    ),
     doc = "\nFor SuperH decisions see [calls::Function::with_field_routes] and [calls::Function::with_comparison_routes]."
 )]
 #![cfg_attr(
@@ -35,19 +40,19 @@ mod choices;
 pub use choices::MAX_ALTERNATIVES;
 use choices::Tracked;
 #[cfg(any(
-    feature = "allegrex",
-    feature = "psx-r3000a",
-    feature = "sh2",
-    feature = "sh4"
+    feature = "allegrex-core",
+    feature = "psx-r3000a-core",
+    feature = "sh2-core",
+    feature = "sh4-core"
 ))]
 pub mod calls;
 #[cfg(all(
     any(feature = "sm83-core", feature = "vr4300", feature = "r5900"),
     not(any(
-        feature = "allegrex",
-        feature = "psx-r3000a",
-        feature = "sh2",
-        feature = "sh4"
+        feature = "allegrex-core",
+        feature = "psx-r3000a-core",
+        feature = "sh2-core",
+        feature = "sh4-core"
     ))
 ))]
 /// Profile-specific call and return checks.
@@ -70,9 +75,9 @@ pub mod calls {
 pub mod dispatch;
 #[cfg(any(
     feature = "arm7tdmi",
-    feature = "m68000",
+    feature = "m68000-core",
     feature = "w65c816",
-    feature = "z80"
+    feature = "z80-core"
 ))]
 pub mod frames;
 #[cfg(any(
@@ -83,17 +88,17 @@ pub mod frames;
     feature = "v30",
     feature = "v810",
     feature = "tlcs900h",
-    feature = "allegrex",
+    feature = "allegrex-core",
     feature = "arm7tdmi",
-    feature = "psx-r3000a",
-    feature = "sh2",
-    feature = "sh4",
+    feature = "psx-r3000a-core",
+    feature = "sh2-core",
+    feature = "sh4-core",
     feature = "huc6280",
     feature = "rp2a03",
     feature = "w65c816",
-    feature = "z80",
+    feature = "z80-core",
     feature = "sm83-core",
-    feature = "m68000"
+    feature = "m68000-core"
 ))]
 pub mod guarded;
 pub mod memory;
@@ -106,12 +111,12 @@ mod proofs;
 pub mod routines {
     pub mod sm83;
 }
-#[cfg(any(feature = "sh2", feature = "sh4"))]
+#[cfg(any(feature = "sh2-core", feature = "sh4-core"))]
 mod superh;
 mod values;
 pub mod writes;
 pub use paths::{PendingRead, ReadyError, ReadyPathError, verify_ready_paths};
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 pub use profiles::pending_load;
 pub use values::{
     ByteSpan, RegisterValue, RegisterValues, ValuePathError, verify_value_paths,
@@ -302,17 +307,17 @@ impl Overlap {
     feature = "i386",
     feature = "v810",
     feature = "tlcs900h",
-    feature = "allegrex",
+    feature = "allegrex-core",
     feature = "arm7tdmi",
-    feature = "psx-r3000a",
-    feature = "sh2",
-    feature = "sh4",
+    feature = "psx-r3000a-core",
+    feature = "sh2-core",
+    feature = "sh4-core",
     feature = "huc6280",
     feature = "rp2a03",
     feature = "w65c816",
-    feature = "z80",
+    feature = "z80-core",
     feature = "sm83-core",
-    feature = "m68000",
+    feature = "m68000-core",
     feature = "v30"
 ))]
 fn written_constant<S: RegisterProfile>(

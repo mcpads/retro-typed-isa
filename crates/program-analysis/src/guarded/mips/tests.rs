@@ -15,14 +15,14 @@ fn fixed_integer_predicates_need_no_register_bindings() {
         (0x0410_0002, false), // BLTZAL zero
         (0x0411_0002, true),  // BGEZAL zero
     ] {
-        #[cfg(feature = "psx-r3000a")]
+        #[cfg(feature = "psx-r3000a-core")]
         {
             use psx_r3000a::{PsxR3000A, decode_word};
             let ins = decode_word(word, 0).unwrap();
             assert!(PsxR3000A::register_branch(&ins));
             assert_eq!(PsxR3000A::branch(&ins, 0, |_| None), Some(taken));
         }
-        #[cfg(feature = "allegrex")]
+        #[cfg(feature = "allegrex-core")]
         {
             use allegrex::{Allegrex, decode_word};
             let likely = if word >> 26 == 1 { 2 << 16 } else { 16 << 26 };
@@ -36,7 +36,7 @@ fn fixed_integer_predicates_need_no_register_bindings() {
 }
 
 // BC1F/T(L) and BVF/T(L) use coprocessor conditions, never GPRs.
-#[cfg(feature = "allegrex")]
+#[cfg(feature = "allegrex-core")]
 #[test]
 fn unsupported_conditions_cannot_remove_a_path() {
     use allegrex::{Allegrex, decode_word};
@@ -52,7 +52,7 @@ fn unsupported_conditions_cannot_remove_a_path() {
 // PSX-SPX, https://psx-spx.consoledev.net/dev/ps1/cpu/cpuspecifications/#cop0r16-r31-na
 // An absent selector does not change rt and
 // leaves no outstanding result to collide with the next instruction.
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 #[test]
 fn inert_cop0_reads_do_not_start_a_load_delay() {
     use psx_r3000a::{Instruction::*, Location::Gpr, PsxR3000A, Register};
@@ -80,7 +80,7 @@ fn inert_cop0_reads_do_not_start_a_load_delay() {
 
 // IDT R30xx p. 113. An insertion before the load can affect the first
 // successor's reads, including at an external continuation.
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 #[test]
 fn a_delayed_write_does_not_hide_the_next_read_from_scratch_checks() {
     use crate::guarded::ScratchError;
@@ -110,7 +110,7 @@ fn a_delayed_write_does_not_hide_the_next_read_from_scratch_checks() {
 // Only the merge input receives the first result early. With a full
 // first transfer, that read observes no bits of the old t0. A partial
 // first transfer itself needs the old t0.
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 #[test]
 fn merge_forwarding_does_not_authorize_splitting_the_pair() {
     use crate::guarded::ScratchError;
@@ -159,7 +159,7 @@ fn merge_forwarding_does_not_authorize_splitting_the_pair() {
 
 // IDT R30xx Appendix A, MTHI and MTLO. The companion word of a
 // potentially unfinished product cannot be taken as a constant.
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 #[test]
 fn replacing_one_product_word_forgets_the_other() {
     use psx_r3000a::{
@@ -191,7 +191,7 @@ fn replacing_one_product_word_forgets_the_other() {
 
 // MIPS32 Vol. II, MOVZ/MOVN. A false condition retains the old value.
 // The two zero-producing aliases exercise the arms separately.
-#[cfg(feature = "allegrex")]
+#[cfg(feature = "allegrex-core")]
 #[test]
 fn moves_keep_the_selected_value_and_forget_disagreement() {
     use allegrex::{

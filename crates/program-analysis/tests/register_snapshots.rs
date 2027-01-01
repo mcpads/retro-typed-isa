@@ -3,12 +3,12 @@
 
 // The fixtures identify writers by instruction position. The API names
 // them by discovery order, which can differ across the arms of a branch.
-#[cfg(any(feature = "psx-r3000a", feature = "v30"))]
+#[cfg(any(feature = "psx-r3000a-core", feature = "v30"))]
 fn nodes<const N: usize>(input_at: impl Fn(usize) -> Option<usize>) -> [usize; N] {
     std::array::from_fn(|input| (0..N).find(|&i| input_at(i) == Some(input)).unwrap())
 }
 
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 mod psx {
     use program_analysis::{Definition::*, RegisterAnalysis};
     use psx_r3000a::{Location::Gpr, PsxR3000A, Register as R, decode_word};

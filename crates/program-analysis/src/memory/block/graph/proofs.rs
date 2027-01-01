@@ -15,7 +15,7 @@ fn widened_assignment() {
     }
 }
 
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 #[kani::proof]
 #[kani::unwind(6)]
 fn search_continuations() {

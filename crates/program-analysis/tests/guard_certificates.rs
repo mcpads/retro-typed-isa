@@ -1,9 +1,9 @@
 //! Untrusted invariant proposals based on verification/guard-certificates.md.
 #![cfg(any(
     feature = "arm7tdmi",
-    feature = "sh2",
-    feature = "z80",
-    feature = "m68000",
+    feature = "sh2-core",
+    feature = "z80-core",
+    feature = "m68000-core",
     feature = "sm83-core"
 ))]
 use program_analysis::{
@@ -18,14 +18,14 @@ fn state(flags: u8, values: Vec<Option<Vec<u32>>>) -> GuardedState {
         values,
     }
 }
-#[cfg(any(feature = "arm7tdmi", feature = "z80", feature = "m68000"))]
+#[cfg(any(feature = "arm7tdmi", feature = "z80-core", feature = "m68000-core"))]
 fn all(values: &[u32]) -> Vec<GuardedState> {
     (0..16)
         .map(|flags| state(flags, vec![Some(values.to_vec())]))
         .collect()
 }
 
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 mod zilog {
     use super::*;
     use z80::{ByteRegister::B, Instruction as I, Location::ByteRegister as R, Z80};
@@ -132,7 +132,7 @@ mod zilog {
     }
 }
 
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 mod superh {
     use super::*;
     use sh2::{Instruction::*, Location, Register, Sh2, SrField};
@@ -293,7 +293,7 @@ mod arm {
     }
 }
 
-#[cfg(feature = "m68000")]
+#[cfg(feature = "m68000-core")]
 #[test]
 fn dbf_preserves_the_upper_word_on_every_visit() {
     use m68000::{AnalysisPoint, CodeLocation, DataRegister, Location, Mc68000, PrivilegeMode};

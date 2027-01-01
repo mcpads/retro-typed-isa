@@ -18,13 +18,13 @@ macro_rules! inline_encoding {
     };
 }
 
-#[cfg(feature = "allegrex")]
+#[cfg(feature = "allegrex-core")]
 mod allegrex;
 #[cfg(feature = "arm7tdmi")]
 pub(crate) mod arm;
 #[cfg(any(
-    feature = "sh2",
-    feature = "sh4",
+    feature = "sh2-core",
+    feature = "sh4-core",
     feature = "huc6280",
     feature = "rp2a03",
     feature = "w65c816"
@@ -32,48 +32,48 @@ pub(crate) mod arm;
 pub(crate) mod compare_flags;
 #[cfg(feature = "huc6280")]
 mod huc6280;
-#[cfg(feature = "m68000")]
+#[cfg(feature = "m68000-core")]
 pub(crate) mod m68000;
 #[cfg(feature = "rp2a03")]
 mod rp2a03;
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 mod sh4;
 #[cfg(feature = "sm83-core")]
 pub(crate) mod sm83;
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 pub(crate) mod z80;
 #[cfg(any(
-    feature = "psx-r3000a",
-    feature = "sh2",
+    feature = "psx-r3000a-core",
+    feature = "sh2-core",
     feature = "v30",
     feature = "w65c816"
 ))]
 use super::RegisterProfile;
 #[cfg(any(
     feature = "v810",
-    feature = "allegrex",
+    feature = "allegrex-core",
     feature = "arm7tdmi",
     feature = "powerpc-gekko-750cl",
-    feature = "psx-r3000a",
-    feature = "sh2",
-    feature = "sh4",
-    feature = "m68000"
+    feature = "psx-r3000a-core",
+    feature = "sh2-core",
+    feature = "sh4-core",
+    feature = "m68000-core"
 ))]
 use super::RegisterValue;
 #[cfg(any(
     feature = "v810",
-    feature = "allegrex",
+    feature = "allegrex-core",
     feature = "arm7tdmi",
     feature = "powerpc-gekko-750cl",
-    feature = "psx-r3000a",
-    feature = "sh2",
-    feature = "sh4",
-    feature = "m68000"
+    feature = "psx-r3000a-core",
+    feature = "sh2-core",
+    feature = "sh4-core",
+    feature = "m68000-core"
 ))]
 use RegisterValue::{Constant, EntryOffset, Unknown, UnsignedRange};
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 use psx_r3000a as p;
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 use sh2 as h;
 #[cfg(feature = "i386")]
 pub(crate) mod i386;
@@ -96,28 +96,28 @@ mod w65c816;
 // both endpoints stay in order and in range.
 #[cfg(any(
     feature = "v810",
-    feature = "allegrex",
+    feature = "allegrex-core",
     feature = "arm7tdmi",
     feature = "powerpc-gekko-750cl",
-    feature = "psx-r3000a",
-    feature = "sh2",
-    feature = "sh4",
-    feature = "m68000"
+    feature = "psx-r3000a-core",
+    feature = "sh2-core",
+    feature = "sh4-core",
+    feature = "m68000-core"
 ))]
 impl<L> RegisterValue<L> {
-    #[cfg(any(feature = "allegrex", feature = "sh2", feature = "sh4"))]
+    #[cfg(any(feature = "allegrex-core", feature = "sh2-core", feature = "sh4-core"))]
     fn signed_byte(self) -> Self {
         self.constant().map(|x| x as i8 as i32 as u32).into()
     }
 
-    #[cfg(any(feature = "allegrex", feature = "sh2", feature = "sh4"))]
+    #[cfg(any(feature = "allegrex-core", feature = "sh2-core", feature = "sh4-core"))]
     fn signed_halfword(self) -> Self {
         self.constant().map(|x| x as i16 as i32 as u32).into()
     }
 
     #[cfg(any(
-        feature = "psx-r3000a",
-        feature = "allegrex",
+        feature = "psx-r3000a-core",
+        feature = "allegrex-core",
         feature = "arm7tdmi",
         feature = "v810"
     ))]
@@ -130,7 +130,7 @@ impl<L> RegisterValue<L> {
             .into()
     }
 
-    #[cfg(any(feature = "allegrex", feature = "arm7tdmi"))]
+    #[cfg(any(feature = "allegrex-core", feature = "arm7tdmi"))]
     fn rotate_right(self, amount: u8) -> Self {
         if amount & 31 == 0 {
             return self;
@@ -158,12 +158,12 @@ impl<L> RegisterValue<L> {
 
     #[cfg(any(
         feature = "v810",
-        feature = "allegrex",
+        feature = "allegrex-core",
         feature = "arm7tdmi",
         feature = "powerpc-gekko-750cl",
-        feature = "psx-r3000a",
-        feature = "sh2",
-        feature = "sh4"
+        feature = "psx-r3000a-core",
+        feature = "sh2-core",
+        feature = "sh4-core"
     ))]
     pub(crate) fn plus(self, other: Self) -> Self {
         match (self, other) {
@@ -183,11 +183,11 @@ impl<L> RegisterValue<L> {
 
     #[cfg(any(
         feature = "v810",
-        feature = "allegrex",
+        feature = "allegrex-core",
         feature = "arm7tdmi",
-        feature = "psx-r3000a",
-        feature = "sh2",
-        feature = "sh4"
+        feature = "psx-r3000a-core",
+        feature = "sh2-core",
+        feature = "sh4-core"
     ))]
     fn and(self, rhs: Self) -> Self {
         match (self, rhs) {
@@ -198,11 +198,11 @@ impl<L> RegisterValue<L> {
 
     #[cfg(any(
         feature = "v810",
-        feature = "allegrex",
+        feature = "allegrex-core",
         feature = "arm7tdmi",
-        feature = "psx-r3000a",
-        feature = "sh2",
-        feature = "sh4"
+        feature = "psx-r3000a-core",
+        feature = "sh2-core",
+        feature = "sh4-core"
     ))]
     fn masked(self, mask: u32) -> Self {
         match self {
@@ -214,11 +214,11 @@ impl<L> RegisterValue<L> {
 
     #[cfg(any(
         feature = "v810",
-        feature = "allegrex",
+        feature = "allegrex-core",
         feature = "arm7tdmi",
-        feature = "psx-r3000a",
-        feature = "sh2",
-        feature = "sh4"
+        feature = "psx-r3000a-core",
+        feature = "sh2-core",
+        feature = "sh4-core"
     ))]
     fn left(self, shift: u8) -> Self {
         if shift == 0 {
@@ -239,11 +239,11 @@ impl<L> RegisterValue<L> {
 
     #[cfg(any(
         feature = "v810",
-        feature = "allegrex",
+        feature = "allegrex-core",
         feature = "arm7tdmi",
-        feature = "psx-r3000a",
-        feature = "sh2",
-        feature = "sh4"
+        feature = "psx-r3000a-core",
+        feature = "sh2-core",
+        feature = "sh4-core"
     ))]
     fn right(self, shift: u8) -> Self {
         match (self, shift) {
@@ -262,7 +262,11 @@ impl<L> RegisterValue<L> {
     }
 }
 
-#[cfg(any(feature = "psx-r3000a", feature = "allegrex", feature = "v810"))]
+#[cfg(any(
+    feature = "psx-r3000a-core",
+    feature = "allegrex-core",
+    feature = "v810"
+))]
 fn word_product(x: u32, y: u32, signed: bool) -> u64 {
     if signed {
         (i64::from(x as i32) * i64::from(y as i32)) as u64
@@ -273,7 +277,7 @@ fn word_product(x: u32, y: u32, signed: bool) -> u64 {
 
 // PSX-SPX, CPU specifications, Multiply/divide. The PSX defines both
 // words even for division by zero and signed MIN / -1. Return (HI, LO).
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 fn psx_divide(x: u32, y: u32, signed: bool) -> (u32, u32) {
     if y == 0 {
         (
@@ -321,7 +325,7 @@ fn psx_divide(x: u32, y: u32, signed: bool) -> (u32, u32) {
 /// assert_eq!(analysis.before(4, &t0).unwrap().constant, None);
 /// assert_eq!(analysis.uses(Definition::Write(2), &t0), Some(vec![4]));
 /// ```
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 pub fn pending_load(i: &p::Instruction) -> Option<p::Register> {
     use p::Instruction::*;
     // PSX-SPX, COP0 r16-r31. MFC0 from an absent selector leaves rt untouched.
@@ -341,7 +345,7 @@ pub fn pending_load(i: &p::Instruction) -> Option<p::Register> {
     (r != p::Register::ZERO).then_some(r)
 }
 
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 impl RegisterProfile for p::PsxR3000A {
     inline_encoding!();
 
@@ -490,7 +494,7 @@ impl RegisterProfile for p::PsxR3000A {
     }
 }
 
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 impl RegisterProfile for h::Sh2 {
     inline_encoding!();
 

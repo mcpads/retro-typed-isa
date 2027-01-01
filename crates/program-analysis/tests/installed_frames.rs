@@ -1,9 +1,9 @@
 //! The untrusted stack certificate has no instruction bytes. A successfully
 //! reconstructed bound must retain the exact locally certified routines.
 #![cfg(any(
-    feature = "z80",
+    feature = "z80-core",
     feature = "w65c816",
-    feature = "m68000",
+    feature = "m68000-core",
     feature = "arm7tdmi"
 ))]
 use program_analysis::{
@@ -11,7 +11,7 @@ use program_analysis::{
     memory::OutputError,
 };
 
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 #[test]
 fn a_proposal_can_justify_equal_costs_but_cannot_choose_the_code() {
     use program_analysis::frames::{Call, CallCertificate, StackClaim, z80::certify};
@@ -91,7 +91,7 @@ fn a_proposal_can_justify_equal_costs_but_cannot_choose_the_code() {
     ));
 }
 
-#[cfg(feature = "m68000")]
+#[cfg(feature = "m68000-core")]
 #[test]
 fn original_pc_for_decoding_and_bus_coordinates_for_mapping() {
     use m68000::{

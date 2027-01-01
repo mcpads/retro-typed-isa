@@ -1,9 +1,7 @@
 //! A local indexed jump and optional verification of its call trees.
 use super::{Arm, ArmContract, ArmError, VerifiedArms};
-use crate::{
-    ByteSpan,
-    memory::{Policy, StorageError},
-};
+use crate::ByteSpan;
+use crate::memory::{Policy, StorageError};
 use typed_isa_core::StorageRelation;
 
 mod prefix;

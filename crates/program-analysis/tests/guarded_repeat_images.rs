@@ -1,6 +1,6 @@
 //! Compare logical, mapped and fixed-table obligations on the same entries.
 //! Counters, addresses and exit PCs follow the instruction bytes directly.
-#![cfg(any(feature = "z80", feature = "w65c816"))]
+#![cfg(any(feature = "z80-core", feature = "w65c816"))]
 use program_analysis::{
     ByteSpan,
     memory::{
@@ -30,7 +30,7 @@ fn exit(entry: usize, input: usize) -> ExitSite {
     }
 }
 
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 #[test]
 fn copy_and_final_store_are_conditional_but_exit_approvals_are_structural() {
     use z80::{

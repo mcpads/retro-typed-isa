@@ -53,7 +53,7 @@ fn join_and_return() {
 
 // Use the real PS1 effects and transfer function. With no fresh concrete
 // pair a load or replacement must not be mistaken for a constant increment.
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 #[kani::proof]
 #[kani::unwind(6)]
 fn psx_step() {

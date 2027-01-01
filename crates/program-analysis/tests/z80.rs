@@ -73,9 +73,12 @@ fn compare_preserves_a_and_uncertain_reads_destroy_values() {
     assert_eq!(regs.before(end, &Reg(R::A)).unwrap().constant, None);
 }
 
+#[cfg(feature = "z80")]
 use program_analysis::dispatch::{Z80ByteRoutes, Z80RouteError as Error};
+#[cfg(feature = "z80")]
 use z80::Assembler;
 
+#[cfg(feature = "z80")]
 fn routes(ops: &[I]) -> Result<Z80ByteRoutes, Error> {
     let mut asm = Assembler::new();
     for op in ops {
@@ -123,6 +126,7 @@ fn carry_arithmetic_uses_signed_overflow_and_unsigned_wrap() {
     }
 }
 
+#[cfg(feature = "z80")]
 #[test]
 fn carried_zero_decides_before_the_next_compare() {
     let code = routes(&[
@@ -156,6 +160,7 @@ fn carried_zero_decides_before_the_next_compare() {
     }
 }
 
+#[cfg(feature = "z80")]
 #[test]
 fn reject_unresolved_writes_and_ambiguous_inputs() {
     let store = I::LdRR(Op::IndirectHl, Op::B);
@@ -183,6 +188,7 @@ fn reject_unresolved_writes_and_ambiguous_inputs() {
     }
 }
 
+#[cfg(feature = "z80")]
 #[test]
 fn reject_invalid_edges_unknown_effects_and_unreachable_bytes() {
     assert!(Z80ByteRoutes::from_bytes(0x1234, &[]).is_err());
@@ -221,6 +227,7 @@ fn reject_invalid_edges_unknown_effects_and_unreachable_bytes() {
     );
 }
 
+#[cfg(feature = "z80")]
 #[test]
 fn shift_carry_selects_the_high_half_of_a_word_table() {
     use z80::RotateShiftOperation::*;
@@ -254,6 +261,7 @@ fn shift_carry_selects_the_high_half_of_a_word_table() {
     assert_eq!(r.byte(R::C), None);
 }
 
+#[cfg(feature = "z80")]
 #[test]
 fn byte_rotates_and_shifts_supply_carry_and_parity() {
     use z80::RotateShiftOperation::*;

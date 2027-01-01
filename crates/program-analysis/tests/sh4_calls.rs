@@ -278,3 +278,39 @@ fn sign_extend_only_the_referenced_little_endian_half_of_a_declared_word() {
         }
     }
 }
+
+// Renesas SH-4 software manual §9.59. MOV.L uses base + 4*d.
+// https://www.renesas.com/en/document/mas/sh-4-software-manual#page=364
+#[test]
+fn primary_sh4_profiles_use_the_same_integer_stack_coordinates() {
+    use sh4::{FpuPrecision as P, FpuTransferSize as T};
+    for pr in [P::Single, P::Double] {
+        for sz in [T::Single, T::Pair] {
+            let mode = FpscrState::new(pr, sz);
+            let run = |op| {
+                let code: Vec<_> = [0x2fe6, 0x6ef3, op, 0x6ef6, 0x000b, 0x0009]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, w)| (0x1000 + 2 * i as u32, sh4::decode_word(w, mode).unwrap()))
+                    .collect();
+                let keep = [reg(R::R14)];
+                let body = Function::new(
+                    0x1000,
+                    &code,
+                    Contract {
+                        stack_arguments: 4,
+                        preserves: &keep,
+                        ..Default::default()
+                    },
+                );
+                verify_sh4_with_literals(&[body], mode, 4, &[], |_| false)
+            };
+            for op in [0x50e0, 0x50f1, 0x50e1, 0x1f01] {
+                run(op).unwrap();
+            }
+            for op in [0x50e2, 0x1e02, 0x5fe1] {
+                assert!(run(op).is_err());
+            }
+        }
+    }
+}

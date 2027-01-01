@@ -61,6 +61,7 @@ pub(super) struct Frame<L> {
     cursors: Vec<Cursor<L>>,
     live_reads: BTreeSet<u32>,
     // Load site and accumulated word delta, only within a declared interval.
+    #[cfg(feature = "field-routines")]
     pub(super) pending_update: Option<(u32, i32)>,
     pub(super) transfer: Option<Transfer>,
     sp: i32,
@@ -85,6 +86,7 @@ impl<L: Copy + Eq> Frame<L> {
             predicate: None,
             cursors: cursors.iter().map(Cursor::new).collect(),
             live_reads: BTreeSet::new(),
+            #[cfg(feature = "field-routines")]
             pending_update: None,
             values: RegisterValues(
                 domain
@@ -103,10 +105,11 @@ impl<L: Copy + Eq> Frame<L> {
     }
 
     pub(super) fn join(&self, other: &Self, bounds: &Bounds) -> Option<Self> {
-        if self.sp != other.sp
-            || self.transfer != other.transfer
-            || self.pending_update != other.pending_update
-        {
+        if self.sp != other.sp || self.transfer != other.transfer {
+            return None;
+        }
+        #[cfg(feature = "field-routines")]
+        if self.pending_update != other.pending_update {
             return None;
         }
         let mut result = self.clone();
@@ -244,7 +247,8 @@ impl<L: Copy + Eq> Frame<L> {
         policy: &Policy<'_, L, impl Fn(Store<'_, L>) -> Permit>,
     ) -> Result<(), Violation<L>> {
         super::fields::check::<S>(function.reads, &mut self.live_reads, step, &self.values)?;
-        super::fields::update::<S>(function, &mut self.pending_update, step, &self.values)?;
+        #[cfg(feature = "field-routines")]
+        super::field_routines::update::<S>(function, &mut self.pending_update, step, &self.values)?;
         let op = S::frame(step.instruction);
         self.predicate = Predicate::after(self.predicate, step, &self.values);
         let mut after = self.values.after::<S>(step);
@@ -334,7 +338,7 @@ impl<L: Copy + Eq> Frame<L> {
                 {
                     *reg
                 }
-                #[cfg(any(feature = "psx-r3000a", feature = "allegrex"))]
+                #[cfg(any(feature = "psx-r3000a-core", feature = "allegrex-core"))]
                 (_, Some(Action::Part)) if width < 4 => {
                     if write {
                         self.words.remove(&(at & !3));

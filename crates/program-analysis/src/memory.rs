@@ -21,7 +21,7 @@ pub use arm::arm946;
 pub(crate) mod arm_guard;
 #[cfg(feature = "arm7tdmi")]
 pub use arm_guard::ArmPredicates;
-#[cfg(any(feature = "z80", feature = "w65c816", feature = "huc6280"))]
+#[cfg(any(feature = "z80-core", feature = "w65c816", feature = "huc6280"))]
 pub mod block;
 mod certificate;
 pub use certificate::CertificateError;
@@ -34,14 +34,14 @@ mod hudson;
 #[cfg(feature = "i386")]
 pub mod i386;
 pub(crate) mod image;
-#[cfg(feature = "m68000")]
+#[cfg(feature = "m68000-core")]
 pub mod m68000;
 mod policy;
 #[cfg(feature = "powerpc-gekko-750cl")]
 mod powerpc;
 #[cfg(feature = "r5900")]
 mod r5900;
-#[cfg(any(feature = "z80", feature = "w65c816", feature = "v30"))]
+#[cfg(any(feature = "z80-core", feature = "w65c816", feature = "v30"))]
 mod rows;
 #[cfg(feature = "rp2a03")]
 mod rp2a03;
@@ -57,7 +57,7 @@ mod v810;
 mod vr4300;
 #[cfg(feature = "w65c816")]
 mod w65c816;
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 mod z80;
 pub(super) use image::validate_image;
 pub use image::{
@@ -141,11 +141,11 @@ impl<S: MemoryProfile> RegisterAnalysis<S> {
 }
 
 #[cfg(any(
-    feature = "allegrex",
+    feature = "allegrex-core",
     feature = "arm7tdmi",
     feature = "huc6280",
     feature = "powerpc-gekko-750cl",
-    feature = "psx-r3000a",
+    feature = "psx-r3000a-core",
     feature = "rp2a03",
     feature = "sm83-core",
     feature = "r5900",
@@ -154,11 +154,11 @@ impl<S: MemoryProfile> RegisterAnalysis<S> {
     feature = "vr4300",
     feature = "v30",
     feature = "w65c816",
-    feature = "z80"
+    feature = "z80-core"
 ))]
 type Parts = (ByteSpan, Option<ByteSpan>);
 
-#[cfg(any(feature = "rp2a03", feature = "sm83-core", feature = "z80"))]
+#[cfg(any(feature = "rp2a03", feature = "sm83-core", feature = "z80-core"))]
 fn byte(n: u32) -> ByteSpan {
     ByteSpan::new(n, 1).expect("one byte")
 }
@@ -206,7 +206,7 @@ fn sm83_stack_byte() {
     assert_eq!(address.map(u32::from), Some(n % 65536));
 }
 
-#[cfg(feature = "allegrex")]
+#[cfg(feature = "allegrex-core")]
 impl MemoryProfile for allegrex::Allegrex {
     fn operands_with<'a>(
         a: &'a RegisterAnalysis<Self>,
@@ -244,7 +244,7 @@ impl MemoryProfile for allegrex::Allegrex {
     }
 }
 
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 impl MemoryProfile for psx_r3000a::PsxR3000A {
     fn operands_with<'a>(
         a: &'a RegisterAnalysis<Self>,
@@ -264,11 +264,11 @@ impl MemoryProfile for psx_r3000a::PsxR3000A {
 }
 
 #[cfg(any(
-    feature = "allegrex",
+    feature = "allegrex-core",
     feature = "arm7tdmi",
     feature = "huc6280",
     feature = "powerpc-gekko-750cl",
-    feature = "psx-r3000a",
+    feature = "psx-r3000a-core",
     feature = "rp2a03",
     feature = "sm83-core",
     feature = "r5900",
@@ -277,7 +277,7 @@ impl MemoryProfile for psx_r3000a::PsxR3000A {
     feature = "vr4300",
     feature = "v30",
     feature = "w65c816",
-    feature = "z80"
+    feature = "z80-core"
 ))]
 fn collect<L>(
     accesses: &[LocationAccess<L>],

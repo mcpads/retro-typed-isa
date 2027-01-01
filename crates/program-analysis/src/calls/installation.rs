@@ -44,10 +44,10 @@ pub(super) struct Inventory<A>(pub(super) Result<Vec<Encoding<A>>, usize>);
 
 impl<A: Copy> Inventory<A> {
     #[cfg(any(
-        feature = "allegrex",
-        feature = "psx-r3000a",
-        feature = "sh2",
-        feature = "sh4",
+        feature = "allegrex-core",
+        feature = "psx-r3000a-core",
+        feature = "sh2-core",
+        feature = "sh4-core",
         feature = "vr4300",
         feature = "r5900"
     ))]

@@ -1,7 +1,7 @@
 //! Test production path selection against the instruction's two outcomes,
 //! using a separate successor PC and an arbitrary post-slot T.
 
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 #[kani::proof]
 fn guarded_delayed_branch_paths() {
     use super::{Edge, Guard, Key};
@@ -54,7 +54,7 @@ fn guarded_delayed_branch_paths() {
         &queried,
     );
     assert_eq!(actual, expected);
-    #[cfg(feature = "sh4")]
+    #[cfg(feature = "sh4-core")]
     {
         use sh4::{AnalysisPoint, FloatBank, GeneralRegisterBank::Primary, Sh4Pr1Sz1};
         // The raw target is context-free until the slot has been composed.
@@ -76,8 +76,8 @@ fn guarded_delayed_branch_paths() {
 #[cfg(any(
     feature = "rp2a03",
     feature = "w65c816",
-    feature = "sh2",
-    feature = "sh4",
+    feature = "sh2-core",
+    feature = "sh4-core",
     feature = "v30",
     feature = "i386"
 ))]

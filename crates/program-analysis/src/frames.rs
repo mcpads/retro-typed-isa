@@ -28,11 +28,11 @@ use storage::StackConvention;
 pub use storage::{StackError, StackReservation, StackTarget};
 #[cfg(feature = "arm7tdmi")]
 pub mod arm;
-#[cfg(feature = "m68000")]
+#[cfg(feature = "m68000-core")]
 pub mod m68000;
 #[cfg(feature = "w65c816")]
 pub mod w65c816;
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 pub mod z80;
 
 /// One external callee assumed to return to the architectural continuation,

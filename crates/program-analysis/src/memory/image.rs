@@ -18,17 +18,17 @@ mod entries;
     feature = "v30",
     feature = "v810",
     feature = "tlcs900h",
-    feature = "allegrex",
+    feature = "allegrex-core",
     feature = "arm7tdmi",
-    feature = "psx-r3000a",
-    feature = "m68000",
+    feature = "psx-r3000a-core",
+    feature = "m68000-core",
     feature = "huc6280",
     feature = "rp2a03",
-    feature = "sh2",
-    feature = "sh4",
+    feature = "sh2-core",
+    feature = "sh4-core",
     feature = "sm83-core",
     feature = "w65c816",
-    feature = "z80"
+    feature = "z80-core"
 ))]
 mod guarded;
 #[cfg(feature = "i386")]
@@ -36,23 +36,23 @@ mod segmented;
 #[cfg(feature = "i386")]
 pub use segmented::{MappedSegmentedImage, SegmentedImage};
 pub(crate) mod output;
-#[cfg(any(feature = "z80", feature = "w65c816"))]
+#[cfg(any(feature = "z80-core", feature = "w65c816"))]
 mod repeats;
 mod storage;
 #[cfg(feature = "v30")]
 mod strings;
 #[cfg(any(
-    feature = "allegrex",
+    feature = "allegrex-core",
     feature = "arm7tdmi",
-    feature = "psx-r3000a",
-    feature = "m68000",
+    feature = "psx-r3000a-core",
+    feature = "m68000-core",
     feature = "huc6280",
     feature = "rp2a03",
-    feature = "sh2",
-    feature = "sh4",
+    feature = "sh2-core",
+    feature = "sh4-core",
     feature = "sm83-core",
     feature = "w65c816",
-    feature = "z80"
+    feature = "z80-core"
 ))]
 mod variants;
 pub use completion::{AllowedExit, CompletionError, ImageContract};
@@ -90,7 +90,7 @@ impl ImageAddress for w65c816::CodeLocation {
         ByteSpan::new(self.to_u32(), width)
     }
 }
-#[cfg(feature = "m68000")]
+#[cfg(feature = "m68000-core")]
 impl ImageAddress for m68000::CodeLocation {
     fn instruction_bytes(&self, width: u32) -> Option<ByteSpan> {
         let span = ByteSpan::new(self.logical_address(), width)?;

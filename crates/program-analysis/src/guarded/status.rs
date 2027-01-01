@@ -5,8 +5,8 @@
 
 use super::Guard;
 #[cfg(any(
-    feature = "sh2",
-    feature = "sh4",
+    feature = "sh2-core",
+    feature = "sh4-core",
     feature = "huc6280",
     feature = "rp2a03",
     feature = "w65c816"
@@ -15,9 +15,9 @@ use crate::profiles::compare_flags;
 use typed_isa_core::ProfileSemantics;
 
 #[cfg(any(
-    feature = "m68000",
+    feature = "m68000-core",
     feature = "tlcs900h",
-    feature = "z80",
+    feature = "z80-core",
     feature = "sm83-core",
     feature = "v810",
     feature = "v30",
@@ -65,7 +65,7 @@ pub(super) fn matching(domain: u32, defined: u8, ones: u8) -> u32 {
     set
 }
 
-#[cfg(any(feature = "sh2", feature = "sh4"))]
+#[cfg(any(feature = "sh2-core", feature = "sh4-core"))]
 macro_rules! superh {
     ($isa:ident, $reg:ident, $test:ident, $($cpu:ident),+) => {$(
         impl Guard for $isa::$cpu {
@@ -98,9 +98,9 @@ macro_rules! superh {
     )+};
 }
 
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 superh!(sh2, Register, sh2_taken, Sh2);
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 superh!(
     sh4, General, sh4_taken, Sh4Pr0Sz0, Sh4Pr0Sz1, Sh4Pr1Sz0, Sh4Pr1Sz1
 );

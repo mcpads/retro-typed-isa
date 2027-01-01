@@ -464,6 +464,7 @@ fn stack_bus_boundaries_and_read_modify_write_fail_closed() {
     );
 }
 
+#[cfg(feature = "m68000")]
 #[test]
 fn every_table_slot_is_checked_against_the_declared_layout() {
     use program_analysis::dispatch::{M68000TableError::*, M68000WordTable};

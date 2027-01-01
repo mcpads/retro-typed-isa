@@ -1,7 +1,7 @@
 //! Regression boundaries for the opt-in graph. The safe ranges come
 //! from the instruction sequence and the independently declared inputs.
 
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 mod superh {
     use program_analysis::{
         ByteSpan, RegisterAnalysis,
@@ -316,7 +316,7 @@ fn an_unknown_high_byte_cannot_remove_a_wide_comparison_path() {
     }
 }
 
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 #[test]
 fn shifted_slot_status_reaches_the_target_under_the_selected_register_bank() {
     use program_analysis::{RegisterAnalysis, memory::Policy};

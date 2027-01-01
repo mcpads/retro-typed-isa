@@ -1,7 +1,7 @@
 //! Partial little-endian MIPS transfers select byte or word lanes.
 //! MC68000 separates the A7 increment from the actual transfer width.
 
-#[cfg(any(feature = "allegrex", feature = "psx-r3000a"))]
+#[cfg(any(feature = "allegrex-core", feature = "psx-r3000a-core"))]
 fn endpoints(base: u32, disp: i16, element: u32, left: bool) -> (u32, u32) {
     let ea = (i64::from(base) + i64::from(disp)).rem_euclid(1 << 32) as u32;
     let lane = ea / element;
@@ -10,7 +10,7 @@ fn endpoints(base: u32, disp: i16, element: u32, left: bool) -> (u32, u32) {
     (first * element, last * element + (element - 1))
 }
 
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 #[kani::proof]
 fn psx_merge() {
     use psx_r3000a::{MemoryLocation, MergeSide, Register};
@@ -34,7 +34,7 @@ fn psx_merge() {
     );
 }
 
-#[cfg(feature = "allegrex")]
+#[cfg(feature = "allegrex-core")]
 #[kani::proof]
 fn allegrex_merge() {
     use allegrex::{GeneralRegister, MemoryAddress, MemoryLocation, MemoryWidth, Reference};
@@ -66,7 +66,7 @@ fn allegrex_merge() {
     );
 }
 
-#[cfg(feature = "m68000")]
+#[cfg(feature = "m68000-core")]
 #[kani::proof]
 fn stack_step() {
     use crate::alignment::{Error, mc68000::layout};
@@ -119,7 +119,7 @@ fn sm83_indirect() {
 
 // M68000PRM MOVEM and MOVEP. A successful access fits the logical
 // range and one 24-bit bus window. MOVEP leaves holes between bytes.
-#[cfg(feature = "m68000")]
+#[cfg(feature = "m68000-core")]
 #[kani::proof]
 fn multiple() {
     use crate::alignment::mc68000::layout;

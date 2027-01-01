@@ -1,19 +1,19 @@
 //! Complete instructions with one intervening read/write at a time.
 //! Expected addresses come from Zilog UM008011-0816 pp. 132–143 and
 //! W65C816S §3.5.9 and table 5-7.
-#[cfg(any(feature = "w65c816", feature = "z80"))]
+#[cfg(any(feature = "w65c816", feature = "z80-core"))]
 use program_analysis::{
     ByteSpan, RegisterAnalysis,
     alignment::Error,
     memory::{Policy, Reason, Violation},
 };
 
-#[cfg(any(feature = "w65c816", feature = "z80"))]
+#[cfg(any(feature = "w65c816", feature = "z80-core"))]
 fn span(start: u32, len: u32) -> ByteSpan {
     ByteSpan::new(start, len).unwrap()
 }
 
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 mod zilog {
     use super::*;
     use program_analysis::memory::{Image, ImageError};

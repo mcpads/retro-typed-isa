@@ -84,7 +84,7 @@ impl<S: MemoryProfile> PreparedImage<'_, S> {
     /// Use [Self::check_output] for arbitrary file positions.
     ///
     /// ```
-    /// # #[cfg(feature = "sh2")]
+    /// # #[cfg(feature = "sh2-core")]
     /// # {
     /// use program_analysis::memory::Image;
     /// use sh2::{Instruction::Nop, Sh2};

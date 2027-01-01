@@ -1,7 +1,7 @@
 //! Zilog UM008011-0816 pp. 139–143 and W65C816S §3.5.9, table 5-5.
 use super::{ByteSpan, Policy, RegisterAnalysis, Violation};
 use crate::memory::Reason;
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 use z80::{
     ByteOperand,
     ByteRegister::*,
@@ -11,7 +11,7 @@ use z80::{
     Z80,
 };
 
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 #[test]
 fn widening_in_an_outer_loop_stays_local_to_its_flags() {
     // Only the carry-clear path increments HL and revisits the header.
@@ -46,7 +46,7 @@ fn widening_in_an_outer_loop_stays_local_to_its_flags() {
         .unwrap();
 }
 
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 #[test]
 fn full_counter_search_retains_carry_and_checks_the_last_wrapped_read() {
     let code = [
@@ -93,7 +93,7 @@ fn full_counter_search_retains_carry_and_checks_the_last_wrapped_read() {
     ));
 }
 
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 #[test]
 fn shared_destination_keeps_all_stops_and_early_matches_skip_the_call() {
     // Both outcomes of the first JP arrive at the second JP. Exhaustion

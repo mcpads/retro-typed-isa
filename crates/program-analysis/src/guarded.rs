@@ -38,11 +38,11 @@ use edge::Edge;
 pub(crate) mod memory;
 mod scratch;
 pub use scratch::ScratchError;
-#[cfg(feature = "m68000")]
+#[cfg(feature = "m68000-core")]
 mod m68000;
 #[cfg(any(
-    feature = "allegrex",
-    feature = "psx-r3000a",
+    feature = "allegrex-core",
+    feature = "psx-r3000a-core",
     feature = "vr4300",
     feature = "r5900"
 ))]
@@ -60,16 +60,16 @@ mod sm83;
     feature = "huc6280",
     feature = "rp2a03",
     feature = "w65c816",
-    feature = "sh2",
-    feature = "sh4",
-    feature = "z80",
+    feature = "sh2-core",
+    feature = "sh4-core",
+    feature = "z80-core",
     feature = "sm83-core",
-    feature = "m68000"
+    feature = "m68000-core"
 ))]
 mod status;
 pub use certificate::{GuardedCertificate, GuardedState};
 mod transfer;
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 mod z80;
 
 #[cfg(kani)]

@@ -1,6 +1,6 @@
 //! Certificates are proposed directly from verification/graph-certificates.md.
 //! A separate comparison exercises the exporting analysis.
-#![cfg(any(feature = "z80", feature = "w65c816"))]
+#![cfg(any(feature = "z80-core", feature = "w65c816"))]
 use program_analysis::{
     ByteSpan, RegisterAnalysis,
     memory::{
@@ -17,7 +17,7 @@ fn known(values: &[u32]) -> RepeatState {
     }
 }
 
-#[cfg(feature = "z80")]
+#[cfg(feature = "z80-core")]
 mod z {
     use super::*;
     use program_analysis::memory::Violation;

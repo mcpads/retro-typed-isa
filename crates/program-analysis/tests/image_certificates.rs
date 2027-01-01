@@ -1,6 +1,6 @@
 //! Proposals have no permission, code inventory or storage identities.
 //! Reusing a valid table after changing those inputs must recheck them.
-#![cfg(feature = "z80")]
+#![cfg(feature = "z80-core")]
 use program_analysis::{
     ByteSpan, RegisterAnalysis,
     memory::{

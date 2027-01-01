@@ -4,7 +4,7 @@ use super::{
     EntryErrors, EntryReport, ImageAddress, ImageContract, ImageEntry, ImageError, MappedError,
     MappedImage, Policy, PreparedImage, completion::Checked,
 };
-#[cfg(any(feature = "z80", feature = "w65c816"))]
+#[cfg(any(feature = "z80-core", feature = "w65c816"))]
 use crate::memory::block::{GuardedRepeatAnalysis, RepeatAnalysis, RepeatProfile};
 use crate::{RegisterAnalysis, guarded::GuardedProfile};
 use std::hash::Hash;
@@ -92,7 +92,7 @@ variant!(
     verify_guarded_complete,
     "Check memory on every executing alternative. Results retain their structural graph."
 );
-#[cfg(any(feature = "z80", feature = "w65c816"))]
+#[cfg(any(feature = "z80-core", feature = "w65c816"))]
 variant!(
     RepeatProfile,
     RepeatAnalysis,
@@ -102,7 +102,7 @@ variant!(
     "Check whole repeats and all their continuations. Results retain the block summaries."
 );
 
-#[cfg(any(feature = "z80", feature = "w65c816"))]
+#[cfg(any(feature = "z80-core", feature = "w65c816"))]
 variant!(
     RepeatProfile,
     GuardedRepeatAnalysis,

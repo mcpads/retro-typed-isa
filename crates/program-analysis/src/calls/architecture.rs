@@ -3,17 +3,17 @@
 
 use super::comparison::Comparison;
 use crate::{ByteSpan, RegisterProfile, RegisterValue, RegisterValues};
-#[cfg(any(feature = "psx-r3000a", feature = "sh2"))]
+#[cfg(any(feature = "psx-r3000a-core", feature = "sh2-core"))]
 use Action::*;
-#[cfg(any(feature = "psx-r3000a", feature = "sh2"))]
+#[cfg(any(feature = "psx-r3000a-core", feature = "sh2-core"))]
 use Address::*;
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 use psx_r3000a as p;
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 use sh2 as h;
 
 #[cfg_attr(
-    not(any(feature = "sh2", feature = "sh4")),
+    not(any(feature = "sh2-core", feature = "sh4-core")),
     expect(
         dead_code,
         reason = "only SuperH produces Restore, Push and Pop for the shared stack checker"
@@ -25,7 +25,7 @@ pub(crate) enum Action<L> {
     Push(L),
     Pop(L),
     Word(L),
-    #[cfg(any(feature = "psx-r3000a", feature = "allegrex"))]
+    #[cfg(any(feature = "psx-r3000a-core", feature = "allegrex-core"))]
     Part,
 }
 
@@ -50,7 +50,9 @@ pub(crate) trait Machine:
     fn jump_register(i: &Self::Instruction) -> Option<Self::Location>;
     const SP: Self::Location;
     const LINK: Self::Location;
+    #[cfg(feature = "field-routines")]
     const TEST_FLAG: Option<Self::Location> = None;
+    #[cfg(feature = "field-routines")]
     fn route_op(_: &Self::Instruction) -> super::routes::Op<Self::Location> {
         super::routes::Op::Other
     }
@@ -76,6 +78,7 @@ pub(crate) trait Machine:
         values: &RegisterValues<Self::Location>,
     ) -> Option<RegisterValue<Self::Location>>;
     /// Only an in-place, non-trapping word add or an inert instruction.
+    #[cfg(feature = "field-routines")]
     fn field_delta(i: &Self::Instruction, operand: Self::Location) -> Option<i32>;
     fn tests_zero(i: &Self::Instruction, r: Self::Location) -> bool;
     fn branches_on_zero(i: &Self::Instruction, r: Self::Location, tested: bool) -> bool;
@@ -97,7 +100,7 @@ pub(crate) trait Machine:
     }
 }
 
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 impl Machine for p::PsxR3000A {
     fn point(pc: u32) -> u32 {
         pc
@@ -229,6 +232,7 @@ impl Machine for p::PsxR3000A {
         )
     }
 
+    #[cfg(feature = "field-routines")]
     fn field_delta(i: &p::Instruction, operand: p::Location) -> Option<i32> {
         match *i {
             p::Instruction::Addiu { rt, rs, immediate }
@@ -304,7 +308,7 @@ impl Machine for p::PsxR3000A {
     }
 }
 
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 impl Machine for h::Sh2 {
     fn point(pc: u32) -> u32 {
         pc
@@ -317,7 +321,9 @@ impl Machine for h::Sh2 {
     }
     const SP: h::Location = h::Location::Register(h::Register::R15);
     const LINK: h::Location = h::Location::Pr;
+    #[cfg(feature = "field-routines")]
     const TEST_FLAG: Option<h::Location> = Some(h::Location::SrField(h::SrField::T));
+    #[cfg(feature = "field-routines")]
     super::routes::superh!(sh2, h::Location::Register);
     const WIDTH: u32 = 2;
     const LOAD_ABSOLUTE_LITERAL: bool = false;
@@ -392,6 +398,7 @@ impl Machine for h::Sh2 {
         super::fields::address(crate::superh::sh2(*m)?, values)
     }
 
+    #[cfg(feature = "field-routines")]
     fn field_delta(i: &h::Instruction, operand: h::Location) -> Option<i32> {
         match *i {
             h::Instruction::AddImm { rn, imm } if operand == h::Location::Register(rn) => {
@@ -439,7 +446,7 @@ impl Machine for h::Sh2 {
     }
 }
 
-#[cfg(any(feature = "sh2", feature = "sh4"))]
+#[cfg(any(feature = "sh2-core", feature = "sh4-core"))]
 pub(super) fn superh_stack<L: Clone + Eq>(
     values: &RegisterValues<L>,
     sp: L,
@@ -465,7 +472,7 @@ pub(super) fn superh_stack<L: Clone + Eq>(
     }
 }
 
-#[cfg(any(feature = "sh2", feature = "sh4"))]
+#[cfg(any(feature = "sh2-core", feature = "sh4-core"))]
 pub(super) fn superh_span<L: Clone + Eq>(
     address: crate::superh::Address<L>,
     values: &RegisterValues<L>,
@@ -485,7 +492,7 @@ pub(super) fn span<L>(base: RegisterValue<L>, offset: i32, width: u8) -> Option<
 
 // Little-endian SWL selects through the effective byte, SWR from it.
 // Both selected endpoints are monotone across all containing words.
-#[cfg(any(feature = "psx-r3000a", feature = "allegrex"))]
+#[cfg(any(feature = "psx-r3000a-core", feature = "allegrex-core"))]
 pub(super) fn merge_bytes(addresses: ByteSpan, left: bool) -> ByteSpan {
     let first = addresses.first();
     let last = addresses.last();
@@ -511,7 +518,7 @@ fn indexed_span<L>(base: RegisterValue<L>, index: RegisterValue<L>, width: u8) -
     )
 }
 
-#[cfg(all(kani, any(feature = "psx-r3000a", feature = "allegrex")))]
+#[cfg(all(kani, any(feature = "psx-r3000a-core", feature = "allegrex-core")))]
 #[kani::proof]
 fn merge_store_lanes() {
     let first: u32 = kani::any();

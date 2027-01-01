@@ -27,6 +27,12 @@ jobs:
       - run: cargo fmt --all --check
       - name: Check SM83 frame analysis without buffer routines
         run: cargo check --locked -p program-analysis --no-default-features --features sm83-core --example checked_sm83_frame
+      - name: Check calls and frames without dispatch or field routines
+        run: >-
+          cargo test --locked -p program-analysis --no-default-features
+          --features allegrex-core,psx-r3000a-core,sh2-core,sh4-core,m68000-core,z80-core
+          --test sh2_stack --test sh4_calls --test field_reads
+          --test allegrex_calls --test m68000_frames --test z80_frames
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - name: Resolve links in the analysis API for all profiles
         env:

@@ -1,6 +1,6 @@
 //! Nonwrapping byte sets for independent SP-relative reservations. A
 //! caller owns the incoming area. A callee can use only the named bytes.
-#![cfg(feature = "psx-r3000a")]
+#![cfg(feature = "psx-r3000a-core")]
 use program_analysis::{
     ByteSpan,
     calls::{

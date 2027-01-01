@@ -7,22 +7,26 @@
 //! instruction for supported data operands. They do not predict exceptions.
 
 use crate::ByteSpan;
-#[cfg(any(feature = "sh2", feature = "sh4"))]
+#[cfg(any(feature = "sh2-core", feature = "sh4-core"))]
 use crate::superh;
 use std::ops::RangeInclusive;
 use typed_isa_core::AccessKind;
-#[cfg(any(feature = "psx-r3000a", feature = "sh2", feature = "sh4"))]
+#[cfg(any(
+    feature = "psx-r3000a-core",
+    feature = "sh2-core",
+    feature = "sh4-core"
+))]
 use typed_isa_core::StaticSemantics;
-#[cfg(any(feature = "psx-r3000a", feature = "sh2"))]
+#[cfg(any(feature = "psx-r3000a-core", feature = "sh2-core"))]
 use typed_isa_core::TypedIsa;
 
 #[cfg(feature = "arm7tdmi")]
 pub(crate) mod arm;
-#[cfg(feature = "m68000")]
+#[cfg(feature = "m68000-core")]
 pub(crate) mod mc68000;
 #[cfg(feature = "arm7tdmi")]
 pub use arm::verify_arm_offset;
-#[cfg(feature = "m68000")]
+#[cfg(feature = "m68000-core")]
 pub use mc68000::verify_m68000;
 
 /// Failure to prove a requested data access.
@@ -106,7 +110,7 @@ pub struct Access {
 /// to this instruction. Ordinary halfwords and words require natural
 /// alignment. LWL, LWR, SWL and SWR select lanes of a single word.
 /// See [PSX-SPX](https://psx-spx.consoledev.net/cpuspecifications/#unaligned-loadstore-details).
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 pub fn verify_psx(
     op: &psx_r3000a::Instruction,
     pc: u32,
@@ -131,7 +135,7 @@ pub fn verify_psx(
     })
 }
 
-#[cfg(feature = "psx-r3000a")]
+#[cfg(feature = "psx-r3000a-core")]
 pub(crate) fn psx_span(
     memory: psx_r3000a::MemoryLocation,
     read: impl Fn(psx_r3000a::Register) -> Option<u32>,
@@ -154,7 +158,7 @@ pub(crate) fn psx_span(
 /// Exception frames are excluded. A PC-relative access must have its
 /// ordinary PC base. The caller must establish the legality of any slot.
 /// See the SH-2 SH7047 hardware manual, Address Error Sources.
-#[cfg(feature = "sh2")]
+#[cfg(feature = "sh2-core")]
 pub fn verify_sh2(
     op: &sh2::Instruction,
     pc: u32,
@@ -171,7 +175,7 @@ pub fn verify_sh2(
 /// operations (including the purge in TAS.B) are rejected. As for
 /// `verify_sh2`, establish any slot context
 /// separately. See SH-4 Software Manual §§2.5, 5 (Data Address Error), 9.
-#[cfg(feature = "sh4")]
+#[cfg(feature = "sh4-core")]
 pub fn verify_sh4<P>(
     op: &sh4::Instruction,
     at: sh4::AnalysisPoint,
@@ -186,7 +190,7 @@ where
     checked(superh::sh4_operands(at, &facts.location_accesses, read))
 }
 
-#[cfg(any(feature = "sh2", feature = "sh4"))]
+#[cfg(any(feature = "sh2-core", feature = "sh4-core"))]
 fn checked<'a, L: 'a>(
     operands: impl Iterator<Item = crate::memory::Operand<'a, L>>,
 ) -> Result<Vec<Access>, Error> {
