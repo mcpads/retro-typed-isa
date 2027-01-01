@@ -190,7 +190,7 @@ check_kani() (
                 ;;
             tables)
                 "${run[@]}" --manifest-path "$manifest" -p program-analysis \
-                    --no-default-features --harness bounds::strided::proofs::
+                    --no-default-features --harness bounds::strided::proofs:: --harness bounds::proofs::
                 ;;
             direct) "${run[@]}" --features direct --harness direct:: ;;
             extensions)

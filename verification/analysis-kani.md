@@ -71,6 +71,12 @@ W65C816 and HuC6280 counters, permissions, byte sets and prior writes.
 
 ## Tables
 
+[Record checks](../crates/program-analysis/src/bounds/proofs.rs) compare
+four-byte table construction and the required image length with 64-bit
+arithmetic for arbitrary u32 bases and counts. A second check reads two
+records from opposite ends of a slice of zero through nine bytes. It
+compares addresses and all eight data bytes with their original positions.
+
 [Two harnesses](../crates/program-analysis/src/bounds/strided/proofs.rs)
 check `first_shared_byte` against all nine element pairs of two layouts.
 The left indices are 1–3, width two and stride four or eight. The right

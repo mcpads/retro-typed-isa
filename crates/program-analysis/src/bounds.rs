@@ -7,6 +7,8 @@ use std::ops::RangeInclusive;
 
 mod strided;
 pub use strided::StridedSpan;
+#[cfg(kani)]
+mod proofs;
 
 /// Failure to establish a table layout or one of its uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -101,6 +103,31 @@ impl Table {
         self.bytes
     }
 
+    /// Borrow every complete record together with its logical start.
+    /// Check the width and the entire slice before yielding the first row.
+    /// `N` includes any padding. The caller interprets byte order, alignment
+    /// and the meaning of the bytes independently of the layout.
+    pub fn records<const N: usize>(
+        self,
+        data: &[u8],
+    ) -> Result<impl DoubleEndedIterator<Item = (u32, &[u8; N])> + ExactSizeIterator + Clone, Error>
+    {
+        self.check_records(N, data.len())?;
+        Ok(data.chunks_exact(N).enumerate().map(move |(i, bytes)| {
+            // Construction checked even the final byte of the last record.
+            let start = self.bytes.first() + i as u32 * self.stride;
+            (start, bytes.try_into().expect("exact record width"))
+        }))
+    }
+
+    fn check_records(self, width: usize, len: usize) -> Result<(), Error> {
+        if u32::try_from(width) != Ok(self.stride) || !len.is_multiple_of(width) {
+            return Err(alignment::Error::InvalidLayout.into());
+        }
+        let count = u32::try_from(len / width).map_err(|_| alignment::Error::Overflow)?;
+        self.check_count(count)
+    }
+
     /// Check a reference to the entire table, including its exact count.
     pub fn check_target(self, pointer: u32, count: u32) -> Result<(), Error> {
         if pointer != self.bytes.first() {
@@ -109,6 +136,10 @@ impl Table {
                 actual: pointer,
             });
         }
+        self.check_count(count)
+    }
+
+    fn check_count(self, count: u32) -> Result<(), Error> {
         if count != self.count {
             return Err(Error::Count {
                 expected: self.count,

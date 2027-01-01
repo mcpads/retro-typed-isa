@@ -18,6 +18,12 @@ Checking the pointer and count against that declaration requires an exact
 match, even if another object of the same size would fit. A declaration
 derived from the suspect pointer and count cannot establish this property.
 
+Use `Table::records::<N>(&bytes)` to walk the exact image in either
+direction. Each row gives its logical address and a borrowed array of N
+bytes. The record stride includes padding. An incomplete row, extra bytes
+or a different width fails before any row is returned. The CPU profile
+still determines byte order, bus mapping and alignment.
+
 Check a resolved access against its selected record, including the last
 byte. A field over an inclusive index range must fit within each record
 and meet the supplied alignment at every start. Its returned span includes

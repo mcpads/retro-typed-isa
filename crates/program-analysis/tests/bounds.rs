@@ -4,6 +4,41 @@ use program_analysis::{
 };
 
 #[test]
+fn records_keep_original_bytes_and_addresses_at_both_ends() {
+    // Repeated contents have distinct addresses. Reading from the back
+    // must not restart numbering relative to the unconsumed suffix.
+    let table = Table::new(0xffff_fff7, 3, 3).unwrap();
+    let data = [1, 2, 3, 5, 4, 3, 1, 2, 3];
+    let mut rows = table.records::<3>(&data).unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows.next_back(), Some((0xffff_fffd, &[1, 2, 3])));
+    assert_eq!(rows.next(), Some((0xffff_fff7, &[1, 2, 3])));
+    let (base, row) = rows.next_back().unwrap();
+    assert_eq!((base, row), (0xffff_fffa, &[5, 4, 3]));
+    assert!(std::ptr::eq(row.as_ptr(), data[3..].as_ptr()));
+    assert_eq!(rows.next(), None);
+}
+
+#[test]
+fn records_reject_the_entire_input_before_returning_any_row() {
+    let table = Table::new(0x7ffc, 2, 4).unwrap();
+    for n in [0, 4, 7, 9, 12] {
+        assert!(table.records::<4>(&[0; 12][..n]).is_err());
+    }
+    // Eight bytes fit either way. The declared record width decides.
+    assert!(table.records::<0>(&[0; 8]).is_err());
+    assert!(table.records::<2>(&[0; 8]).is_err());
+    assert!(table.records::<8>(&[0; 8]).is_err());
+    let bytes = [0x12, 0x34, 0x56, 0x78, 0xfe, 0xdc, 0xba, 0x98];
+    let rows = table.records::<4>(&bytes).unwrap();
+    assert_eq!(
+        rows.map(|(at, b)| (at, u32::from_be_bytes(*b)))
+            .collect::<Vec<_>>(),
+        [(0x7ffc, 0x1234_5678), (0x8000, 0xfedc_ba98)]
+    );
+}
+
+#[test]
 fn references_identify_a_whole_object_even_when_others_fit() {
     let first = Table::new(0x1000, 2, 16).unwrap();
     let second = Table::new(0x1020, 2, 16).unwrap();
