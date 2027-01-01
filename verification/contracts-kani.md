@@ -1,7 +1,7 @@
 # Symbolic checks of register and write contracts
 
 Run `verification/check.sh kani contracts` after [setup](README.md#run-the-checks).
-The command runs 43 harnesses in `program-analysis` with default profiles,
+The command runs 49 harnesses in `program-analysis` with default profiles,
 then three in `expected-write`. These checks exercise Rust implementation
 functions. The [Lean comparisons](contracts.md) cover separate end-to-end
 examples. Each bound below is part of the corresponding claim.
@@ -67,6 +67,9 @@ XORI, opaque resume and explicit summary checks.
   checks two nonempty u32 intervals with an arbitrary member. For PS1
   it checks two arbitrary words, a signed offset and an optional preserved
   register. Both return computations must see the pre-call state.
+- [Stack inputs](../crates/program-analysis/src/calls/arguments.rs)
+  compares the public query's alignment and extent check with a widened
+  last-byte address for arbitrary 32-bit offsets and lengths.
 - [Stack use](../crates/program-analysis/src/calls/dependencies/proofs.rs)
   checks one child at a depth within the parent's local allocation.
   Local usage cannot exceed the checked peak. Vary both openness flags.

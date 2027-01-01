@@ -1,5 +1,6 @@
 //! Compare analysis and image contracts with the executable specifications.
 mod call_aliases;
+mod call_arguments;
 mod call_limits;
 mod call_storage;
 mod counted;
@@ -39,6 +40,7 @@ fn main() {
     call_aliases::compare(&mut rows);
     store_profiles::compare(&mut rows);
     frame_words::compare(&mut rows);
+    call_arguments::compare(&mut rows);
     immediate_moves::compare(&mut rows);
     leaf_access::compare(&mut rows);
     m68k_dispatch::compare(&mut rows);

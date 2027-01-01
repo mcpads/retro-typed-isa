@@ -112,6 +112,7 @@ impl<L: Copy + Eq> Frame<L> {
                             Inputs {
                                 values: self.values.clone(),
                                 memory: self.memory.clone(),
+                                arguments: self.arguments(callee.contract.stack_arguments),
                             },
                         );
                     }

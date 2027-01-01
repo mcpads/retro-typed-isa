@@ -12,6 +12,120 @@ const TABLE: u32 = 0x40;
 const WRITABLE: u32 = 0x2400;
 
 #[test]
+fn stack_inputs_are_snapshots_and_lent_bytes_do_not_survive_a_call() {
+    // Save PR, push the caller's R3 then R4. The first BSR slot
+    // overwrites R4 without changing the argument already in memory.
+    let words = [
+        0x4f22, 0x2f36, 0x2f46, 0xb00b, 0xe400, 0xb00b, 0x0009, 0x7f08, 0x4f26, 0x000b, 0x0009,
+    ];
+    let code: Vec<_> = words
+        .into_iter()
+        .enumerate()
+        .map(|(i, w)| (2 * i as u32, sh2::decode_word(w).unwrap()))
+        .collect();
+    let a = [(32, H::Rts), (34, H::Nop)];
+    let b = [(36, H::Rts), (38, H::Nop)];
+    for scratch in [0, 8] {
+        let proof = verify_sh2_with_words(
+            &[
+                Function::new(0, &code, Contract::default()).with_scratch(scratch),
+                Function::new(
+                    32,
+                    &a,
+                    Contract {
+                        stack_arguments: 4,
+                        ..Default::default()
+                    },
+                ),
+                Function::new(
+                    36,
+                    &b,
+                    Contract {
+                        stack_arguments: 8,
+                        ..Default::default()
+                    },
+                ),
+            ],
+            4,
+            &[],
+            &[],
+            |_| Permit::Reject,
+        )
+        .unwrap();
+        let first = proof.inputs(6).unwrap();
+        assert_eq!(first.stack_arguments(), 4);
+        assert_eq!(first.origin(&GprH(S::R4)), Some(Origin::Constant(0)));
+        assert_eq!(
+            first.stack_word(0).unwrap().origin,
+            Some(Origin::Register(GprH(S::R4)))
+        );
+        assert_eq!(first.stack_word(4), None);
+        assert!(proof.inputs(8).is_none());
+        let next = proof.inputs(10).unwrap();
+        assert_eq!(next.stack_arguments(), 8);
+        let lent = next.stack_word(0).unwrap();
+        assert_eq!(lent.value, RegisterValue::Unknown);
+        assert_eq!(lent.origin, None);
+        assert_eq!(
+            next.stack_word(4).unwrap().origin,
+            (scratch == 0).then_some(Origin::Register(GprH(S::R3)))
+        );
+        assert_eq!(next.stack_word(8), None);
+    }
+}
+
+#[test]
+fn a_partial_store_in_the_call_slot_invalidates_exactly_its_word() {
+    // SW a1,0(sp), JAL 0x40, SB a0,offset(sp). The saved link is separate.
+    let callee = [(0x40, I::Jr { rs: R::RA }), (0x44, I::nop())];
+    for offset in [0, 1, 2, 3, 4] {
+        let words = [
+            0x27bd_fff0,
+            0xafbf_000c,
+            0xafa5_0000,
+            0x0c00_0010,
+            0xa3a4_0000 | offset,
+            0x8fbf_000c,
+            0x27bd_0010,
+            0x03e0_0008,
+            0,
+        ];
+        let code: Vec<_> = words
+            .into_iter()
+            .enumerate()
+            .map(|(i, w)| {
+                let at = 4 * i as u32;
+                (at, psx_r3000a::decode_word(w, at).unwrap())
+            })
+            .collect();
+        let proof = verify_psx_with_words(
+            &[
+                Function::new(0, &code, Contract::default()),
+                Function::new(
+                    0x40,
+                    &callee,
+                    Contract {
+                        stack_arguments: 8,
+                        ..Default::default()
+                    },
+                ),
+            ],
+            8,
+            &[],
+            &[],
+            |_| Permit::Reject,
+        )
+        .unwrap();
+        let word = proof.inputs(12).unwrap().stack_word(0).unwrap();
+        assert_eq!(
+            word.origin,
+            (offset == 4).then_some(Origin::Register(Gpr(R::A1)))
+        );
+        assert_eq!(word.value == RegisterValue::Unknown, offset < 4);
+    }
+}
+
+#[test]
 fn only_an_exact_little_endian_word_can_address_the_psx_store() {
     let mut code = [
         (

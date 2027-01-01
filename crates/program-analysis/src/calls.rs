@@ -17,6 +17,7 @@
 pub mod aliases;
 #[cfg(feature = "allegrex-core")]
 mod allegrex;
+mod arguments;
 #[cfg(feature = "allegrex-core")]
 pub use allegrex::{verify_allegrex, verify_allegrex_with_words};
 mod architecture;
@@ -52,6 +53,7 @@ pub mod wide;
 pub mod word_writes;
 mod words;
 
+pub use arguments::StackWord;
 pub use contract::Contract;
 pub use dependencies::StackUsage;
 /// A word-profile call with u32 site and target, including unannotated

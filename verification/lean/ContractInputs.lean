@@ -11,6 +11,7 @@ import ContractInputs.CallStorage
 import ContractInputs.CallAliases
 import ContractInputs.StoreProfiles
 import ContractInputs.FrameWords
+import ContractInputs.CallArguments
 import ContractInputs.ImmediateMoves
 import ContractInputs.LeafAccess
 import ContractInputs.M68kDispatch

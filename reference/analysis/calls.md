@@ -204,6 +204,17 @@ assumption. A capture names the pre-call word returned by an exchange.
 Revisiting its site must invalidate old copies before creating a new
 identity. Stack copies follow the existing ownership and scratch rules.
 
+Use `WordProof::inputs(site)` with the address of the call instruction.
+Even an empty writable word list enables input observations.
+`Inputs::stack_word(offset)` takes a byte offset from the **post-slot**
+stack pointer. It returns a value and an optional exact origin for each
+aligned word inside `Inputs::stack_arguments()`. Invalid offsets have no
+observation. A valid word with no surviving write has an unknown value
+and no origin. A later register change cannot alter a saved word.
+Neither an incoming argument nor a status save proves a data value.
+These observations precede the loss of the outgoing argument and scratch
+areas. See the [examples with partial stores and repeated calls](../../crates/program-analysis/tests/word_literals.rs).
+
 Exact, unconditional LW/SW on PSX or Allegrex and register-indirect
 MOV.L on SH-2 can transfer word identities. SH-4 also admits GPR MOV.L
 using direct register indirection, displacement or R0 indexing with a

@@ -1,7 +1,9 @@
 //! Contracts on a finite set of writable words. These facts belong to
 //! functions, not to ISA semantics or the initial bytes of a file.
 
-use super::{Contract, Machine, Proof, RegisterValues, memory::Memory};
+use super::{
+    Contract, Machine, Proof, RegisterValue, RegisterValues, arguments::Arguments, memory::Memory,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// An exact source, relative to the entry of the containing definition.
@@ -22,6 +24,17 @@ pub enum Origin<L> {
         /// Address of the word returned by the callee.
         word: u32,
     },
+}
+
+impl<L> Origin<L> {
+    pub(super) fn of(value: RegisterValue<L>, tag: Option<Self>) -> Option<Self> {
+        match value {
+            RegisterValue::Constant(n) => Some(Self::Constant(n)),
+            RegisterValue::EntryOffset { base, offset: 0 } => Some(Self::Register(base)),
+            RegisterValue::Unknown => tag,
+            _ => None,
+        }
+    }
 }
 
 /// Additional guarantees on normal return. The default forgets all
@@ -126,6 +139,7 @@ pub enum Permit {
 pub struct Inputs<L> {
     pub(super) values: RegisterValues<L>,
     pub(super) memory: Memory<L>,
+    pub(super) arguments: Arguments<L>,
 }
 
 impl<L: Copy + Eq> Inputs<L> {

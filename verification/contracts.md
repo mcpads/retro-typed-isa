@@ -1,7 +1,7 @@
 # Checking register, call and write contracts
 
 Run `verification/check.sh contracts` from the repository root. It checks
-[the proofs](lean/Proofs.lean), then pipes [49,131 cases](lean/ContractCases.lean)
+[the proofs](lean/Proofs.lean), then pipes [49,366 cases](lean/ContractCases.lean)
 to the [Rust comparison](compare/contracts/main.rs). Rust independently
 enumerates the inputs in order. The [receiver](compare/rows.rs) checks
 the tag, arguments, result and end of input. Each row counts once even
@@ -18,13 +18,14 @@ when several profiles or input permutations are checked. See the
 | [Linear image output](../reference/analysis/image.md#installed-bytes) | [Installation](lean/ContractInputs/Installation.lean) | [Two SH-2 spans and a pool](compare/contracts/installation.rs) | 1,050 |
 | Final image | [Image](lean/ContractInputs/Image.lean) | [Apply and audit](compare/contracts/image.rs) | 10,842 |
 | [PS1 cursors](loops.md#ps1) | [Cursor](lean/ContractInputs/Cursor.lean) | [Loops and buffers](compare/contracts/cursor.rs) | 780 |
-| [SM83 counted loops](loops.md#sm83) | [Counted](lean/ContractInputs/Counted.lean) | [Fills and copies](compare/contracts/counted.rs) | 16,340 |
+| [SM83 counted loops](loops.md#sm83) | [Counted](lean/ContractInputs/Counted.lean) | [Fills, copies and scans](compare/contracts/counted.rs) | 16,431 |
 | [Stack limits](call-obligations.md#costs-and-proposed-peaks) | [CallLimits](lean/ContractInputs/CallLimits.lean) | [Peaks and proposals](compare/contracts/call_limits.rs) | 704 |
 | [Tracked stores](call-obligations.md#stores-versus-final-values) | [WordWrites](lean/ContractInputs/WordWrites.lean) | [Closed and open roots](compare/contracts/word_writes.rs) | 112 |
 | [Stack placement](call-obligations.md#storage) | [CallStorage](lean/ContractInputs/CallStorage.lean) | [Reserved bytes](compare/contracts/call_storage.rs) | 128 |
 | [Store aliases](call-aliases.md) | [CallAliases](lean/ContractInputs/CallAliases.lean) | [Mapped stores](compare/contracts/call_aliases.rs) | 215 |
 | [SH and PSP slots](call-aliases.md#stores-in-superh-and-allegrex-slots) | [StoreProfiles](lean/ContractInputs/StoreProfiles.lean) | [Mapped bytes](compare/contracts/store_profiles.rs) | 228 |
 | [SuperH frame words](lean/Proofs/FrameWords.lean) | [FrameWords](lean/ContractInputs/FrameWords.lean) | [SH-2 and SH-4](compare/contracts/frame_words.rs) | 672 |
+| [Outgoing stack arguments](lean/Proofs/CallArguments.lean) | [CallArguments](lean/ContractInputs/CallArguments.lean) | [Post-slot inputs](compare/contracts/call_arguments.rs) | 144 |
 | [MC68000 immediate moves](lean/Proofs/ImmediateMoves.lean) | [ImmediateMoves](lean/ContractInputs/ImmediateMoves.lean) | [Preservation and frame depth](compare/contracts/immediate_moves.rs) | 152 |
 | [MC68000 leaf storage](lean/Proofs/LeafAccess.lean) | [LeafAccess](lean/ContractInputs/LeafAccess.lean) | [Byte aliases](compare/contracts/leaf_access.rs) | 252 |
 | [MC68000 dispatch](dispatch-calls.md#mc68000) | [M68kDispatch](lean/ContractInputs/M68kDispatch.lean) | [Selections and storage](compare/contracts/m68k_dispatch.rs) | 201 |
@@ -99,6 +100,13 @@ without a preceding store. Check both admission with R14 preserved and
 the stronger R0 result claim. The two CPUs share each expected pair.
 This model assumes valid placement and no wrap. It does not establish
 a particular external store policy or verify arbitrary function bodies.
+
+For outgoing arguments, the model describes a four-byte value by
+its individual lanes. An aligned word must fit entirely in the declared
+area. A missing lane precludes the claim and writes confined below a
+word preserve it. The receiver uses two pushes, the last in a BSR slot,
+and checks SH-2 and SH-4 data and origins before the callee runs. The
+model assumes independent, nonwrapping storage.
 
 An immediate replacement maps inputs zero and one to the same result.
 [The two witnesses](lean/Proofs/ImmediateMoves.lean) decide preservation

@@ -33,12 +33,7 @@ impl<L: Copy + Eq> Memory<L> {
     }
 
     pub(super) fn origin(&self, values: &RegisterValues<L>, reg: L) -> Option<Origin<L>> {
-        match values.get(&reg) {
-            RegisterValue::Constant(n) => Some(Origin::Constant(n)),
-            RegisterValue::EntryOffset { base, offset: 0 } => Some(Origin::Register(base)),
-            RegisterValue::Unknown => self.tag(reg),
-            _ => None,
-        }
+        Origin::of(values.get(&reg), self.tag(reg))
     }
 
     pub(super) fn contains(&self, address: u32) -> bool {

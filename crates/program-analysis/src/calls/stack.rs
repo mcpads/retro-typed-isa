@@ -4,6 +4,7 @@ use super::{
     Bounds, Contract, Function, Machine, Origin, Permit, Policy, RegisterValue, RegisterValues,
     Store, Summary, Transfer, Violation,
     architecture::{Action, Address},
+    arguments::{Arguments, StackWord},
     memory::Memory,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -102,6 +103,27 @@ impl<L: Copy + Eq> Frame<L> {
 
     pub(super) fn depth(&self) -> u32 {
         self.sp.unsigned_abs()
+    }
+
+    pub(super) fn arguments(&self, bytes: u32) -> Arguments<L> {
+        // Incoming bytes can be lent to a callee but are never private
+        // saves. A status save cannot stand in for a general data word.
+        let end = self.sp + bytes.min(self.depth()) as i32;
+        let words = self
+            .words
+            .range(self.sp..end)
+            .filter(|(_, saved)| !saved.status)
+            .map(|(&at, saved)| {
+                let value = saved.value;
+                (
+                    at.abs_diff(self.sp),
+                    StackWord {
+                        value,
+                        origin: Origin::of(value, saved.tag),
+                    },
+                )
+            });
+        Arguments::new(bytes, words)
     }
 
     pub(super) fn join(&self, other: &Self, bounds: &Bounds) -> Option<Self> {
