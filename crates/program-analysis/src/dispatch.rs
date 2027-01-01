@@ -34,11 +34,7 @@ pub use paths::{PsxCallError, PsxCalls, PsxPathContract, PsxPathError, PsxPaths,
 pub use z80::{Z80ByteRoutes, Z80RouteError, Z80RouteExit};
 
 #[cfg(feature = "psx-r3000a")]
-use crate::{ByteSpan, RegisterProfile, verify_value_paths_with_inputs};
-#[cfg(feature = "psx-r3000a")]
-use psx_r3000a::{Instruction as I, Location::Gpr, PsxR3000A as Cpu, Register as R};
-#[cfg(feature = "psx-r3000a")]
-use typed_isa_core::{FlowGraph, PathAction};
+use psx_r3000a::{Instruction as I, Register as R};
 
 /// A local mapping from the value at the unsigned comparison to the
 /// destination reached after the appropriate branch or jump slot.
@@ -158,164 +154,14 @@ pub fn verify_psx(
     expected: &[u32],
     fallback: u32,
 ) -> Result<Dispatch, Error> {
-    let [
-        (start, I::Sltiu { rs, rt, immediate }),
-        (
-            branch,
-            I::Beq {
-                rs: a,
-                rt: b,
-                target,
-            },
-        ),
-        path @ ..,
-    ] = code
-    else {
-        return Err(Error::Guard);
-    };
-    let (selector, flag) = (*rs, *rt);
-    if !unsigned_guard(selector, flag, *immediate, *a, *b) || *target != fallback {
-        return Err(Error::Guard);
-    }
-    let count = *immediate as u32;
-    let text = u32::try_from(code.len())
-        .ok()
-        .and_then(|n| n.checked_mul(4))
-        .and_then(|len| ByteSpan::new(*start, len))
-        .ok_or(Error::Placement)?;
-    let data = ByteSpan::new(base, count * 4).ok_or(Error::Placement)?;
-    let destination = |p: u32| {
-        p.is_multiple_of(4)
-            && !(text.first()..=text.last()).contains(&p)
-            && !(data.first()..=data.last()).contains(&p)
-    };
-    if !base.is_multiple_of(4)
-        || !start.is_multiple_of(4)
-        || text.overlaps(data)
-        || !destination(fallback)
-        || bytes.len() != count as usize * 4
-        || expected.len() != count as usize
-        || code
-            .windows(2)
-            .any(|w| w[0].0.checked_add(4) != Some(w[1].0))
-    {
-        return Err(Error::Placement);
-    }
-    for (pc, op) in code {
-        psx_r3000a::encode_word(op, *pc).map_err(|_| Error::Instruction(*pc))?;
-    }
-    // The guard has a mandatory slot and exactly one outside arm.
-    let graph = FlowGraph::<Cpu>::propagate_with_slots(code, *start, Cpu::slot)
-        .map_err(|_| Error::Instruction(*branch))?;
-    if graph.slot_owner(2) != Some(1)
-        || graph.external_successors(2) != Some(&[fallback][..])
-        || graph.successors(2) != Some(&[3][..])
-        || graph.input_index(3) != Some(3)
-    {
-        return Err(Error::Guard);
-    }
-    let Lookup {
-        jump,
-        pointer,
-        read,
-        address,
-        offset,
-    } = inspect_lookup(path, *branch)?;
-    // SLTIU has just produced one on the fallthrough. Starting at the
-    // guard slot includes its effects, even if it reuses the flag.
-    let gprs = (0..32).map(|r| Gpr(R::new(r).unwrap())).collect::<Vec<_>>();
-    let mut cases = Vec::with_capacity(count as usize);
-    for (i, word) in bytes.as_chunks::<4>().0.iter().enumerate() {
-        let index = i as u32;
-        let target = u32::from_le_bytes(*word);
-        if target != expected[i] || !destination(target) {
-            return Err(Error::Destination { index, target });
-        }
-        let inputs = [(Gpr(selector), index), (Gpr(flag), 1)];
-        verify_value_paths_with_inputs::<Cpu, _, _>(
-            path,
-            path[0].0,
-            &gprs,
-            &inputs,
-            (),
-            |step, _, before, _| {
-                if step.index == read {
-                    let actual = before
-                        .get(&Gpr(address))
-                        .constant()
-                        .map(|n| n.wrapping_add_signed(i32::from(offset)));
-                    if actual != Some(base + 4 * index) {
-                        return Err(());
-                    }
-                } else if step.index > read
-                    && *step.point < jump
-                    && step.semantics.may_write::<Cpu>(&Gpr(pointer))
-                {
-                    return Err(());
-                }
-                Ok(if step.slot_owner.is_some() {
-                    PathAction::Exit
-                } else {
-                    PathAction::Continue
-                })
-            },
-        )
-        .map_err(|_| Error::Path(index))?;
-        cases.push(target);
-    }
-    Ok(Dispatch {
-        selector,
-        jump,
-        cases,
+    PsxTable {
+        code,
+        base,
+        bytes,
+        expected,
         fallback,
-    })
-}
-
-#[cfg(feature = "psx-r3000a")]
-struct Lookup {
-    jump: u32,
-    pointer: R,
-    read: usize,
-    address: R,
-    offset: i16,
-}
-
-// Only the branch slot can store. A single load feeds the final JR.
-#[cfg(feature = "psx-r3000a")]
-fn inspect_lookup(path: &[(u32, I)], branch: u32) -> Result<Lookup, Error> {
-    let [.., (jump, I::Jr { rs: pointer }), _] = path else {
-        return Err(Error::Instruction(branch));
-    };
-    if matches!(*pointer, R::ZERO | R::RA) || path.len() < 5 {
-        return Err(Error::Instruction(*jump));
     }
-    let mut load = None;
-    for (i, (pc, op)) in path.iter().enumerate() {
-        match *op {
-            I::Lw { rt, base, offset } if i != 0 && rt == *pointer && load.is_none() => {
-                load = Some((i, base, offset));
-            }
-            I::Sw {
-                base: R::SP,
-                offset,
-                ..
-            } if i == 0 && offset % 4 == 0 => {}
-            I::Lui { .. } | I::Addu { .. } | I::Addiu { .. } | I::Ori { .. } | I::Sll { .. } => {}
-            I::Jr { .. } if *pc == *jump => {}
-            _ => return Err(Error::Instruction(*pc)),
-        }
-    }
-    let (read, address, offset) = load.ok_or(Error::Instruction(*jump))?;
-    if read + 3 >= path.len() {
-        return Err(Error::Instruction(path[read].0));
-    }
-    Ok(Lookup {
-        jump: *jump,
-        pointer: *pointer,
-        read,
-        address,
-        offset,
-    })
+    .verify()
 }
 
 #[cfg(kani)]

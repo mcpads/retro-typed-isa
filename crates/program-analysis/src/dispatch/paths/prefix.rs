@@ -1,32 +1,41 @@
 use super::PsxPathError as Fail;
 use super::{
-    AccessKind, ByteSpan, Cpu, FlowGraph, Gpr, I, MappedImage, Node, PsxPathContract, PsxPaths,
-    PsxTable, R, RegisterProfile, alignment,
+    AccessKind, ByteSpan, Cpu, Gpr, I, MappedImage, Node, PsxPathContract, PsxPaths, PsxTable, R,
+    alignment,
+    lookup::{self, Checked},
 };
 
-pub(super) struct Prefix {
+type Route = (u32, Vec<(psx_r3000a::Location, u32)>);
+
+pub(super) struct Prefix<'a> {
+    table: PsxTable<'a>,
+    pub(super) fixed: [ByteSpan; 2],
     entry: [Option<u32>; 32],
     selector: R,
     flag: R,
     destinations: Vec<Option<R>>,
 }
 
-impl Prefix {
+impl<'a> Prefix<'a> {
     pub(super) fn new(
-        table: &PsxTable<'_>,
+        table: PsxTable<'a>,
+        checked: Checked,
         mapped: &MappedImage<'_, Cpu>,
         words: &[(u32, [u8; 4])],
         contract: &PsxPathContract<'_>,
-        paths: &mut PsxPaths,
-    ) -> Result<Self, Fail> {
+    ) -> Result<(Self, PsxPaths), Fail> {
+        let Checked {
+            dispatch,
+            graph,
+            flag,
+            writes,
+            fixed,
+        } = checked;
         let code = table.code;
-        let I::Sltiu {
-            rs: selector,
-            rt: flag,
-            ..
-        } = code[0].1
-        else {
-            return Err(super::Error::Guard.into());
+        let selector = dispatch.selector();
+        let mut paths = PsxPaths {
+            dispatch,
+            nodes: Default::default(),
         };
         let mut entry = [None; 32];
         entry[0] = Some(0);
@@ -35,9 +44,6 @@ impl Prefix {
                 return Err(Fail::Input(r));
             }
         }
-        let graph = FlowGraph::<Cpu>::propagate_with_slots(code, code[0].0, Cpu::slot)
-            .map_err(|_| super::Error::Guard)?;
-        let mut destinations = vec![None; code.len()];
         for (i, step) in graph.facts().instructions().iter().enumerate() {
             let input = graph.input_index(i).unwrap();
             let pc = step.point;
@@ -75,29 +81,34 @@ impl Prefix {
                 }
                 _ => {}
             }
-            // Each admitted prefix operation has at most one GPR write.
-            for a in &step.semantics.location_accesses {
-                if let (AccessKind::Write, Gpr(r)) = (a.kind, a.location)
-                    && destinations[input].replace(r).is_some()
-                {
-                    return Err(super::Error::Instruction(pc).into());
-                }
-            }
         }
-        Ok(Self {
-            entry,
-            selector,
-            flag,
-            destinations,
-        })
+        Ok((
+            Self {
+                table,
+                fixed,
+                entry,
+                selector,
+                flag,
+                destinations: writes,
+            },
+            paths,
+        ))
     }
 
-    pub(super) fn registers(
-        &self,
-        code: &[(u32, I)],
-        row: Option<usize>,
-        target: u32,
-    ) -> Result<[Option<u32>; 32], Fail> {
+    // Preserve selector order and duplicate destinations. The guard's
+    // taken edge executes only the branch slot and leaves the ID unknown.
+    pub(super) fn routes(&self) -> impl Iterator<Item = Result<Route, Fail>> + '_ {
+        self.table
+            .expected
+            .iter()
+            .enumerate()
+            .map(|(i, &target)| (Some(i), target))
+            .chain([(None, self.table.fallback)])
+            .map(|(row, target)| self.route(row, target))
+    }
+
+    fn route(&self, row: Option<usize>, target: u32) -> Result<Route, Fail> {
+        let code = self.table.code;
         let mut regs = self.entry;
         regs[self.selector.index() as usize] = row.map(|i| i as u32);
         regs[self.flag.index() as usize] = Some(u32::from(row.is_some()));
@@ -109,7 +120,14 @@ impl Prefix {
         for (i, (pc, op)) in code.iter().enumerate().take(stop).skip(2) {
             state.advance(*pc, op, self.destinations[i], target)?;
         }
-        Ok(state.regs)
+        let inputs = state
+            .regs
+            .into_iter()
+            .enumerate()
+            .skip(1)
+            .filter_map(|(i, n)| n.map(|v| (Gpr(R::new(i as u8).unwrap()), v)))
+            .collect();
+        Ok((target, inputs))
     }
 }
 
@@ -133,10 +151,7 @@ impl Values {
             if matches!(op, I::Lw { .. }) {
                 self.pending = Some(r);
             } else {
-                self.regs[r.index() as usize] = Cpu::constant(op, &pc, &Gpr(r), |l| match *l {
-                    Gpr(src) => read(src),
-                    _ => None,
-                });
+                lookup::assign(&mut self.regs, pc, op, r);
             }
         }
         // The local proof already excludes hazards in this gap.

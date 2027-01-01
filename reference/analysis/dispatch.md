@@ -50,7 +50,14 @@ check the branch slot on both arms. After the guard, a straight-line
 address calculation must load exactly the selected little-endian table
 word, observe the load delay, and use that register for a non-linking
 JR. The jump has its own mandatory slot. Check the address separately
-for every in-range selector with the ordinary typed value analysis.
+for every in-range selector using the profile's constant transfers.
+Instruction effects and load readiness are independent of that selector.
+Check them once before evaluating the addresses.
+
+Use [`PsxTable::verify`](../../crates/program-analysis/src/dispatch/paths.rs)
+or `verify_psx` for this local mapping. The path and call checks below
+bind the same validated rows and graph to the post-slot inputs. They
+also replay the guard slot for the out-of-range case, with an unknown ID.
 
 The caller supplies the exact immutable table bytes, their address, and
 the expected destination of every row in order. Several rows may enter

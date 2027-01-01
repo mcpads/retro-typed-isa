@@ -1,6 +1,6 @@
 use program_analysis::{
     RegisterProfile,
-    dispatch::{Error, verify_psx},
+    dispatch::{Error, PsxTable, verify_psx},
 };
 use psx_r3000a::{Instruction as I, PsxR3000A as Cpu, Register as R};
 use typed_isa_core::FlowGraph;
@@ -336,5 +336,35 @@ fn exact_rows_are_ordered_and_separate_from_the_code() {
             verify_psx(&ops, BASE, &bytes(&rows), &rows, FALLBACK),
             Err(Error::Destination { index: 2, target })
         );
+    }
+}
+
+#[test]
+fn each_row_needs_its_own_address_even_when_both_targets_match() {
+    // A fixed negative offset from zero names the final word. With a
+    // two-word table the same address on both paths cannot prove row 1.
+    for (n, base) in [(1, 0xffff_fffc), (2, 0xffff_fff8)] {
+        let mut body = code(n);
+        body[5].1 = I::Lw {
+            rt: R::T0,
+            base: R::ZERO,
+            offset: base as i16,
+        };
+        let expected = vec![0x80; n as usize];
+        let table = PsxTable {
+            code: &body,
+            base,
+            bytes: &bytes(&expected),
+            expected: &expected,
+            fallback: FALLBACK,
+        };
+        let result = table.verify();
+        if n == 1 {
+            let proof = result.unwrap();
+            assert_eq!(proof.destination(0), 0x80);
+            assert_eq!(proof.destination(1), FALLBACK);
+        } else {
+            assert_eq!(result, Err(Error::Path(1)));
+        }
     }
 }

@@ -3,8 +3,8 @@
 //! Only the demand graph takes the union of a callee's return edges.
 
 use super::{
-    BTreeMap, ByteSpan, Cpu, FlowGraph, Gpr, I, Node, Policy, PsxPathContract, PsxPathError,
-    PsxPaths, PsxTable, R, RegisterProfile,
+    BTreeMap, Cpu, FlowGraph, Gpr, I, Node, Policy, PsxPathContract, PsxPathError, PsxPaths,
+    PsxTable, R, RegisterProfile,
 };
 use crate::{
     calls::arms::close,
@@ -108,24 +108,8 @@ impl PsxTable<'_> {
                 if paths.dispatch.selector() == R::RA {
                     return Err(PsxPathError::Input(R::RA).into());
                 }
-                let mut routes = Vec::with_capacity(self.expected.len() + 1);
-                for row in (0..self.expected.len()).map(Some).chain([None]) {
-                    let target = row.map_or(self.fallback, |n| self.expected[n]);
-                    let registers = prefix.registers(self.code, row, target)?;
-                    let inputs = registers
-                        .iter()
-                        .enumerate()
-                        .skip(1)
-                        .filter_map(|(i, n)| n.map(|n| (Gpr(R::new(i as u8).unwrap()), n)))
-                        .collect();
-                    routes.push((target, inputs));
-                }
-                // verify_psx already checked both extents without wrap.
-                let fixed = [
-                    ByteSpan::new(self.code[0].0, self.code.len() as u32 * 4).unwrap(),
-                    ByteSpan::new(self.base, self.bytes.len() as u32).unwrap(),
-                ];
-                let result = close::<Cpu>(arms, contract, &routes, &fixed)?;
+                let routes = prefix.routes().collect::<Result<Vec<_>, _>>()?;
+                let result = close::<Cpu>(arms, contract, &routes, &prefix.fixed)?;
                 paths.link(arms, &result)?;
                 Ok(result)
             },

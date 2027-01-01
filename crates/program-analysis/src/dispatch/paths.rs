@@ -1,23 +1,25 @@
 //! Close the two dispatch exits over one complete instruction inventory.
 
-use super::{ByteSpan, Cpu, Dispatch, Error, Gpr, I, R, RegisterProfile, verify_psx};
+use super::{Dispatch, Error, I, R};
 use crate::{
-    RegisterAnalysis, alignment,
+    ByteSpan, RegisterAnalysis, RegisterProfile, alignment,
     memory::{
         Image, ImageError, MappedError, MappedImage, Policy, Reason, StorageError, StorageWindow,
     },
 };
 use psx_r3000a::SemanticError;
+use psx_r3000a::{Location::Gpr, PsxR3000A as Cpu};
 use std::collections::{BTreeMap, BTreeSet};
 use typed_isa_core::{AccessKind, FlowGraph};
 
 mod calls;
 pub use calls::{PsxCallError, PsxCalls};
 mod graph;
+mod lookup;
 mod prefix;
 use graph::Node;
 
-/// The exact inputs to [verify_psx]. Keep the original instructions and
+/// The exact inputs to [verify_psx](super::verify_psx). Keep the original instructions and
 /// immutable little-endian words together when extending the proof to the arms.
 #[derive(Debug, Clone, Copy)]
 pub struct PsxTable<'a> {
@@ -128,6 +130,12 @@ pub struct PsxPaths {
 }
 
 impl PsxTable<'_> {
+    /// Check the local selector mapping under the assumptions of [verify_psx](super::verify_psx).
+    /// The caller owns the destinations, storage and entry conditions.
+    pub fn verify(&self) -> Result<Dispatch, Error> {
+        Ok(lookup::check(*self, |_| {})?.dispatch)
+    }
+
     /// Recheck the local dispatch and close all cases and the default over
     /// `tails`. Each selector carries its own constants through the slots,
     /// even when destinations repeat. The default starts with an unknown
@@ -153,18 +161,11 @@ impl PsxTable<'_> {
             contract,
             |paths, prefix, mapped| -> Result<_, PsxPathError> {
                 let gprs = (0..32).map(|i| Gpr(R::new(i).unwrap())).collect::<Vec<_>>();
-                for row in (0..self.expected.len()).map(Some).chain([None]) {
-                    let target = row.map_or(self.fallback, |n| self.expected[n]);
+                for route in prefix.routes() {
+                    let (target, inputs) = route?;
                     if !targets.contains(&target) {
                         return Err(PsxPathError::Target(target));
                     }
-                    let regs = prefix.registers(self.code, row, target)?;
-                    let inputs = gprs
-                        .iter()
-                        .enumerate()
-                        .skip(1)
-                        .filter_map(|(i, &gpr)| regs[i].map(|v| (gpr, v)))
-                        .collect::<Vec<_>>();
                     let facts = mapped.verify(target, &gprs, &inputs)?;
                     paths.add_arm(self.code.len(), &code, &facts, contract)?;
                 }
@@ -182,22 +183,8 @@ impl PsxTable<'_> {
         contract: &PsxPathContract<'_>,
         visit: impl FnOnce(&mut PsxPaths, &prefix::Prefix, &MappedImage<'_, Cpu>) -> Result<T, E>,
     ) -> Result<(PsxPaths, T), E> {
-        let dispatch = verify_psx(
-            self.code,
-            self.base,
-            self.bytes,
-            self.expected,
-            self.fallback,
-        )
-        .map_err(PsxPathError::from)?;
-        let words = self
-            .bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .enumerate()
-            .map(|(i, &word)| (self.base + 4 * i as u32, word))
-            .collect::<Vec<_>>();
+        let mut words = Vec::new();
+        let checked = lookup::check(*self, |word| words.push(word)).map_err(PsxPathError::from)?;
         let image = Image::<Cpu>::new(code)
             .with_literals(&words)
             .prepare()
@@ -210,11 +197,7 @@ impl PsxTable<'_> {
         let mapped = image
             .map_storage(contract.windows.unwrap_or(&flat), &contract.memory)
             .map_err(PsxPathError::from)?;
-        let mut paths = PsxPaths {
-            dispatch,
-            nodes: BTreeMap::new(),
-        };
-        let prefix = prefix::Prefix::new(self, &mapped, &words, contract, &mut paths)?;
+        let (prefix, mut paths) = prefix::Prefix::new(*self, checked, &mapped, &words, contract)?;
         let result = visit(&mut paths, &prefix, &mapped)?;
         paths.finish(code, self.code.len())?;
         Ok((paths, result))
