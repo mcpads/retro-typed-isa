@@ -682,6 +682,10 @@ name = "superh_slots"
 required-features = ["sh2", "sh4"]
 
 [[test]]
+name = "superh_stack"
+required-features = ["sh2", "sh4"]
+
+[[test]]
 name = "thumb"
 required-features = ["arm7tdmi"]
 

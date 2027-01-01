@@ -346,8 +346,8 @@ impl Machine for h::Sh2 {
         Some(match *i {
             AddImm { rn: R::R15, imm } => Adjust(i32::from(imm)),
             MovReg { rm, rn: R::R15 } => Restore(Register(rm)),
-            MovLStore { rm, .. } => Word(Register(rm)),
-            MovLLoad { rn, .. } if rn != R::R15 => Word(Register(rn)),
+            MovLStore { rm, .. } | MovLDispStore { rm, .. } => Word(Register(rm)),
+            MovLLoad { rn, .. } | MovLDispLoad { rn, .. } if rn != R::R15 => Word(Register(rn)),
             MovLStorePreDec { rm, rn: R::R15 } if rm != R::R15 => Push(Register(rm)),
             MovLLoadPostInc { rm: R::R15, rn } if rn != R::R15 => Pop(Register(rn)),
             StsLPr { rn: R::R15 } => Push(Pr),
@@ -422,28 +422,46 @@ impl Machine for h::Sh2 {
         use h::{Addressing::*, Location as L, Register as R};
         let L::Memory(m) = l else { return None };
         let alias = |r| values.get(&L::Register(r)).offset_from(&Self::SP).is_some();
+        let stack = |r, d| superh_stack(values, Self::SP, L::Register(r), d, m.byte_len);
         Some(match m.addressing {
             PreDecrement(R::R15) | PostIncrement(R::R15) => Stack {
                 displacement: 0,
                 width: m.byte_len,
             },
-            Register(r) if alias(r) => {
-                let base = values.get(&L::Register(r)).offset_from(&Self::SP);
-                let sp = values.get(&Self::SP).offset_from(&Self::SP);
-                match base.zip(sp).and_then(|(a, b)| a.checked_sub(b)) {
-                    Some(displacement) => Stack {
-                        displacement,
-                        width: m.byte_len,
-                    },
-                    None => Alias,
-                }
-            }
-            PreDecrement(r) | PostIncrement(r) | Displacement { base: r, .. } if alias(r) => Alias,
+            Register(r) => stack(r, 0),
+            Displacement { base, displacement } => stack(base, displacement),
+            PreDecrement(r) | PostIncrement(r) if alias(r) => Alias,
             IndexedR0(r) if alias(r) || alias(R::R0) => Alias,
             GbrIndexedR0 if alias(R::R0) => Alias,
             ExceptionFrame | ExceptionReturnFrame => Alias,
             _ => Other,
         })
+    }
+}
+
+#[cfg(any(feature = "sh2", feature = "sh4"))]
+pub(super) fn superh_stack<L: Clone + Eq>(
+    values: &RegisterValues<L>,
+    sp: L,
+    base: L,
+    bytes: u16,
+    width: u8,
+) -> Address {
+    // Both register offsets are relative to the entry SP. The operand
+    // already carries a byte displacement. Frame checks use the live SP.
+    let Some(origin) = values.get(&base).offset_from(&sp) else {
+        return Address::Other;
+    };
+    let Some(current) = values.get(&sp).offset_from(&sp) else {
+        return Address::Alias;
+    };
+    let at = i64::from(origin) + i64::from(bytes) - i64::from(current);
+    match i32::try_from(at) {
+        Ok(displacement) => Address::Stack {
+            displacement,
+            width,
+        },
+        Err(_) => Address::Alias,
     }
 }
 

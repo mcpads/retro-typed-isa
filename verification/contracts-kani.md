@@ -42,6 +42,14 @@ run with `verification/check.sh kani profiles`.
   sum, SH-2 and SH-4 pre-decrement from an arbitrary base and both Allegrex
   partial-word stores. The indexed check requires containment. A wrapping
   interval may widen to the whole space.
+- [SuperH frame words](../crates/program-analysis/src/calls/architecture/proofs.rs)
+  project a symbolic R14-based four-byte operand on SH-2 and primary SH-4
+  through the actual memory classifiers and slot checker. Vary the aligned
+  live SP, signed R14 offset, four-bit field, argument size and one output
+  slot. Check entry-relative byte ownership, signed displacement limits and
+  saved-value eligibility. The [raw comparisons](contracts.md) start at
+  instruction words and also exercise SP as a base.
+
 See [stack and word contracts](call-obligations.md#symbolic-rust-checks)
 for repeated calls, stack reservations, overlapping word grants and the
 SH-4 callback predicate.

@@ -118,9 +118,17 @@ width and any allocation boundaries.
 
 Track private saved words by signed offset from entry SP. Only recognized
 stack adjustments and aligned accesses inside the live frame or declared
-incoming area are admissible. A copied SH-2 frame pointer can address
-a proven local longword or restore SP within the live frame, provided
-its entry-relative offset still holds. Partial writes invalidate an entire
+incoming area are admissible. On SH-2 and primary-bank SH-4, plain
+and displaced MOV.L loads and stores can use R15 or a register whose
+offset from entry SP is known. For example, after a 32-byte frame is
+copied to R14, displacements of 32 and 36 bytes require 4 and 8 bytes
+of incoming arguments respectively, absent explicit output slots.
+Later pushes move the live lower bound without moving R14. The frame
+pointer can also restore SP within the live frame. An indexed access
+through a known stack alias stays unresolved and cannot be authorized
+by the external store callback.
+
+Partial writes invalidate an entire
 saved word. Dropping a frame, lending an outgoing argument area or exposing
 scratch to a callee discards the affected facts. Incoming argument bytes
 are never evidence of a private save. A separate, explicitly declared

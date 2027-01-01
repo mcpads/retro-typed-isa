@@ -9,6 +9,42 @@ use super::{
 use std::collections::{BTreeMap, BTreeSet};
 use typed_isa_core::{AccessKind, AccessOccurrence, LocatedPoint, PathStep};
 
+// A live access expressed in entry-SP coordinates. Incoming argument
+// bytes may be written but cannot establish a saved register value.
+pub(super) struct Slot {
+    pub(super) at: i32,
+    pub(super) tracked: bool,
+}
+
+impl Slot {
+    pub(super) fn checked<L>(
+        sp: i32,
+        displacement: i32,
+        width: u8,
+        contract: &Contract<'_, L>,
+    ) -> Option<Self> {
+        let width = i32::from(width);
+        if !matches!(width, 1 | 2 | 4) || displacement < 0 || displacement % width != 0 {
+            return None;
+        }
+        let end = displacement.checked_add(width)?;
+        // sp is nonpositive. Its magnitude and stack_arguments both fit i32.
+        let at = sp + displacement;
+        let output = at >= 0
+            && contract
+                .saves
+                .iter()
+                .any(|&(offset, _)| offset == (at as u32 & !3));
+        if !output && end as u32 > sp.unsigned_abs() + contract.stack_arguments {
+            return None;
+        }
+        Some(Self {
+            at,
+            tracked: at < 0 || output,
+        })
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 struct Saved<L> {
     value: RegisterValue<L>,
@@ -242,7 +278,7 @@ impl<L: Copy + Eq> Frame<L> {
                 Address::Stack {
                     displacement,
                     width,
-                } => (displacement, i32::from(width)),
+                } => (displacement, width),
                 Address::Alias => return Err(invalid),
                 Address::Other => {
                     let span = S::span(&access.location, &self.values);
@@ -282,26 +318,14 @@ impl<L: Copy + Eq> Frame<L> {
                     continue;
                 }
             };
-            let Some(end) = displacement.checked_add(width) else {
+            if access.occurrence != AccessOccurrence::Always {
+                return Err(invalid);
+            }
+            let Some(Slot { at, tracked }) =
+                Slot::checked(self.sp, displacement, width, &function.contract)
+            else {
                 return Err(invalid);
             };
-            if !matches!(width, 1 | 2 | 4)
-                || displacement < 0
-                || displacement % width != 0
-                || access.occurrence != AccessOccurrence::Always
-            {
-                return Err(invalid);
-            }
-            let at = self.sp + displacement;
-            let output = at >= 0
-                && function
-                    .contract
-                    .saves
-                    .iter()
-                    .any(|&(offset, _)| offset == (at as u32 & !3));
-            if !output && end as u32 > self.depth() + function.contract.stack_arguments {
-                return Err(invalid);
-            }
             let word = match (write, &op) {
                 (true, Some(Action::Push(reg)))
                 | (false, Some(Action::Pop(reg)))
@@ -320,7 +344,7 @@ impl<L: Copy + Eq> Frame<L> {
                 _ => return Err(invalid),
             };
             if write {
-                if at < 0 || output {
+                if tracked {
                     self.save(at, word, S::status(word));
                 }
             } else if S::initial(&word).is_none() {

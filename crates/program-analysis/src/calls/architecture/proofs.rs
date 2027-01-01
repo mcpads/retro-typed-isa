@@ -81,6 +81,87 @@ fn sh4_before_store() {
     before(value, byte_len, span);
 }
 
+// Use entry-relative byte ownership, independent of the verifier's
+// live-SP displacement. The encoded field counts longwords. The last
+// byte must fit before the exclusive signed displacement limit.
+#[cfg(any(feature = "sh2", feature = "sh4"))]
+fn frame_word<S: Machine>(base: S::Location, memory: impl FnOnce(u16) -> S::Location) {
+    use crate::calls::{Contract, stack::Slot};
+    let (sp, fp, field, args, out): (i32, i32, u8, u32, u32) = kani::any();
+    kani::assume(sp <= 0 && sp != i32::MIN && sp % 4 == 0);
+    kani::assume(field < 16 && args % 4 == 0 && args <= out);
+    kani::assume(out % 4 == 0 && out <= i32::MAX as u32 - 4);
+    let relative = |offset| RegisterValue::EntryOffset {
+        base: S::SP,
+        offset,
+    };
+    let values = RegisterValues(vec![(S::SP, relative(sp)), (base, relative(fp))]);
+    let contract = Contract {
+        stack_arguments: args,
+        saves: &[(out, base)],
+        ..Default::default()
+    };
+    let loc = memory(u16::from(field) << 2);
+    let first = i64::from(fp) + 4 * i64::from(field);
+    let last = first + 3;
+    let stack = S::memory(&loc, &values).unwrap();
+    let slot = match stack {
+        super::Address::Stack {
+            displacement,
+            width,
+        } => {
+            assert_eq!(width, 4);
+            assert_eq!(i64::from(sp) + i64::from(displacement), first);
+            Slot::checked(sp, displacement, width, &contract)
+        }
+        super::Address::Alias => {
+            assert!(first - i64::from(sp) > i64::from(i32::MAX));
+            None
+        }
+        super::Address::Other => panic!("a known frame alias must stay on the stack"),
+    };
+    let private = first >= i64::from(sp) && last < 0;
+    let incoming = first >= 0 && last < i64::from(args);
+    let output = first == i64::from(out);
+    let fits = last < i64::from(sp) + i64::from(i32::MAX);
+    assert_eq!(
+        slot.is_some(),
+        first % 4 == 0 && fits && (private || incoming || output)
+    );
+    if let Some(slot) = slot {
+        assert_eq!(i64::from(slot.at), first);
+        assert_eq!(slot.tracked, private || output);
+    }
+}
+
+#[cfg(feature = "sh2")]
+#[kani::proof]
+#[kani::unwind(4)]
+fn superh_stack_sh2() {
+    use sh2::{Addressing, Location, MemoryLocation, Register, Sh2};
+    let base = Register::R14;
+    frame_word::<Sh2>(Location::Register(base), |displacement| {
+        Location::Memory(MemoryLocation {
+            addressing: Addressing::Displacement { base, displacement },
+            byte_len: 4,
+        })
+    });
+}
+
+#[cfg(feature = "sh4")]
+#[kani::proof]
+#[kani::unwind(4)]
+fn superh_stack_sh4() {
+    use sh4::{Addressing, GeneralRegisterLocation, Location, MemoryLocation, Register, Sh4Pr0Sz0};
+    let base = GeneralRegisterLocation::Primary(Register::R14);
+    frame_word::<Sh4Pr0Sz0>(Location::General(base), |displacement| {
+        Location::Memory(MemoryLocation {
+            addressing: Addressing::Displacement { base, displacement },
+            byte_len: 4,
+        })
+    });
+}
+
 // ALLEGREX Instruction Manual pp. 88, 90. Number bytes in increasing
 // address order. SWL ends at the effective byte and SWR starts there.
 #[cfg(feature = "allegrex")]

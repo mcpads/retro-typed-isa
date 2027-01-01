@@ -16,6 +16,7 @@ def main : IO Unit := do
   callStorage
   callAliases
   storeProfiles
+  frameWords
   m68kDispatch
   psxCallPaths
   superHDispatch

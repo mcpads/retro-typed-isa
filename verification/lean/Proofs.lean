@@ -98,6 +98,7 @@ import Proofs.Snapshots
 import Proofs.StackEffects
 import Proofs.StackStorage
 import Proofs.StoreProfiles
+import Proofs.FrameWords
 import Proofs.StringCertificates
 import Proofs.StringFlags
 import Proofs.StringPaths

@@ -1,7 +1,7 @@
 # Checking register, call and write contracts
 
 Run `verification/check.sh contracts` from the repository root. It checks
-[the proofs](lean/Proofs.lean), then pipes [48,055 cases](lean/ContractCases.lean)
+[the proofs](lean/Proofs.lean), then pipes [48,727 cases](lean/ContractCases.lean)
 to the [Rust comparison](compare/contracts/main.rs). Rust independently
 enumerates the inputs in order. The [receiver](compare/rows.rs) checks
 the tag, arguments, result and end of input. Each row counts once even
@@ -24,6 +24,7 @@ when several profiles or input permutations are checked. See the
 | [Stack placement](call-obligations.md#storage) | [CallStorage](lean/ContractInputs/CallStorage.lean) | [Reserved bytes](compare/contracts/call_storage.rs) | 128 |
 | [Store aliases](call-aliases.md) | [CallAliases](lean/ContractInputs/CallAliases.lean) | [Mapped stores](compare/contracts/call_aliases.rs) | 215 |
 | [SH and PSP slots](call-aliases.md#stores-in-superh-and-allegrex-slots) | [StoreProfiles](lean/ContractInputs/StoreProfiles.lean) | [Mapped bytes](compare/contracts/store_profiles.rs) | 228 |
+| [SuperH frame words](lean/Proofs/FrameWords.lean) | [FrameWords](lean/ContractInputs/FrameWords.lean) | [SH-2 and SH-4](compare/contracts/frame_words.rs) | 672 |
 | [MC68000 dispatch](dispatch-calls.md#mc68000) | [M68kDispatch](lean/ContractInputs/M68kDispatch.lean) | [Selections and storage](compare/contracts/m68k_dispatch.rs) | 201 |
 | [PS1 calls](dispatch-calls.md#ps1) | [PsxCallPaths](lean/ContractInputs/PsxCallPaths.lean) | [Call and return slots](compare/contracts/psx_call_paths.rs) | 79 |
 | [SuperH dispatch](dispatch-calls.md#superh) | [SuperHDispatch](lean/ContractInputs/SuperHDispatch.lean) | [Slots and calls](compare/contracts/superh_dispatch.rs) | 320 |
@@ -88,6 +89,15 @@ undeclared targets, reachable assumptions and stack use after slots.
 A self-call may make its continuation unreachable before cycle detection.
 An external implementation leaves the total bound open. Another 500
 cases combine input and return ranges, preservation and stack arguments.
+For MOV.L, the frame model uses entry-relative byte intervals, including
+misaligned and stale pointers. It proves the change of coordinates to
+live SP and the disjointness of distinct aligned words. The receiver
+decodes concrete prologues, all 16 displacements and a load with or
+without a preceding store. Check both admission with R14 preserved and
+the stronger R0 result claim. The two CPUs share each expected pair.
+This model assumes valid placement and no wrap. It does not establish
+a particular external store policy or verify arbitrary function bodies.
+
 See the [function contracts](../reference/analysis/calls.md) for caller obligations.
 
 ## Dispatch

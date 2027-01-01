@@ -2,7 +2,7 @@
 //! widths are derived from the profile, including FMOV's SZ selection.
 use super::{
     Error, Function, Machine, Permit, Proof, Store, Verified, WordProof,
-    architecture::{Action, Address, superh_span},
+    architecture::{Action, Address, superh_span, superh_stack},
     ordinary, verify,
 };
 use crate::{ByteSpan, RegisterValues};
@@ -15,7 +15,9 @@ use sh4::{
 /// Verify SH-4 with explicit PR/SZ and the primary general and float banks
 /// throughout. Require external functions to restore this same context.
 /// Check BSR, declared JSR and JMP, RTS, R15 frames and single-lane FMOV
-/// saves. Immutable aligned longwords supply little-endian MOV.L values
+/// saves. Plain and displaced MOV.L can use R15 or a proven frame pointer
+/// under the same ownership rules as SH-2.
+/// Immutable aligned longwords supply little-endian MOV.L values
 /// and sign-extended MOV.W halves. The caller establishes pool contents,
 /// physical disjointness, entry coverage and the store policy as for
 /// `verify_sh2_with_literals`.
@@ -96,8 +98,8 @@ fn frame(i: &I) -> Option<Action<L>> {
     Some(match *i {
         I::AddImm { rn: R::R15, imm } => Adjust(i32::from(imm)),
         I::MovReg { rm, rn: R::R15 } => Restore(reg(rm)),
-        I::MovLStore { rm, .. } => Word(reg(rm)),
-        I::MovLLoad { rn, .. } if rn != R::R15 => Word(reg(rn)),
+        I::MovLStore { rm, .. } | I::MovLDispStore { rm, .. } => Word(reg(rm)),
+        I::MovLLoad { rn, .. } | I::MovLDispLoad { rn, .. } if rn != R::R15 => Word(reg(rn)),
         I::MovLStorePreDec { rm, rn: R::R15 } if rm != R::R15 => Push(reg(rm)),
         I::MovLLoadPostInc { rm: R::R15, rn } if rn != R::R15 => Pop(reg(rn)),
         I::StsLPr { rn: R::R15 } => Push(L::Pr),
@@ -111,8 +113,8 @@ fn frame(i: &I) -> Option<Action<L>> {
 fn memory(l: &L, values: &RegisterValues<L>) -> Option<Address> {
     use sh4::Addressing::*;
     let L::Memory(m) = l else { return None };
-    let offset = |r| values.get(&L::General(r)).offset_from(&SP);
-    let alias = |r| offset(r).is_some();
+    let alias = |r| values.get(&L::General(r)).offset_from(&SP).is_some();
+    let stack = |r, d| superh_stack(values, SP, L::General(r), d, m.byte_len);
     let r0 = G::Primary(R::R0);
     let gbr = values.get(&L::Gbr).offset_from(&SP).is_some();
     let width = m.byte_len;
@@ -121,19 +123,9 @@ fn memory(l: &L, values: &RegisterValues<L>) -> Option<Address> {
             displacement: 0,
             width,
         },
-        Register(r) if alias(r) => match offset(r)
-            .zip(values.get(&SP).offset_from(&SP))
-            .and_then(|(a, b)| a.checked_sub(b))
-        {
-            Some(displacement) => Address::Stack {
-                displacement,
-                width,
-            },
-            None => Address::Alias,
-        },
-        PreDecrement(r) | PostIncrement(r) | Displacement { base: r, .. } if alias(r) => {
-            Address::Alias
-        }
+        Register(r) => stack(r, 0),
+        Displacement { base, displacement } => stack(base, displacement),
+        PreDecrement(r) | PostIncrement(r) if alias(r) => Address::Alias,
         IndexedR0(r) if alias(r) || alias(r0) => Address::Alias,
         GbrDisplacement(_) if gbr => Address::Alias,
         GbrIndexedR0 if gbr || alias(r0) => Address::Alias,

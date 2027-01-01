@@ -4,6 +4,7 @@ mod call_limits;
 mod call_storage;
 mod counted;
 mod cursor;
+mod frame_words;
 mod image;
 mod installation;
 mod interfaces;
@@ -35,6 +36,7 @@ fn main() {
     call_storage::compare(&mut rows);
     call_aliases::compare(&mut rows);
     store_profiles::compare(&mut rows);
+    frame_words::compare(&mut rows);
     m68k_dispatch::compare(&mut rows);
     psx_call_paths::compare(&mut rows);
     superh_dispatch::compare(&mut rows);

@@ -395,6 +395,8 @@ pub fn verify_psx(
 /// alignment in bytes at each call. Use `|_| false` to forbid all stores
 /// outside verified stack forms. Supports immediate SP adjustments and
 /// paired longword pre-decrement and post-increment saves of GPRs, PR and SR.
+/// Plain and displaced MOV.L can use R15 or a proven frame pointer.
+/// The entire aligned word must be live or explicitly declared at entry.
 #[cfg(feature = "sh2")]
 pub fn verify_sh2(
     functions: &[Function<'_, sh2::Instruction, sh2::Location>],
