@@ -1192,6 +1192,7 @@ fn instruction_accesses(
 fn none_accesses(form: InstructionForm, accesses: &mut Vec<LocationAccess<Location>>) {
     match form {
         InstructionForm::Di | InstructionForm::Ei => {
+            // EE Core ISA pp. 314-315. EDI, EXL, ERL and KSU gate EIE.
             read(
                 accesses,
                 Location::SystemControl(SystemControlRegister::Status),
@@ -1200,7 +1201,7 @@ fn none_accesses(form: InstructionForm, accesses: &mut Vec<LocationAccess<Locati
             write(
                 accesses,
                 Location::SystemControl(SystemControlRegister::Status),
-                AccessOccurrence::Always,
+                AccessOccurrence::Conditional,
             );
         }
         InstructionForm::Eret => {
@@ -1826,12 +1827,9 @@ fn debug_register(form: InstructionForm) -> Option<DebugRegister> {
 }
 
 fn exception_state(accesses: &mut Vec<LocationAccess<Location>>, occurrence: AccessOccurrence) {
-    read(
-        accesses,
-        Location::SystemControl(SystemControlRegister::Status),
-        occurrence,
-    );
     for register in [SystemControlRegister::Status, SystemControlRegister::Cause] {
+        // A level-one exception leaves the interrupt and level-two fields intact.
+        read(accesses, Location::SystemControl(register), occurrence);
         write(accesses, Location::SystemControl(register), occurrence);
     }
     // Status.EXL protects the original EPC on nested exceptions.
@@ -1843,11 +1841,11 @@ fn exception_state(accesses: &mut Vec<LocationAccess<Location>>, occurrence: Acc
 }
 
 fn floating_flags(accesses: &mut Vec<LocationAccess<Location>>) {
-    write(
-        accesses,
-        Location::FpuState(FpuState::ArithmeticFlags),
-        AccessOccurrence::Always,
-    );
+    // EE Core User's Manual §8.3.2: Cause flags and cumulative
+    // SI/SD/SO/SU share this location. Arithmetic cannot clear the latter.
+    let flags = Location::FpuState(FpuState::ArithmeticFlags);
+    read(accesses, flags, AccessOccurrence::Always);
+    write(accesses, flags, AccessOccurrence::Always);
 }
 
 fn read_floating(accesses: &mut Vec<LocationAccess<Location>>, register: FloatingRegister) {
@@ -2091,6 +2089,14 @@ fn write_system_control(
     ) {
         return;
     }
+    if register == Context {
+        // BadVPN2 is read-only; only PTEBase is replaced.
+        read(
+            accesses,
+            Location::SystemControl(Context),
+            AccessOccurrence::Always,
+        );
+    }
     write(
         accesses,
         system_control_location(register),
@@ -2098,7 +2104,15 @@ fn write_system_control(
     );
     let implicit = match register {
         Wired => Random,
-        Compare => Cause,
+        Compare => {
+            // Acknowledge IP7 without replacing other Cause fields.
+            read(
+                accesses,
+                Location::SystemControl(Cause),
+                AccessOccurrence::Always,
+            );
+            Cause
+        }
         _ => return,
     };
     write(

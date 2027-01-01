@@ -925,23 +925,29 @@ fn instruction_accesses(
             );
             add_address_reference(references, *base, *offset);
         }
-        SystemCall { .. } | Break { .. } => exception_state(accesses),
+        SystemCall { .. } => {
+            exception_state(accesses);
+            // SCCode (COP0 status register 21) supplies the dispatch
+            // offset to the syscall handler. Software cannot write it.
+            write(accesses, cp0(21), AccessOccurrence::Always);
+        }
+        Break { .. } => exception_state(accesses),
         Synchronize => write(
             accesses,
             Location::Implicit(ImplicitState::MemoryOrdering),
             AccessOccurrence::Always,
         ),
         ExceptionReturn => {
-            for selector in [12, 14] {
-                read(
-                    accesses,
-                    Location::SystemControl(SystemControlRegister::new(selector).unwrap()),
-                    AccessOccurrence::Always,
-                );
+            // ALLEGREX p.42. ERL selects ErrorEPC or EPC. Either
+            // path clears one status bit as well as LLbit.
+            read(accesses, cp0(12), AccessOccurrence::Always);
+            for selector in [14, 30] {
+                read(accesses, cp0(selector), AccessOccurrence::Conditional);
             }
+            write(accesses, cp0(12), AccessOccurrence::Always);
             write(
                 accesses,
-                Location::SystemControl(SystemControlRegister::new(12).unwrap()),
+                Location::Implicit(ImplicitState::LoadLinkedReservation),
                 AccessOccurrence::Always,
             );
         }
@@ -1065,8 +1071,11 @@ fn instruction_accesses(
                 Location::FloatingRegister(*destination),
                 AccessOccurrence::Always,
             );
-            if matches!(operation, crate::FloatingUnaryOperation::SquareRoot) {
-                floating_arithmetic_state(accesses, true);
+            use crate::FloatingUnaryOperation::*;
+            match operation {
+                Move => {}
+                AbsoluteValue | Negate => floating_arithmetic_state(accesses, false),
+                SquareRoot => floating_arithmetic_state(accesses, true),
             }
         }
         ConvertWordToSingle {
@@ -1119,11 +1128,7 @@ fn instruction_accesses(
                 Location::FpuState(FpuState::Condition),
                 AccessOccurrence::Always,
             );
-            write(
-                accesses,
-                Location::FpuState(FpuState::ExceptionState),
-                AccessOccurrence::Conditional,
-            );
+            floating_arithmetic_state(accesses, false);
         }
         Vfpu(vfpu) => vfpu_accesses(vfpu, at.prefixes, accesses, references),
     }
@@ -1195,12 +1200,8 @@ fn cpu_memory(
         );
     }
     if conditional {
+        // SC samples LLbit for the store and the result (p.132).
         read(
-            accesses,
-            Location::Implicit(ImplicitState::LoadLinkedReservation),
-            AccessOccurrence::Always,
-        );
-        write(
             accesses,
             Location::Implicit(ImplicitState::LoadLinkedReservation),
             AccessOccurrence::Always,
@@ -1990,18 +1991,14 @@ fn vector_byte_len(size: VectorSize) -> u8 {
     }
 }
 
+fn cp0(selector: u8) -> Location {
+    Location::SystemControl(SystemControlRegister::new(selector).unwrap())
+}
+
 fn exception_state(accesses: &mut Vec<LocationAccess<Location>>) {
-    read(
-        accesses,
-        Location::SystemControl(SystemControlRegister::new(12).unwrap()),
-        AccessOccurrence::Always,
-    );
+    read(accesses, cp0(12), AccessOccurrence::Always);
     for selector in [12, 13, 14] {
-        write(
-            accesses,
-            Location::SystemControl(SystemControlRegister::new(selector).unwrap()),
-            AccessOccurrence::Always,
-        );
+        write(accesses, cp0(selector), AccessOccurrence::Always);
     }
 }
 
@@ -2013,11 +2010,11 @@ fn floating_arithmetic_state(accesses: &mut Vec<LocationAccess<Location>>, reads
             AccessOccurrence::Always,
         );
     }
-    write(
-        accesses,
-        Location::FpuState(FpuState::ExceptionState),
-        AccessOccurrence::Conditional,
-    );
+    // The fields that select exception handling and those updated by
+    // it share one location. A possible fault is not a full overwrite.
+    let state = Location::FpuState(FpuState::ExceptionState);
+    read(accesses, state, AccessOccurrence::Conditional);
+    write(accesses, state, AccessOccurrence::Conditional);
 }
 
 fn read_gprs<const N: usize>(

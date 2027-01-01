@@ -98,11 +98,20 @@ fn sony_merge_load_and_conditional_store_preserve_hidden_inputs() {
     }));
 
     let store = semantics(0xe081_0000); // sc $at, 0($a0)
-    for kind in [AccessKind::Read, AccessKind::Write] {
-        assert!(store.location_accesses.iter().any(|access| {
-            access.location == Location::Implicit(ImplicitState::LoadLinkedReservation)
-                && access.kind == kind
-        }));
+    // ALLEGREX manual pp. 42, 131–132. LL sets LLbit, SC samples
+    // it, and ERET clears it on both exception-return paths.
+    for (word, kind) in [
+        (0xc081_0000, AccessKind::Write),
+        (0xe081_0000, AccessKind::Read),
+        (0x4200_0018, AccessKind::Write),
+    ] {
+        let effects: Vec<_> = semantics(word)
+            .location_accesses
+            .into_iter()
+            .filter(|a| a.location == Location::Implicit(ImplicitState::LoadLinkedReservation))
+            .map(|a| (a.kind, a.occurrence))
+            .collect();
+        assert_eq!(effects, [(kind, AccessOccurrence::Always)], "{word:08x}");
     }
     assert!(store.location_accesses.iter().any(|access| {
         matches!(access.location, Location::Memory(_))

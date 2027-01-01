@@ -610,6 +610,15 @@ fn instruction_accesses(
             // §§5.4 and 6.3. A read-only register has no software
             // destination. Count and Random ticking are outside this model.
             use Cp0Register::*;
+            // §§6.3.1, 6.3.6, 6.3.9. Software replaces PTEBase or
+            // IP1:0 only. Preserve the rest of each whole CP0 location.
+            if matches!(destination, Context | ExtendedContext | Cause) {
+                read(
+                    accesses,
+                    Location::Cp0(destination),
+                    AccessOccurrence::Always,
+                );
+            }
             if !matches!(
                 destination,
                 Random | BadVirtualAddress | ProcessorRevision | CacheError
@@ -626,6 +635,10 @@ fn instruction_accesses(
                 _ => None,
             };
             if let Some(register) = implicit {
+                if register == Cause {
+                    // Writing Compare clears only the IP7 timer request.
+                    read(accesses, Location::Cp0(Cause), AccessOccurrence::Always);
+                }
                 write(accesses, Location::Cp0(register), AccessOccurrence::Always);
             }
         }
@@ -775,8 +788,11 @@ fn instruction_accesses(
             let width = floating_width(format);
             read_fpr(accesses, status_fr, source, width);
             write_fpr(accesses, status_fr, destination);
-            if matches!(operation, crate::FloatingUnaryOperation::SquareRoot) {
-                floating_arithmetic_state(accesses, true);
+            use crate::FloatingUnaryOperation::*;
+            match operation {
+                Move => {}
+                AbsoluteValue | Negate => floating_arithmetic_state(accesses, false),
+                SquareRoot => floating_arithmetic_state(accesses, true),
             }
         }
         FloatingRoundToInteger {
@@ -791,13 +807,20 @@ fn instruction_accesses(
         }
         FloatingConvert {
             source_format,
+            destination_format,
             destination,
             source,
-            ..
         } => {
             read_fpr(accesses, status_fr, source, numeric_width(source_format));
             write_fpr(accesses, status_fr, destination);
-            floating_arithmetic_state(accesses, true);
+            // CVT.D.S and CVT.D.W are exact (NEC p. 573).
+            let exact = destination_format == NumericFormat::Floating(FloatingFormat::Double)
+                && matches!(
+                    source_format,
+                    NumericFormat::Floating(FloatingFormat::Single)
+                        | NumericFormat::Fixed(FixedFormat::Word)
+                );
+            floating_arithmetic_state(accesses, !exact);
         }
         FloatingCompare {
             format,
@@ -812,11 +835,7 @@ fn instruction_accesses(
                 Location::FpuState(FpuState::Condition),
                 AccessOccurrence::Always,
             );
-            write(
-                accesses,
-                Location::FpuState(FpuState::ExceptionState),
-                AccessOccurrence::Conditional,
-            );
+            floating_exceptions(accesses, AccessOccurrence::Conditional);
         }
     }
 }
@@ -1079,8 +1098,9 @@ fn cp0_operation(operation: Cp0Operation, accesses: &mut Vec<LocationAccess<Loca
 }
 
 fn exception_state(accesses: &mut Vec<LocationAccess<Location>>, occurrence: AccessOccurrence) {
-    read(accesses, Location::Cp0(Cp0Register::Status), occurrence);
     for register in [Cp0Register::Status, Cp0Register::Cause] {
+        // Exception entry preserves unrelated status and pending IP bits.
+        read(accesses, Location::Cp0(register), occurrence);
         write(accesses, Location::Cp0(register), occurrence);
     }
     // A nested exception preserves EPC while Status.EXL is set.
@@ -1099,11 +1119,15 @@ fn floating_arithmetic_state(accesses: &mut Vec<LocationAccess<Location>>, reads
             AccessOccurrence::Always,
         );
     }
-    write(
-        accesses,
-        Location::FpuState(FpuState::ExceptionState),
-        AccessOccurrence::Conditional,
-    );
+    // FCR31 Cause is replaced even on exact arithmetic (NEC pp. 213-214).
+    floating_exceptions(accesses, AccessOccurrence::Always);
+}
+
+fn floating_exceptions(accesses: &mut Vec<LocationAccess<Location>>, when: AccessOccurrence) {
+    // This location includes cumulative flags and enables.
+    let state = Location::FpuState(FpuState::ExceptionState);
+    read(accesses, state, when);
+    write(accesses, state, when);
 }
 
 fn coprocessor_condition(coprocessor: Coprocessor) -> Location {

@@ -83,7 +83,11 @@ fn cp0_transfers_match_register_width_and_implicit_writes() {
                         (false, _) => vec![(Read, register)],
                         (true, 1 | 8 | 15 | 27) => vec![],
                         (true, 6) => vec![(Write, Wired), (Write, Random)],
-                        (true, 11) => vec![(Write, Compare), (Write, Cause)],
+                        // NEC §§6.3.1, 6.3.4, 6.3.6 and 6.3.9. Compare
+                        // clears IP7, Cause software writes replace IP1:0,
+                        // and (X)Context retains the hardware TLB fields.
+                        (true, 11) => vec![(Write, Compare), (Read, Cause), (Write, Cause)],
+                        (true, 4 | 13 | 20) => vec![(Read, register), (Write, register)],
                         (true, _) => vec![(Write, register)],
                     };
                     let mut actual = vec![];

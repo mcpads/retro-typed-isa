@@ -228,7 +228,7 @@ fn fpu_move_does_not_claim_arithmetic_exception_state() {
 }
 
 #[test]
-fn fpu_add_reads_rounding_and_may_update_exception_state() {
+fn fpu_add_replaces_cause_but_keeps_sticky_flags_and_enables() {
     let instruction = Instruction::FloatingBinary {
         operation: FloatingBinaryOperation::Add,
         format: FloatingFormat::Double,
@@ -241,11 +241,13 @@ fn fpu_add_reads_rounding_and_may_update_exception_state() {
         access.location == Location::FpuState(FpuState::RoundingMode)
             && access.kind == AccessKind::Read
     }));
-    assert!(semantics.location_accesses.iter().any(|access| {
-        access.location == Location::FpuState(FpuState::ExceptionState)
-            && access.kind == AccessKind::Write
-            && access.occurrence == AccessOccurrence::Conditional
-    }));
+    for kind in [AccessKind::Read, AccessKind::Write] {
+        assert!(semantics.location_accesses.iter().any(|access| {
+            access.location == Location::FpuState(FpuState::ExceptionState)
+                && access.kind == kind
+                && access.occurrence == AccessOccurrence::Always
+        }));
+    }
 }
 
 #[test]

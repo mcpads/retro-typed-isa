@@ -99,7 +99,25 @@ the exception is certain. See [NEC §§5.4.7, 6.3.7 and ERET](https://datasheets
 and [EE Core User's Manual p. 76](https://raw.githubusercontent.com/DarrenRainey/PS2-Programming-Docs/master/EE_Core_Users_Manual.pdf).
 On VR4300, LL and LLD write CP0 LLAddr and set LLbit. SC and SCD test
 LLbit. ERET clears it. Cache invalidations are outside the instruction
-effects. The PSP profile has a separate reservation model.
+effects. PSP has its own [COP0 contract](#allegrex).
+
+Cause is tracked as one register. An exception update or a Compare
+acknowledgement preserves other interrupt fields, so both read and
+write Cause. The same rule applies to software updates of the PTE base
+in Context and VR4300 XContext. On VR4300 a software Cause transfer can
+only change the two software interrupt bits.
+[EE DI and EI](https://raw.githubusercontent.com/DarrenRainey/PS2-Programming-Docs/master/EE_Core_Instruction_Set_Manual.pdf#page=314)
+inspect Status even if permission to change EIE is absent.
+Their Status write is conditional.
+
+**FPU state.** VR4300 arithmetic updates Cause even for exact results
+and preserves sticky flags and enables. MOV does neither.
+[Conversions to double](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf#page=573)
+from single precision or a 32-bit integer need no rounding-mode input.
+The [EE FPU](https://raw.githubusercontent.com/DarrenRainey/PS2-Programming-Docs/master/EE_Core_Users_Manual.pdf#page=158)
+groups current and sticky arithmetic flags in one location, which
+requires an input as well as an output when arithmetic replaces the
+current flags.
 
 For integer trap instructions, identical registers, comparisons with
 unsigned zero and immediate comparisons of the zero register can fix
@@ -289,12 +307,22 @@ also reject the other low bit for all 1,024 register pairs.
 **PSP COP0 status transfers.** The codecs preserve all five selector
 bits of `MFC0` and `MTC0`. [YAPSPD §4.3.1](https://uofw.github.io/upspd/docs/hardware/psp_doc.pdf#page=38)
 lists BadVAddr, PRId, SCCode and CPUId as read-only. Static analysis
-reports no write to those registers. For absent TLB registers and
+reports no software write by MTC0. [SYSCALL](https://github.com/Decompollaborate/rabbitizer/files/11356332/ALLEGREX-Instruction_Manual-English.pdf#page=92)
+records its code in [SCCode](https://uofw.github.io/upspd/docs/hardware/psp_doc.pdf#page=117). BREAK does not. For absent TLB registers and
 selectors of unspecified access, `Allegrex::semantics` returns
 `SemanticError::UnspecifiedSystemControl`. This is a limit on storage
 facts, with no inference about an exception. The assembler's direct
 control-flow check does not establish register availability.
 See the [direction tests](../../crates/allegrex/tests/system_control.rs).
+
+On [ERET](https://github.com/Decompollaborate/rabbitizer/files/11356332/ALLEGREX-Instruction_Manual-English.pdf#page=42),
+Status selects EPC or ErrorEPC. Only the selected address is consumed.
+The return clears LLbit. [SC](https://github.com/Decompollaborate/rabbitizer/files/11356332/ALLEGREX-Instruction_Manual-English.pdf#page=132)
+samples LLbit and the source register before replacing the register
+with the result. Its memory write depends on success. The
+[FPU exception descriptions](https://github.com/Decompollaborate/rabbitizer/files/14950191/FPU-Instruction_Manual-English.pdf#page=58)
+also admit exceptions on ABS.S and NEG.S. The profile reports
+conditional accesses to the grouped exception state.
 
 **Locations and flow.** Locations cover GPRs, HI, LO, admitted special and control
 registers, FPRs and FCRs, VFPU scalar/vector/matrix and control locations, prefix

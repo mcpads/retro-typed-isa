@@ -48,6 +48,10 @@ fn erl_selects_one_return_pc_and_exl_can_preserve_epc() {
             modes(word, L::Cp0(C::ExceptionProgramCounter)),
             [(K::Write, O::Conditional)]
         );
-        assert_eq!(modes(word, L::Cp0(C::Cause)), [(K::Write, O::Always)]);
+        // Pending interrupts survive the update of ExcCode.
+        assert_eq!(
+            modes(word, L::Cp0(C::Cause)),
+            [(K::Read, O::Always), (K::Write, O::Always)]
+        );
     }
 }

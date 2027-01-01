@@ -24,6 +24,10 @@ fn a_nested_exception_does_not_replace_epc() {
             modes(word, C::ExceptionProgramCounter),
             [(K::Write, O::Conditional)]
         );
-        assert_eq!(modes(word, C::Cause), [(K::Write, O::Always)]);
+        // Pending interrupts survive the update of ExcCode.
+        assert_eq!(
+            modes(word, C::Cause),
+            [(K::Read, O::Always), (K::Write, O::Always)]
+        );
     }
 }
