@@ -593,54 +593,8 @@ fn instruction_accesses(
         TrapImmediate { source, .. } => {
             read_gpr(accesses, source);
         }
-        MoveFromCp0 {
-            destination,
-            source,
-            ..
-        } => {
-            read(accesses, Location::Cp0(source), AccessOccurrence::Always);
-            write_gpr(accesses, destination);
-        }
-        MoveToCp0 {
-            source,
-            destination,
-            ..
-        } => {
-            read_gpr(accesses, source);
-            // §§5.4 and 6.3. A read-only register has no software
-            // destination. Count and Random ticking are outside this model.
-            use Cp0Register::*;
-            // §§6.3.1, 6.3.6, 6.3.9. Software replaces PTEBase or
-            // IP1:0 only. Preserve the rest of each whole CP0 location.
-            if matches!(destination, Context | ExtendedContext | Cause) {
-                read(
-                    accesses,
-                    Location::Cp0(destination),
-                    AccessOccurrence::Always,
-                );
-            }
-            if !matches!(
-                destination,
-                Random | BadVirtualAddress | ProcessorRevision | CacheError
-            ) {
-                write(
-                    accesses,
-                    Location::Cp0(destination),
-                    AccessOccurrence::Always,
-                );
-            }
-            let implicit = match destination {
-                Wired => Some(Random),  // reset to the upper bound
-                Compare => Some(Cause), // acknowledge the timer interrupt
-                _ => None,
-            };
-            if let Some(register) = implicit {
-                if register == Cause {
-                    // Writing Compare clears only the IP7 timer request.
-                    read(accesses, Location::Cp0(Cause), AccessOccurrence::Always);
-                }
-                write(accesses, Location::Cp0(register), AccessOccurrence::Always);
-            }
+        MoveFromCp0 { .. } | MoveToCp0 { .. } => {
+            with_cp0_transfer(instruction, |events| accesses.extend_from_slice(events));
         }
         MoveFromFpu {
             doubleword,
@@ -1004,6 +958,63 @@ fn coprocessor_memory(
         },
         AccessOccurrence::Always,
     );
+}
+
+// U10504E §§5.4 and 6.3. A transfer has at most four independent
+// accesses. The GPR is omitted if it is r0. The remaining CP0 pairs
+// (register, direction) are distinct and therefore need no alias scan.
+fn with_cp0_transfer<R>(
+    op: &Instruction,
+    visit: impl FnOnce(&[LocationAccess<Location>]) -> R,
+) -> R {
+    use AccessKind::{Read, Write};
+    use Cp0Register::*;
+    let event = |location, kind| LocationAccess {
+        location,
+        kind,
+        occurrence: AccessOccurrence::Always,
+    };
+    let (source, dest) = match *op {
+        Instruction::MoveFromCp0 {
+            source,
+            destination,
+            ..
+        } => {
+            let items = [
+                event(Location::Cp0(source), Read),
+                event(Location::GeneralRegister(destination), Write),
+            ];
+            return visit(&items[..1 + usize::from(destination != GeneralRegister::ZERO)]);
+        }
+        Instruction::MoveToCp0 {
+            source,
+            destination,
+            ..
+        } => (source, destination),
+        _ => unreachable!("expected a CP0 register transfer"),
+    };
+    let gpr = event(Location::GeneralRegister(source), Read);
+    let first = usize::from(source == GeneralRegister::ZERO);
+    let selected = event(Location::Cp0(dest), Write);
+    match dest {
+        // Software writes to read-only registers have no CP0 destination.
+        Random | BadVirtualAddress | ProcessorRevision | CacheError => visit(&[gpr][first..]),
+        // Software changes PTEBase or IP1:0. Other fields survive.
+        Context | ExtendedContext | Cause => {
+            visit(&[gpr, event(Location::Cp0(dest), Read), selected][first..])
+        }
+        Wired => visit(&[gpr, selected, event(Location::Cp0(Random), Write)][first..]),
+        // Acknowledge only the timer request in Cause.IP7.
+        Compare => visit(
+            &[
+                gpr,
+                selected,
+                event(Location::Cp0(Cause), Read),
+                event(Location::Cp0(Cause), Write),
+            ][first..],
+        ),
+        _ => visit(&[gpr, selected][first..]),
+    }
 }
 
 fn cp0_operation(operation: Cp0Operation, accesses: &mut Vec<LocationAccess<Location>>) {

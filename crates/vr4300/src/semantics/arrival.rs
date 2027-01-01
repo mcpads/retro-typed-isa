@@ -10,11 +10,6 @@ fn coprocessor_slot() {
     assert_eq!(cp.is_some(), matches!(field, 0..=6 | 8..=20 | 26..=30));
     let Some(cp) = cp else { return };
     let r = GeneralRegister::new(kani::any::<u8>() & 31).unwrap();
-    let fr = if kani::any() {
-        StatusFr::One
-    } else {
-        StatusFr::Zero
-    };
     let doubleword = kani::any();
     let to = Instruction::MoveToCp0 {
         source: r,
@@ -32,20 +27,60 @@ fn coprocessor_slot() {
     if !permitted {
         return;
     }
-    let mut writes = Vec::with_capacity(3);
-    instruction_accesses(&to, fr, &mut writes, &mut Vec::new());
-    assert_eq!(writes_status(&writes), field == 12);
-    let changed = |register| {
-        writes
-            .iter()
-            .any(|a| a.kind == AccessKind::Write && a.location == Location::Cp0(register))
+    let selected = 1u32 << field;
+    let input = match field {
+        4 | 13 | 20 => selected, // Context, Cause and XContext preserve fields
+        11 => 1 << 13,           // timer acknowledgement preserves other pending inputs
+        _ => 0,
     };
-    assert_eq!(changed(cp), !matches!(field, 1 | 8 | 15 | 27));
-    assert_eq!(changed(Cp0Register::Random), field == 6);
-    assert_eq!(changed(Cp0Register::Cause), field == 11 || field == 13);
-    let mut reads = Vec::with_capacity(2);
-    instruction_accesses(&from, fr, &mut reads, &mut Vec::new());
-    assert!(!writes_status(&reads));
+    let output = match field {
+        1 | 8 | 15 | 27 => 0,
+        6 => selected | (1 << 1),   // Wired also resets Random
+        11 => selected | (1 << 13), // Compare also acknowledges IP7
+        _ => selected,
+    };
+    // The same borrowed slice is appended by both FR profiles.
+    with_cp0_transfer(&to, |events| {
+        assert_eq!(writes_status(events), field == 12);
+        assert_eq!(cp0_masks(events, r, AccessKind::Read), (input, output));
+    });
+    with_cp0_transfer(&from, |events| {
+        assert!(!writes_status(events));
+        assert_eq!(cp0_masks(events, r, AccessKind::Write), (selected, 0));
+    });
+}
+
+fn cp0_masks(
+    events: &[LocationAccess<Location>],
+    r: GeneralRegister,
+    direction: AccessKind,
+) -> (u32, u32) {
+    let mut input = 0;
+    let mut output = 0;
+    let mut gpr = false;
+    for a in events {
+        assert_eq!(a.occurrence, AccessOccurrence::Always);
+        match a.location {
+            Location::Cp0(cp) => {
+                let mask = match a.kind {
+                    AccessKind::Read => &mut input,
+                    AccessKind::Write => &mut output,
+                };
+                let bit = 1u32 << cp.index();
+                assert_eq!(*mask & bit, 0);
+                *mask |= bit;
+            }
+            Location::GeneralRegister(actual) => {
+                assert!(!gpr);
+                assert_eq!(actual, r);
+                assert_eq!(a.kind, direction);
+                gpr = true;
+            }
+            _ => panic!("unexpected CP0 transfer operand"),
+        }
+    }
+    assert_eq!(gpr, r != GeneralRegister::ZERO);
+    (input, output)
 }
 
 // NEC U10504E pp. 369, 434. Predicates govern execution, but cannot

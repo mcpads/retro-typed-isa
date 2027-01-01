@@ -91,12 +91,20 @@ fn cp0_transfers_match_register_width_and_implicit_writes() {
                         (true, _) => vec![(Write, register)],
                     };
                     let mut actual = vec![];
+                    let mut gprs = 0;
                     for access in facts.location_accesses {
-                        if let Location::Cp0(control) = access.location {
-                            assert_eq!(access.occurrence, Always);
-                            actual.push((access.kind, control));
+                        assert_eq!(access.occurrence, Always);
+                        match access.location {
+                            Location::Cp0(control) => actual.push((access.kind, control)),
+                            Location::GeneralRegister(r) => {
+                                assert_eq!(r, general);
+                                assert_eq!(access.kind, if write { Read } else { Write });
+                                gprs += 1;
+                            }
+                            other => panic!("{word:08x} unexpected access to {other:?}"),
                         }
                     }
+                    assert_eq!(gprs, usize::from(rt != 0), "{fr:?} {word:08x}");
                     wrong_effects[rd as usize] += usize::from(
                         actual.len() != expected.len()
                             || expected.iter().any(|item| !actual.contains(item)),

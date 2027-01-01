@@ -102,10 +102,14 @@ the slot and the slot must supply the required successor. The
   model](lean/Proofs/Arrival.lean) distinguishes a reserved selector,
   an undefined doubleword transfer, a valid write that loses FR and a
   preserved profile. In particular DMTC0 Status is undefined and MTC0
-  Status loses the profile. The [VR4300 harness](../crates/vr4300/src/semantics/arrival.rs)
-  checks CP0 register classification, reads and writes across all five-bit
-  register fields, both transfer widths and both FR profiles. A second
-  harness crosses equality and inequality with the likely bit, every
+  Status loses the profile. The [VR4300 transfer harness](../crates/vr4300/src/semantics/arrival.rs)
+  checks both five-bit fields, both widths and each direction. It checks
+  the complete CP0 read and write masks, GPR use and loss of FR on the
+  slice passed to the public implementation. The slice builder has no
+  FR parameter. The [public transfer tests](../crates/vr4300/tests/cp0_transfers.rs)
+  check the assembled access list in both FR profiles, including
+  read-only destinations and the timer acknowledgement in Cause.
+  A second harness crosses equality and inequality with the likely bit, every
   operand pair and every displacement. It checks annulment, placement
   under J and JAL, and the distinct SYNC and ERET slot rules. See the
   [VR4300 manual](https://datasheets.chipdb.org/NEC/Vr-Series/Vr43xx/U10504EJ7V0UMJ1.pdf),
