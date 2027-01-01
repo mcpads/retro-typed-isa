@@ -3,9 +3,14 @@
 #[cfg(kani)]
 mod proofs;
 
-use crate::{ReadyError, RegisterProfile, invalid_register, paths, writes};
+mod bits;
+pub(crate) mod snapshot;
+pub use bits::KnownBits;
+pub use snapshot::RegisterValues;
+
+use crate::{ReadyError, RegisterProfile, invalid_register, paths};
 use std::{hash::Hash, ops::RangeInclusive};
-use typed_isa_core::{LocatedPoint, PathAction, PathError, PathPolicy, PathStep, StorageRelation};
+use typed_isa_core::{LocatedPoint, PathAction, PathError, PathPolicy, PathStep};
 
 /// A register fact common to every incoming path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,74 +155,6 @@ impl ByteSpan {
     }
 }
 
-/// Snapshot of the requested registers at one step.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RegisterValues<L>(pub(crate) Vec<(L, RegisterValue<L>)>);
-
-impl<L: Clone + Eq> RegisterValues<L> {
-    /// Untracked locations return [RegisterValue::Unknown].
-    pub fn get(&self, location: &L) -> RegisterValue<L> {
-        self.0
-            .iter()
-            .find(|(l, _)| l == location)
-            .map_or(RegisterValue::Unknown, |(_, value)| value.clone())
-    }
-
-    fn join(&self, other: &Self) -> Self {
-        let mut result = self.clone();
-        for ((_, value), (_, incoming)) in result.0.iter_mut().zip(&other.0) {
-            if value != incoming {
-                *value = RegisterValue::Unknown;
-            }
-        }
-        result
-    }
-
-    // The callback sees the slot result. At the resume point only
-    // architectural constants survive an opaque call.
-    fn finish_step<S: RegisterProfile<Location = L>>(&mut self, action: PathAction) {
-        if action == PathAction::ResumeCall {
-            for (location, value) in &mut self.0 {
-                *value = S::initial(location).into();
-            }
-        }
-    }
-
-    pub(crate) fn after<S: RegisterProfile<Location = L>>(&self, step: &PathStep<'_, S>) -> Self {
-        self.transfer::<S>(step.instruction, step.point, step.semantics)
-    }
-
-    pub(crate) fn transfer<S: RegisterProfile<Location = L>>(
-        &self,
-        instruction: &S::Instruction,
-        point: &S::AnalysisPoint,
-        semantics: &typed_isa_core::ProfileSemantics<S>,
-    ) -> Self {
-        let mut result = self.clone();
-        let delayed = S::delayed(instruction);
-        for (location, value) in &mut result.0 {
-            let effects = writes::<S>(semantics, location);
-            if delayed
-                .as_ref()
-                .is_some_and(|l| S::storage_relation(l, location) != StorageRelation::Disjoint)
-            {
-                *value = RegisterValue::Unknown;
-            } else if let Some(overlap) = effects.overlap {
-                *value = overlap
-                    .constant::<S>(instruction, point, location, semantics, |l| {
-                        self.get(l).constant()
-                    })
-                    .into();
-            } else if effects.possible {
-                *value = RegisterValue::Unknown;
-            } else if effects.exact {
-                *value = S::value(instruction, point, location, |l| self.get(l));
-            }
-        }
-        result
-    }
-}
-
 /// Invalid tracked register list or a failure at a particular instruction.
 #[derive(Debug, thiserror::Error)]
 pub enum ValuePathError<F, L, E> {
@@ -237,7 +174,7 @@ pub(crate) fn entry_values<S: RegisterProfile>(
     locations: &[S::Location],
     inputs: &[(S::Location, u32)],
 ) -> Result<RegisterValues<S::Location>, usize> {
-    let mut entry_values = RegisterValues(
+    let mut entry_values = RegisterValues::new(
         locations
             .iter()
             .map(|l| {
@@ -254,7 +191,7 @@ pub(crate) fn entry_values<S: RegisterProfile>(
             .collect(),
     );
     for (i, (arg, n)) in inputs.iter().enumerate() {
-        let Some((_, value)) = entry_values.0.iter_mut().find(|(l, _)| l == arg) else {
+        let Some((_, value)) = entry_values.entries.iter_mut().find(|(l, _)| l == arg) else {
             return Err(i);
         };
         if value.constant().is_some() || !S::accepts_input(entry, arg, *n) {

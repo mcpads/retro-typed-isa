@@ -27,7 +27,7 @@ fn indexed_byte() {
 
 #[cfg(any(feature = "allegrex-core", feature = "sh2-core", feature = "sh4-core"))]
 fn project<S: Machine>(base: S::Location, value: u32, memory: S::Location) -> ByteSpan {
-    let registers = RegisterValues(vec![(base, RegisterValue::Constant(value))]);
+    let registers = RegisterValues::new(vec![(base, RegisterValue::Constant(value))]);
     S::store_bytes(&memory, S::span(&memory, &registers)).unwrap()
 }
 
@@ -95,7 +95,7 @@ fn frame_word<S: Machine>(base: S::Location, memory: impl FnOnce(u16) -> S::Loca
         base: S::SP,
         offset,
     };
-    let values = RegisterValues(vec![(S::SP, relative(sp)), (base, relative(fp))]);
+    let values = RegisterValues::new(vec![(S::SP, relative(sp)), (base, relative(fp))]);
     let contract = Contract {
         stack_arguments: args,
         saves: &[(out, base)],

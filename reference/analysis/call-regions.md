@@ -70,6 +70,10 @@ about independent entries, termination, device state or execution frequency.
   `stack_word(0)` starts at SP after the slot. `None` means the query
   is outside the declared area or unaligned. An in-bounds argument
   without an intact data word has unknown value and no origin.
+  For [common bits](registers.md#bits-shared-by-every-alternative) use
+  `inputs.registers().known_bits(&reg).masked(mask)` or
+  `word.bits.masked(mask)`. Stack copies keep their own facts. The
+  numeric value may be a widened range even when a mask is exact.
 
 See the [two-call example](../../crates/program-analysis/examples/checked_region_inputs.rs)
 and [closed graph tests](../../crates/program-analysis/tests/verified_callees.rs).

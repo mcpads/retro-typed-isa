@@ -7,6 +7,7 @@ use super::{
     arguments::{Arguments, StackWord},
     memory::Memory,
 };
+use crate::KnownBits;
 use std::collections::{BTreeMap, BTreeSet};
 use typed_isa_core::{AccessKind, AccessOccurrence, LocatedPoint, PathStep};
 
@@ -49,6 +50,7 @@ impl Slot {
 #[derive(Clone, PartialEq, Eq)]
 struct Saved<L> {
     value: RegisterValue<L>,
+    bits: KnownBits,
     tag: Option<Origin<L>>,
     // Never use a status save as a full GPR or vice versa.
     status: bool,
@@ -69,12 +71,6 @@ pub(super) struct Frame<L> {
     words: BTreeMap<i32, Saved<L>>,
 }
 
-impl<L: Eq + Copy> RegisterValues<L> {
-    pub(super) fn set(&mut self, l: L, value: RegisterValue<L>) {
-        self.0.iter_mut().find(|(r, _)| *r == l).unwrap().1 = value;
-    }
-}
-
 impl<L: Copy + Eq> Frame<L> {
     pub(super) fn new<S: Machine<Location = L>>(
         domain: &[L],
@@ -89,7 +85,7 @@ impl<L: Copy + Eq> Frame<L> {
             live_reads: BTreeSet::new(),
             #[cfg(feature = "field-routines")]
             pending_update: None,
-            values: RegisterValues(
+            values: RegisterValues::new(
                 domain
                     .iter()
                     .map(|&l| (l, contract.entry::<S>(l)))
@@ -119,6 +115,7 @@ impl<L: Copy + Eq> Frame<L> {
                     at.abs_diff(self.sp),
                     StackWord {
                         value,
+                        bits: saved.bits,
                         origin: Origin::of(value, saved.tag),
                     },
                 )
@@ -140,9 +137,9 @@ impl<L: Copy + Eq> Frame<L> {
         if result.predicate != other.predicate {
             result.predicate = None;
         }
-        for ((_, value), (_, incoming)) in result.values.0.iter_mut().zip(&other.values.0) {
-            *value = bounds.join(*value, *incoming);
-        }
+        result
+            .values
+            .join_with(&other.values, |a, b| bounds.join(a, b));
         result.words.retain(|offset, saved| {
             let Some(incoming) = other.words.get(offset) else {
                 return false;
@@ -150,11 +147,14 @@ impl<L: Copy + Eq> Frame<L> {
             if saved.status != incoming.status {
                 return false;
             }
+            saved.bits = saved.bits.join(incoming.bits);
             saved.value = bounds.join(saved.value, incoming.value);
             if saved.tag != incoming.tag {
                 saved.tag = None;
             }
-            saved.value != RegisterValue::Unknown || saved.tag.is_some()
+            saved.value != RegisterValue::Unknown
+                || saved.tag.is_some()
+                || saved.bits != KnownBits::UNKNOWN
         });
         for (cursor, other) in result.cursors.iter_mut().zip(&other.cursors) {
             cursor.join(other);
@@ -223,10 +223,19 @@ impl<L: Copy + Eq> Frame<L> {
     fn save(&mut self, at: i32, reg: L, status: bool) {
         let value = self.values.get(&reg);
         let tag = self.memory.tag(reg);
-        if value == RegisterValue::Unknown && tag.is_none() {
+        let bits = self.values.known_bits(&reg);
+        if value == RegisterValue::Unknown && tag.is_none() && bits == KnownBits::UNKNOWN {
             self.words.remove(&at);
         } else {
-            self.words.insert(at, Saved { value, status, tag });
+            self.words.insert(
+                at,
+                Saved {
+                    value,
+                    status,
+                    tag,
+                    bits,
+                },
+            );
         }
     }
 
@@ -237,6 +246,7 @@ impl<L: Copy + Eq> Frame<L> {
         for &(offset, reg) in contract.saves {
             let expected = Saved {
                 value: super::identity(reg),
+                bits: KnownBits::UNKNOWN,
                 status: false,
                 tag: None,
             };
@@ -374,7 +384,11 @@ impl<L: Copy + Eq> Frame<L> {
                     .words
                     .get(&at)
                     .filter(|saved| saved.status == S::status(word));
-                after.set(word, saved.map_or(RegisterValue::Unknown, |s| s.value));
+                if let Some(s) = saved {
+                    after.restore(word, s.value, s.bits);
+                } else {
+                    after.set(word, RegisterValue::Unknown);
+                }
                 memory.restore(word, saved.and_then(|s| s.tag));
             }
         }

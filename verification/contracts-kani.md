@@ -1,7 +1,7 @@
 # Symbolic checks of register and write contracts
 
 Run `verification/check.sh kani contracts` after [setup](README.md#run-the-checks).
-The command runs 50 harnesses in `program-analysis` with default profiles,
+The command runs 53 harnesses in `program-analysis` with default profiles,
 then three in `expected-write`. These checks exercise Rust implementation
 functions. The [Lean comparisons](contracts.md) cover separate end-to-end
 examples. Each bound below is part of the corresponding claim.
@@ -10,6 +10,15 @@ The optional [VR4300 and R5900 call checks](wide-calls.md#symbolic-rust-checks)
 run with `verification/check.sh kani profiles`.
 
 ## Register facts
+
+- [Masked results](../crates/program-analysis/src/values/proofs.rs)
+  compare three arbitrary u32 values after masking and check an
+  arbitrary nonempty inclusive interval against the next change in
+  the least significant selected bit. The same file checks which
+  extra bits the return iterator forwards from two arrivals. Vary
+  the source preservation, old destination and result displacement.
+  The iterator check excludes allocation. The numeric transfer and
+  full calls have separate checks below and in the Lean comparisons.
 
 - [Register projections](../crates/program-analysis/src/proofs/registers.rs)
   use arbitrary old AX and a new AL or AH byte, the AL/AH exchange,

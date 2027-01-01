@@ -1,7 +1,7 @@
 # Checking register, call and write contracts
 
 Run `verification/check.sh contracts` from the repository root. It checks
-[the proofs](lean/Proofs.lean), then pipes [49,726 cases](lean/ContractCases.lean)
+[the proofs](lean/Proofs.lean), then pipes [50,048 cases](lean/ContractCases.lean)
 to the [Rust comparison](compare/contracts/main.rs). Rust independently
 enumerates the inputs in order. The [receiver](compare/rows.rs) checks
 the tag, arguments, result and end of input. Each row counts once even
@@ -27,6 +27,7 @@ when several profiles or input permutations are checked. See the
 | [SuperH frame words](lean/Proofs/FrameWords.lean) | [FrameWords](lean/ContractInputs/FrameWords.lean) | [SH-2 and SH-4](compare/contracts/frame_words.rs) | 672 |
 | [Outgoing stack arguments](lean/Proofs/CallArguments.lean) | [CallArguments](lean/ContractInputs/CallArguments.lean) | [Post-slot inputs](compare/contracts/call_arguments.rs) | 144 |
 | [Normal returns and bypasses](lean/Proofs/CallRegions.lean) | [CallRegions](lean/ContractInputs/CallRegions.lean) | [Checked callers](compare/contracts/call_regions.rs) | 360 |
+| [Masked agreement](lean/Proofs/KnownBits.lean) | [KnownBits](lean/ContractInputs/KnownBits.lean) | [Registers and stack words](compare/contracts/known_bits.rs) | 322 |
 | [MC68000 immediate moves](lean/Proofs/ImmediateMoves.lean) | [ImmediateMoves](lean/ContractInputs/ImmediateMoves.lean) | [Preservation and frame depth](compare/contracts/immediate_moves.rs) | 152 |
 | [MC68000 leaf storage](lean/Proofs/LeafAccess.lean) | [LeafAccess](lean/ContractInputs/LeafAccess.lean) | [Byte aliases](compare/contracts/leaf_access.rs) | 252 |
 | [MC68000 dispatch](dispatch-calls.md#mc68000) | [M68kDispatch](lean/ContractInputs/M68kDispatch.lean) | [Selections and storage](compare/contracts/m68k_dispatch.rs) | 201 |
@@ -42,6 +43,14 @@ proves that joining two facts and adding a signed displacement still
 admits every represented word. The facts include an unknown, an exact
 word, an entry register plus an offset and an inclusive unsigned interval.
 They use the same entry register identities on both paths.
+
+[KnownBits](lean/Proofs/KnownBits.lean) checks a masked result by
+applying the mask to every alternative. It proves the agreement
+criterion for any nonempty list and the unconstrained 32-bit case.
+The comparison covers 280 SH-2 projections through a branch, a call,
+a copy and a stack argument, plus 42 projections of small intervals
+including the signed boundary. Lean enumerates every integer in those
+intervals independently of the Rust common-prefix calculation.
 
 [Snapshots](lean/Proofs/Snapshots.lean) proves that the same arrival
 cannot add a constant, an origin or a possible word at a join, given a

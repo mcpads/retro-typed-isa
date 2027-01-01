@@ -96,16 +96,20 @@ impl<L: Copy + Eq> Memory<L> {
         next.guard = self.guard.and_then(|g| g.after(step));
         if !self.tags.is_empty() {
             next.tags.clear();
-            for &(reg, _) in &values.0 {
+            for &(reg, _) in &values.entries {
                 let effects = writes::<S>(step.semantics, &reg);
                 if effects.possible || S::delayed(step.instruction) == Some(reg) {
                     continue;
                 }
                 let source = if effects.exact {
-                    match S::value(step.instruction, step.point, &reg, |r| identity(*r)) {
-                        RegisterValue::EntryOffset { base, offset: 0 } => base,
-                        _ => continue,
-                    }
+                    let Some(source) = crate::values::snapshot::copied_input::<S>(
+                        step.instruction,
+                        step.point,
+                        &reg,
+                    ) else {
+                        continue;
+                    };
+                    source
                 } else {
                     reg
                 };

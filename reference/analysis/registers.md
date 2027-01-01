@@ -70,6 +70,25 @@ a new bounded result through a mask. The separate `verify_value_paths`
 domain retains its own rule for unequal joins. See
 [checking all memory cases](memory.md#finite-addresses).
 
+### Bits shared by every alternative
+
+Use `analysis.known_bits_before(index, &reg)` or `known_bits_after`
+to project the existing finite alternatives. For a complete slice
+from another analysis use `KnownBits::from_values`. Empty, unavailable
+or over-budget sets supply no bit information. `RegisterValue::known_bits`
+returns only the common prefix of an inclusive interval. Interior
+values matter. The low bit varies in `0..=2` despite matching endpoints.
+
+On checked paths use `values.known_bits(&reg)`. This retains agreement
+before a numeric join loses precision. A definite copy can carry those
+bits. A conditional or partial write cannot simply inherit the old
+projection. Opaque calls still clear it. [Verified calls](call-regions.md)
+can pass preserved registers and exact copies into returned registers.
+
+For inputs 0x30 and 0x31, `bits.masked(0x30)` is `Some(0x30)`, while
+`bits.masked(1)` is `None`. A zero mask always returns zero. The query
+neither manufactures a full constant nor resolves a control target.
+
 ### SuperH
 
 SH-2 and all four SH-4 profiles extend the low byte or word of a known

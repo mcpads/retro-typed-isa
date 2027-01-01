@@ -101,6 +101,7 @@ import Proofs.StoreProfiles
 import Proofs.FrameWords
 import Proofs.CallArguments
 import Proofs.CallRegions
+import Proofs.KnownBits
 import Proofs.ImmediateMoves
 import Proofs.LeafAccess
 import Proofs.StringCertificates

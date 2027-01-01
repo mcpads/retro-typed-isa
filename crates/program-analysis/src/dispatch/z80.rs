@@ -83,7 +83,7 @@ fn admitted(i: I) -> bool {
 }
 
 fn inputs(bindings: &[(L, u8)]) -> Result<RegisterValues<L>, Z80RouteError> {
-    let mut values = RegisterValues(
+    let mut values = RegisterValues::new(
         [R::A, R::B, R::C, R::D, R::E, R::H, R::L]
             .into_iter()
             .map(Reg)
@@ -103,7 +103,8 @@ fn inputs(bindings: &[(L, u8)]) -> Result<RegisterValues<L>, Z80RouteError> {
             .collect(),
     );
     for (i, &(l, n)) in bindings.iter().enumerate() {
-        let Some((_, v @ RegisterValue::Unknown)) = values.0.iter_mut().find(|(loc, _)| *loc == l)
+        let Some((_, v @ RegisterValue::Unknown)) =
+            values.entries.iter_mut().find(|(loc, _)| *loc == l)
         else {
             return Err(Z80RouteError::Input(i));
         };

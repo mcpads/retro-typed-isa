@@ -1,6 +1,7 @@
 //! Pre-call stack data at the same boundary as register inputs.
 
 use super::{Inputs, Origin, RegisterValue};
+use crate::KnownBits;
 
 /// One four-byte data argument immediately after the calling slot.
 /// A known value need not have a single source, for example a range.
@@ -8,6 +9,8 @@ use super::{Inputs, Origin, RegisterValue};
 pub struct StackWord<L> {
     /// A register-sized value valid on every arrival.
     pub value: RegisterValue<L>,
+    /// Bits held in common even if the numeric interval widened.
+    pub bits: KnownBits,
     /// An exact identity relative to the caller's entry, when proved.
     pub origin: Option<Origin<L>>,
 }
@@ -51,6 +54,7 @@ impl<L: Copy> Inputs<L> {
             Ok(i) => words[i].1,
             Err(_) => StackWord {
                 value: RegisterValue::Unknown,
+                bits: KnownBits::UNKNOWN,
                 origin: None,
             },
         })

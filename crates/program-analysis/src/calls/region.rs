@@ -168,8 +168,7 @@ pub(super) fn check<S: Machine>(
             if entry == owner {
                 // Only the checked reads are known to be ready here.
                 // The last visit includes all previous arrivals.
-                let mut reads = values.clone();
-                reads.0.retain(|(l, _)| step.semantics.may_read::<S>(l));
+                let reads = values.operands::<S>(step);
                 operands
                     .borrow_mut()
                     .insert(step.point.code_location(), reads);

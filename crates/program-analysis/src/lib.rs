@@ -119,7 +119,7 @@ pub use paths::{PendingRead, ReadyError, ReadyPathError, verify_ready_paths};
 #[cfg(feature = "psx-r3000a-core")]
 pub use profiles::pending_load;
 pub use values::{
-    ByteSpan, RegisterValue, RegisterValues, ValuePathError, verify_value_paths,
+    ByteSpan, KnownBits, RegisterValue, RegisterValues, ValuePathError, verify_value_paths,
     verify_value_paths_with_inputs, verify_value_paths_with_policy,
 };
 
@@ -596,7 +596,7 @@ where
             }
         }
         let seed: Snapshot = initial
-            .0
+            .entries
             .into_iter()
             .map(|(_, value)| {
                 Arc::new(Tracked::new(Value {
@@ -800,6 +800,18 @@ where
     pub fn values_after(&self, index: usize, location: &S::Location) -> Option<&[u32]> {
         let j = self.locations.iter().position(|l| l == location)?;
         self.after.get(index)?.get(j)?.numbers()
+    }
+
+    /// Bits shared by every alternative in [Self::values_before].
+    /// Without a finite proof this returns [KnownBits::UNKNOWN].
+    pub fn known_bits_before(&self, index: usize, location: &S::Location) -> KnownBits {
+        KnownBits::from_values(self.values_before(index, location).unwrap_or_default())
+    }
+
+    /// As [Self::known_bits_before], for [Self::values_after].
+    /// This query adds no return edges to the graph.
+    pub fn known_bits_after(&self, index: usize, location: &S::Location) -> KnownBits {
+        KnownBits::from_values(self.values_after(index, location).unwrap_or_default())
     }
 
     /// Definition-to-use query. Includes conditional and overlapping reads.

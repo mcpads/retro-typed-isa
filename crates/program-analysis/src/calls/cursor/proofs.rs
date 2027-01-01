@@ -10,7 +10,7 @@ fn refine_endpoints() {
     kani::assume(min <= max && stride != 0);
     let mut cursor = Cursor::new(&(0u8, 1, stride));
     cursor.base = base;
-    let mut values = RegisterValues(vec![(0, Unknown), (1, UnsignedRange { min, max })]);
+    let mut values = RegisterValues::new(vec![(0, Unknown), (1, UnsignedRange { min, max })]);
     cursor.refine(&mut values);
     // The largest u32 product plus any u32 still fits in u64.
     let expected = base.and_then(|b| {
@@ -38,7 +38,7 @@ fn join_and_return() {
 
     let p: Option<u32> = kani::any();
     let i: Option<u32> = kani::any();
-    let outputs = RegisterValues(vec![(0, p.into()), (1, i.into())]);
+    let outputs = RegisterValues::new(vec![(0, p.into()), (1, i.into())]);
     let keep_p: bool = kani::any();
     let keep_i: bool = kani::any();
     left.resume(
@@ -75,7 +75,7 @@ fn psx_step() {
             slot_owner: Some(0),
             successors: &[2],
         };
-        cursor.advance(&step, &RegisterValues(vec![]));
+        cursor.advance(&step, &RegisterValues::new(vec![]));
         assert_eq!(cursor.base, expected);
     };
     let change = i64::from(immediate) * if pointer { 1 } else { -12 };

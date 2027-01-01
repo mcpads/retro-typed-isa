@@ -98,30 +98,40 @@ fn a_partial_store_in_the_call_slot_invalidates_exactly_its_word() {
                 (at, psx_r3000a::decode_word(w, at).unwrap())
             })
             .collect();
-        let proof = verify_psx_with_words(
-            &[
-                Function::new(0, &code, Contract::default()),
-                Function::new(
-                    0x40,
-                    &callee,
-                    Contract {
-                        stack_arguments: 8,
-                        ..Default::default()
-                    },
-                ),
-            ],
-            8,
-            &[],
-            &[],
-            |_| Permit::Reject,
-        )
-        .unwrap();
+        let check = |contract| {
+            verify_psx_with_words(
+                &[
+                    Function::new(0, &code, contract),
+                    Function::new(
+                        0x40,
+                        &callee,
+                        Contract {
+                            stack_arguments: 8,
+                            ..Default::default()
+                        },
+                    ),
+                ],
+                8,
+                &[],
+                &[],
+                |_| Permit::Reject,
+            )
+            .unwrap()
+        };
+        let proof = check(Contract::default());
         let word = proof.inputs(12).unwrap().stack_word(0).unwrap();
         assert_eq!(
             word.origin,
             (offset == 4).then_some(Origin::Register(Gpr(R::A1)))
         );
         assert_eq!(word.value == RegisterValue::Unknown, offset < 4);
+        let required = [(Gpr(R::A1), 48..=49)];
+        let bounded = check(Contract {
+            requires: &required,
+            ..Default::default()
+        });
+        let bits = bounded.inputs(12).unwrap().stack_word(0).unwrap().bits;
+        assert_eq!(bits.masked(0x30), (offset == 4).then_some(0x30));
     }
 }
 

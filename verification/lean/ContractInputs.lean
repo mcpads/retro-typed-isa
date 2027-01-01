@@ -13,6 +13,7 @@ import ContractInputs.StoreProfiles
 import ContractInputs.FrameWords
 import ContractInputs.CallArguments
 import ContractInputs.CallRegions
+import ContractInputs.KnownBits
 import ContractInputs.ImmediateMoves
 import ContractInputs.LeafAccess
 import ContractInputs.M68kDispatch

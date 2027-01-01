@@ -356,7 +356,7 @@ struct Tags(Vec<(L, Sh4Integer)>);
 
 impl Tags {
     fn seed(&mut self, values: &RegisterValues<L>) {
-        for &(loc, value) in &values.0 {
+        for &(loc, value) in &values.entries {
             if let (
                 L::General(G::Primary(r)),
                 RegisterValue::EntryOffset {

@@ -8,6 +8,42 @@ use sh2::{Instruction as H, Location::Register as Reg, Register as S, Sh2};
 use typed_isa_core::{PathAction::*, PathError};
 
 #[test]
+fn an_ordinary_resume_forgets_even_shared_bits() {
+    use program_analysis::KnownBits;
+    let r = Reg(S::R9);
+    let caller = [
+        (0, H::MovImm { rn: S::R9, imm: 48 }),
+        (2, H::Bt { disp: 0 }),
+        (4, H::MovImm { rn: S::R9, imm: 49 }),
+        (6, H::Bsr { disp: 11 }),
+        (8, H::Nop),
+        (10, H::Rts),
+        (12, H::Nop),
+    ];
+    let merged = std::cell::Cell::new(None);
+    verify_value_paths::<Sh2, _, _>(&caller, 0, &[r], (), |step, _, before, after| {
+        Ok::<_, ()>(match step.index {
+            4 => {
+                merged.set(Some((after.get(&r), after.known_bits(&r))));
+                ResumeCall
+            }
+            5 => {
+                assert_eq!(before.get(&r), Unknown);
+                assert_eq!(before.known_bits(&r), KnownBits::UNKNOWN);
+                Continue
+            }
+            6 => Exit,
+            _ => Continue,
+        })
+    })
+    .unwrap();
+    let (value, bits) = merged.get().unwrap();
+    assert_eq!(value, Unknown);
+    assert_eq!(bits.masked(0x30), Some(0x30));
+    assert_eq!(bits.masked(0x31), None);
+}
+
+#[test]
 fn an_entry_base_survives_a_copy_and_later_changes_to_the_source() {
     let code = [
         (

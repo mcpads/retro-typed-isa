@@ -19,6 +19,7 @@ def main : IO Unit := do
   frameWords
   callArguments
   callRegions
+  knownBits
   immediateMoves
   leafAccess
   m68kDispatch

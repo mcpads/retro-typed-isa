@@ -1,6 +1,77 @@
 //! A join receives two snapshots with the same register order. Test the
 //! real merge with a symbolic concrete word and a shared entry state.
-use super::{RegisterValue, RegisterValue::*, RegisterValues};
+use super::{KnownBits, RegisterValue, RegisterValue::*, RegisterValues};
+
+#[kani::proof]
+#[kani::unwind(5)]
+fn projected_alternatives() {
+    let [a, b, c, m]: [u32; 4] = kani::any();
+    let bits = KnownBits::from_values(&[a, b, c]);
+    let answer = a & m;
+    let unanimous = answer == b & m && answer == c & m;
+    assert_eq!(bits.masked(m), unanimous.then_some(answer));
+    assert_eq!(bits.ones() & bits.zeros(), 0);
+}
+
+#[kani::proof]
+fn projected_interval() {
+    let [lo, hi, m]: [u32; 3] = kani::any();
+    kani::assume(lo <= hi);
+    let bits = UnsignedRange::<bool> { min: lo, max: hi }.known_bits();
+    // The least significant selected bit toggles at every multiple
+    // of its place value. The next toggle witnesses any disagreement.
+    // For a zero mask the next boundary is above the whole domain.
+    let shift = m.trailing_zeros();
+    let next = ((u64::from(lo) >> shift) + 1) << shift;
+    if next <= u64::from(hi) {
+        assert_ne!(lo & m, (next as u32) & m);
+        assert_eq!(bits.masked(m), None);
+    } else {
+        let v: u32 = kani::any();
+        kani::assume(lo <= v && v <= hi);
+        assert_eq!(bits.masked(m), Some(v & m));
+    }
+}
+
+// Feed a pair of possible entry values and an unrelated old destination
+// through the real return projection. The numeric transfer has its own
+// parallel-return harness. No heap allocation is needed for this relation.
+#[cfg(feature = "sh2-core")]
+#[kani::proof]
+#[kani::unwind(5)]
+fn projected_returns() {
+    use sh2::Register as R;
+    let [a, b, m, stale]: [u32; 4] = kani::any();
+    let keep: bool = kani::any();
+    let d: i32 = kani::any();
+    let saved = [R::R9];
+    let inputs = [
+        (R::R9, KnownBits::from_values(&[a, b])),
+        (R::R4, KnownBits::constant(stale)),
+    ];
+    let returns = [(
+        R::R4,
+        EntryOffset {
+            base: R::R9,
+            offset: d,
+        },
+    )];
+    let mut source = KnownBits::UNKNOWN;
+    let mut dest = KnownBits::UNKNOWN;
+    for (reg, bits) in
+        RegisterValues::returned_bits(&inputs, if keep { &saved } else { &[] }, &returns)
+    {
+        match reg {
+            R::R9 => source = bits,
+            R::R4 => dest = bits,
+            _ => unreachable!(),
+        }
+    }
+    let agree = (a & m == b & m).then_some(a & m);
+    let unknown = (m == 0).then_some(0);
+    assert_eq!(source.masked(m), if keep { agree } else { unknown });
+    assert_eq!(dest.masked(m), if d == 0 { agree } else { unknown });
+}
 
 fn fact() -> RegisterValue<bool> {
     match kani::any::<u8>() & 3 {
@@ -24,7 +95,8 @@ fn fact() -> RegisterValue<bool> {
 fn join_retains_witnesses() {
     let a = [fact(), fact()];
     let b = [fact(), fact()];
-    let snapshot = |v: [RegisterValue<bool>; 2]| RegisterValues(vec![(false, v[0]), (true, v[1])]);
+    let snapshot =
+        |v: [RegisterValue<bool>; 2]| RegisterValues::new(vec![(false, v[0]), (true, v[1])]);
     let joined = snapshot(a).join(&snapshot(b));
     let key: bool = kani::any();
     let pos = usize::from(key);
@@ -70,12 +142,12 @@ fn annul_or_resume() {
     };
     let value = G(R::V0);
     let zero = G(R::ZERO);
-    let original = RegisterValues(vec![(zero, Constant(0)), (value, Constant(incoming))]);
+    let original = RegisterValues::new(vec![(zero, Constant(0)), (value, Constant(incoming))]);
     let slot = Allegrex::value(&op, &point, &value, |l| original.get(l));
     // Toggle exactly the selected low bits. Upper bits cannot change.
     let expected = incoming ^ u32::from(immediate);
     assert!(slot == Constant(expected));
-    let mut state = RegisterValues(vec![(zero, Constant(0)), (value, slot)]);
+    let mut state = RegisterValues::new(vec![(zero, Constant(0)), (value, slot)]);
     state.finish_step::<Allegrex>(if call {
         PathAction::ResumeCall
     } else {

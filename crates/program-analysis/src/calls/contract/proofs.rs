@@ -40,7 +40,7 @@ fn parallel_returns() {
         preserves: if preserve { &saved } else { &[] },
         ..Contract::default()
     };
-    let input = RegisterValues(vec![
+    let input = RegisterValues::new(vec![
         (a, Constant(x)),
         (b, Constant(y)),
         (r, EntryOffset { base: r, offset: 0 }),
@@ -81,7 +81,7 @@ fn summarized_slot() {
     let value = Allegrex::value(&slot, &point, &reg, |l| {
         if *l == reg { Constant(x) } else { Unknown }
     });
-    let at_call = RegisterValues(vec![(reg, value)]);
+    let at_call = RegisterValues::new(vec![(reg, value)]);
     let requirements = [(reg, arg..=arg)];
     let saved = [reg];
     let outputs = [(reg, Constant(result))];

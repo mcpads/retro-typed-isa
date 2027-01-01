@@ -28,6 +28,158 @@ fn body(ops: &[(u32, I)]) -> Function<'_, I, L> {
 }
 
 #[test]
+fn only_bits_shared_by_every_saved_word_survive_a_private_reload() {
+    use program_analysis::KnownBits;
+    let first = code(32, &[0x000b, 0x0009]);
+    let last = code(64, &[0x000b, 0x0009]);
+    let sink = Function::new(
+        64,
+        &last,
+        Contract {
+            stack_arguments: 4,
+            ..Default::default()
+        },
+    );
+    // The arms store different values to the same word *before* the
+    // join. Neither the original register nor a single origin survives.
+    for (lent, scratch) in [(0, 0), (4, 0), (0, 4)] {
+        let middle = Function::new(
+            32,
+            &first,
+            Contract {
+                stack_arguments: lent,
+                ..Default::default()
+            },
+        );
+        let verified =
+            VerifiedCallees::<Sh2>::verify(&[middle, sink.clone()], 4, &[], |_| false).unwrap();
+        let caller = code(
+            0,
+            &[
+                0xe930, 0x2f96, // MOV #48,R9 ; push R9
+                0x8901, // BT 10
+                0xe931, 0x2f92, // MOV #49,R9 ; MOV.L R9,@R15
+                0xb009, 0x0009, // BSR 32, NOP
+                0x64f2, // MOV.L @R15,R4
+                0xb016, 0x0009, // BSR 64, NOP
+            ],
+        );
+        let proof = verified
+            .verify_region(
+                body(&caller).with_scratch(scratch),
+                Call {
+                    site: 16,
+                    resume: 20,
+                },
+                &[],
+                |_| false,
+            )
+            .unwrap();
+        let input = proof.inputs(16).unwrap();
+        let bits = input.registers().known_bits(&G(R::R4));
+        let word = input.stack_word(0).unwrap();
+        assert_eq!(word.bits, bits);
+        assert_eq!(word.origin, None);
+        assert_eq!(word.value.constant(), None);
+        if lent == 0 && scratch == 0 {
+            assert_eq!(bits.masked(0x30), Some(0x30));
+            assert_eq!(bits.masked(0x31), None);
+        } else {
+            assert_eq!(bits, KnownBits::UNKNOWN);
+        }
+    }
+}
+
+#[test]
+fn a_parallel_return_copies_bits_from_the_input_even_when_its_source_changes() {
+    use program_analysis::RegisterValue::EntryOffset;
+    let source = G(R::R9);
+    let result = G(R::R4);
+    let callee = code(32, &[0x6493, 0x000b, 0xe900]); // R4 = R9, RTS, R9 = 0
+    let sink = code(64, &[0x000b, 0x0009]);
+    let returns = [
+        (source, Constant(0)),
+        (
+            result,
+            EntryOffset {
+                base: source,
+                offset: 0,
+            },
+        ),
+    ];
+    let contract = Contract {
+        returns: &returns,
+        ..Default::default()
+    };
+    let set = VerifiedCallees::<Sh2>::verify(
+        &[body(&sink), Function::new(32, &callee, contract)],
+        4,
+        &[],
+        |_| false,
+    )
+    .unwrap();
+    let caller = code(
+        0,
+        &[
+            0xe930, 0x8900, 0xe931, // R9 = 48 or 49
+            0xb00b, 0x0009, // BSR 32, NOP
+            0xb019, 0x0009, // BSR 64, NOP
+        ],
+    );
+    let proof = set
+        .verify_region(
+            body(&caller),
+            Call {
+                site: 10,
+                resume: 14,
+            },
+            &[],
+            |_| false,
+        )
+        .unwrap();
+    let regs = proof.inputs(10).unwrap().registers();
+    assert_eq!(regs.known_bits(&source).masked(u32::MAX), Some(0));
+    assert_eq!(regs.known_bits(&result).masked(0x30), Some(0x30));
+    assert_eq!(regs.known_bits(&result).masked(1), None);
+}
+
+#[test]
+fn every_arrival_and_every_overwrite_must_be_accounted_for() {
+    use program_analysis::KnownBits;
+    let target = code(64, &[0x000b, 0x0009]);
+    let callees = VerifiedCallees::<Sh2>::verify(&[body(&target)], 4, &[], |_| false).unwrap();
+    let check = |other: u16, slot: u16| {
+        let caller = code(
+            0,
+            &[
+                0xe930,
+                0x8900,
+                0xe900 | other, // R9 is 48 or other
+                0xb01b,
+                slot,
+            ],
+        );
+        let proof = callees
+            .verify_region(
+                body(&caller),
+                Call {
+                    site: 6,
+                    resume: 10,
+                },
+                &[],
+                |_| false,
+            )
+            .unwrap();
+        proof.inputs(6).unwrap().registers().known_bits(&G(R::R9))
+    };
+    assert_eq!(check(49, 0x0009).masked(0x30), Some(0x30));
+    assert_eq!(check(32, 0x0009).masked(0x30), None);
+    assert_eq!(check(49, 0xe911), KnownBits::constant(17));
+    assert_eq!(check(49, 0x6923), KnownBits::UNKNOWN); // MOV R2,R9
+    assert_eq!(check(49, 0x6922), KnownBits::UNKNOWN); // MOV.L @R2,R9
+}
+
+#[test]
 fn reusing_a_closed_graph_keeps_nested_calls_stack_costs_and_exact_installed_bytes() {
     // Two independent callers load the target from different literal pools.
     // The middle function saves PR, calls a leaf and restores PR before RTS.

@@ -11,6 +11,7 @@ mod image;
 mod immediate_moves;
 mod installation;
 mod interfaces;
+mod known_bits;
 mod leaf_access;
 mod m68k_dispatch;
 mod outputs;
@@ -43,6 +44,7 @@ fn main() {
     frame_words::compare(&mut rows);
     call_arguments::compare(&mut rows);
     call_regions::compare(&mut rows);
+    known_bits::compare(&mut rows);
     immediate_moves::compare(&mut rows);
     leaf_access::compare(&mut rows);
     m68k_dispatch::compare(&mut rows);

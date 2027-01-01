@@ -131,8 +131,8 @@ impl<L: Copy + Eq> Contract<'_, L> {
                 return Err(Violation::Argument(target, *reg));
             }
         }
-        let mut outputs = inputs.clone();
-        for (l, v) in &mut outputs.0 {
+        let mut outputs = inputs.returning(self.preserves, self.returns);
+        for (l, v) in &mut outputs.entries {
             if *l == S::SP || S::initial(l).is_some() || self.preserves.contains(l) {
                 continue;
             }
