@@ -94,7 +94,8 @@ impl ImageAddress for w65c816::CodeLocation {
 impl ImageAddress for m68000::CodeLocation {
     fn instruction_bytes(&self, width: u32) -> Option<ByteSpan> {
         let span = ByteSpan::new(self.logical_address(), width)?;
-        (m68000::CodeLocation::new(span.last()).bus_address() >= self.bus_address()).then_some(span)
+        crate::alignment::mc68000::bus_span(span)?;
+        Some(span)
     }
 }
 

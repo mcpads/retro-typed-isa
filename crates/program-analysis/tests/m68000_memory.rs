@@ -36,6 +36,29 @@ fn span(base: u32, len: u32) -> ByteSpan {
     ByteSpan::new(base, len).unwrap()
 }
 
+#[test]
+fn image_width_must_fit_one_bus_window_even_when_the_low_endpoints_are_ordered() {
+    use program_analysis::memory::ImageAddress;
+    // Exercise the interval API directly. No instruction has this width.
+    let bank = 1 << 24;
+    for (start, width, fits) in [
+        (0, bank, true),
+        (0, bank + 1, false),
+        (bank + 2, 2 * bank + 10, false),
+        (bank + 2, bank - 2, true),
+        (bank - 2, 3, false),
+        (0xff00_0000, bank, true),
+        (0xffff_fffe, 3, false),
+        (0, 0, false),
+    ] {
+        assert_eq!(
+            CodeLocation::new(start).instruction_bytes(width),
+            fits.then(|| span(start, width)),
+            "{start:#x} + {width:#x}"
+        );
+    }
+}
+
 fn code(words: &[u16]) -> Vec<(CodeLocation, I)> {
     let bytes: Vec<u8> = words.iter().copied().flat_map(u16::to_be_bytes).collect();
     m68000::verify_placed_program(&bytes, point(Supervisor).location)

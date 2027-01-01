@@ -3,7 +3,7 @@
 use super::{Contract, Effect, Error, Machine, Proof, State, Violation};
 use crate::{
     ByteSpan,
-    memory::{ImageAddress, m68000::slots},
+    memory::m68000::{bus, slots},
 };
 use ::m68000::{
     AddressRegister::{self as A, A7},
@@ -145,8 +145,7 @@ impl Machine for Mc68000 {
         (at.privilege != PrivilegeMode::Unknown).then(|| ordered().take(15).collect())
     }
     fn address(at: &CodeLocation, width: u32) -> Option<ByteSpan> {
-        at.instruction_bytes(width)?;
-        ByteSpan::new(at.bus_address(), width)
+        bus(*at, width)
     }
     fn effect(
         entry: AnalysisPoint,

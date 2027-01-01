@@ -1,16 +1,11 @@
 //! Every dispatch root inherits the same A7 and incoming RTS record.
-use super::{CodeLocation, Error, M68000DispatchContract, M68000Prefix, M68000Routine, Mc68000};
+use super::{Error, M68000DispatchContract, M68000Prefix, M68000Routine, Mc68000};
 use crate::{
     ByteSpan,
     frames::{StackBounds, StackError, StackReservation},
-    memory::ImageAddress,
+    memory::m68000::bus,
 };
 use typed_isa_core::UnplacedEncode;
-
-pub(super) fn bus(at: CodeLocation, width: u32) -> Option<ByteSpan> {
-    at.instruction_bytes(width)?;
-    ByteSpan::new(at.bus_address(), width)
-}
 
 pub(super) fn place(
     selector: &M68000Prefix,

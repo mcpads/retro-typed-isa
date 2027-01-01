@@ -1,7 +1,7 @@
 //! Verify the selector and bind logical case addresses before following
 //! any of the destination bodies.
-use super::{Demand, Error, M68000WordTable, demand, storage};
-use crate::ByteSpan;
+use super::{Demand, Error, M68000WordTable, demand};
+use crate::{ByteSpan, memory::m68000::bus};
 use m68000::{
     AddressRegister, AnalysisPoint, CodeLocation, EffectiveAddress as Ea, Instruction as I,
     Mc68000, PrivilegeMode, Register, RegisterMask,
@@ -98,9 +98,9 @@ impl M68000WordTable {
             .checked_sub(first.0.logical_address())
             .and_then(|offset| offset.checked_add(width))
             .ok_or(Error::Selector)?;
-        let code_bus = storage::bus(first.0, length).ok_or(Error::Selector)?;
+        let code_bus = bus(first.0, length).ok_or(Error::Selector)?;
         let table_bus =
-            storage::bus(CodeLocation::new(self.table), self.entries * 4).ok_or(Error::Selector)?;
+            bus(CodeLocation::new(self.table), self.entries * 4).ok_or(Error::Selector)?;
 
         let entry = AnalysisPoint::new(first.0, privilege);
         let mut required = RegisterMask::EMPTY;

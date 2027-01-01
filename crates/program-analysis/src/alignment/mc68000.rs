@@ -1,11 +1,11 @@
 use super::{Access, Error};
-use crate::bounds::StridedSpan;
 use crate::profiles::m68000::{index_offset, step};
+use crate::{ByteSpan, bounds::StridedSpan};
 use m68000::{
     AddressRegisterLocation as Bank, AnalysisPoint, CodeLocation, EffectiveAddress as Ea,
     Instruction as I, Location as L, Mc68000, MemoryAddress as M, MemoryLocation,
 };
-use typed_isa_core::{AccessOccurrence, StaticSemantics};
+use typed_isa_core::{AccessOccurrence, LocationAccess, StaticSemantics};
 
 /// Resolve a scalar MC68000 memory operand from the **incoming** register values.
 /// Byte accesses need no alignment. Words and longwords require even addresses.
@@ -66,28 +66,49 @@ pub fn verify_m68000(
         }
         _ => return Err(Error::NoMemory),
     }
-    let mut result = Vec::new();
-    for access in facts.location_accesses {
-        let L::Memory(m) = access.location else {
-            continue;
-        };
-        let n = m.element_byte_len;
-        if m.element_count != 1
-            || !matches!(n, 1 | 2 | 4)
-            || access.occurrence != AccessOccurrence::Always
-        {
-            return Err(Error::Unsupported);
-        }
-        result.push(Access {
-            kind: access.kind,
-            bytes: layout(at, m, &read)?.extent(),
-        });
-    }
+    let result = facts
+        .location_accesses
+        .iter()
+        .filter_map(|access| scalar(at, access, &read))
+        .collect::<Result<Vec<_>, _>>()?;
     if result.is_empty() {
         Err(Error::NoMemory)
     } else {
         Ok(result)
     }
+}
+
+// Use the same width, occurrence and addressing checks on facts already
+// attached to a frame step. Only non-memory locations are skipped.
+pub(crate) fn scalar(
+    at: AnalysisPoint,
+    access: &LocationAccess<L>,
+    read: impl Fn(L) -> Option<u32>,
+) -> Option<Result<Access, Error>> {
+    let L::Memory(m) = access.location else {
+        return None;
+    };
+    if m.element_count != 1
+        || !matches!(m.element_byte_len, 1 | 2 | 4)
+        || access.occurrence != AccessOccurrence::Always
+    {
+        return Some(Err(Error::Unsupported));
+    }
+    Some(layout(at, m, read).map(|span| Access {
+        kind: access.kind,
+        bytes: span.extent(),
+    }))
+}
+
+// Project the full interval. Comparing the two low addresses alone
+// cannot detect an extra complete traversal of the bus.
+pub(crate) fn bus_span(logical: ByteSpan) -> Option<ByteSpan> {
+    let first = CodeLocation::new(logical.first()).bus_address();
+    let last = CodeLocation::new(logical.last()).bus_address();
+    if last.checked_sub(first)? != logical.last() - logical.first() {
+        return None;
+    }
+    ByteSpan::new(first, last - first + 1)
 }
 
 // All MC68000 memory forms share the scalar base/index arithmetic.
@@ -165,10 +186,6 @@ pub(crate) fn layout(
         n.into(),
         if n == 1 { 1 } else { 2 },
     )?;
-    if CodeLocation::new(span.extent().last()).bus_address()
-        < CodeLocation::new(address).bus_address()
-    {
-        return Err(Error::Overflow);
-    }
+    bus_span(span.extent()).ok_or(Error::Overflow)?;
     Ok(span)
 }
