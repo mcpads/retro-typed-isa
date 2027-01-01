@@ -1,8 +1,9 @@
 //! Bind one exact indexed longword per selector and then the slot inputs.
-use super::{Arm, ArmContract, SuperhCalls, SuperhError, SuperhTable};
+use super::{Arm, ArmContract, SuperhCalls, SuperhError, SuperhPrefix, SuperhTable};
 use crate::{
     ByteSpan, RegisterAnalysis,
     alignment::Access,
+    bounds::Table,
     calls::arms::{Machine, close},
     memory::{Image, MemoryProfile, Policy},
 };
@@ -16,12 +17,11 @@ pub(super) struct Pattern<L> {
     pub(super) read: fn([u8; 4]) -> u32,
 }
 
-fn table_span(base: u32, bytes: usize, count: usize) -> Option<ByteSpan> {
-    if !base.is_multiple_of(4) || bytes != count.checked_mul(4)? {
+fn layout(base: u32, count: usize) -> Option<Table> {
+    if !base.is_multiple_of(4) {
         return None;
     }
-    let last = u32::try_from(count).ok()?.checked_sub(1)?;
-    ByteSpan::indexed(base, 0..=last, 4, 4)
+    Table::new(base, u32::try_from(count).ok()?, 4).ok()
 }
 
 // Every admitted selector denotes one complete aligned longword. Use
@@ -33,7 +33,9 @@ fn table_extent() {
     let length = 4 * count as u128;
     let end = u128::from(base) + length;
     let expected = base & 3 == 0 && length > 0 && length == bytes as u128 && end <= 1 << 32;
-    let table = table_span(base, bytes, count);
+    let table = layout(base, count)
+        .filter(|t| t.check_records(4, bytes).is_ok())
+        .map(Table::bytes);
     assert_eq!(table.is_some(), expected);
     if let Some(span) = table {
         assert_eq!(span.first(), base);
@@ -48,7 +50,7 @@ fn table_extent() {
     }
 }
 
-type Checked<L, F> = Result<SuperhCalls<L>, SuperhError<F, L>>;
+type Checked<T, F, L> = Result<T, SuperhError<F, L>>;
 
 pub(super) fn verify<S: Machine + MemoryProfile>(
     prefix: &[(u32, S::Instruction)],
@@ -56,13 +58,52 @@ pub(super) fn verify<S: Machine + MemoryProfile>(
     pattern: Pattern<S::Location>,
     arms: &[Arm<'_, S::Instruction, S::Location>],
     contract: &ArmContract<'_, S::Location>,
-) -> Checked<S::Location, S::SemanticError> {
+) -> Checked<SuperhCalls<S::Location>, S::SemanticError, S::Location> {
+    let mut words = Vec::new();
+    let local = bind::<S>(
+        prefix,
+        table,
+        pattern,
+        Some(contract.placement.sp),
+        &contract.memory,
+        contract.preserves,
+        |word| words.push(word),
+    )?;
+    // Project the prefix, every literal and every instruction in every
+    // definition together. A mirror into a callee's slot matters too.
+    let code = prefix
+        .iter()
+        .chain(arms.iter().flat_map(|a| a.code))
+        .cloned()
+        .collect::<Vec<_>>();
+    let image = Image::<S>::new(&code)
+        .with_literals(&words)
+        .prepare()
+        .map_err(|_| SuperhError::Placement)?;
+    image.map_storage(contract.placement.windows, &contract.memory)?;
+    let arms = close::<S>(arms, contract, &local.routes, &[local.code, local.table])?;
+    Ok(SuperhCalls {
+        prefix: local,
+        arms,
+    })
+}
+
+pub(super) fn bind<S: Machine + MemoryProfile>(
+    prefix: &[(u32, S::Instruction)],
+    table: SuperhTable<'_, impl Copy>,
+    pattern: Pattern<S::Location>,
+    sp: Option<u32>,
+    memory: &Policy<'_>,
+    preserves: &[S::Location],
+    mut literal: impl FnMut((u32, [u8; 4])),
+) -> Checked<SuperhPrefix<S::Location>, S::SemanticError, S::Location> {
     use SuperhError::{Destination, Instruction, Placement, Preserve, Read};
     // The typed pattern contains exactly four two-byte instructions.
     let start = prefix[0].0;
     let text = ByteSpan::new(start, 8).ok_or(Placement)?;
-    let data =
-        table_span(table.base, table.bytes.len(), table.destinations.len()).ok_or(Placement)?;
+    let layout = layout(table.base, table.destinations.len()).ok_or(Placement)?;
+    let data = layout.bytes();
+    let rows = layout.records::<4>(table.bytes).map_err(|_| Placement)?;
     if !start.is_multiple_of(2)
         || text.overlaps(data)
         || prefix
@@ -106,16 +147,14 @@ pub(super) fn verify<S: Machine + MemoryProfile>(
             }
         }
     }
-    for &r in contract.preserves {
+    for &r in preserves {
         if graph.facts().may_write::<S>(&r) {
             return Err(Preserve(r));
         }
     }
-    let mut words = Vec::with_capacity(table.destinations.len());
-    let mut routes = Vec::with_capacity(table.destinations.len());
-    for (i, &bytes) in table.bytes.as_chunks::<4>().0.iter().enumerate() {
+    let mut routes = Vec::with_capacity(rows.len());
+    for (i, (address, &bytes)) in rows.enumerate() {
         let selector = i as u32;
-        let address = table.base + 4 * selector;
         let actual = (pattern.read)(bytes);
         if !actual.is_multiple_of(2) || actual != table.destinations[i] {
             return Err(Destination { selector, actual });
@@ -125,7 +164,7 @@ pub(super) fn verify<S: Machine + MemoryProfile>(
         })
         .ok_or(Read(selector))?;
         let mut values = vec![(pattern.selector, offset), (pattern.base, table.base)];
-        if !reads_row(&facts, &values, address, &contract.memory) {
+        if !reads_row(&facts, &values, address, memory) {
             return Err(Read(selector));
         }
         // JMP captures this value even when its slot reuses the register.
@@ -133,40 +172,24 @@ pub(super) fn verify<S: Machine + MemoryProfile>(
         if let Some(output) = pattern.output {
             let (pc, op) = &prefix[3];
             let result = S::constant(op, &S::point(*pc), &output, |r| {
-                if *r == S::SP {
-                    Some(contract.placement.sp)
-                } else {
-                    known(&values, r)
-                }
+                if *r == S::SP { sp } else { known(&values, r) }
             });
             values.retain(|(r, _)| *r != output);
             if let Some(v) = result {
                 values.push((output, v));
             }
         }
-        words.push((address, bytes));
+        literal((address, bytes));
         routes.push((actual, values));
     }
-    // Project the prefix, every literal and every instruction in every
-    // definition together. A mirror into a callee's slot matters too.
-    let code = prefix
-        .iter()
-        .chain(arms.iter().flat_map(|a| a.code))
-        .cloned()
-        .collect::<Vec<_>>();
-    let image = Image::<S>::new(&code)
-        .with_literals(&words)
-        .prepare()
-        .map_err(|_| Placement)?;
-    image.map_storage(contract.placement.windows, &contract.memory)?;
-    let arms = close::<S>(arms, contract, &routes, &[text, data])?;
-    Ok(SuperhCalls {
+    Ok(SuperhPrefix {
+        code: text,
+        table: data,
         jump: prefix[2].0,
         routes,
         inputs,
         writes,
         relation: S::storage_relation,
-        arms,
     })
 }
 

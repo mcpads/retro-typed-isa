@@ -7,9 +7,8 @@ use super::{
 };
 use crate::{ByteSpan, RegisterValues};
 use sh4::{
-    AnalysisPoint, FloatBank, FloatLaneBank, FloatRegister, FpscrState, FpuPrecision,
-    FpuTransferSize, GeneralRegisterBank, GeneralRegisterLocation as G, Instruction as I,
-    Location as L, Register as R,
+    AnalysisPoint, FloatBank, FloatLaneBank, FloatRegister, FpscrState, GeneralRegisterBank,
+    GeneralRegisterLocation as G, Instruction as I, Location as L, Register as R,
 };
 
 /// Verify SH-4 with explicit PR/SZ and the primary general and float banks
@@ -66,20 +65,7 @@ fn check(
     words: Option<&[u32]>,
     allow: impl Fn(Store<'_, L>) -> Permit,
 ) -> Verified<sh4::SemanticError, L> {
-    match (fpscr.precision(), fpscr.transfer_size()) {
-        (FpuPrecision::Single, FpuTransferSize::Single) => {
-            verify::<sh4::Sh4Pr0Sz0>(functions, alignment, literals, words, allow)
-        }
-        (FpuPrecision::Single, FpuTransferSize::Pair) => {
-            verify::<sh4::Sh4Pr0Sz1>(functions, alignment, literals, words, allow)
-        }
-        (FpuPrecision::Double, FpuTransferSize::Single) => {
-            verify::<sh4::Sh4Pr1Sz0>(functions, alignment, literals, words, allow)
-        }
-        (FpuPrecision::Double, FpuTransferSize::Pair) => {
-            verify::<sh4::Sh4Pr1Sz1>(functions, alignment, literals, words, allow)
-        }
-    }
+    crate::superh::with_sh4_profile!(fpscr, verify(functions, alignment, literals, words, allow))
 }
 
 pub(super) const fn reg(r: R) -> L {

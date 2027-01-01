@@ -120,7 +120,7 @@ impl Table {
         }))
     }
 
-    fn check_records(self, width: usize, len: usize) -> Result<(), Error> {
+    pub(crate) fn check_records(self, width: usize, len: usize) -> Result<(), Error> {
         if u32::try_from(width) != Ok(self.stride) || !len.is_multiple_of(width) {
             return Err(alignment::Error::InvalidLayout.into());
         }

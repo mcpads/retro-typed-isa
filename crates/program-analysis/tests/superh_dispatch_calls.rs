@@ -90,6 +90,7 @@ fn jump_uses_old_pointer_but_the_slot_replaces_its_register_in_each_arm() {
     let proof = check(&prefix, table(), &contract(&readable)).unwrap();
     assert_eq!(proof.jump(), 0x1004);
     assert_eq!(proof.arms().roots(), &[A, B]);
+    assert!(proof.prefix().cases().eq(ORDERS));
     for (selector, destination, index) in [(0, A, 0), (1, B, 4), (2, A, 8)] {
         assert_eq!(proof.destination(selector), Some(destination));
         assert_eq!(proof.arm_input(selector, Reg(R::R0)), Some(index));
@@ -104,6 +105,60 @@ fn jump_uses_old_pointer_but_the_slot_replaces_its_register_in_each_arm() {
         assert_eq!(proof.reads_input(register), matches!(r, 0 | 3));
         assert_eq!(proof.may_write(register), matches!(r, 0 | 2));
     }
+}
+
+#[test]
+fn local_prefix_checks_each_read_and_only_propagates_a_supplied_sp() {
+    // The JMP sees R11 before the slot replaces it with R15.
+    let code = code(0x1002, &[0x4008, 0x0b5e, 0x4b2b, 0x6bf3]);
+    let t = SuperhTable {
+        base_register: R::R5,
+        ..table()
+    };
+    let readable = [ByteSpan::new(TABLE, 12).unwrap()];
+    let policy = Policy {
+        readable: &readable,
+        ..Default::default()
+    };
+    for sp in [None, Some(0), Some(0x8000)] {
+        let prefix = verify_sh2_prefix(&code, t, sp, &policy).unwrap();
+        assert_eq!(prefix.code(), ByteSpan::new(0x1002, 8).unwrap());
+        assert_eq!(prefix.table(), readable[0]);
+        assert_eq!(prefix.jump(), 0x1006);
+        assert!(prefix.cases().eq([A, B, A]));
+        assert_eq!(prefix.destination(2), Some(A));
+        assert_eq!(prefix.destination(3), None);
+        assert_eq!(prefix.arm_input(2, Reg(R::R11)), sp);
+        assert_eq!(prefix.arm_input(2, Reg(R::R0)), Some(8));
+        assert_eq!(prefix.arm_input(3, Reg(R::R0)), None);
+        assert!(prefix.reads_input(Reg(R::R15)));
+        assert!(!prefix.reads_input(Reg(R::R11)));
+        assert!(prefix.may_write(Reg(R::R11)));
+    }
+    let short = [ByteSpan::new(TABLE, 11).unwrap()];
+    assert!(matches!(
+        verify_sh2_prefix(
+            &code,
+            t,
+            None,
+            &Policy {
+                readable: &short,
+                ..policy
+            }
+        ),
+        Err(SuperhError::Read(2))
+    ));
+    let wrong = SuperhTable {
+        destinations: &[A, B, B],
+        ..t
+    };
+    assert!(matches!(
+        verify_sh2_prefix(&code, wrong, None, &policy),
+        Err(SuperhError::Destination {
+            selector: 2,
+            actual: A
+        })
+    ));
 }
 
 #[test]
@@ -411,6 +466,27 @@ fn four_primary_sh4_modes_read_the_same_little_endian_bytes() {
             let a = place(A, &LEAF);
             let b = place(B, &LEAF);
             let prefix = place(0x1000, &[0x4008, 0x023e, 0x422b, 0x6023]); // MOV R2,R0
+            let local = verify_sh4_prefix(
+                &prefix,
+                mode,
+                SuperhTable {
+                    base_register: Register::R3,
+                    base: TABLE,
+                    bytes: &LE,
+                    destinations: &ORDERS,
+                },
+                None,
+                &Policy {
+                    readable: &readable,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            assert!(local.cases().eq(ORDERS));
+            assert_eq!(
+                local.arm_input(1, Location::General(G::Primary(Register::R0))),
+                Some(B)
+            );
             let run = |bytes: &[u8], profile, a: &[(u32, sh4::Instruction)]| {
                 verify_sh4_calls(
                     &prefix,

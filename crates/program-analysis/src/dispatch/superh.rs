@@ -1,10 +1,13 @@
-//! A fixed four-instruction dispatch prefix followed by closed call trees.
+//! A local indexed jump and optional verification of its call trees.
 use super::{Arm, ArmContract, ArmError, VerifiedArms};
-use crate::memory::StorageError;
+use crate::{
+    ByteSpan,
+    memory::{Policy, StorageError},
+};
 use typed_isa_core::StorageRelation;
 
 mod prefix;
-use prefix::{Pattern, verify};
+use prefix::{Pattern, bind, verify};
 
 /// The incoming base register and the exact table it points to. The caller
 /// establishes this register value, an unsigned R0 in the declared domain,
@@ -55,18 +58,35 @@ pub enum SuperhError<F, L> {
 
 type Route<L> = (u32, Vec<(L, u32)>);
 
-/// Selector-ordered destinations and the closed verification of their bodies.
+/// Facts up to and including the JMP slot, with one route per selector.
+/// No claim is made about the code at a destination or physical aliases.
 #[derive(Debug)]
-pub struct SuperhCalls<L> {
+pub struct SuperhPrefix<L> {
+    code: ByteSpan,
+    table: ByteSpan,
     jump: u32,
     routes: Vec<Route<L>>,
     inputs: Vec<L>,
     writes: Vec<L>,
     relation: fn(&L, &L) -> StorageRelation,
-    arms: VerifiedArms,
 }
 
-impl<L: Copy + Eq> SuperhCalls<L> {
+impl<L: Copy + Eq> SuperhPrefix<L> {
+    /// Logical extent through the jump slot, inclusive.
+    pub fn code(&self) -> ByteSpan {
+        self.code
+    }
+
+    /// Logical extent of all checked longwords.
+    pub fn table(&self) -> ByteSpan {
+        self.table
+    }
+
+    /// Targets in selector order. Equal destinations retain distinct inputs.
+    pub fn cases(&self) -> impl ExactSizeIterator<Item = u32> + '_ {
+        self.routes.iter().map(|r| r.0)
+    }
+
     /// Address of the JMP that samples the destination before its slot.
     pub fn jump(&self) -> u32 {
         self.jump
@@ -78,7 +98,7 @@ impl<L: Copy + Eq> SuperhCalls<L> {
     }
 
     /// A known non-SP GPR argument after the slot, absent when unknown or
-    /// outside the table. The stack pointer is governed by the placement.
+    /// outside the table. A copy of an unspecified SP stays unknown.
     pub fn arm_input(&self, selector: u32, location: L) -> Option<u32> {
         self.routes
             .get(selector as usize)?
@@ -101,6 +121,45 @@ impl<L: Copy + Eq> SuperhCalls<L> {
         self.writes
             .iter()
             .any(|r| (self.relation)(r, &location) != StorageRelation::Disjoint)
+    }
+}
+
+/// Selector-ordered destinations and the closed verification of their bodies.
+#[derive(Debug)]
+pub struct SuperhCalls<L> {
+    prefix: SuperhPrefix<L>,
+    arms: VerifiedArms,
+}
+
+impl<L: Copy + Eq> SuperhCalls<L> {
+    /// Local evidence from the same verification, before any arm executes.
+    pub fn prefix(&self) -> &SuperhPrefix<L> {
+        &self.prefix
+    }
+
+    /// Address of the JMP before the slot.
+    pub fn jump(&self) -> u32 {
+        self.prefix.jump()
+    }
+
+    /// Destination captured by the JMP, if the selector is in range.
+    pub fn destination(&self, selector: u32) -> Option<u32> {
+        self.prefix.destination(selector)
+    }
+
+    /// A known non-SP GPR input after the slot.
+    pub fn arm_input(&self, selector: u32, location: L) -> Option<u32> {
+        self.prefix.arm_input(selector, location)
+    }
+
+    /// Whether the prefix can read the incoming value before replacing it.
+    pub fn reads_input(&self, location: L) -> bool {
+        self.prefix.reads_input(location)
+    }
+
+    /// Whether the prefix, including the slot, can write this register.
+    pub fn may_write(&self, location: L) -> bool {
+        self.prefix.may_write(location)
     }
 
     /// Checked roots, transitive calls and maximum additional stack depth.
@@ -144,6 +203,65 @@ macro_rules! pattern {
     }};
 }
 
+#[cfg(feature = "sh2")]
+fn sh2_pattern(
+    prefix: &[(u32, sh2::Instruction)],
+    table: SuperhTable<'_, sh2::Register>,
+) -> Result<Pattern<sh2::Location>, SuperhError<sh2::SemanticError, sh2::Location>> {
+    Ok(pattern!(
+        sh2,
+        prefix,
+        table,
+        sh2::Location::Register,
+        u32::from_be_bytes
+    ))
+}
+
+#[cfg(feature = "sh4")]
+fn sh4_pattern(
+    prefix: &[(u32, sh4::Instruction)],
+    table: SuperhTable<'_, sh4::Register>,
+) -> Result<Pattern<sh4::Location>, SuperhError<sh4::SemanticError, sh4::Location>> {
+    Ok(pattern!(
+        sh4,
+        prefix,
+        table,
+        |r| sh4::Location::General(sh4::GeneralRegisterLocation::Primary(r)),
+        u32::from_le_bytes
+    ))
+}
+
+/// Check the big-endian SH-2 lookup of [verify_sh2_calls] through the slot.
+/// Supply the [SuperhTable] entry assumptions, a logical read policy and
+/// optionally the incoming SP for a slot that copies R15. The caller checks
+/// physical placement, target bodies and any continuing contracts.
+#[cfg(feature = "sh2")]
+pub fn verify_sh2_prefix(
+    prefix: &[(u32, sh2::Instruction)],
+    table: SuperhTable<'_, sh2::Register>,
+    sp: Option<u32>,
+    memory: &Policy<'_>,
+) -> Result<SuperhPrefix<sh2::Location>, SuperhError<sh2::SemanticError, sh2::Location>> {
+    let shape = sh2_pattern(prefix, table)?;
+    bind::<sh2::Sh2>(prefix, table, shape, sp, memory, &[], |_| {})
+}
+
+/// Check the primary-bank little-endian SH-4 lookup of [verify_sh4_calls]
+/// through the slot. Supply the [SuperhTable] entry assumptions and a
+/// logical read policy. Omit SP when no value is known. The caller checks
+/// physical placement, target bodies and any continuing contracts.
+#[cfg(feature = "sh4")]
+pub fn verify_sh4_prefix(
+    prefix: &[(u32, sh4::Instruction)],
+    fpscr: sh4::FpscrState,
+    table: SuperhTable<'_, sh4::Register>,
+    sp: Option<u32>,
+    memory: &Policy<'_>,
+) -> Result<SuperhPrefix<sh4::Location>, SuperhError<sh4::SemanticError, sh4::Location>> {
+    let shape = sh4_pattern(prefix, table)?;
+    crate::superh::with_sh4_profile!(fpscr, bind(prefix, table, shape, sp, memory, &[], |_| {}))
+}
+
 /// Verify SHLL2 R0, MOV.L @(R0,Rm),Rn, JMP @Rn and its NOP, MOV #imm
 /// or MOV register slot. R0, Rm, Rn and SP must be distinct. The slot may
 /// replace the destination register but cannot write SP. Use a big-endian
@@ -156,13 +274,7 @@ pub fn verify_sh2_calls(
     arms: &[Arm<'_, sh2::Instruction, sh2::Location>],
     contract: &ArmContract<'_, sh2::Location>,
 ) -> Result<SuperhCalls<sh2::Location>, SuperhError<sh2::SemanticError, sh2::Location>> {
-    let shape = pattern!(
-        sh2,
-        prefix,
-        table,
-        sh2::Location::Register,
-        u32::from_be_bytes
-    );
+    let shape = sh2_pattern(prefix, table)?;
     verify::<sh2::Sh2>(prefix, table, shape, arms, contract)
 }
 
@@ -180,18 +292,6 @@ pub fn verify_sh4_calls(
     arms: &[Arm<'_, sh4::Instruction, sh4::Location>],
     contract: &ArmContract<'_, sh4::Location>,
 ) -> Result<SuperhCalls<sh4::Location>, SuperhError<sh4::SemanticError, sh4::Location>> {
-    use sh4::{FpuPrecision as P, FpuTransferSize as T};
-    let shape = pattern!(
-        sh4,
-        prefix,
-        table,
-        |r| sh4::Location::General(sh4::GeneralRegisterLocation::Primary(r)),
-        u32::from_le_bytes
-    );
-    match (fpscr.precision(), fpscr.transfer_size()) {
-        (P::Single, T::Single) => verify::<sh4::Sh4Pr0Sz0>(prefix, table, shape, arms, contract),
-        (P::Single, T::Pair) => verify::<sh4::Sh4Pr0Sz1>(prefix, table, shape, arms, contract),
-        (P::Double, T::Single) => verify::<sh4::Sh4Pr1Sz0>(prefix, table, shape, arms, contract),
-        (P::Double, T::Pair) => verify::<sh4::Sh4Pr1Sz1>(prefix, table, shape, arms, contract),
-    }
+    let shape = sh4_pattern(prefix, table)?;
+    crate::superh::with_sh4_profile!(fpscr, verify(prefix, table, shape, arms, contract))
 }

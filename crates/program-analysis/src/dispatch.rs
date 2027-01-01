@@ -13,12 +13,12 @@ mod mc68000;
 mod paths;
 #[cfg(any(feature = "sh2", feature = "sh4"))]
 mod superh;
-#[cfg(feature = "sh2")]
-pub use superh::verify_sh2_calls;
-#[cfg(feature = "sh4")]
-pub use superh::verify_sh4_calls;
 #[cfg(any(feature = "sh2", feature = "sh4"))]
-pub use superh::{SuperhCalls, SuperhError, SuperhTable};
+pub use superh::{SuperhCalls, SuperhError, SuperhPrefix, SuperhTable};
+#[cfg(feature = "sh2")]
+pub use superh::{verify_sh2_calls, verify_sh2_prefix};
+#[cfg(feature = "sh4")]
+pub use superh::{verify_sh4_calls, verify_sh4_prefix};
 #[cfg(feature = "z80")]
 mod z80;
 #[cfg(feature = "sh2")]

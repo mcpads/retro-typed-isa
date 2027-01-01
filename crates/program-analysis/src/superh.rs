@@ -8,6 +8,23 @@ use crate::{
 };
 use typed_isa_core::LocationAccess;
 
+// Select the same primary-bank CPU for standalone and closed checks.
+// FpscrState carries both PR and SZ, including the PR=SZ=1 combination.
+#[cfg(feature = "sh4")]
+macro_rules! with_sh4_profile {
+    ($mode:ident, $run:ident($($arg:expr),* $(,)?)) => {{
+        use sh4::{FpuPrecision as P, FpuTransferSize as T};
+        match ($mode.precision(), $mode.transfer_size()) {
+            (P::Single, T::Single) => $run::<sh4::Sh4Pr0Sz0>($($arg),*),
+            (P::Single, T::Pair) => $run::<sh4::Sh4Pr0Sz1>($($arg),*),
+            (P::Double, T::Single) => $run::<sh4::Sh4Pr1Sz0>($($arg),*),
+            (P::Double, T::Pair) => $run::<sh4::Sh4Pr1Sz1>($($arg),*),
+        }
+    }};
+}
+#[cfg(feature = "sh4")]
+pub(crate) use with_sh4_profile;
+
 /// One ordered fragment with no wrap, gaps or PC-relative wraparound.
 #[cfg(feature = "sh2")]
 pub(crate) fn sh2_text(code: &[(u32, sh2::Instruction)]) -> Option<crate::ByteSpan> {

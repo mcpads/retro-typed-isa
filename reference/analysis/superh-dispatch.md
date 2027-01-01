@@ -1,4 +1,4 @@
-# SuperH dispatch into returning functions
+# SuperH indexed jumps and returning functions
 
 [Dispatch rules](dispatch.md) · [Function contracts](calls.md) · [Runnable example](../../crates/program-analysis/examples/checked_superh_dispatch_calls.rs)
 
@@ -7,6 +7,21 @@ when the caller can establish the selector range and table base at a single
 entry. Supply four placed instructions, a `SuperhTable`, all destination
 bodies and direct callees as `Arm` entries, and one `ArmContract`. SH-4
 also takes an explicit `FpscrState` immediately after the instructions.
+
+## Local lookup
+
+Use `verify_sh2_prefix(code, table, sp, &memory)` or
+`verify_sh4_prefix(code, fpscr, table, sp, &memory)` when the caller owns
+the continuations. Supply `None` for an unknown SP. A slot copying it
+then yields no constant for its destination. `Some(0)` is a known zero.
+Each row still needs logical read permission.
+
+`SuperhPrefix` reports the logical code and table extents, jump PC,
+ordered cases, known register arguments after the slot, input reads and
+possible writes. The caller checks whether the targets can be entered,
+physical placement, aliases and subsequent control flow. To verify these
+against a supplied inventory, use the call API above. `SuperhCalls::prefix`
+returns the local evidence checked during that call.
 
 ## Entry and transfer
 
@@ -25,7 +40,7 @@ and R15 must be distinct. Supply these four consecutive instructions.
 The slot can overwrite Rn or R0. For example, after `MOV #-128,Rn` the
 arm receives `0xffff_ff80` in Rn. The jump still uses the table entry.
 An unknown source removes the old destination fact. Reading R15 copies
-the SP declared by `StackPlacement`.
+the SP declared by `StackPlacement` in the call API.
 
 Supply exactly four bytes per expected destination in a nonempty,
 longword-aligned table. The SH-2 profile uses big-endian data and SH-4

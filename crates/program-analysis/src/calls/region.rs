@@ -106,21 +106,7 @@ pub fn verify_sh4_region(
     literals: &[(u32, [u8; 4])],
     allow: impl Fn(Store<'_, sh4::Location>) -> bool,
 ) -> Checked<sh4::SemanticError, sh4::Location> {
-    use sh4::{FpuPrecision::*, FpuTransferSize};
-    match (fpscr.precision(), fpscr.transfer_size()) {
-        (Single, FpuTransferSize::Single) => {
-            verify::<sh4::Sh4Pr0Sz0>(region, callees, alignment, literals, allow)
-        }
-        (Single, FpuTransferSize::Pair) => {
-            verify::<sh4::Sh4Pr0Sz1>(region, callees, alignment, literals, allow)
-        }
-        (Double, FpuTransferSize::Single) => {
-            verify::<sh4::Sh4Pr1Sz0>(region, callees, alignment, literals, allow)
-        }
-        (Double, FpuTransferSize::Pair) => {
-            verify::<sh4::Sh4Pr1Sz1>(region, callees, alignment, literals, allow)
-        }
-    }
+    crate::superh::with_sh4_profile!(fpscr, verify(region, callees, alignment, literals, allow))
 }
 
 fn verify<S: Machine>(
