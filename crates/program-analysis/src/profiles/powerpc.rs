@@ -19,6 +19,7 @@ pub(crate) fn effective(address: MemoryAddress, read: impl Fn(&L) -> Value) -> V
             base.map_or(Constant(0), reg).add_signed(i32::from(offset))
         }
         MemoryAddress::BaseIndex { base, index } => base.map_or(Constant(0), reg).plus(reg(index)),
+        MemoryAddress::EvictedCacheBlock { .. } => Unknown,
     }
 }
 

@@ -25,6 +25,10 @@ fn zero_base_and_real_r0_index() {
     let indexed = effective(MemoryAddress::BaseIndex { base, index: r0 }, read);
     assert_eq!(offset.constant(), Some((b + i64::from(d)) as u32));
     assert_eq!(indexed.constant(), Some((b + i64::from(x)) as u32));
+    // Gekko §3.5.1. Any request can have two incoming cache states
+    // which agree on the GPRs but contain different dirty tags.
+    let displaced = effective(MemoryAddress::EvictedCacheBlock { base, index: r0 }, read);
+    assert_eq!(displaced.constant(), None);
 }
 
 #[kani::proof]

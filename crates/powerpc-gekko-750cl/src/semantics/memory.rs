@@ -62,7 +62,8 @@ pub(super) fn transfer(instruction: &Instruction) -> Option<(AccessKind, MemoryW
                 },
             )
         }
-        Dcbf | Dcbi | Dcbst | Dcbt | Dcbtst | Dcbz | DcbzL | Icbi => (Write, CacheBlock),
+        Dcbt | Dcbtst => (Read, CacheBlock),
+        Dcbf | Dcbi | Dcbst | Dcbz | DcbzL | Icbi => (Write, CacheBlock),
         _ => return None,
     })
 }
@@ -84,16 +85,14 @@ pub(super) fn accesses(
             read(accesses, Location::GeneralRegister(index), Always);
             base
         }
+        MemoryAddress::EvictedCacheBlock { .. } => unreachable!("effective address"),
     };
     if let Some(base) = base {
         read(accesses, Location::GeneralRegister(base), Always);
     }
 
     if width == MemoryWidth::CacheBlock {
-        write(accesses, Location::Implicit(ImplicitState::Cache), Always);
-        if matches!(form, Dcbz | DcbzL) {
-            write(accesses, memory, Always);
-        }
+        cache_accesses(accesses, form, address, kind);
         return;
     }
     if matches!(form, Eciwx | Ecowx) {
@@ -154,17 +153,21 @@ pub(super) fn accesses(
         MemoryWidth::CacheBlock => unreachable!(),
     };
     // XER[25:31] can be zero. LSWX then leaves rD undefined.
-    let transfer_occurrence = if width == MemoryWidth::XerSelectedSequence {
+    let transfer_occurrence = if width == MemoryWidth::XerSelectedSequence || form == Stwcx_ {
         Conditional
     } else {
         Always
     };
-    let memory_occurrence = if form == Stwcx_ {
-        Conditional
-    } else {
-        transfer_occurrence
-    };
-    access(accesses, memory, kind, memory_occurrence);
+    access(accesses, memory, kind, transfer_occurrence);
+    // stwcx. computes EA even if the reservation fails. If rS also
+    // contributes to EA, its unguarded read already covers the store.
+    if form == Stwcx_
+        && accesses
+            .iter()
+            .any(|a| a.location == data_location && a.kind == AccessKind::Read)
+    {
+        return;
+    }
     access(
         accesses,
         data_location,
@@ -192,8 +195,63 @@ pub(super) fn accesses(
         references.push(StaticReference {
             target,
             kind,
-            occurrence: memory_occurrence,
+            occurrence: transfer_occurrence,
         });
+    }
+}
+
+// IBM Gekko table 2-57, 750CL tables 2-60/65, §§3.5.1 and 9.2.2.
+fn cache_accesses(
+    accesses: &mut Vec<LocationAccess<Location>>,
+    form: InstructionForm,
+    address: MemoryAddress,
+    kind: AccessKind,
+) {
+    use AccessOccurrence::Conditional;
+    use InstructionForm::*;
+    use SpecialPurposeRegister::{HardwareImplementation0, HardwareImplementation2};
+
+    let state = Location::Implicit(ImplicitState::Cache);
+    if form == Icbi {
+        // Virtual index only. Invalidate every way without a tag test.
+        write(accesses, state, AccessOccurrence::Always);
+        return;
+    }
+    // Data-cache instructions to a direct-store segment can be no-ops.
+    // HID0 controls enable, broadcast or hints. HID2 selects locked
+    // cache behavior. A DCBZ_L hit also sets its sticky DCHERR bit.
+    let hid2 = Location::SpecialPurposeRegister(HardwareImplementation2);
+    read(
+        accesses,
+        Location::SpecialPurposeRegister(HardwareImplementation0),
+        Conditional,
+    );
+    read(accesses, hid2, Conditional);
+    read(accesses, state, Conditional);
+    write(accesses, state, Conditional);
+    if form == DcbzL {
+        write(accesses, hid2, Conditional);
+    }
+    if form == Dcbi {
+        return; // Discard even modified data.
+    }
+    let block = |address| {
+        Location::Memory(MemoryLocation {
+            address,
+            width: MemoryWidth::CacheBlock,
+        })
+    };
+    // A push returns the addressed block, a touch can fetch it,
+    // and a zero establishes it without fetching its prior contents.
+    access(accesses, block(address), kind, Conditional);
+    if matches!(form, Dcbz | Dcbt | Dcbtst) {
+        let MemoryAddress::BaseIndex { base, index } = address else {
+            unreachable!("cache instruction uses indexed address")
+        };
+        // A normal allocation may displace an unrelated dirty block.
+        // DCBZ_L allocates in the locked partition without a bus push.
+        let victim = MemoryAddress::EvictedCacheBlock { base, index };
+        write(accesses, block(victim), Conditional);
     }
 }
 

@@ -62,10 +62,10 @@ private def ordinary (cpu : Nat) : IO Unit := do
       let s : Inputs := {}
       emit cpu (xform xo 8 0 4) s
         (transfer write (xo == 150) 4 align (indexed s.reg 0 4))
-  for opcode in [0x7c0007ec,0x100007ec] do
+  for (opcode,clear) in [(0x7c0007ec,clearNormal),(0x100007ec,clearLine)] do
     for r3 in [some 0x1008,some 0x101b,some 0x101c,none] do
       let s : Inputs := {r3}
-      emit cpu (opcode + 3*2^16 + 4*2^11) s (clearLine (indexed s.reg 3 4))
+      emit cpu (opcode + 3*2^16 + 4*2^11) s (clear (indexed s.reg 3 4))
 
 private def strings (cpu : Nat) : IO Unit := do
   for (xo,write) in [(597,false),(725,true)] do

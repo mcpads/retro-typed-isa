@@ -185,10 +185,23 @@ def paired (write one : Bool) (addr gqr : Bound) : List Piece :=
     | none => [⟨write,false,.unsupported⟩]
     | some (n,alignment) => transfer write false n alignment addr
 
+-- Gekko table 2-57, 750CL tables 2-60/65. Direct-store segments
+-- can suppress a cache operation. Policy still checks a possible clear.
 def clearLine (addr : Bound) : List Piece :=
   match addr with
-  | none => [⟨true,false,.unresolved⟩]
-  | some a => [⟨true,false,.known (line a) 32⟩]
+  | none => [⟨true,true,.unresolved⟩]
+  | some a => [⟨true,true,.known (line a) 32⟩]
+
+-- §§3.5.1, 9.2.2. Count the requested block first for diagnostics.
+-- Only the normal partition may cast out a dirty victim.
+def clearNormal (addr : Bound) : List Piece :=
+  clearLine addr ++ [⟨true,true,.unresolved⟩]
+
+theorem victim_denied (p : Policy) (addr : Bound) :
+    denied p (clearNormal addr) < (clearNormal addr).length := by
+  apply unresolved_denied (p := ⟨true,true,.unresolved⟩)
+  · simp [clearNormal]
+  · simp
 
 theorem cache_iff (p : Policy) (ea : Word) :
     denied p (clearLine (some ea)) = 1 ↔

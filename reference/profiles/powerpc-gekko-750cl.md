@@ -27,6 +27,38 @@ save registers. Neither trap form nor TLBIE writes its input GPR.
 See the instruction descriptions in the [Gekko manual](https://doc.kodewerx.org/documents/gekko_user_manual.pdf)
 and [750CL manual](https://fail0verflow.com/media/files/ppc_750cl.pdf).
 
+**Conditional operands.** In BCLR and BCCTR the branch test reads the
+target register only on the taken path. A requested CTR decrement and
+an LK update of LR happen on both paths. On BCLRL, the target is the
+old LR. STWCX. always tests the reservation and updates CR0. Its store
+and data operand depend on success. A register also used to form the
+address is read even on failure. See [PowerPC Programming Environments,
+BCLR and BCCTR](https://www.nxp.com/docs/en/user-guide/MPCFPE_AD_R1.pdf#page=438)
+and [STWCX.](https://www.nxp.com/docs/en/user-guide/MPCFPE_AD_R1.pdf#page=661).
+
+An OE instruction replaces XER.OV. An overflow sets XER.SO. Otherwise
+SO keeps its value, and a recording form copies that value to CR0.
+Subtracting a register from itself, including an optional borrow, can
+only produce 0 or −1. See [XER, tables 2-1 and 2-6](https://www.nxp.com/docs/en/user-guide/MPCFPE_AD_R1.pdf#page=68).
+[FSEL](https://www.nxp.com/docs/en/user-guide/MPCFPE_AD_R1.pdf#page=514)
+always tests A and consumes the selected input. [PS_SEL](https://doc.kodewerx.org/documents/gekko_user_manual.pdf#page=528)
+applies that rule independently to each lane. Equal inputs or aliases
+of the selector can turn a conditional read into an unconditional one.
+
+**Cache lines.** Address registers select an indexed block. A load or
+zero of that block may evict a different modified line. The latter is
+`MemoryAddress::EvictedCacheBlock`. The fields identify the request and
+cannot recover the old tag. Even a repeated request has `Unknown` storage
+relation to a previous eviction. DCBST and DCBF can write a modified hit
+to the requested address, whereas DCBI discards it. DCBT and DCBTST can
+fetch the requested block and displace another. DCBZ_L operates on the
+locked cache and can set HID2.DCHERR on a hit. Direct-store segments
+can suppress data-cache operations. ICBI invalidates by virtual index.
+
+See [Gekko table 2-57](https://doc.kodewerx.org/documents/gekko_user_manual.pdf#page=122),
+[750CL tables 2-60 and 2-65](https://fail0verflow.com/media/files/ppc_750cl.pdf#page=119)
+and the [memory policy](../analysis/powerpc.md).
+
 **Paired-single operands.** `Location::PairedSingle(fpr, lane)` names
 PS0 or PS1. Each overlaps its containing FPR. The two lanes are disjoint.
 The profile makes no conversion between a paired value and a double

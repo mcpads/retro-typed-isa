@@ -215,7 +215,14 @@ where
             let Location::Memory(m) = *loc else {
                 return None;
             };
-            assert_eq!(m.address, address(word), "{key:x?}");
+            let request = match m.address {
+                MemoryAddress::EvictedCacheBlock { base, index } => {
+                    assert_eq!(m.width, MemoryWidth::CacheBlock);
+                    MemoryAddress::BaseIndex { base, index }
+                }
+                other => other,
+            };
+            assert_eq!(request, address(word), "{key:x?}");
             Some(match m.width {
                 MemoryWidth::Known(n) | MemoryWidth::Sequence(n) => Width::Fixed(n),
                 MemoryWidth::CacheBlock => Width::Fixed(32),

@@ -71,6 +71,14 @@ pub enum MemoryAddress {
         /// Index register.
         index: GeneralRegister,
     },
+    /// A modified line displaced by allocating the block selected by
+    /// (base|0) + index. Its old tag, hence its address, is unknown.
+    EvictedCacheBlock {
+        /// Base of the requesting address, or the architectural zero.
+        base: Option<GeneralRegister>,
+        /// Index of the requesting address.
+        index: GeneralRegister,
+    },
 }
 
 /// Independent GQR fields that select the representation of a memory element.
@@ -429,6 +437,10 @@ fn branch_target(instruction: &Instruction) -> u32 {
 }
 
 fn branch_fallthrough(instruction: &Instruction, next: AnalysisPoint) -> Option<AnalysisPoint> {
+    conditional_branch(instruction).then_some(next)
+}
+
+fn conditional_branch(instruction: &Instruction) -> bool {
     let options = instruction
         .operands()
         .iter()
@@ -436,9 +448,7 @@ fn branch_fallthrough(instruction: &Instruction, next: AnalysisPoint) -> Option<
             Operand::BranchOptions(options) => Some(*options),
             _ => None,
         });
-    options
-        .is_none_or(|options| options.value() & 0b1_0100 != 0b1_0100)
-        .then_some(next)
+    options.is_none_or(|options| options.value() & 0b1_0100 != 0b1_0100)
 }
 
 fn derive_accesses(
@@ -626,6 +636,7 @@ fn non_memory_operand_accesses(
                 );
             }
         }
+        InstructionForm::Fsel | InstructionForm::PsSel => select_accesses(instruction, accesses),
         InstructionForm::Rlwimi => {
             let [.., Operand::ShiftOrMaskBit(mb), Operand::ShiftOrMaskBit(me)] =
                 instruction.operands()
@@ -655,6 +666,53 @@ fn non_memory_operand_accesses(
     }
     if updates_floating_status(form) {
         read_write(accesses, Location::FloatingStatusControl);
+    }
+}
+
+// MPCFPE fsel and Gekko ps_sel. Only the chosen source supplies a
+// value. With paired singles, the choices are independent per lane.
+fn select_accesses(instruction: &Instruction, accesses: &mut Vec<LocationAccess<Location>>) {
+    use Operand::FloatingRegister as F;
+    let &[F(d), F(a), F(c), F(b)] = instruction.operands() else {
+        unreachable!("validated floating select")
+    };
+    write(
+        accesses,
+        Location::FloatingRegister(d),
+        AccessOccurrence::Always,
+    );
+    read(
+        accesses,
+        Location::FloatingRegister(a),
+        AccessOccurrence::Always,
+    );
+    if b == c {
+        read(
+            accesses,
+            Location::FloatingRegister(b),
+            AccessOccurrence::Always,
+        );
+        return;
+    }
+    for r in [b, c] {
+        if r == a {
+            continue;
+        }
+        if instruction.form() == InstructionForm::PsSel {
+            for lane in [PairedSingleLane::Ps0, PairedSingleLane::Ps1] {
+                read(
+                    accesses,
+                    Location::PairedSingle(r, lane),
+                    AccessOccurrence::Conditional,
+                );
+            }
+        } else {
+            read(
+                accesses,
+                Location::FloatingRegister(r),
+                AccessOccurrence::Conditional,
+            );
+        }
     }
 }
 
@@ -706,6 +764,8 @@ fn control_and_system_accesses(
         }
         Bclr | Bcctr => {
             branch_condition_accesses(instruction, accesses);
+            // Only a taken branch uses the target. LK writes LR on
+            // either path, after sampling the old LR for a taken bclrl.
             read(
                 accesses,
                 Location::SpecialPurposeRegister(if form == Bclr {
@@ -713,7 +773,11 @@ fn control_and_system_accesses(
                 } else {
                     SpecialPurposeRegister::Count
                 }),
-                AccessOccurrence::Always,
+                if conditional_branch(instruction) {
+                    AccessOccurrence::Conditional
+                } else {
+                    AccessOccurrence::Always
+                },
             );
             if instruction.modifiers().link {
                 write(
@@ -815,6 +879,15 @@ fn exception_entry(accesses: &mut Vec<LocationAccess<Location>>, occurrence: Acc
 
 fn modifier_accesses(instruction: &Instruction, accesses: &mut Vec<LocationAccess<Location>>) {
     let modifiers = instruction.modifiers();
+    // MPCFPE tables 2-6 and 2-1. SO is set only on overflow. CR0
+    // receives the final SO, so only the other path copies its input.
+    // Subtracting identical operands gives 0 or -1 even with a borrow.
+    let can_set_so = modifiers.overflow
+        && !(matches!(
+            instruction.form(),
+            InstructionForm::Subf | InstructionForm::Subfc | InstructionForm::Subfe
+        ) && instruction.operands()[1] == instruction.operands()[2]);
+    let so = Location::IntegerExceptionField(IntegerExceptionField::SummaryOverflow);
     if modifiers.record || fixed_record_form(instruction.form()) {
         let floating = is_floating_form(instruction.form());
         write(
@@ -833,8 +906,12 @@ fn modifier_accesses(instruction: &Instruction, accesses: &mut Vec<LocationAcces
         } else {
             read(
                 accesses,
-                Location::IntegerExceptionField(IntegerExceptionField::SummaryOverflow),
-                AccessOccurrence::Always,
+                so,
+                if can_set_so {
+                    AccessOccurrence::Conditional
+                } else {
+                    AccessOccurrence::Always
+                },
             );
         }
     }
@@ -844,10 +921,9 @@ fn modifier_accesses(instruction: &Instruction, accesses: &mut Vec<LocationAcces
             Location::IntegerExceptionField(IntegerExceptionField::Overflow),
             AccessOccurrence::Always,
         );
-        read_write(
-            accesses,
-            Location::IntegerExceptionField(IntegerExceptionField::SummaryOverflow),
-        );
+        if can_set_so {
+            write(accesses, so, AccessOccurrence::Conditional);
+        }
     }
     if xer_carry_input_form(instruction.form()) {
         read(

@@ -49,7 +49,9 @@ An unresolvable piece fails even under the first policy.
 - [PowerPC](../reference/analysis/powerpc.md) varies the GQR type, element
   count, alignment and XER count. For LSWX starting at r8, byte 109
   reaches the address register r3. Counts 108, 109 and 127 test the
-  boundary and wrap through r0.
+  boundary and wrap through r0. DCBZ and DCBZ_L share a selected block.
+  The former additionally requires a possible displaced line with no
+  established address. A grant covering all addresses still fails for it.
 
 ## 80386
 

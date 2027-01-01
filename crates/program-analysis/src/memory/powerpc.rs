@@ -126,6 +126,14 @@ fn data(
             }
             string(address()?, n)?
         }
+        MemoryWidth::CacheBlock
+            if matches!(
+                m.address,
+                ::powerpc_gekko_750cl::MemoryAddress::EvictedCacheBlock { .. }
+            ) =>
+        {
+            return Err(Error::Unresolved);
+        }
         MemoryWidth::CacheBlock if matches!(i.form(), Dcbz | DcbzL) => {
             check(address()? & !31, 32, 32)?
         }
@@ -182,9 +190,12 @@ macro_rules! memory {
                 Some(collect(&item.semantics.location_accesses, |source| {
                     match source.location {
                         L::Memory(m) => data(i, m, read).transpose().map(|r| r.map(|b| (b, None))),
-                        // DCBZ already has a separate architectural write.
+                        // Invalidation has no data operand. Keep the
+                        // existing rejection of cache-control operations
+                        // outside the block-zero contract, exactly once.
                         L::Implicit(ImplicitState::Cache)
-                            if !matches!(i.form(), F::Dcbz | F::DcbzL) =>
+                            if matches!(i.form(), F::Dcbi | F::Icbi)
+                                && source.kind == typed_isa_core::AccessKind::Write =>
                         {
                             Some(Err(Error::Unsupported))
                         }

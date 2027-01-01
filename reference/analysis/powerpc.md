@@ -76,11 +76,17 @@ RAM placement, page permissions, exception handling, or device behavior.
 | Floating loads and stores, including STFIWX | 4 or 8 bytes, word-aligned |
 | LWARX and STWCX. | 4 bytes, word-aligned. The conditional store always needs write permission. |
 | LMW and STMW | 4 bytes per register through r31, word-aligned |
-| DCBZ and DCBZ_L | The 32-byte block containing the effective address, with its low five bits cleared |
+| DCBZ and DCBZ_L | Conditional write of the 32-byte block containing the effective address, with its low five bits cleared |
+| DCBZ only | A second conditional write for a displaced dirty line, with an unresolved old tag |
 
 See [Gekko §4.5.6](https://doc.kodewerx.org/documents/gekko_user_manual.pdf#page=175)
 and [750CL pp. 174–175](https://fail0verflow.com/media/files/ppc_750cl.pdf#page=174).
 The reservation outcome and the cache line's physical residency remain unknown.
+The first DCBZ operand reports the selected block. The second yields
+`Unresolved` even if every byte is writable. A locked DCBZ_L has no such
+external victim. Its one addressed block must still be writable.
+See [Gekko §3.5.1](https://doc.kodewerx.org/documents/gekko_user_manual.pdf#page=143)
+and [750CL §9.2.2](https://fail0verflow.com/media/files/ppc_750cl.pdf#page=324).
 
 ### Paired-single quantized transfers
 

@@ -4,6 +4,10 @@ use typed_isa_core::{ByteSelection, RelativeBytes};
 
 pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRelation {
     use StorageRelation::*;
+    // Even identical requesting registers can displace different tags.
+    if let (Location::Memory(a), Location::Memory(b)) = (left, right) {
+        return memory_relation(*a, *b);
+    }
     if left == right {
         return Same;
     }
@@ -102,7 +106,6 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
                 Disjoint
             }
         }
-        (Location::Memory(left), Location::Memory(right)) => memory_relation(*left, *right),
         _ => Disjoint,
     }
 }
@@ -163,21 +166,24 @@ fn register_bytes(location: &Location) -> Option<u128> {
     Some(mask.rotate_left(4 * u32::from(first.value())))
 }
 
-fn address_parts(address: MemoryAddress) -> ([Option<GeneralRegister>; 2], i16) {
-    match address {
+fn address_parts(address: MemoryAddress) -> Option<([Option<GeneralRegister>; 2], i16)> {
+    Some(match address {
+        MemoryAddress::EvictedCacheBlock { .. } => return None,
         MemoryAddress::BaseOffset { base, offset } => ([None, base], offset),
         MemoryAddress::BaseIndex { base, index } => {
             let mut terms = [base, Some(index)];
             terms.sort_unstable();
             (terms, 0)
         }
-    }
+    })
 }
 
 fn memory_relation(a: MemoryLocation, b: MemoryLocation) -> StorageRelation {
     use StorageRelation::*;
-    let (base, x) = address_parts(a.address);
-    let (other, y) = address_parts(b.address);
+    let (Some((base, x)), Some((other, y))) = (address_parts(a.address), address_parts(b.address))
+    else {
+        return Unknown;
+    };
     if base != other {
         return Unknown;
     }

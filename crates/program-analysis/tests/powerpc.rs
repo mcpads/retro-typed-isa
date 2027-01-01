@@ -357,7 +357,26 @@ fn block_zero_covers_the_cache_line_and_other_spaces_do_not_fall_through() {
     for word in [0x7c03_07ec, 0x1003_07ec] {
         // dcbz / dcbz_l r3,r0
         let a = analyze(&[word], &[(r(3), 0xffff_fffd), (r(0), 2)]);
-        assert_eq!(operand(&a, 0, Write), Ok(span(0xffff_ffe0, 32)));
+        let ops = a.memory_operands(0).unwrap();
+        assert_eq!(ops[0].source.kind, Write);
+        assert_eq!(ops[0].source.occurrence, Conditional);
+        assert_eq!(ops[0].bytes, Ok(span(0xffff_ffe0, 32)));
+        if word == 0x7c03_07ec {
+            assert_eq!(ops.len(), 2);
+            assert_eq!(ops[1].source.kind, Write);
+            assert_eq!(ops[1].source.occurrence, Conditional);
+            assert_eq!(ops[1].bytes, Err(Error::Unresolved));
+            assert!(matches!(
+                a.verify_memory(&ALL),
+                Err(Violation::Operand {
+                    reason: Reason::Address(Error::Unresolved),
+                    ..
+                })
+            ));
+        } else {
+            assert_eq!(ops.len(), 1);
+            a.verify_memory(&ALL).unwrap();
+        }
         let policy = Policy {
             protected: &[span(0xffff_ffe0, 1)],
             ..ALL
@@ -366,6 +385,11 @@ fn block_zero_covers_the_cache_line_and_other_spaces_do_not_fall_through() {
     }
     for word in [
         0x7c03_00ac, // dcbf
+        0x7c03_006c, // dcbst
+        0x7c03_03ac, // dcbi
+        0x7c03_07ac, // icbi
+        0x7c03_022c, // dcbt
+        0x7c03_01ec, // dcbtst
         0x7c83_026c, // eciwx
         0x7c83_036c, // ecowx
         0x7cbb_e3a6, // mtspr DMA_L,r5

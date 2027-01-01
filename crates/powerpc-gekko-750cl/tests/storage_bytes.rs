@@ -173,3 +173,42 @@ fn boot_writes_to_unimplemented_sda_selectors_only_read_the_source() {
         assert_eq!((input.kind, input.occurrence), (K::Read, O::Always));
     }
 }
+
+#[test]
+fn cache_replacement_uses_the_old_tag_even_for_identical_selectors() {
+    use p::{
+        MemoryAddress::{BaseIndex, EvictedCacheBlock},
+        MemoryLocation, MemoryWidth,
+    };
+    let block = |address| {
+        L::Memory(MemoryLocation {
+            address,
+            width: MemoryWidth::CacheBlock,
+        })
+    };
+    for (base, index, op) in [
+        (None, reg(0), 0x7c00_07ec),
+        (Some(reg(3)), reg(5), 0x7c03_2fec),
+        (Some(reg(5)), reg(5), 0x7c05_2fec),
+    ] {
+        let selected = block(BaseIndex { base, index });
+        let victim = block(EvictedCacheBlock { base, index });
+        let stores: Vec<_> = facts(op)
+            .location_accesses
+            .into_iter()
+            .filter(|a| matches!(a.location, L::Memory(_)))
+            .map(|a| (a.location, a.kind, a.occurrence))
+            .collect();
+        assert_eq!(
+            stores,
+            [
+                (selected, K::Write, O::Conditional),
+                (victim, K::Write, O::Conditional)
+            ]
+        );
+        relation(selected, selected, S::Same);
+        relation(victim, victim, S::Unknown);
+        relation(victim, selected, S::Unknown);
+        relation(victim, memory(0x8063_0000), S::Unknown);
+    }
+}
