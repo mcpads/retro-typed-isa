@@ -21,6 +21,13 @@ run with `verification/check.sh kani profiles`.
   access widths against widened endpoints. Register addition permits
   wrapping constants, drops unrepresentable signed offsets and loses
   unsigned bounds on overflow. A symbolic member checks retention.
+- `retained_predecessors` uses the same shared-cell update as the
+  worklist. Two arbitrary eight-bit sets encode possible origins.
+  Check the unchanged predecessor sets, membership at the destination
+  and the change flag, including a repeated arrival. Kani models the
+  atomic operations sequentially. This isolates the storage update.
+  The [graph comparisons](contracts.md#register-facts) exercise the
+  actual definition sets and value alternatives.
 - [Join](../crates/program-analysis/src/values/proofs.rs) uses two ordered
   registers on each incoming path. Each fact may be unknown, an exact
   word, an entry-relative offset or a nonempty unsigned interval.

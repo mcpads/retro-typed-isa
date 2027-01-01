@@ -196,3 +196,36 @@ fn carry_into_b() {
         assert_eq!(get(C), next.map(|x| x % 256));
     }
 }
+
+// Isolate the snapshot operation from the set implementation. Encode
+// eight possible definitions as a bit mask. Specify their membership
+// one origin at a time, including an arrival shared with a predecessor.
+#[kani::proof]
+#[kani::unwind(10)]
+fn retained_predecessors() {
+    use crate::join_cell;
+    use std::sync::Arc;
+
+    let a: u8 = kani::any();
+    let b: u8 = kani::any();
+    let left = Arc::new(a);
+    let right = Arc::new(b);
+    let mut arrival = left.clone();
+    let union = |to: &mut u8, from: &u8| {
+        let old = *to;
+        *to |= *from;
+        *to != old
+    };
+    assert!(!join_cell(&mut arrival, &left, union));
+    assert_eq!(*arrival, a);
+    let changed = join_cell(&mut arrival, &right, union);
+    assert_eq!(*left, a);
+    assert_eq!(*right, b);
+    let mut added = false;
+    for origin in 0..8 {
+        let includes = |mask: u8| mask & (1 << origin) != 0;
+        assert_eq!(includes(*arrival), includes(a) || includes(b));
+        added |= includes(b) && !includes(a);
+    }
+    assert_eq!(changed, added);
+}

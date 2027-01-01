@@ -114,6 +114,7 @@ pub use values::{
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     hash::Hash,
+    sync::Arc,
 };
 use typed_isa_core::{
     AccessKind, AccessOccurrence, FlowError, FlowGraph, LocatedPoint, ProfileSemantics,
@@ -393,12 +394,27 @@ pub enum AnalysisError<E: std::error::Error + 'static> {
     PendingWrite(usize),
 }
 
+// A write replaces one cell. Unchanged cells, including their reaching
+// definitions, can be shared by all snapshots along a path.
+type Snapshot = Vec<Arc<Tracked>>;
+
+// Like any dataflow join, merge must be idempotent.
+fn join_cell<T: Clone>(
+    dest: &mut Arc<T>,
+    source: &Arc<T>,
+    merge: impl FnOnce(&mut T, &T) -> bool,
+) -> bool {
+    // A self-join adds no facts. Detach any other shared destination
+    // before updating it so predecessors still describe their own exits.
+    !Arc::ptr_eq(dest, source) && merge(Arc::make_mut(dest), source)
+}
+
 // The next instruction reads visible. Its writes are applied to settled,
 // which includes the previous load, even if only one incoming edge had one.
 #[derive(Debug, Clone)]
 struct State {
-    visible: Vec<Tracked>,
-    settled: Vec<Tracked>,
+    visible: Snapshot,
+    settled: Snapshot,
 }
 impl State {
     fn join(&mut self, other: &Self) -> bool {
@@ -409,7 +425,7 @@ impl State {
             .chain(&mut self.settled)
             .zip(other.visible.iter().chain(&other.settled))
         {
-            changed |= a.join(b);
+            changed |= join_cell(a, b, Tracked::join);
         }
         changed
     }
@@ -426,8 +442,8 @@ pub struct RegisterAnalysis<S: RegisterProfile> {
     locations: Vec<S::Location>,
     // Keep the independent entry separate from arrivals on backedges.
     entry: Vec<Option<u32>>,
-    before: Vec<Vec<Tracked>>,
-    after: Vec<Vec<Tracked>>,
+    before: Vec<Snapshot>,
+    after: Vec<Snapshot>,
     delayed: Vec<Option<S::Location>>,
     pending_reads: Vec<PendingRead<S::Location>>,
 }
@@ -552,14 +568,14 @@ where
                 }
             }
         }
-        let seed: Vec<_> = initial
+        let seed: Snapshot = initial
             .0
             .into_iter()
             .map(|(_, value)| {
-                Tracked::new(Value {
+                Arc::new(Tracked::new(Value {
                     definitions: BTreeSet::from([Definition::Entry]),
                     constant: value.constant(),
-                })
+                }))
             })
             .collect();
         let entry = seed.iter().map(|t| t.value.constant).collect();
@@ -651,13 +667,14 @@ where
                         },
                     );
                 }
+                let value = Arc::new(value);
                 if delayed[i].as_ref() != Some(l) {
-                    out.visible[j] = value.clone()
+                    out.visible[j] = Arc::clone(&value);
                 } else if forwarded[i] {
                     // An ordinary use in the second delay cannot rely on
                     // either the pre-pair or the partial value. Never make
                     // the final merge visible early.
-                    out.visible[j].join(&state.visible[j]);
+                    join_cell(&mut out.visible[j], &state.visible[j], Tracked::join);
                 }
                 out.settled[j] = value;
             }
@@ -685,7 +702,7 @@ where
                     .position(|l| Some(l) == delayed[i].as_ref())
             {
                 let state = state.as_mut().expect("reachable node");
-                state.visible[j] = state.settled[j].clone();
+                state.visible[j] = Arc::clone(&state.settled[j]);
             }
         }
         Ok(Self {

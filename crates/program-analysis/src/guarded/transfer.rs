@@ -129,7 +129,7 @@ where
         if value.numbers().is_none() {
             // An ordinary graph result holds on *all* paths, including
             // this subset. This also preserves declared immutable loads.
-            value = base.after[index][j].clone();
+            value = base.after[index][j].as_ref().clone();
             value.value.definitions.clear();
         }
         *dest = value;

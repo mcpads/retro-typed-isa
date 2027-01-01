@@ -30,6 +30,12 @@ reads. An untracked register or nonexistent definition returns `None`.
 A tracked definition with no local reader returns an empty list. External
 consumers can still observe that value.
 
+Observing a register on a predecessor still gives the value on that
+arm after a merge. For example, two full writes of the same word on
+different arms give one constant and two definitions at the join.
+A repeated arrival from the same writer adds no definition.
+See the [branch and loop examples](../../crates/program-analysis/tests/register_snapshots.rs).
+
 Use `entry_constant(&location)` for the independent seed before any
 backedge. Use [guarded propagation](guarded.md) for opt-in conditional
 register updates and feasible memory addresses.

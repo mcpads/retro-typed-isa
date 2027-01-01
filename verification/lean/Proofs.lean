@@ -92,6 +92,7 @@ import Proofs.Segmented
 import Proofs.Settlement
 import Proofs.SlotClosure
 import Proofs.SlotFacts
+import Proofs.Snapshots
 import Proofs.StackEffects
 import Proofs.StackStorage
 import Proofs.StoreProfiles

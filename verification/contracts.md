@@ -37,6 +37,14 @@ admits every represented word. The facts include an unknown, an exact
 word, an entry register plus an offset and an inclusive unsigned interval.
 They use the same entry register identities on both paths.
 
+[Snapshots](lean/Proofs/Snapshots.lean) proves that the same arrival
+cannot add a constant, an origin or a possible word at a join, given a
+valid set within budget. The 384 V30 cases compare both branch exits,
+the merge and the low-byte update. They check word alternatives and the
+source positions of all contributors, including two writers of an equal
+constant. The [snapshot tests](../crates/program-analysis/tests/register_snapshots.rs)
+also exercise a backedge, the 256-value bound and delayed PS1 loads.
+
 - Exercise V30 AX/AH/AL across JZ, MOV and XCHG, MC68000 byte and word
   writes to D0, W65C816 A/B and index widths, and SM83 and Z80 BC updates
   with one or both bytes missing. See [register views](../reference/analysis/registers.md),

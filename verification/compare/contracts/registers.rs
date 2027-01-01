@@ -57,15 +57,30 @@ fn halves(a: u32, b: u32, n: u32) -> Vec<u32> {
         after(5, &hi),
         after(5, &lo),
     ];
-    for i in [1, 3, 4] {
-        assert!(
-            f.after(at(4), &ax)
-                .unwrap()
-                .definitions
-                .contains(&Definition::Write(at(i)))
-        );
+    let mut result: Vec<_> = result.into_iter().flat_map(known).collect();
+    for (value, numbers) in [
+        (f.after(at(1), &ax), f.values_after(at(1), &ax)),
+        (f.after(at(3), &ax), f.values_after(at(3), &ax)),
+        (f.before(at(4), &ax), f.values_before(at(4), &ax)),
+        (f.after(at(4), &ax), f.values_after(at(4), &ax)),
+    ] {
+        let mut origins: Vec<_> = value
+            .unwrap()
+            .definitions
+            .iter()
+            .map(|writer| match writer {
+                Definition::Write(i) => f.graph().input_index(*i).unwrap() as u32,
+                Definition::Entry => panic!("both arms replace AX"),
+            })
+            .collect();
+        origins.sort_unstable();
+        result.push(origins.len() as u32);
+        result.extend(origins);
+        let numbers = numbers.unwrap();
+        result.push(numbers.len() as u32);
+        result.extend_from_slice(numbers);
     }
-    result.into_iter().flat_map(known).collect()
+    result
 }
 
 // M68000PRM §§1 and 4. MOVE.L then MOVE.B/W to D0. Decode at real addresses.

@@ -1,5 +1,6 @@
 import AnalysisInputs.Common
 import Proofs.RegisterFacts
+import Proofs.Snapshots
 import Proofs.Values
 
 namespace ContractInputs
@@ -13,8 +14,16 @@ private def known : Option Nat → List Nat
 private def halves (a b n : Nat) :=
   let hi := agree (some (a/256)) (some (b/256))
   let lo := agree (some (a%256)) (some (b%256))
+  -- Observe each branch separately as well as the merged word. Writer
+  -- numbers are inventory positions, in increasing order, even when
+  -- both paths supply the same value.
+  let sample := fun (writers values : List Nat) =>
+    [writers.length] ++ writers ++ [values.length] ++ values
   [agree (some a) (some b), hi, lo, pair hi (some n), pair (some n) hi,
-    some n, hi].flatMap known
+    some n, hi].flatMap known ++
+    sample [1] [a] ++ sample [3] [b] ++
+    sample [1,3] (Snapshots.alternatives a b) ++
+    sample [1,3,4] (Snapshots.alternatives (replace 256 a n) (replace 256 b n))
 
 private def samples : List Nat := [0,1,0x7f,0x80,0xfe,0xff]
 
