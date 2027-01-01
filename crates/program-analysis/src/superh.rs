@@ -79,7 +79,8 @@ pub(crate) fn sh4(
         Addressing::*,
         Location::{Gbr, General},
     };
-    address!(m, General, General(r0), Gbr)
+    address!(m, General, General(r0), Gbr,
+        CacheBlock(_) | EvictedCacheBlock(_) | StoreQueueDestination(_) => return None)
 }
 
 // For writeback only. The two memory reads already have distinct

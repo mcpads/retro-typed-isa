@@ -65,6 +65,21 @@ write and conditional read-modify-write of sticky Flag bits. The [manual-word te
 also start directly from the two typed forms, so a symmetric reversal
 cannot pass by round trip.
 
+The conversion rows also check DN and RM separately. Lean compares
+truncation with nearest-even on positive normal significands in [1, 2).
+The greatest source significand in this interval distinguishes the
+rounding modes exactly when some such significand does. This tests
+the precision change. It does not specify full floating-point results.
+[Raw words](../crates/sh4/tests/fpscr_inputs.rs) also check the
+unconditional inexact update for FIPR and FTRV against scalar FADD.
+
+For [cache and queue operations](../crates/sh4/tests/cache_effects.rs),
+check the roles of the requested block, displaced dirty line and store
+queue destination independently of list order. The [Kani address proof](../crates/sh4/src/semantics/effects.rs)
+counts blocks per area and uses block parity to select QACR. It checks
+arbitrary Rn, MMUCR and QACR inputs, including refusal to resolve a
+translated queue address or reconstruct the old tag from Rn.
+
 [SH-2 MAC](https://www.renesas.com/en/document/mas/sh-1sh-2sh-dsp-software-manual#page=205)
 and [SH-4 MAC](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=345)
 read through Rn, advance it, then read through Rm. Lean proves the

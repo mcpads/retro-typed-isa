@@ -22,8 +22,10 @@ def conversions : IO Unit := do
           let word := conversionWord n sd
           let accepted := state == 2 && n%2 == 0
           let lane := 16*bank+n
+          -- DN classifies the source. Use the two rounding results to decide RM.
+          let controls := [fact 51 0 false] ++ (if readsRounding sd then [fact 52 0 false] else [])
           let operands := [fact lane 4 sd, fact (lane+1) 4 sd,
-                           fact 48 4 (!sd), fact 49 0 true] ++ rw 50 0 true
+                           fact 48 4 (!sd), fact 49 0 true] ++ rw 50 0 true ++ controls
           row "fpul" [state,bank,word]
             (if accepted then [1,flag sd,n] ++ operands.mergeSort else [0])
 

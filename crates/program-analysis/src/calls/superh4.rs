@@ -134,7 +134,9 @@ fn memory(l: &L, values: &RegisterValues<L>) -> Option<Address> {
         IndexedR0(r) if alias(r) || alias(r0) => Address::Alias,
         GbrDisplacement(_) if gbr => Address::Alias,
         GbrIndexedR0 if gbr || alias(r0) => Address::Alias,
-        ExceptionFrame => Address::Alias,
+        ExceptionFrame | CacheBlock(_) | EvictedCacheBlock(_) | StoreQueueDestination(_) => {
+            Address::Alias
+        }
         _ => Address::Other,
     })
 }

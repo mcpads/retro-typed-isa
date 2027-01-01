@@ -66,6 +66,8 @@ fn conversion(state: usize, bank: usize, word: u16) -> Vec<u32> {
             L::Fpul => (48, 4),
             L::FpscrField(F::Cause) => (49, 0),
             L::FpscrField(F::Flag) => (50, 0),
+            L::FpscrField(F::DenormalMode) => (51, 0),
+            L::FpscrField(F::RoundingMode) => (52, 0),
             _ => panic!("{a:?}"),
         };
         data.push(fact(a, role, n));

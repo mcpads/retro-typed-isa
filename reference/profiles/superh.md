@@ -100,11 +100,23 @@ check each PR/SZ profile with both known banks and the unknown bank for
 each register file. [FABS](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=275)
 and [FNEG](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=315)
 change the sign in the even FR of a double. The adjacent FR is untouched.
-Arithmetic clears Cause. Where exception sources can set [sticky Flag bits](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=149),
-the read and write of that field are conditional. Integer-to-double
+Arithmetic clears Cause. Most exception sources update [sticky Flag bits](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=149)
+conditionally. [FIPR and FTRV](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=151)
+always set I. Both read the previous Flag field and write the merged
+field even for an exactly representable inner product. Integer-to-double
 [FLOAT](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=298)
 is exact and leaves Flag alone. These normal-path storage facts do not
 decide the actual exception sources or their handling.
+
+[FPSCR inputs](../../crates/sh4/tests/fpscr_inputs.rs) distinguish
+`RoundingMode` (RM) and `DenormalMode` (DN) from those status updates.
+
+| Inputs | Instructions |
+| --- | --- |
+| RM and DN | FADD, FSUB, FMUL, FDIV, FSQRT, FMAC, FIPR, FTRV, FCNVDS |
+| DN | FCMP/EQ, FCMP/GT and FCNVSD |
+| RM | Single-precision FLOAT |
+| Neither | Double-precision FLOAT, [FTRC](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=325), raw moves and sign changes |
 
 [TRAPA, §9.100](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=424)
 saves the unbanked R15 in SGR, saves SR and the return PC in SSR and SPC,
@@ -118,6 +130,26 @@ For example, a pre-decrement save writes the base register and memory.
 The memory write cannot name PR or an FR lane. Possible overlap between
 symbolic memory addresses, cache lines and addressable MMU state remains
 conservative. Device behavior and physical aliases require separate evidence.
+
+**Cache and store queue operations.** [OCBI, OCBP and OCBWB](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=377)
+can miss. Only OCBP and OCBWB can write a dirty hit to external memory.
+[PREF](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=382)
+has three possible 32-byte external effects. The access list is a union
+of paths. A cache hit can avoid all three.
+
+| Addressing form | Conditional effect |
+| --- | --- |
+| `CacheBlock(r)` | Read the requested block on a fill. `MemoryLocation::cache_block_start(rn)` returns its aligned effective address outside P2 and P4. |
+| `EvictedCacheBlock(r)` | Write a [displaced dirty line](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=88). Its old tag cannot be recovered from Rn. |
+| `StoreQueueDestination(r)` | Write the selected [store queue](https://www.renesas.com/en/document/mas/sh-4-software-manual#page=101). Rn bit 5 selects both the queue and QACR when translation is off. |
+
+The [address tests](../../crates/sh4/tests/cache_effects.rs) use
+`store_queue_destination(0xe000_005c, 0, [12, 16])` to get
+`Some(0x0c00_0040)`. With MMUCR.AT set the method returns `None`.
+Neither calculation establishes permission or that a transfer occurred.
+The [memory policy](../analysis/memory.md#superh-address-updates)
+keeps these operations unsupported. Ordinary loads and stores are
+described by their operands without simulating the cache.
 
 **References and classification.** PC-relative literal loads and MOVA produce static
 references with the SH-4 alignment rules. Every 16-bit word is classified under one

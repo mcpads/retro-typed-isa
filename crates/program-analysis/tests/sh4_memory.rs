@@ -217,6 +217,7 @@ fn slot_writes_keep_their_input_index_and_cache_effects_cannot_be_authorized() {
     for op in [
         I::Pref { rn: R::R8 },
         I::Ocbp { rn: R::R8 },
+        I::Ocbwb { rn: R::R8 },
         I::Ocbi { rn: R::R8 },
         I::MovcaL { rn: R::R8 },
     ] {
@@ -230,9 +231,22 @@ fn slot_writes_keep_their_input_index_and_cache_effects_cannot_be_authorized() {
         ));
         if matches!(op, I::Pref { .. }) {
             let ops = a.memory_operands(0).unwrap();
-            assert!(ops.iter().any(|o| o.source.kind == Write
-                && o.source.occurrence == AccessOccurrence::Conditional
-                && o.bytes == Err(Error::Unsupported)));
+            // R8 alone does not resolve the fill, displaced line or SQ.
+            let external: Vec<_> = ops
+                .iter()
+                .filter(|o| matches!(o.source.location, L::Memory(_)))
+                .collect();
+            assert_eq!(external.len(), 3);
+            assert_eq!(
+                external.iter().filter(|o| o.source.kind == Write).count(),
+                2
+            );
+            assert!(
+                external
+                    .iter()
+                    .all(|o| o.source.occurrence == AccessOccurrence::Conditional
+                        && o.bytes == Err(Error::Unsupported))
+            );
         }
     }
 }

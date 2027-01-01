@@ -20,6 +20,32 @@ theorem direction (word lane : Nat) (fromFpul : Bool) :
   cases fromFpul <;> simp [fields, conversionWord] <;>
     (repeat' split) <;> simp_all <;> omega
 
+-- §§6.2–6.4. Positive normal values in [1,2), measured in source
+-- significand units. Compare truncation with nearest, ties to even.
+-- When the target has more bits every source unit is representable.
+def precision (single : Bool) : Nat := if single then 24 else 53
+
+def rounded (sourceSingle nearest : Bool) (sig : Nat) : Nat :=
+  let unit := 2 ^ (precision sourceSingle - precision (!sourceSingle))
+  let lo := sig / unit
+  let twice := 2 * (sig % unit)
+  if nearest && (twice > unit || (twice == unit && lo % 2 == 1)) then lo + 1 else lo
+
+-- The largest significand below 2 is a witness whenever RM matters.
+def readsRounding (sd : Bool) : Bool :=
+  let witness := 2 ^ precision sd - 1
+  rounded sd false witness != rounded sd true witness
+
+theorem roundingWitness (sd : Bool) :
+    readsRounding sd = true ↔ ∃ sig, 2 ^ (precision sd - 1) ≤ sig ∧
+      sig < 2 ^ precision sd ∧ rounded sd false sig ≠ rounded sd true sig := by
+  cases sd
+  · have ex : readsRounding false = true := by decide
+    exact ⟨fun _ => ⟨2^53-1, by decide⟩, fun _ => ex⟩
+  · have exactWiden (sig : Nat) : rounded true false sig = rounded true true sig := by
+      simp [rounded, precision, Nat.mod_one]
+    simp [readsRounding, exactWiden]
+
 theorem distinguish (i j : Nat) (x y : Bool) :
     conversionWord i x = conversionWord j y ↔ i = j ∧ x = y := by
   cases x <;> cases y <;> simp [conversionWord] <;> omega

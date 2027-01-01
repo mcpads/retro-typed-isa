@@ -146,6 +146,10 @@ pub enum SrField {
 /// Individually meaningful FPSCR field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FpscrField {
+    /// Rounding mode RM (bits 1–0).
+    RoundingMode,
+    /// Denormalized-number handling DN (bit 18).
+    DenormalMode,
     /// Exception cause fields.
     Cause,
     /// Sticky exception flag fields.
@@ -208,6 +212,14 @@ pub enum Addressing {
     GbrIndexedR0,
     /// Placed PC-relative address.
     PcRelative(u32),
+    /// The 32-byte block containing Rn, starting at Rn & !31 before translation.
+    CacheBlock(GeneralRegisterLocation),
+    /// A dirty line displaced by a PREF miss. Rn selects the index,
+    /// but the old line's tag supplies the write-back address.
+    EvictedCacheBlock(GeneralRegisterLocation),
+    /// External PREF destination selected by Rn, using QACR or the UTLB.
+    /// The store-queue address is not the destination of this 32-byte transfer.
+    StoreQueueDestination(GeneralRegisterLocation),
     /// Exception stack frame at R15.
     ExceptionFrame,
 }
@@ -219,6 +231,39 @@ pub struct MemoryLocation {
     pub addressing: Addressing,
     /// Access width in bytes.
     pub byte_len: u8,
+}
+
+impl MemoryLocation {
+    /// Aligned effective address of a requested operand-cache block.
+    /// P2 and P4 bypass the cache. An address does not establish that
+    /// caching is enabled or that a fill or write-back occurs.
+    pub const fn cache_block_start(self, rn: u32) -> Option<u32> {
+        if let (Addressing::CacheBlock(_), 32) = (self.addressing, self.byte_len)
+            && !matches!(rn >> 29, 5 | 7)
+        {
+            Some(rn & !31)
+        } else {
+            None
+        }
+    }
+
+    /// External start of a store-queue transfer for MMUCR.AT = 0,
+    /// given Rn, MMUCR and `[QACR0, QACR1]`. Returns `None` for AT = 1
+    /// (UTLB translation required), other addressing forms, or an invalid
+    /// SQ selector. This calculation does not check access permissions.
+    pub const fn store_queue_destination(self, rn: u32, mmucr: u32, qacr: [u32; 2]) -> Option<u32> {
+        // §4.6.3. Bit 5 selects the queue and is also address bit 5.
+        if !matches!(
+            (self.addressing, self.byte_len),
+            (Addressing::StoreQueueDestination(_), 32)
+        ) || mmucr & 1 != 0
+            || rn & 0xfc00_0003 != 0xe000_0000
+        {
+            return None;
+        }
+        let area = qacr[((rn >> 5) & 1) as usize] & 0x1c;
+        Some((area << 24) | (rn & 0x03ff_ffe0))
+    }
 }
 
 /// Architectural SH-4 storage location.
@@ -267,10 +312,16 @@ pub enum Location {
     },
     /// Symbolic memory storage.
     Memory(MemoryLocation),
-    /// Translation lookaside buffer state touched by LDTLB.
+    /// Translation lookaside buffer state.
     Tlb,
     /// Cache line selected by an address register.
     CacheLine(GeneralRegisterLocation),
+    /// Operand cache control in CCR.
+    Ccr,
+    /// Store queue selected by bit 5 of the address register.
+    StoreQueue(GeneralRegisterLocation),
+    /// Queue address control register selected by bit 5 of the address register.
+    Qacr(GeneralRegisterLocation),
     /// Page-table entry high register PTEH.
     Pteh,
     /// Page-table entry low register PTEL.
@@ -586,6 +637,8 @@ fn add_instruction_accesses(
     accesses: &mut Vec<LocationAccess<Location>>,
     references: &mut Vec<StaticReference<Reference>>,
 ) {
+    use AccessOccurrence::{Always, Conditional};
+    use FpscrField::{DenormalMode, RoundingMode};
     use Instruction::*;
     match *instruction {
         MovImm { rn, .. } => write_general(accesses, at, rn),
@@ -902,34 +955,42 @@ fn add_instruction_accesses(
         Pref { rn } | Ocbi { rn } | Ocbp { rn } | Ocbwb { rn } => {
             read_general(accesses, at, rn);
             let register = general_location(at.general_bank, rn);
-            access(
-                accesses,
-                Location::CacheLine(register),
-                if matches!(instruction, Pref { .. }) {
-                    AccessKind::Read
-                } else {
-                    AccessKind::Write
-                },
-            );
-            if matches!(instruction, Ocbp { .. } | Ocbwb { .. }) {
-                write(
-                    accesses,
-                    Location::Memory(MemoryLocation {
-                        addressing: Addressing::Register(register),
-                        byte_len: 32,
-                    }),
-                );
-            }
+            let line = Location::CacheLine(register);
+            let block = |addressing| {
+                Location::Memory(MemoryLocation {
+                    addressing,
+                    byte_len: 32,
+                })
+            };
+            let external = block(Addressing::CacheBlock(register));
+            let mut conditional = |location, kind| {
+                access_with_occurrence(accesses, location, kind, AccessOccurrence::Conditional)
+            };
+            // §§4.3.9, 9.70–9.72, 9.74. Cacheable accesses consult the tag
+            // and state. Maintenance can miss. A PREF hit needs no fill.
+            conditional(Location::Ccr, AccessKind::Read);
+            conditional(Location::Mmucr, AccessKind::Read);
+            conditional(Location::Tlb, AccessKind::Read);
+            conditional(line, AccessKind::Read);
+            conditional(line, AccessKind::Write);
             if matches!(instruction, Pref { .. }) {
-                access_with_occurrence(
-                    accesses,
-                    Location::Memory(MemoryLocation {
-                        addressing: Addressing::Register(register),
-                        byte_len: 32,
-                    }),
+                conditional(external, AccessKind::Read);
+                // §4.3.2, case 3c. A miss can write the old dirty line
+                // back to a different block while installing the new one.
+                conditional(
+                    block(Addressing::EvictedCacheBlock(register)),
                     AccessKind::Write,
-                    AccessOccurrence::Conditional,
                 );
+                // §4.6.3. A store-queue transfer bypasses the operand cache.
+                conditional(Location::StoreQueue(register), AccessKind::Read);
+                conditional(Location::Qacr(register), AccessKind::Read);
+                conditional(
+                    block(Addressing::StoreQueueDestination(register)),
+                    AccessKind::Write,
+                );
+            } else if matches!(instruction, Ocbp { .. } | Ocbwb { .. }) {
+                // Write back only on a dirty hit.
+                conditional(external, AccessKind::Write);
             }
         }
         MovcaL { rn } => {
@@ -1006,33 +1067,33 @@ fn add_instruction_accesses(
         Fadd { frm, frn } | Fdiv { frm, frn } | Fmul { frm, frn } | Fsub { frm, frn } => {
             read_float(accesses, at, frm);
             read_write_float(accesses, at, frn);
-            write_fpu_status(accesses);
+            fpu_status(accesses, &[RoundingMode, DenormalMode], Conditional);
         }
         FcmpEq { frm, frn } | FcmpGt { frm, frn } => {
             read_float(accesses, at, frm);
             read_float(accesses, at, frn);
             write_sr(accesses, SrField::T);
-            write_fpu_status(accesses);
+            fpu_status(accesses, &[DenormalMode], Conditional);
         }
         Float { frn } => {
             read(accesses, Location::Fpul);
             write_float(accesses, at, frn);
-            write_fpu_status(accesses);
+            fpu_status(accesses, &[RoundingMode], Conditional);
         }
         Fmac { frm, frn } => {
             read_float(accesses, at, FloatRegister::new(0).unwrap());
             read_float(accesses, at, frm);
             read_write_float(accesses, at, frn);
-            write_fpu_status(accesses);
+            fpu_status(accesses, &[RoundingMode, DenormalMode], Conditional);
         }
         Fsqrt { frn } => {
             read_write_float(accesses, at, frn);
-            write_fpu_status(accesses);
+            fpu_status(accesses, &[RoundingMode, DenormalMode], Conditional);
         }
         Ftrc { frm } => {
             read_float(accesses, at, frm);
             write(accesses, Location::Fpul);
-            write_fpu_status(accesses);
+            fpu_status(accesses, &[], Conditional);
         }
         FmovPair {
             source,
@@ -1101,18 +1162,18 @@ fn add_instruction_accesses(
         | FsubDouble { drm, drn } => {
             read_double(accesses, at, drm);
             read_write_double(accesses, at, drn);
-            write_fpu_status(accesses);
+            fpu_status(accesses, &[RoundingMode, DenormalMode], Conditional);
         }
         FcmpEqDouble { drm, drn } | FcmpGtDouble { drm, drn } => {
             read_double(accesses, at, drm);
             read_double(accesses, at, drn);
             write_sr(accesses, SrField::T);
-            write_fpu_status(accesses);
+            fpu_status(accesses, &[DenormalMode], Conditional);
         }
         Fcnvds { drm } => {
             read_double(accesses, at, drm);
             write(accesses, Location::Fpul);
-            write_fpu_status(accesses);
+            fpu_status(accesses, &[RoundingMode, DenormalMode], Conditional);
         }
         FloatDouble { drn } => {
             // §9.35. Integer-to-double is exact. Clear Cause without
@@ -1124,22 +1185,22 @@ fn add_instruction_accesses(
         Fcnvsd { drn } => {
             read(accesses, Location::Fpul);
             write_double(accesses, at, drn);
-            write_fpu_status(accesses);
+            fpu_status(accesses, &[DenormalMode], Conditional);
         }
         FsqrtDouble { drn } => {
             read_write_double(accesses, at, drn);
-            write_fpu_status(accesses);
+            fpu_status(accesses, &[RoundingMode, DenormalMode], Conditional);
         }
         FtrcDouble { drm } => {
             read_double(accesses, at, drm);
             write(accesses, Location::Fpul);
-            write_fpu_status(accesses);
+            fpu_status(accesses, &[], Conditional);
         }
         Fipr { fvm, fvn } => {
             read_vector(accesses, at, fvm);
             read_vector(accesses, at, fvn);
             write_float_lane(accesses, at, fvn.index() + 3, false);
-            write_fpu_status(accesses);
+            fpu_status(accesses, &[RoundingMode, DenormalMode], Always);
         }
         Ftrv { fvn } => {
             read_vector(accesses, at, fvn);
@@ -1147,7 +1208,7 @@ fn add_instruction_accesses(
                 read_float_lane(accesses, at, index, true);
             }
             write_vector(accesses, at, fvn);
-            write_fpu_status(accesses);
+            fpu_status(accesses, &[RoundingMode, DenormalMode], Always);
         }
         Frchg => {
             read(accesses, Location::FpscrField(FpscrField::RegisterBank));
@@ -1722,16 +1783,25 @@ fn write_vector(
         write_float_lane(accesses, at, index, false);
     }
 }
-fn write_fpu_status(accesses: &mut Vec<LocationAccess<Location>>) {
+fn fpu_status(
+    accesses: &mut Vec<LocationAccess<Location>>,
+    controls: &[FpscrField],
+    sticky: AccessOccurrence,
+) {
+    // §§6.3.2 and 6.4. These controls affect the value even when both
+    // executions finish normally with the same PR/SZ and FR.
+    for &field in controls {
+        read(accesses, Location::FpscrField(field));
+    }
     write(accesses, Location::FpscrField(FpscrField::Cause));
-    // SH-4 §§6.5 and 9. Exception sources OR their sticky bits into
-    // the existing Flag field. Without a source the field is unchanged.
+    // §§6.5–6.6.1. Each exception source sets its bit in the old Flag
+    // field. FIPR and FTRV always have at least the inexact source.
     for kind in [AccessKind::Read, AccessKind::Write] {
         access_with_occurrence(
             accesses,
             Location::FpscrField(FpscrField::Flag),
             kind,
-            AccessOccurrence::Conditional,
+            sticky,
         );
     }
 }
@@ -1857,6 +1927,9 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
         }
         (Location::Memory(_), other) | (other, Location::Memory(_)) => match other {
             Location::CacheLine(_)
+            | Location::Ccr
+            | Location::StoreQueue(_)
+            | Location::Qacr(_)
             | Location::Tlb
             | Location::Tra
             | Location::Expevt
@@ -1866,8 +1939,9 @@ pub(crate) fn storage_relation(left: &Location, right: &Location) -> StorageRela
             | Location::Mmucr => Unknown,
             _ => Disjoint,
         },
-        (Location::CacheLine(_), Location::CacheLine(_)) => Unknown,
-        (Location::CacheLine(_), _) | (_, Location::CacheLine(_)) => Disjoint,
+        (Location::CacheLine(_), Location::CacheLine(_))
+        | (Location::StoreQueue(_), Location::StoreQueue(_))
+        | (Location::Qacr(_), Location::Qacr(_)) => Unknown,
         _ => Disjoint,
     }
 }

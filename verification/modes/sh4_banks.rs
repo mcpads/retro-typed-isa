@@ -94,11 +94,15 @@ fn floating(word: u16, pr: bool, sz: bool, b: B, f: F) -> Option<Expected> {
             e.lanes(kind, fr, index, 1);
         }
     };
+    let rm = Loc::FpscrField(Field::RoundingMode);
+    let dn = Loc::FpscrField(Field::DenormalMode);
     match op {
         0..=5 if n % count == 0 && m % count == 0 => {
             e.lanes(Read, fr, n, count);
             e.lanes(Read, fr, m, count);
+            e.add(Read, dn);
             if op < 4 {
+                e.add(Read, rm);
                 e.lanes(Write, fr, n, count);
             } else {
                 e.add(Write, Loc::SrField(SrField::T));
@@ -154,6 +158,9 @@ fn floating(word: u16, pr: bool, sz: bool, b: B, f: F) -> Option<Expected> {
                 e.add(Read, Loc::Fpul);
                 e.lanes(Write, fr, n, count);
                 // Every i32 is exactly representable in a double (§9.35).
+                if !pr {
+                    e.add(Read, rm);
+                }
                 e.status(!pr);
             }
             3 if n % count == 0 => {
@@ -167,6 +174,8 @@ fn floating(word: u16, pr: bool, sz: bool, b: B, f: F) -> Option<Expected> {
                 e.update(Loc::FloatLane { bank: fr, index: n });
             }
             6 if n % count == 0 => {
+                e.add(Read, rm);
+                e.add(Read, dn);
                 e.lanes(Read, fr, n, count);
                 e.lanes(Write, fr, n, count);
                 e.status(true);
@@ -174,27 +183,39 @@ fn floating(word: u16, pr: bool, sz: bool, b: B, f: F) -> Option<Expected> {
             8 | 9 if !pr => e.lanes(Write, fr, n, 1),
             10 | 11 if pr && n % 2 == 0 => {
                 let to_double = m == 10;
+                e.add(Read, dn);
+                if !to_double {
+                    e.add(Read, rm);
+                }
                 e.add(if to_double { Read } else { Write }, Loc::Fpul);
                 e.lanes(if to_double { Write } else { Read }, fr, n, 2);
                 e.status(true);
             }
             14 if !pr => {
+                e.add(Read, rm);
+                e.add(Read, dn);
                 e.lanes(Read, fr, (n % 4) * 4, 4);
                 e.lanes(Read, fr, n & 12, 4);
                 e.lanes(Write, fr, n | 3, 1);
-                e.status(true);
+                e.status(false);
+                e.update(Loc::FpscrField(Field::Flag)); // §6.6.1 mandates I.
             }
             15 if !pr && n % 4 == 1 => {
+                e.add(Read, rm);
+                e.add(Read, dn);
                 e.lanes(Read, fr, n - 1, 4);
                 e.lanes(Read, xf, 0, 16);
                 e.lanes(Write, fr, n - 1, 4);
-                e.status(true);
+                e.status(false);
+                e.update(Loc::FpscrField(Field::Flag)); // §6.6.1 mandates I.
             }
             15 if !pr && n == 3 => e.update(Loc::FpscrField(Field::TransferSize)),
             15 if !pr && n == 11 => e.update(Loc::FpscrField(Field::RegisterBank)),
             _ => return None,
         },
         14 if !pr => {
+            e.add(Read, rm);
+            e.add(Read, dn);
             for r in [0, m, n] {
                 e.lanes(Read, fr, r, 1);
             }
